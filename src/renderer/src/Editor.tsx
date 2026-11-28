@@ -50,7 +50,7 @@ import { focusedSurface } from './lib/history';
 import { visitorStepKey } from '@shared/preview-keys';
 import { useTransitionAnnouncement } from './lib/announce';
 import { runPhase } from './lib/savestate';
-import { PANEL_DEFAULTS, PANEL_LIMITS, RAIL_WIDTH, fitPanels, panelMax, resizePanel, type PanelPrefs, type PanelSide } from './lib/layout';
+import { PANEL_DEFAULTS, PANEL_LIMITS, RAIL_WIDTH, compactSidePanels, fitPanels, panelMax, resizePanel, type PanelPrefs, type PanelSide } from './lib/layout';
 import { closeProject, endEditingHold, saveNow } from './lib/leave';
 import { shortcutLabel } from './lib/shortcut-keys';
 import { isAskAiKey } from './lib/ask-ai-key';
@@ -466,6 +466,26 @@ export function Editor() {
   }, [remoteShell, remoteTabs, remoteLeft, leftTab, rightTab, storedModal, definitionModeOn, templateModeOn, editMode]);
   const dockOpen = useStore((s) => s.dockOpen);
   const windowWidth = useWindowWidth();
+  const onePanel = compactSidePanels(windowWidth);
+  const opening = useStore((s) => s.snapshot?.workspaceKey);
+  const beforeZoom = useRef<{ opening: string | undefined; leftTab: LeftTab; rightTab: RightTab; kept: PanelSide } | null>(null);
+  // When high View zoom leaves room for one panel and the editing area, keep the focused panel or the writer’s list.
+  // Widening brings the other panel back if the author still has the same view open.
+  useLayoutEffect(() => {
+    const s = getState();
+    if (!onePanel) {
+      const from = beforeZoom.current;
+      beforeZoom.current = null;
+      if (!from || from.opening !== opening || s.rightTab !== from.rightTab) return;
+      if (from.kept === 'left' && s.leftTab === from.leftTab && !s.dockOpen) setState({ dockOpen: true });
+      if (from.kept === 'right' && s.dockOpen && !s.leftTab) setState({ leftTab: from.leftTab });
+      return;
+    }
+    if (!s.leftTab || !s.dockOpen) return;
+    const keepRight = !canvasCovered(activeWorkspace(s)) && document.activeElement?.closest('.dock, .seam.right');
+    beforeZoom.current = { opening, leftTab: s.leftTab, rightTab: s.rightTab, kept: keepRight ? 'right' : 'left' };
+    setState(keepRight ? { leftTab: null } : { dockOpen: false });
+  }, [onePanel, opening]);
   // The panels are drawn at their preferred widths while the canvas keeps its minimum; in a smaller window
   // they give way, and get the room back when it grows.
   const prefs: PanelPrefs = { left: leftTab ? leftWidth : null, right: dockOpen ? rightWidth : null };

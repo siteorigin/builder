@@ -17,6 +17,9 @@ export const PANEL_LIMITS: Record<PanelSide, { min: number; max: number }> = {
 };
 export const PANEL_DEFAULTS: Record<PanelSide, number> = { left: 260, right: 340 };
 
+/** At high View zoom, show one panel at a time before their minimum widths squeeze out the editing area. */
+export const compactSidePanels = (width: number): boolean => Math.floor(width) < RAIL_WIDTH + PANEL_LIMITS.left.min + PANEL_LIMITS.right.min + 192;
+
 /** The Insert panel's own width (its scrollbar included) at or under which it lays out narrow: one column of tiles, icons for its actions. */
 export const INSERT_NARROW_MAX = 232;
 /**

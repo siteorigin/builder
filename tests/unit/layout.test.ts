@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CANVAS_MIN, DEFAULT_VIEWPORT, FRAME_KEY_STEP, INSERT_NARROW_MAX, PANEL_DEFAULTS, PANEL_LIMITS, RAIL_WIDTH, VIEWPORT_LIMITS, ZOOM_LEVELS, clampViewport, fitPanels, frameKeyResize, narrowLayout, panelMax, resizePanel, restorePanelWidth, restoreViewport, restoreZoom, toolbarTier, MAC_TOOLBAR_CHROME } from '../../src/renderer/src/lib/layout';
+import { CANVAS_MIN, DEFAULT_VIEWPORT, FRAME_KEY_STEP, INSERT_NARROW_MAX, PANEL_DEFAULTS, PANEL_LIMITS, RAIL_WIDTH, VIEWPORT_LIMITS, ZOOM_LEVELS, clampViewport, compactSidePanels, fitPanels, frameKeyResize, narrowLayout, panelMax, resizePanel, restorePanelWidth, restoreViewport, restoreZoom, toolbarTier, MAC_TOOLBAR_CHROME } from '../../src/renderer/src/lib/layout';
 
 const canvas = (win: number, w: { left: number; right: number }) => win - RAIL_WIDTH - w.left - w.right;
 
@@ -38,6 +38,13 @@ describe('editor width budget', () => {
     // 48 + 200 + 300 + 440 = 988 is the narrowest window where all three floors hold.
     expect(fitPanels(988, { left: 300, right: 400 })).toEqual({ left: 200, right: 300 });
     expect(fitPanels(800, { left: 300, right: 400 })).toEqual({ left: 200, right: 300 });
+  });
+
+  it('uses one side panel before the two minimum widths leave too little canvas for editing', () => {
+    expect(compactSidePanels(1100)).toBe(false);
+    expect(compactSidePanels(740)).toBe(false);
+    expect(compactSidePanels(739)).toBe(true);
+    expect(compactSidePanels(550)).toBe(true);
   });
 
   it('clamps preferences outside the panel limits', () => {
