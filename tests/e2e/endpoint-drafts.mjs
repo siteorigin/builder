@@ -11,6 +11,7 @@ const panel = win.locator('.ep-panel');
 const source = panel.locator('.ep-editor .cm-content');
 const leave = win.getByRole('dialog', { name: 'Leave without your last change?' });
 const close = () => chooseMenu(app, ['File', 'Close Project']);
+const developerMode = win.getByRole('switch', { name: 'Developer mode' });
 const title = 'Workshop';
 const saved = 'export const GET = () => Response.json({ spots: 4 });';
 const draft = 'export const GET = () => Response.json({ spots: 7 });';
@@ -28,13 +29,21 @@ async function save() {
   await panel.getByRole('button', { name: 'Saved', exact: true }).waitFor();
 }
 
-try {
-  await createProject(win, { name: title, parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+async function openGeneralSettings() {
   await win.getByRole('button', { name: 'Settings', exact: true }).click();
   await win.getByRole('tab', { name: 'General', exact: true }).click();
-  await win.getByRole('switch', { name: 'Developer mode' }).click();
+}
+
+async function closeSettings() {
   await win.keyboard.press('Escape');
   await win.locator('.modal').waitFor({ state: 'hidden' });
+}
+
+try {
+  await createProject(win, { name: title, parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+  await openGeneralSettings();
+  await developerMode.click();
+  await closeSettings();
   await win.getByRole('tab', { name: 'Site styles', exact: true }).click();
   await win.locator('#dock-panel-styles').getByRole('button', { name: 'API endpoints', exact: true }).click();
   await panel.getByRole('textbox', { name: 'New endpoint' }).fill('availability');
@@ -51,6 +60,15 @@ try {
   await leave.waitFor({ state: 'hidden' });
   assert.equal((await source.innerText()).trim(), draft);
   assert.equal(readFileSync(file, 'utf8').trim(), saved);
+
+  await openGeneralSettings();
+  await developerMode.click();
+  const turnOff = win.getByRole('dialog', { name: 'Turn off Developer mode?' });
+  await turnOff.getByRole('button', { name: 'Keep editing' }).click();
+  await turnOff.waitFor({ state: 'hidden' });
+  assert.equal(await developerMode.getAttribute('aria-checked'), 'true');
+  await closeSettings();
+  assert.equal((await source.innerText()).trim(), draft);
 
   await save();
   await close();
