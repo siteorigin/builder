@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { ArrowRight, CircleAlert, Folder, FolderOpen, Moon, Pin, Plus, Search, Settings, Sun, Users, X } from 'lucide-react';
 import type { RecentProject, TrustRequest } from '@shared/api';
 import { api, errorText, getState, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
@@ -12,6 +12,7 @@ import { switchScheme, useEditorScheme } from './lib/appearance';
 import { perfMark, perfMarkOnce } from './lib/perf';
 import { loadEditor } from './lib/editor-module';
 import { peekEarlyRecents, takeEarlyRecents, type EarlyRecents } from './lib/early-recents';
+import { RecentPreviewIntent } from './lib/recent-preview-intent';
 // A crop of the Business starter's own hero picture (resources/starter-assets/hero.jpg), for the first-run sketch.
 import starterRoom from './assets/starter-room.webp';
 import './Welcome.css';
@@ -160,6 +161,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     };
   }, []);
   const results = useRef<HTMLDivElement>(null);
+  // The recent project the pointer or keyboard focus has come to rest on, whose preview starts before it is opened (#1767).
+  const intent = useRef<RecentPreviewIntent | null>(null);
+  intent.current ??= new RecentPreviewIntent((dir) => void Promise.resolve().then(() => api.projects.warm(dir)).catch(() => undefined));
+  useEffect(() => () => intent.current?.dispose(), []);
   // Set when a filter is cleared, so the status line can say the whole list is back.
   const [cleared, setCleared] = useState(false);
   const openingRef = useRef(false);
@@ -243,6 +248,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     if (openingRef.current) return;
     openingRef.current = true;
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
+    // A preview started for the project pointed at is this open's to take (or stop, for any other): nothing more is sent.
+    intent.current?.opening();
     // The editor's code loads while the main process opens the project, so it is here when the project is.
     void loadEditor().catch(() => undefined);
     returnFocus.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -275,6 +282,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       if (direct && !opened && getState().openingProject?.id === direct.id) setState({ openingProject: null, openingSince: null });
       openingRef.current = false;
       setOpening(null);
+      intent.current?.resume();
       refresh();
     }
   };
@@ -309,6 +317,21 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   useEffect(() => {
     results.current?.scrollTo({ top: 0 });
   }, [filtering]);
+  // The project of the card an event is on, when its preview may start: a listed folder, not a missing one, not disabled.
+  const warmCard = (target: EventTarget | null): string | null => {
+    const card = target instanceof Element ? target.closest<HTMLButtonElement>('.recent-card') : null;
+    return card && !card.disabled ? (card.dataset.warm ?? null) : null;
+  };
+  const pointAt = (e: PointerEvent<HTMLElement>) => {
+    // A touch has no resting pointer, and a pointer with a button down is dragging, not pointing.
+    if (e.pointerType === 'touch' || e.buttons !== 0) return;
+    intent.current?.pointer(warmCard(e.target), e.clientX, e.clientY);
+  };
+  // Only focus the keyboard brought: a click's focus comes with the click itself.
+  const focusOn = (e: FocusEvent<HTMLElement>) => intent.current?.focus(e.target instanceof HTMLElement && e.target.matches(':focus-visible') ? warmCard(e.target) : null);
+  const focusOff = (e: FocusEvent<HTMLElement>) => {
+    if (!warmCard(e.relatedTarget)) intent.current?.focus(null);
+  };
   const moveBetweenCards = (e: KeyboardEvent<HTMLElement>) => {
     if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
     const target = e.target as HTMLElement;
@@ -372,7 +395,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     return (
       <li key={r.dir} className={`recent-item${r.missing ? ' missing' : ''}${isLatest ? ' latest' : ''}${icon ? ' has-icon' : ''}${enterTarget ? ' enter-target' : ''}`}>
         {/* A missing project's card finds it: the picker opens, and the same project found elsewhere takes over this entry (#217). */}
-        <button className="recent-card" disabled={!!opening} aria-busy={busy || undefined} title={r.description ? `${r.name}\n${r.description}\n${r.dir}` : `${r.name}\n${r.dir}`} aria-describedby={descId} onClick={() => void (r.missing ? open(undefined, { folder: true, replaces: r.dir }) : open(r.dir))}>
+        <button className="recent-card" data-warm={r.missing ? undefined : r.dir} disabled={!!opening} aria-busy={busy || undefined} title={r.description ? `${r.name}\n${r.description}\n${r.dir}` : `${r.name}\n${r.dir}`} aria-describedby={descId} onClick={() => void (r.missing ? open(undefined, { folder: true, replaces: r.dir }) : open(r.dir))}>
           {/* The site's own icon, as its visitors' phones show it; its initials while it has none, or its folder is gone. */}
           <span className="recent-thumb" aria-hidden="true">
             {busy ? <Spinner decorative /> : icon ? <img src={icon} alt="" draggable={false} onError={() => setBrokenIcons((b) => new Set(b).add(r.dir))} /> : initials(r.name)}
@@ -662,7 +685,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               </p>
             )}
             {/* Up and Down move between projects, as in a list; Up from the first goes back to the filter. */}
-            <div ref={results} className="recent-scroll scroll" onKeyDown={moveBetweenCards}>
+            <div ref={results} className="recent-scroll scroll" onKeyDown={moveBetweenCards} onPointerMove={pointAt} onPointerLeave={() => intent.current?.pointer(null)} onFocus={focusOn} onBlur={focusOff}>
             <div className="recent-column">
             {shown.length === 0 ? (
               <div className="recent-none">

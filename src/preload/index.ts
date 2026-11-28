@@ -43,6 +43,7 @@ const api: BuilderApi = {
     websiteTools: invoke('projects:websiteTools'),
     open: invoke('projects:open'),
     cancelOpen: invoke('projects:cancelOpen'),
+    warm: invoke('projects:warm'),
     trustAndOpen: invoke('projects:trustAndOpen'),
     close: invoke('projects:close'),
     duplicate: invoke('projects:duplicate'),

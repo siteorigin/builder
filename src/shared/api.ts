@@ -1536,6 +1536,11 @@ export interface BuilderApi {
     open(dir?: string, opts?: { folder?: boolean; replaces?: string }): Promise<{ ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject }>;
     /** Call off a project ZIP file being unpacked: the open then answers { ok: false } and nothing is left behind. */
     cancelOpen(): Promise<void>;
+    /**
+     * The recent project whose card the pointer or keyboard focus has come to rest on, or null once none is (#1767): its
+     * preview starts, for an open of it to take over. Only one is ever started, and only when its open would start it.
+     */
+    warm(dir: string | null): Promise<void>;
     trustAndOpen(dir: string, opts?: { replaces?: string }): Promise<{ ok: boolean; message?: string }>;
     /** ok is false when the author chose to keep editing a change that could not be saved. */
     close(): Promise<{ ok: boolean }>;
