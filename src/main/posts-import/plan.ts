@@ -7,7 +7,7 @@
 import type { AssetRecord, CollectionTaxonomy, EntryDoc, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, archiveRouteOwner, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
-import { archiveRoute } from '@shared/archives';
+import { archivePathTail, archiveRoute } from '@shared/archives';
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, validateSegment } from '@shared/routes';
@@ -629,7 +629,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       }
       if (planned.has(k)) return lose('it is the address of an imported post');
       if (lower(to) === k) return null;
-      const holder = taken.get(k) ?? (underArchiveFolder(route, from) ? { kind: 'collection' as const, route: from, collectionId: POSTS_COLLECTION_ID, label: `the ${name} collection's archive pages` } : archiveRouteOwner(state, from));
+      const reserved = underArchiveFolder(route, from) && archivePathTail(route, from) !== null;
+      const holder = taken.get(k) ?? archiveRouteOwner(state, from, POSTS_COLLECTION_ID);
+      if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
       sent.set(k, to);
       archiveRedirects.push({ from, to, ...(liveSkipping(tax, term.id) ? {} : { pending: true as const }) });

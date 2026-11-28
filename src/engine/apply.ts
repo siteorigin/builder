@@ -1046,7 +1046,9 @@ function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResult {
   const page = Object.values(state.pages).find((p) => p.route.toLowerCase() === from.toLowerCase());
   if (page) fail(`${from} is the address of the page “${page.title}”. Move the page first, or choose another address.`);
   const owner = collectionRouteOwner(state, from);
-  if (owner) fail(`${from} is the address of ${owner.label}. Choose another address.`);
+  // Imported category aliases within their own archive folder can use paths the collection never generates.
+  const ownedAlias = owner?.kind === 'collection' && owner.collectionId === op.archiveOf && !isArchiveAddressOf(state.collections[owner.collectionId], from);
+  if (owner && !ownedAlias) fail(`${from} is the address of ${owner.label}. Choose another address.`);
   if (redirectIndex(state, from) >= 0 || keptPublishedAt(state, from)) fail(`${from} already sends visitors on. Change where it goes instead.`);
   const target = redirectTarget(state, op, from);
   // One leading to a collection's archive page can be the collection's (an import's old category and tag addresses),
@@ -1096,8 +1098,13 @@ function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>): OpResul
   const i = kept ? state.site.redirects!.length - 1 : namedRedirect(state, op.from);
   const was = state.site.redirects![i];
   const target = redirectTarget(state, op, was.from);
-  // Saved with the destination it had, one a collection's move kept stays the collection's (see SiteRedirect.archiveOf).
-  const archiveOf = was.archiveOf !== undefined && target.to !== undefined && target.to === was.to ? { archiveOf: was.archiveOf } : {};
+  // An imported address inside its collection's archive folders still belongs to that archive.
+  const owner = was.archiveOf === undefined ? undefined : archiveRouteOwner(state, was.from);
+  const ownFolder = owner?.kind === 'collection' && owner.collectionId === was.archiveOf;
+  if (ownFolder && (target.to === undefined || !isArchiveAddressOf(state.collections[owner.collectionId], target.to))) {
+    fail(`${was.from} is inside the collection's archive folders. Choose an address in that archive, or remove the redirect.`);
+  }
+  const archiveOf = was.archiveOf !== undefined && target.to !== undefined && (target.to === was.to || ownFolder) ? { archiveOf: was.archiveOf } : {};
   state.site.redirects![i] = { from: was.from, ...(was.custom ? { custom: true } : {}), ...target, ...archiveOf } as SiteRedirect;
   // Sent somewhere else, it never goes back to the page an export delivered it for, should this redirect go later.
   if (target.pageId === undefined || target.pageId !== publishedPageAt(state, was.from)) dropAddress(state, was.from);

@@ -28,7 +28,7 @@ import {
   type RouteOwner
 } from '@shared/collections';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
-import { archivePages, archiveRoute, type ArchivePage } from '@shared/archives';
+import { archivePages, archivePathTail, archiveRoute, type ArchivePage } from '@shared/archives';
 import { customFieldName, entryFieldLabel, entryFieldSchema } from '@shared/entry-fields';
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
@@ -161,7 +161,9 @@ function refuseArchiveClash(state: ProjectState, route: string, collectionId: st
   const inside = archiveRouteOwner(state, route, collectionId);
   if (inside) fail(`${route} is inside ${inside.label}. Choose another address for the collection.`);
   if (!archive) return;
-  const mine = (o: RouteOwner) => (o.kind === 'collection' || o.kind === 'entry') && o.collectionId === collectionId;
+  const mine = (o: RouteOwner) =>
+    ((o.kind === 'collection' || o.kind === 'entry') && o.collectionId === collectionId) ||
+    (o.kind === 'redirect' && 'archiveOf' in o && o.archiveOf === collectionId && archivePathTail(route, o.route) === null);
   // Another collection may not sit at an archive folder itself either: its entries would be in it.
   const inFolder = (o: RouteOwner) => underArchiveFolder(route, o.route) || (o.kind === 'collection' && ARCHIVE_FOLDERS.some((f) => o.route.toLowerCase() === `${key}${f}/`));
   const clash = routeOwners(state).find((o) => !mine(o) && inFolder(o));
@@ -232,13 +234,12 @@ function keepsAddress(entryId: string, from: string, published: boolean, atStart
 
 /**
  * The old addresses of collection `collectionId`'s archive pages, kept when it moved (`archiveOf`), that its new
- * address `prefix` takes back: the address itself and any inside its archive folders there, where its own archive
- * pages are now. Moving back is never refused for an address it left behind.
+ * address `prefix` takes back: the index and addresses where it can generate archive pages. A nested WordPress
+ * category alias follows the collection even when the archive folders move over its address.
  */
 function releaseArchiveAddresses(state: ProjectState, collectionId: string, prefix: string) {
   const list = keptAddresses(state);
-  const key = prefix.toLowerCase();
-  const rest = list.filter((r) => !(r?.archiveOf === collectionId && typeof r.from === 'string' && (r.from.toLowerCase() === key || underArchiveFolder(prefix, r.from))));
+  const rest = list.filter((r) => !(r?.archiveOf === collectionId && typeof r.from === 'string' && archivePathTail(prefix, r.from) !== null));
   if (rest.length !== list.length) setKeptAddresses(state, rest);
 }
 
@@ -281,15 +282,10 @@ export function archivesAtStartOf(state: ProjectState): ArchivesAtStart {
   };
 }
 
-/** The rest of an archive page's address after its collection's own (`page/2/`, `category/news/`, `tag/nitrogen/`, or none for the index). */
-const ARCHIVE_REST = /^(?:page\/\d+\/|(?:category|tag)\/[a-z0-9-]+\/(?:page\/\d+\/)?)?$/;
-
 /** Whether `route` is where one of collection `c`'s archive pages is, or would be once it has entries to list there. */
 export function isArchiveAddressOf(c: Collection, route: string): boolean {
   const prefix = c.settings.route;
-  if (typeof prefix !== 'string' || prefix === '/' || !hasArchivePages(c.settings)) return false;
-  const key = route.toLowerCase();
-  return key.startsWith(prefix.toLowerCase()) && ARCHIVE_REST.test(key.slice(prefix.length));
+  return typeof prefix === 'string' && prefix !== '/' && hasArchivePages(c.settings) && archivePathTail(prefix, route) !== null;
 }
 
 /**
@@ -307,17 +303,14 @@ function keepArchiveAddresses(state: ProjectState, collectionId: string, from: s
       .filter((p) => p.collectionId === collectionId)
       .map((p) => p.route.toLowerCase())
   );
-  const old = from.toLowerCase();
   // With its archive off, an address is only sent on where nothing else has the new one, and none is taken back: the
   // archive is not there to answer at it.
   const archived = hasArchivePages(state.collections[collectionId].settings);
   const held = archived ? undefined : routeIndex(state);
-  // Where an archive page's address puts it under the old address: what follows that, or null.
-  const restOf = (route: string) => (route.toLowerCase().startsWith(old) && ARCHIVE_REST.test(route.slice(old.length).toLowerCase()) ? route.slice(old.length) : null);
   const list = keptAddresses(state).flatMap((r): SiteRedirect[] => {
     if (r?.archiveOf !== collectionId || typeof r.to !== 'string') return [r];
     // One leading to a page of the archive at the old address, or kept at one while the archive was off there.
-    const rest = restOf(r.to) ?? restOf(r.from);
+    const rest = archivePathTail(from, r.to) ?? archivePathTail(from, r.from);
     if (rest === null) return [r];
     const to = `${prefix}${rest}`;
     if (to.toLowerCase() === r.from.toLowerCase()) return archived ? [] : [r];
@@ -664,7 +657,7 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
   const archivesBefore = moved && pages.detail && was.archive && pages.archive ? archivePages(state).filter((p) => p.collectionId === c.settings.id) : [];
   if (pages.detail && (moved || !was.detail || (pages.archive && !was.archive))) {
     const prefix = route!;
-    // An old address of its own archive kept at the new address, or inside its archive folders there, is taken back.
+    // Old addresses where its own archive pages can be generated are taken back.
     if (pages.archive) releaseArchiveAddresses(state, c.settings.id, prefix);
     // The collection and every entry move together: each new address must be free of everything else, apart from
     // an old address of the entry's own, which it takes back.

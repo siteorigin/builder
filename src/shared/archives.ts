@@ -52,6 +52,13 @@ export function archiveRoute(prefix: string, term: ArchiveTerm | undefined, n: n
   return n <= 1 ? first : `${first}page/${n}/`;
 }
 
+/** The path after the collection's prefix in a possible generated archive address. */
+export function archivePathTail(prefix: string, route: string): string | null {
+  if (!route.toLowerCase().startsWith(prefix.toLowerCase())) return null;
+  const tail = route.slice(prefix.length);
+  return /^(?:page\/\d+\/|(?:category|tag)\/[a-z0-9-]+\/(?:page\/\d+\/)?)?$/.test(tail.toLowerCase()) ? tail : null;
+}
+
 /** The terms of one of a collection's groupings, by ID, in the order they are offered: only those a valid address can name. */
 export function archiveTerms(collection: Collection, taxonomy: ArchiveTaxonomy): Array<{ id: string; label: string }> {
   const terms = collection.settings?.taxonomies?.[taxonomy]?.terms;
