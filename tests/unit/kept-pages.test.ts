@@ -52,7 +52,7 @@ function setup(opts: { shoot?: (frame: KeptFrame, signal: AbortSignal) => Promis
   const dir = folder();
   const store = new KeptPageStore(made('so-kept-store-'));
   // With no time to settle, its files' stats stand for their bytes once a moment has passed (statTrusted).
-  const project: KeptProject = { dir, opening: `${dir}#1`, revision: 3, state, settleMs: 0, hashes: new Map(), docs: new Map([['siteorigin/site.json', '{}']]) };
+  const project: KeptProject = { dir, opening: `${dir}#1`, revision: 3, state, settleMs: 0, hashes: new Map(), docs: new Map([['siteorigin.project.json', '{}'], ['siteorigin/site.json', '{}']]) };
   const live = { project: project as KeptProject | null, server: 'http://127.0.0.1:5173' as string | null, build: 'build-1', fingerprint: null as string | null };
   const shots: Array<{ route: string; frame: KeptFrame }> = [];
   const traced: string[] = [];
@@ -172,7 +172,7 @@ describe('picturing the page the editor shows', () => {
 
   it('keeps nothing while the documents on disk are not the ones the project holds (changed outside, not read in yet)', async () => {
     const s = setup();
-    s.live.project = { ...s.project, docs: new Map([['siteorigin/site.json', '{"name":"Held"}']]) };
+    s.live.project = { ...s.project, docs: new Map([['siteorigin.project.json', '{}'], ['siteorigin/site.json', '{"name":"Held"}']]) };
     s.kept.want(s.project.opening, home);
     await sleep(500);
     expect(s.shots.length).toBe(0);
@@ -228,11 +228,11 @@ describe('picturing the page the editor shows', () => {
     const s = setup();
     s.kept.want(s.project.opening, home);
     await s.kept.flush(s.dir, 3000);
-    s.kept.place(`${s.dir}#0`, 'home', { key: 'home/x', fits: true });
-    s.kept.place(s.project.opening, 'gone', { key: 'gone/x', fits: true });
+    s.kept.place(`${s.dir}#0`, home, { key: 'home/x', fits: true });
+    s.kept.place(s.project.opening, { ...home, pageId: 'gone' }, { key: 'gone/x', fits: true });
     await sleep(50);
     expect((await s.store.record(s.dir))?.page.place).toBeUndefined();
-    s.kept.place(s.project.opening, 'home', { key: 'home/hero', fits: false });
+    s.kept.place(s.project.opening, home, { key: 'home/hero', fits: false });
     for (let i = 0; i < 50 && !(await s.store.record(s.dir))?.page.place; i++) await sleep(10);
     expect((await s.store.record(s.dir))?.page.place).toEqual({ key: 'home/hero', fits: false });
   });
@@ -252,7 +252,7 @@ describe('picturing the page the editor shows', () => {
 });
 
 describe('the picture an opening may show', () => {
-  const docs = new Map([['siteorigin/site.json', '{}']]);
+  const docs = new Map([['siteorigin.project.json', '{}'], ['siteorigin/site.json', '{}']]);
   async function kept() {
     const s = setup();
     s.kept.want(s.project.opening, home);
@@ -318,7 +318,15 @@ describe('the picture an opening may show', () => {
   it('is nothing for documents the opening read that are not the files the check found (saved outside the app in between)', async () => {
     const { kept: k, dir } = await kept();
     await k.check(dir, 0);
-    expect(await k.taken(dir, new Map(), new Map([['siteorigin/site.json', '{"name":"Saved meanwhile"}']]))).toBeNull();
+    expect(await k.taken(dir, new Map(), new Map([['siteorigin.project.json', '{}'], ['siteorigin/site.json', '{"name":"Saved meanwhile"}']]))).toBeNull();
+  });
+
+  it('is nothing for an opening that reached its project long after its check began (a close held up by its prompt)', async () => {
+    const { kept: k, dir } = await kept();
+    await k.check(dir, 0);
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 5000);
+    expect(await k.taken(dir, new Map(), docs)).toBeNull();
   });
 
   it('keeps the check of a project opening while another closes', async () => {

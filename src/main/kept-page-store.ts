@@ -11,7 +11,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { KEPT_MAX_BYTES, readKeptPageInfo, readKeptPlace, type KeptPageInfo, type KeptPlace } from '@shared/kept-page';
+import { KEPT_MAX_BYTES, readKeptFrame, readKeptPageInfo, readKeptPlace, sameKeptFrame, type KeptFrame, type KeptPageInfo, type KeptPlace } from '@shared/kept-page';
 import { readKeptInputs, type KeptInputs } from './kept-page-inputs';
 
 export interface KeptRecord {
@@ -90,9 +90,11 @@ export class KeptPageStore {
       await this.drop(dir);
       return null;
     }
-    // The page's remembered element, kept apart since it changes with every selection: only for the page pictured.
-    const p = await fs.readFile(place, 'utf8').then((t) => JSON.parse(t) as { pageId?: unknown; place?: unknown }, () => null).catch(() => null);
-    const known = p && p.pageId === r.page.pageId ? readKeptPlace(p.place) : null;
+    // The page's remembered element, kept apart since it changes with every selection: only as measured in the frame
+    // pictured (its page, at its size and pixel ratio, in its scheme).
+    const p = await fs.readFile(place, 'utf8').then((t) => JSON.parse(t) as { frame?: unknown; place?: unknown }, () => null).catch(() => null);
+    const measured = p ? readKeptFrame(p.frame) : null;
+    const known = p && measured && sameKeptFrame(measured, r.page) ? readKeptPlace(p.place) : null;
     return known ? { ...r, page: { ...r.page, place: known } } : { ...r, page: { ...r.page, place: undefined } };
   }
 
@@ -126,7 +128,7 @@ export class KeptPageStore {
       const { place: _place, ...page } = record.page;
       void _place;
       const text = JSON.stringify({ ...record, page });
-      if (text.length > KEPT_MAX_RECORD) throw new Error('The project has too many files to keep a picture of its page.');
+      if (Buffer.byteLength(text) > KEPT_MAX_RECORD) throw new Error('The project has too many files to keep a picture of its page.');
       await fs.mkdir(this.root, { recursive: true });
       await this.sweep();
       const { record: recordPath, picture: picturePath } = this.paths(record.dir);
@@ -141,13 +143,17 @@ export class KeptPageStore {
     });
   }
 
-  /** Keep `place` as the remembered element of the page `pageId` of the project at `dir`, whatever picture is kept for it. */
-  writePlace(dir: string, pageId: string, place: KeptPlace): Promise<void> {
+  /**
+   * Keep `place` as the remembered element of the page `frame` shows, measured in that frame, beside the picture kept
+   * for the project at `dir`: only while one is kept, so a project that has none leaves nothing here.
+   */
+  writePlace(dir: string, frame: KeptFrame, place: KeptPlace): Promise<void> {
     return this.serial(async () => {
-      await fs.mkdir(this.root, { recursive: true });
+      const paths = this.paths(dir);
+      if (!(await fs.stat(paths.record).catch(() => null))) return;
       const tmp = join(this.root, `.${randomUUID()}.tmp.place`);
-      await fs.writeFile(tmp, JSON.stringify({ pageId, place }));
-      await fs.rename(tmp, this.paths(dir).place);
+      await fs.writeFile(tmp, JSON.stringify({ frame, place }));
+      await fs.rename(tmp, paths.place);
     });
   }
 
@@ -156,7 +162,8 @@ export class KeptPageStore {
     return this.serial(async () => {
       const { record, picture } = this.paths(dir);
       if (token !== undefined) {
-        const text = await fs.readFile(record, 'utf8').catch(() => null);
+        const st = await fs.stat(record).catch(() => null);
+        const text = st && st.size <= KEPT_MAX_RECORD ? await fs.readFile(record, 'utf8').catch(() => null) : null;
         const now = text === null ? null : readRecord(text, dir);
         if (now && now.page.token !== token) return;
       }
@@ -188,9 +195,9 @@ export class KeptPageStore {
         await fs.rm(join(this.root, name), { force: true });
         continue;
       }
-      const [pic, rec] = await Promise.all([fs.stat(join(this.root, name)).catch(() => null), fs.stat(join(this.root, `${key}.json`)).catch(() => null)]);
+      const [pic, rec, place] = await Promise.all([fs.stat(join(this.root, name)).catch(() => null), fs.stat(join(this.root, `${key}.json`)).catch(() => null), fs.stat(join(this.root, `${key}.place`)).catch(() => null)]);
       if (!pic || !rec) continue;
-      entries.push({ key, used: rec.mtimeMs, bytes: pic.size + rec.size });
+      entries.push({ key, used: rec.mtimeMs, bytes: pic.size + rec.size + (place?.size ?? 0) });
     }
     entries.sort((a, b) => b.used - a.used);
     let bytes = 0;

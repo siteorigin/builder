@@ -17,6 +17,7 @@ import { promises as fs } from 'node:fs';
 import { inBatches, isPlainFile, listFiles, projectInventory, type ExportHashes } from './export';
 import { hashFileAt, lookAt, stampOf, statTrusted } from './project/stable-read';
 import { VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { CUSTOM_SOURCE_RE, isCanonicalPath } from './project/documents';
 
 /** One file the page was rendered from: the stat it was read under (null: none could be relied on), and its hash. */
 export interface KeptInput {
@@ -139,16 +140,27 @@ export async function inputsUnchanged(dir: string, inputs: KeptInputs, opts: { s
  */
 export function inputsSame(before: { fingerprint: string; inputs: KeptInputs }, after: { fingerprint: string; inputs: KeptInputs }): boolean {
   if (before.fingerprint !== after.fingerprint) return false;
-  return Object.entries(before.inputs).every(([rel, b]) => !b.trusted || after.inputs[rel]?.stamp === b.stamp);
+  // Every file there, trusted or only just written: any write between the passes moves its stat, and one whose stat
+  // could not be taken cannot be told unchanged.
+  return Object.entries(before.inputs).every(([rel, b]) => b.hash === '-' || (b.stamp !== null && after.inputs[rel]?.stamp === b.stamp));
 }
 
+const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+
 /**
- * Whether the documents the project holds (ProjectSession.heldDocs, by project path) are the files `inputs` names, byte
- * for byte: the page is made from what the app holds, which a change made outside the app and not yet read in, or one
- * read in since the files were looked at, leaves apart from them.
+ * Whether the documents the project holds (ProjectSession.heldDocs, by project path) are the documents `inputs` names,
+ * both ways: each held one is its file, byte for byte (or with the CRLF line endings a checkout may give it), and the
+ * folder has no document file the project does not hold. The page is made from what the app holds, which a change
+ * made outside the app and not yet read in (an edit, an entry added), or one read in since the files were looked at,
+ * leaves apart from them. A code component's own source files are read by the preview as they are, and covered by
+ * their hashes alone.
  */
 export function heldAsInputs(inputs: KeptInputs, docs: ReadonlyMap<string, string>): boolean {
-  for (const [rel, text] of docs) if (inputs[rel]?.hash !== createHash('sha256').update(text).digest('hex')) return false;
+  for (const [rel, text] of docs) {
+    const hash = inputs[rel]?.hash;
+    if (hash !== sha(text) && hash !== sha(text.replace(/\r?\n/g, '\r\n'))) return false;
+  }
+  for (const [rel, input] of Object.entries(inputs)) if (input.hash !== '-' && isCanonicalPath(rel) && !CUSTOM_SOURCE_RE.test(rel) && !docs.has(rel)) return false;
   return true;
 }
 

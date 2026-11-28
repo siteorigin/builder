@@ -2638,10 +2638,11 @@ export class Controller {
     if (typeof opening === 'string' && f) this.kept?.want(opening, f);
   }
 
-  /** The page `pageId` of `opening` has `place` as its remembered element now, as the next opening selects it (#1766). */
-  keepPlace(opening: unknown, pageId: unknown, place: unknown) {
+  /** The page `frame` shows in `opening` has `place` as its remembered element now, as the next opening selects it (#1766). */
+  keepPlace(opening: unknown, frame: unknown, place: unknown) {
+    const f = readKeptFrame(frame);
     const p = readKeptPlace(place);
-    if (typeof opening === 'string' && typeof pageId === 'string' && p) this.kept?.place(opening, pageId, p);
+    if (typeof opening === 'string' && f && p) this.kept?.place(opening, f, p);
   }
 
   /**

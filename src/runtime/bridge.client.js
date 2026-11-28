@@ -3522,13 +3522,21 @@ async function firstScreenShown(deadline) {
   await until(deadline, new Promise((r) => requestAnimationFrame(r)));
   const shown = [...document.images].filter((i) => inView(i.getBoundingClientRect()));
   const backgrounds = new Set();
-  for (const el of document.body ? document.body.querySelectorAll('*') : []) {
-    if (![...el.getClientRects()].some(inView)) continue;
+  // Of the pictures an image-set() offers, the one the page fetched, which is the one it paints.
+  const fetched = new Set(performance.getEntriesByType('resource').map((e) => e.name));
+  // The root and the body paint the whole screen's background.
+  for (const el of document.querySelectorAll('*')) {
+    if (el !== document.documentElement && el !== document.body && ![...el.getClientRects()].some(inView)) continue;
     for (const pseudo of [null, '::before', '::after']) {
       const style = getComputedStyle(el, pseudo);
       if (pseudo && (style.content === 'none' || style.content === 'normal')) continue;
       const bg = style.backgroundImage;
-      if (bg && bg !== 'none') for (const m of bg.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/g)) backgrounds.add(new URL(m[2], document.baseURI).href);
+      if (!bg || bg === 'none') continue;
+      const offered = bg.includes('image-set(');
+      for (const m of bg.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/g)) {
+        const src = new URL(m[2], document.baseURI).href;
+        if (!offered || fetched.has(src)) backgrounds.add(src);
+      }
     }
   }
   const decodes = (img) => (img.currentSrc || img.src ? img.decode().catch(() => undefined) : undefined);

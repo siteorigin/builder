@@ -149,6 +149,18 @@ describe('what a kept page was rendered from', () => {
     expect(await takeOrNull(quiet, SETTLE)).toBeNull();
   });
 
+  it('tells a file only just written, changed and put back while the page was pictured, by its stat too', async () => {
+    const dir = project();
+    writeFileSync(join(dir, 'static/hero.jpg'), 'fresh hero');
+    const before = await takeInputs(dir, SETTLE);
+    expect(before.inputs['static/hero.jpg'].trusted).toBe(false);
+    writeFileSync(join(dir, 'static/hero.jpg'), 'another hero');
+    writeFileSync(join(dir, 'static/hero.jpg'), 'fresh hero');
+    const after = await takeInputs(dir, SETTLE);
+    expect(after.fingerprint).toBe(before.fingerprint);
+    expect(inputsSame(before, after)).toBe(false);
+  });
+
   it('tells a file changed and put back while the page was pictured from one left alone, by its stat', async () => {
     const dir = project();
     await new Promise((r) => setTimeout(r, 5));
@@ -165,11 +177,23 @@ describe('what a kept page was rendered from', () => {
   it('is the documents the project holds only while their files are those documents, byte for byte', async () => {
     const dir = project();
     const { inputs } = await takeInputs(dir, SETTLE);
-    const held = new Map([['siteorigin/site.json', '{"name":"Harbour"}'], ['siteorigin/pages/home.json', '{"title":"Home"}']]);
+    const held = new Map([['siteorigin.project.json', '{"schemaVersion":1}'], ['siteorigin/site.json', '{"name":"Harbour"}'], ['siteorigin/pages/home.json', '{"title":"Home"}']]);
     expect(heldAsInputs(inputs, held)).toBe(true);
     // Changed outside the app and not read in yet, or one it holds that the folder does not have.
     expect(heldAsInputs(inputs, new Map([...held, ['siteorigin/pages/home.json', '{"title":"Home, edited"}']]))).toBe(false);
     expect(heldAsInputs(inputs, new Map([...held, ['siteorigin/pages/about.json', '{}']]))).toBe(false);
+    // A document file the project does not hold (added outside the app, not read in yet).
+    expect(heldAsInputs(inputs, new Map([['siteorigin.project.json', '{"schemaVersion":1}'], ['siteorigin/site.json', '{"name":"Harbour"}']]))).toBe(false);
+    // A file the folder has that is no document is the project's own business.
+    expect(heldAsInputs({ ...inputs, 'siteorigin/draft-assets/a.jpg': { stamp: 's', hash: 'h', trusted: true } }, held)).toBe(true);
+  });
+
+  it('is the documents the project holds when a checkout gave their files CRLF line endings', async () => {
+    const dir = project();
+    writeFileSync(join(dir, 'siteorigin/site.json'), '{\r\n  "name": "Harbour"\r\n}\r\n');
+    const { inputs } = await takeInputs(dir, SETTLE);
+    const held = new Map([['siteorigin.project.json', '{"schemaVersion":1}'], ['siteorigin/site.json', '{\n  "name": "Harbour"\n}\n'], ['siteorigin/pages/home.json', '{"title":"Home"}']]);
+    expect(heldAsInputs(inputs, held)).toBe(true);
   });
 
   it('names the build and every theme pack it has: an update to either is another build', () => {
@@ -233,19 +257,25 @@ describe('where kept pages are kept', () => {
     expect(await store.record('/p/c')).toBeNull();
   });
 
-  it('keeps the page’s remembered element apart from its picture, for that page only, and gone with it', async () => {
+  it('keeps the page’s remembered element apart from its picture, for the frame it was measured in only, and gone with it', async () => {
     const root = made('so-kept-store-');
     const store = new KeptPageStore(root);
+    // Nothing kept for a project with no picture.
+    await store.writePlace('/p/none', frame, { key: 'home/hero', fits: true });
+    expect(readdirSync(root).filter((n) => n.startsWith(keptKey('/p/none')))).toEqual([]);
     const picture = Buffer.from('a picture');
     await store.write(record('/p/a', picture), picture);
     expect((await store.record('/p/a'))?.page.place).toBeUndefined();
-    await store.writePlace('/p/a', 'home', { key: 'home/hero', fits: true });
+    await store.writePlace('/p/a', frame, { key: 'home/hero', fits: true });
     expect((await store.record('/p/a'))?.page.place).toEqual({ key: 'home/hero', fits: true });
-    // A newer picture of the same page keeps it; a place of another page is not this picture's.
+    // A newer picture of the same frame keeps it; one measured at another width, or on another page, is not this picture's.
     await store.write(record('/p/a', picture), picture);
     expect((await store.record('/p/a'))?.page.place).toEqual({ key: 'home/hero', fits: true });
-    await store.writePlace('/p/a', 'about', { key: 'about/x', fits: true });
+    await store.writePlace('/p/a', { ...frame, width: 1024 }, { key: 'home/hero', fits: true });
     expect((await store.record('/p/a'))?.page.place).toBeUndefined();
+    await store.writePlace('/p/a', { ...frame, pageId: 'about', route: '/about/' }, { key: 'about/x', fits: true });
+    expect((await store.record('/p/a'))?.page.place).toBeUndefined();
+    await store.writePlace('/p/a', frame, { key: 'home/hero', fits: true });
     await store.drop('/p/a');
     expect(readdirSync(root).filter((n) => n.startsWith(keptKey('/p/a')))).toEqual([]);
   });

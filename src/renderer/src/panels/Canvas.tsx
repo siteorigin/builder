@@ -204,7 +204,7 @@ export function Canvas() {
   const sessionNow = useRef(session);
   sessionNow.current = session;
   /** The element the page was asked about for the next opening (`placeAtTop`), and the page and opening it is of. */
-  const placeAsked = useRef<{ opening: string; pageId: string; key: string } | null>(null);
+  const placeAsked = useRef<{ opening: string; frame: KeptFrame; key: string } | null>(null);
   /** Forms in Preview (issue #193): the page's forms, the reply practice sends get, the last send, the live test on its way. */
   const [forms, setForms] = useState<PreviewForm[]>([]);
   const [practice, setPractice] = useState<PracticeResult>('success');
@@ -736,7 +736,9 @@ export function Canvas() {
     const s = getState();
     const intended = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
     const same = held.session === sessionNow.current && frameView.current.session === held.session && frameView.current.view?.navigationId === held.navigationId;
-    if (same && !frameLoadFailed.current && frameAt.current === held.path && !!intended?.route && samePath(intended.route, held.path)) setState({ frameReady: true });
+    // Never for a page that has a problem reported, nor while Component Studio prepares a preview of its own.
+    const wanted = !frameLoadFailed.current && !s.previewIssue && !s.definitionMode?.studio && frameAt.current === held.path && !!intended?.route && samePath(intended.route, held.path);
+    if (same && wanted) setState({ frameReady: true });
   }
   const recoverRoute = (route: string, revision: number, openingSession: string) => {
     const seq = ++recoverySeq.current;
@@ -1043,7 +1045,7 @@ export function Canvas() {
           const asked = placeAsked.current;
           if (!asked || asked.key !== p.key || typeof p.fits !== 'boolean') break;
           placeAsked.current = null;
-          void api.project.keepPlace(asked.opening, asked.pageId, { key: asked.key, fits: p.fits }).catch(() => undefined);
+          void api.project.keepPlace(asked.opening, asked.frame, { key: asked.key, fits: p.fits }).catch(() => undefined);
           break;
         }
         case 'ready': {
@@ -3286,8 +3288,9 @@ export function Canvas() {
   // pixels per CSS pixel at this zoom, and the scheme a page opened now is shown in).
   // The scheme a page opened now is shown in: this computer's, the frame given no other (an opening always starts so).
   const systemScheme: KeptFrame['scheme'] = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  // Never for a frame wider than the pasteboard shows (a set zoom), which would cut the picture short at its side.
   const keptFrameIn = (scheme: KeptFrame['scheme']): KeptFrame | null =>
-    pageId && page && view?.route === page.route
+    pageId && page && view?.route === page.route && viewport * zoom <= size.w - 56 + 0.5
       ? { pageId, route: page.route, width: viewport, height: Math.round(frameH), scale: zoom * window.devicePixelRatio, dpr: window.devicePixelRatio, scheme }
       : null;
   // As the frame shows the page now: in the scheme it is given, the author's Light or Dark included.
@@ -3338,18 +3341,21 @@ export function Canvas() {
   }, [keptReport, workspaceKey, keptRevision]);
   // With it, the element the next opening selects again on this page (lib/page-place), and whether it shows on the
   // first screen with the page at its top, as the page says: an opening that would scroll to it shows the outline.
+  // Measured in the frame as it is pictured: only while the frame shows the page in the scheme it is pictured in, and
+  // again whenever that frame, the element or the page changes.
   const pagePlaces = useStore((s) => s.pagePlaces);
-  const keptPlace = keptReport && state && pageId ? placeOn(state, pagePlaces, pageId) : null;
-  const keptPlaceKey = keptReport && pageId ? `${pageId}\n${keptPlace ? refKey(keptPlace) : ''}` : null;
+  const keptPlace = keptReport && !frameScheme && state && pageId ? placeOn(state, pagePlaces, pageId) : null;
+  const keptPlaceKey = keptReport && !frameScheme && pageId ? `${keptReport}\n${keptPlace ? refKey(keptPlace) : ''}` : null;
   useEffect(() => {
-    if (!keptPlaceKey || !workspaceKey || !pageId) return;
+    if (!keptPlaceKey || !keptReport || !workspaceKey) return;
+    const frame = JSON.parse(keptReport) as KeptFrame;
     const t = setTimeout(() => {
       const key = keptPlace ? refKey(keptPlace) : '';
       const desc = keptPlace ? descFor(keptPlace) : null;
       placeAsked.current = null;
-      if (!keptPlace) return void api.project.keepPlace(workspaceKey, pageId, { key: '', fits: true }).catch(() => undefined);
-      if (!desc) return void api.project.keepPlace(workspaceKey, pageId, { key, fits: false }).catch(() => undefined);
-      placeAsked.current = { opening: workspaceKey, pageId, key };
+      if (!keptPlace) return void api.project.keepPlace(workspaceKey, frame, { key: '', fits: true }).catch(() => undefined);
+      if (!desc) return void api.project.keepPlace(workspaceKey, frame, { key, fits: false }).catch(() => undefined);
+      placeAsked.current = { opening: workspaceKey, frame, key };
       post('placeAtTop', { key, desc });
     }, KEPT_REPORT_MS);
     return () => clearTimeout(t);

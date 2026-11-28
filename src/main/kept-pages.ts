@@ -188,11 +188,14 @@ export class KeptPages {
     else this.checks.delete(dir);
   }
 
-  /** The page `pageId` of the project open in `opening` has `place` as its remembered element now (KeptPlace). */
-  place(opening: string, pageId: string, place: KeptPlace) {
+  /**
+   * The page of the project open in `opening`, in the frame `frame` (as it is pictured), has `place` as its remembered
+   * element now (KeptPlace): kept beside the picture of that page in that frame, which it is measured in.
+   */
+  place(opening: string, frame: KeptFrame, place: KeptPlace) {
     const cur = this.host.current();
-    if (!cur || cur.opening !== opening || !Object.hasOwn(cur.state.pages, pageId)) return;
-    void this.store.writePlace(cur.dir, pageId, place).catch((e: unknown) => this.host.trace?.(`place not kept: ${e instanceof Error ? e.message : String(e)}`));
+    if (!cur || cur.opening !== opening || !this.route(cur.state, frame)) return;
+    void this.store.writePlace(cur.dir, frame, place).catch((e: unknown) => this.host.trace?.(`place not kept: ${e instanceof Error ? e.message : String(e)}`));
   }
 
   /**
@@ -223,7 +226,9 @@ export class KeptPages {
   async taken(dir: string, hashes: ExportHashes, docs: ReadonlyMap<string, string>): Promise<KeptPageInfo | null> {
     const check = this.checks.get(dir);
     this.checks.delete(dir);
-    if (!check) return null;
+    // A check begun long before the opening reached its project (a close held up by its prompt meanwhile) answers for
+    // files that may have changed since.
+    if (!check || Date.now() - check.at > CHECK_FRESH_MS) return null;
     const done = await Promise.race([check.run, Promise.resolve(undefined)]);
     if (!done) return null;
     const record = check.record;

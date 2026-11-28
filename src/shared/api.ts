@@ -1580,8 +1580,8 @@ export interface BuilderApi {
     previewRouteReady(route: string, revision: number): Promise<boolean | null>;
     /** The canvas's frame shows `frame`, settled, in `opening`: pictured for the project's next opening (#1766). */
     keepPage(opening: string, frame: KeptFrame): Promise<void>;
-    /** The page `pageId` has `place` as its remembered element now, as the next opening selects it again (#1766). */
-    keepPlace(opening: string, pageId: string, place: KeptPlace): Promise<void>;
+    /** The page `frame` shows (as it is pictured) has `place` as its remembered element now, as the next opening selects it again (#1766). */
+    keepPlace(opening: string, frame: KeptFrame, place: KeptPlace): Promise<void>;
     /**
      * Save a held edit while AI request `runId` waits for the author's answer, without stopping it (#1281). `base` is what
      * each field the edit writes held when the author made it: the edit lands only while every one still holds that, in
