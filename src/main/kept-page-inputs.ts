@@ -54,7 +54,8 @@ export const KEPT_REREAD_BYTES = 4 * 1024 * 1024;
  * earlier pass is not read again (projectInventory).
  */
 export async function takeInputs(dir: string, opts: { cache?: ExportHashes; settleMs: number }): Promise<{ fingerprint: string; inputs: KeptInputs }> {
-  const inv = await projectInventory(dir, { cache: opts.cache, settleMs: opts.settleMs, roots: KEPT_ROOT_FILES });
+  // Always with a cache: without one the inventory keeps no stats, and every file would be read again at the next open.
+  const inv = await projectInventory(dir, { cache: opts.cache ?? new Map(), settleMs: opts.settleMs, roots: KEPT_ROOT_FILES });
   const inputs: KeptInputs = {};
   for (const [rel, hash] of inv.hashes) {
     const seen = inv.stamps.get(rel);
