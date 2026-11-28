@@ -20,6 +20,8 @@ export const CANVAS_DRAFT = 'canvas-text';
 export const PAGE_ADD_DRAFT = 'page-add';
 /** Unsaved code in a code editor dialog: only its own Save keeps it. */
 export const CODE_DRAFT = 'code-editor';
+/** Unsaved source in Site settings, which can stay open alongside the code workspace. */
+export const ENDPOINT_CODE_DRAFT = 'endpoint-code';
 /** Typed edits that could not be saved as they were made (the AI was working, or the field changed somewhere
  *  else meanwhile), kept until the author applies or discards them. */
 export const HELD_DRAFT = 'held-edits';
@@ -29,6 +31,7 @@ const LEFT_OPEN: Record<string, string> = {
   [CANVAS_DRAFT]: 'The text you are editing on the page has not been saved.',
   [PAGE_ADD_DRAFT]: 'The page you started adding has not been created yet.',
   [CODE_DRAFT]: 'Your code changes have not been saved.',
+  [ENDPOINT_CODE_DRAFT]: 'Your API endpoint changes have not been saved.',
   [HELD_DRAFT]: 'An edit you made has not been saved yet.'
 };
 

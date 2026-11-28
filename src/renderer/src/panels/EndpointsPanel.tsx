@@ -10,9 +10,10 @@ import { useEffect, useRef, useState } from 'react';
 import { ENDPOINT_METHODS, newEndpointProblem, newEndpointRoute, parseHeaderLines, shownBody, type EndpointFile, type EndpointLanguage, type EndpointMethod, type EndpointResponse } from '@shared/endpoints';
 import { envNameProblem, envValueProblem, type EndpointEnvironment } from '@shared/endpoint-env';
 import { runsOnNode } from '@shared/deploy-target';
-import { api, confirmDialog, useStore } from '../store';
+import { api, confirmDialog, markDraft, useStore } from '../store';
 import { CodeEditor } from '../components/CodeEditor';
 import { Field, openSection } from '../components/ui';
+import { ENDPOINT_CODE_DRAFT, trackApply } from '../lib/pending';
 
 /** An endpoint open in the editor: the text as saved (`saved`, `hash`) and as edited (`text`). */
 interface Open {
@@ -39,6 +40,11 @@ export function EndpointsPanel() {
   const [newRoute, setNewRoute] = useState('');
   const [newLanguage, setNewLanguage] = useState<EndpointLanguage>('ts');
   const [newError, setNewError] = useState<string | null>(null);
+  const dirty = !!open && open.text !== open.saved;
+  useEffect(() => {
+    markDraft(ENDPOINT_CODE_DRAFT, dirty);
+    return () => markDraft(ENDPOINT_CODE_DRAFT, false);
+  }, [dirty]);
   // Anything answered for an earlier opening is dropped, and so is a file read the author has since moved on from.
   const current = useRef(opening);
   current.current = opening;
@@ -55,7 +61,7 @@ export function EndpointsPanel() {
     } else setListError(r.message);
   };
   /** Whether unsaved changes may go, asking first when there are some. */
-  const mayLeave = async () => !open || open.text === open.saved || (await confirmDialog({ title: 'Discard your changes?', body: `Your changes to ${open.file} have not been saved.`, subject: open.file, confirmLabel: 'Discard changes', stayLabel: 'Keep editing', tone: 'caution' })) === true;
+  const mayLeave = async () => !saving && (!open || !dirty || (await confirmDialog({ title: 'Discard your changes?', body: `Your changes to ${open.file} have not been saved.`, subject: open.file, confirmLabel: 'Discard changes', stayLabel: 'Keep editing', tone: 'caution' })) === true);
   useEffect(() => {
     void refresh();
     // An endpoint added or removed in another editor shows when the author comes back to the app.
@@ -80,10 +86,10 @@ export function EndpointsPanel() {
     setSaving(true);
     const at = opening;
     const draft = open;
-    const r = await api.project
-      .saveEndpoint(draft.file, draft.text, draft.hash, at)
-      .catch((e: unknown) => ({ ok: false as const, message: failed(e) }))
-      .finally(() => setSaving(false));
+    const saved = api.project.saveEndpoint(draft.file, draft.text, draft.hash, at).catch((e: unknown) => ({ ok: false as const, message: failed(e) }));
+    trackApply(saved);
+    const r = await saved;
+    setSaving(false);
     if (current.current !== at) return;
     if (!r.ok) return setMessage({ text: r.message, tone: 'error' });
     // What was typed while it saved stays unsaved.
@@ -108,7 +114,6 @@ export function EndpointsPanel() {
     void refresh();
   };
 
-  const dirty = !!open && open.text !== open.saved;
   const shown = endpoints ?? [];
   const selected = open ? shown.find((e) => e.file === open.file) : undefined;
   return (

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { CANVAS_DRAFT, CODE_DRAFT, PAGE_ADD_DRAFT, afterEditsSettle, afterLanding, afterSettle, draftCount, isLeaving, isSettling, leavingEnded, refusedWithin, reportRefused, resetPendingForTests, retainRefused, savesInFlight, setCanvasCommit, setDraft, settle, trackApply, type ApplyOutcome } from '../../src/renderer/src/lib/pending';
+import { CANVAS_DRAFT, CODE_DRAFT, ENDPOINT_CODE_DRAFT, PAGE_ADD_DRAFT, afterEditsSettle, afterLanding, afterSettle, draftCount, isLeaving, isSettling, leavingEnded, refusedWithin, reportRefused, resetPendingForTests, retainRefused, savesInFlight, setCanvasCommit, setDraft, settle, trackApply, type ApplyOutcome } from '../../src/renderer/src/lib/pending';
 import { announcementText, saveStatusAnnouncement } from '../../src/renderer/src/lib/announce';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -37,6 +37,19 @@ describe('refused text inside a list about to be replaced (#575)', () => {
 });
 
 describe('a settle for leaving the project (#1383)', () => {
+  it('reports a dirty endpoint independently of the code workspace (#1770)', async () => {
+    setDraft(CODE_DRAFT, true);
+    setDraft(ENDPOINT_CODE_DRAFT, true);
+    setDraft(CODE_DRAFT, false);
+    const leave = await settle({ blur: () => undefined, wait, leaving: true });
+    expect(leave.problems).toEqual(['Your API endpoint changes have not been saved.']);
+    leave.finish();
+    setDraft(ENDPOINT_CODE_DRAFT, false);
+    const clean = await settle({ blur: () => undefined, wait, leaving: true });
+    expect(clean.problems).toEqual([]);
+    clean.finish();
+  });
+
   it('counts as leaving only while it runs for the open project, and an explicit save never does', async () => {
     const saving = deferred();
     trackApply(saving.promise);
