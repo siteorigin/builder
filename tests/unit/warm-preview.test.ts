@@ -5,7 +5,7 @@
  * publishes; anything else stops it and opens as before.
  */
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -348,6 +348,56 @@ describe('what the warm start guards against', () => {
     await until(() => !c.isWarm, 'the warm start to notice');
     expect(running()).toHaveLength(0);
     expect(readFileSync(lockPath(dir), 'utf8')).toBe(theirs);
+  });
+
+  it('forks nothing when another app unlocks the project between taking its lock and the fork', async () => {
+    const c = controller();
+    const dir = await recentProject(c, 'unlocked-early');
+    const theirs = JSON.stringify({ pid: process.pid, host: 'elsewhere', instance: 'another', token: 'cafe', started: new Date().toISOString() });
+    const real = ProjectSession.lease.bind(ProjectSession);
+    vi.spyOn(ProjectSession, 'lease').mockImplementation(async (d: string, id: string) => {
+      const lease = await real(d, id);
+      writeFileSync(lockPath(d), theirs);
+      return lease;
+    });
+    c.warm(dir);
+    await until(() => !c.isWarm, 'the warm start to give up');
+    expect(forkedIn(dir)).toHaveLength(1);
+    expect(readFileSync(lockPath(dir), 'utf8')).toBe(theirs);
+  });
+
+  it('lets an open of a folder wait for a lock still being written there by a warm start called off, so it opens writable', async () => {
+    const c = controller();
+    const a = await recentProject(c, 'half-written');
+    const b = await recentProject(c, 'replacing');
+    let write!: () => void;
+    const gate = new Promise<void>((r) => (write = r));
+    let held = false;
+    const open = fsp.open.bind(fsp);
+    vi.spyOn(fsp, 'open').mockImplementation(async (...args: Parameters<typeof fsp.open>) => {
+      const handle = await open(...args);
+      // The warm start's lock in the first folder is made, and its body written only once the test lets it.
+      if (!held && args[1] === 'wx' && String(args[0]) === lockPath(a)) {
+        held = true;
+        const writeFile = handle.writeFile.bind(handle);
+        handle.writeFile = (async (data: string) => {
+          await gate;
+          return writeFile(data);
+        }) as typeof handle.writeFile;
+      }
+      return handle;
+    });
+    c.warm(a);
+    await until(() => held, 'the warm start to make its lock');
+    // Another card replaces it, and the first is clicked while its lock is still empty.
+    c.warm(b);
+    const opening = c.open(a);
+    await new Promise((r) => setTimeout(r, 50));
+    write();
+    expect((await opening).ok).toBe(true);
+    expect(c.session?.dir).toBe(a);
+    expect(c.session?.readOnly).toBeFalsy();
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
   });
 
   it('never runs a configuration changed while its checks were running', async () => {

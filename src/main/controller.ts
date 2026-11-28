@@ -443,8 +443,6 @@ interface WarmRuntime {
   asked: string;
   dir: string;
   lease: ProjectSession | null;
-  /** Settles once the lock is taken, or (called off meanwhile) let go again. */
-  leasing: Promise<void> | null;
   dev: DevServer | null;
   started: Promise<void>;
   /** What its server read as it started: the configuration's hash and the environment files (warmInputs). */
@@ -634,6 +632,8 @@ export class Controller {
   private warmStops = new Set<Promise<void>>();
   /** Taken by an open of their project (takeWarm), until its preview takes the server over or they end. */
   private reserved = new Set<WarmRuntime>();
+  /** Locks being taken for warm starts, by folder: an open of that folder waits for each to be taken or let go. */
+  private leasings = new Map<string, Promise<void>>();
   private createAbort: AbortController | null = null;
   /** Set from a switch's close until its replacement is attached. */
   private handingOver = false;
@@ -1496,11 +1496,9 @@ export class Controller {
     this.openAborts.add(abort);
     // The preview started for the project pointed at on Welcome is this open's when it opens that project, and stops
     // now when it opens anything else; taken in this same turn, so no other open, and no later pointing, can have it.
-    const { warm, leasing } = this.takeWarm(dirArg, opts);
+    const warm = this.takeWarm(dirArg, opts);
     // Every exit is a structured result: a thrown error would reject the IPC call and leave the Welcome screen busy.
     try {
-      // A lock being taken for one called off is let go first, so this open never finds it half written.
-      if (leasing) await leasing;
       return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm);
     } catch (e) {
       return { ok: false, message: openFailure(e, dirArg) ?? `Could not open the project: ${(e as Error).message}` };
@@ -1667,6 +1665,9 @@ export class Controller {
     const early = !this.session && !this.remote.active;
     const began = Date.now();
     trace('open', `reading ${dir}${this.session ? ` (beside ${this.session.dir}, which stays open until it has opened)` : ''}`);
+    // A lock being taken in this folder for a warm start called off meanwhile is let go first, so this open never finds
+    // it half written (and takes it for another app's).
+    await this.leasings.get(dir);
     // A preview started for this project when it was pointed at is opened with the session holding its lock, so the lock
     // stays this app's from then until the project closes, and the opening's preview takes its server over.
     const warm = opts.warm && !opts.warm.ended && opts.warm.dir === dir && opts.warm.lease?.dir === dir ? opts.warm : null;
@@ -2150,7 +2151,7 @@ export class Controller {
     this.warmed = null;
     if (prior) void this.endWarm(prior);
     if (asked === null || !this.mayWarm()) return;
-    const warm: WarmRuntime = { asked, dir: asked, lease: null, leasing: null, dev: null, started: Promise.resolve(), inputs: null, handed: false, adopted: false, ended: false, ending: null, expiry: null, watch: null, lost: () => undefined };
+    const warm: WarmRuntime = { asked, dir: asked, lease: null, dev: null, started: Promise.resolve(), inputs: null, handed: false, adopted: false, ended: false, ending: null, expiry: null, watch: null, lost: () => undefined };
     warm.lost = () => {
       if (warm.adopted) return;
       trace('preview', 'warm start stopped: its lock went');
@@ -2211,17 +2212,21 @@ export class Controller {
     }
     await this.earlyExits.get(dir);
     if (!live()) return;
-    // Called off while the lock is taken, it lets it go again before anything else looks: an open that calls it off
-    // meanwhile waits for this (takeWarm), so it never finds a lock still being written.
+    // Called off while the lock is taken, it lets it go again before anything else looks: an open of the folder waits
+    // for this (leasings), so it never finds a lock still being written.
     const leasing = ProjectSession.lease(dir, INSTANCE_ID).then(async (lease) => {
       if (!lease || live()) return { lease, calledOff: false };
       await lease.releaseLock().catch(() => undefined);
       return { lease: null, calledOff: true };
     });
-    warm.leasing = leasing.then(
+    const settled = leasing.then(
       () => undefined,
       () => undefined
     );
+    this.leasings.set(dir, settled);
+    void settled.then(() => {
+      if (this.leasings.get(dir) === settled) this.leasings.delete(dir);
+    });
     const { lease, calledOff } = await leasing;
     if (calledOff) return;
     if (!lease) return skip('it has a lock (it is open in another app, or one was left behind)');
@@ -2234,6 +2239,8 @@ export class Controller {
     // trusted (an editor may have saved it meanwhile), and what it reads as it starts is noted for the takeover.
     const inputs = await warmInputs(dir);
     if (!(await isTrusted(dir, inputs.split('\0')[0]))) return skip('its configuration changed since it was trusted');
+    // The lock read once more, under its claim, as before any fork: another app's Unlock meanwhile gets no server here.
+    if (!(await lease.stillOwner())) return skip('its lock went');
     // Called off meanwhile: it goes, with nothing started, and its lock with it.
     if (!live()) {
       if (this.warmed === warm) this.warmed = null;
@@ -2249,20 +2256,20 @@ export class Controller {
 
   /**
    * At an open's start: the preview started for the project pointed at, when the open is of that project (warmForOpen).
-   * Any other is stopped; one still taking its lock says when it has let it go again (`leasing`), for the open to wait.
+   * Any other is stopped (one still taking its lock lets it go again, and an open of its folder waits for that).
    */
-  private takeWarm(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string }): { warm: WarmRuntime | null; leasing: Promise<void> | null } {
+  private takeWarm(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string }): WarmRuntime | null {
     const warm = this.warmed;
-    if (!warm) return { warm: null, leasing: null };
+    if (!warm) return null;
     this.warmed = null;
     if (warmForOpen({ asked: warm.asked, forked: !!warm.dev, ended: warm.ended }, { dir: dirArg, folder: opts.folder === true, replaces: opts.replaces }) === 'reserve') {
       if (warm.expiry) clearTimeout(warm.expiry);
       this.reserved.add(warm);
       trace('preview', 'opening the project pointed at: its preview is the opening\'s to take');
-      return { warm, leasing: null };
+      return warm;
     }
     void this.endWarm(warm);
-    return { warm: null, leasing: warm.leasing };
+    return null;
   }
 
   /**
