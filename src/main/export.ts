@@ -6,7 +6,7 @@ import { galleryAssetIds } from '@shared/gallery-field';
 import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdirSync, statSync, type Dirent } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import type { AssetRecord, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage } from '@shared/languages';
@@ -29,7 +29,7 @@ import { SEARCH_INDEX_FILE } from '@generator/search';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
 import { hasFeedEntries } from '@generator/rss';
 import { IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
-import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, sha, toJson } from './project/fsutil';
+import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, sourceDocPath, storedSourceDoc } from './project/documents';
 import { CONVERTER_FILE, holdsSecretValue, isSourceId } from '@shared/sources';
@@ -2365,6 +2365,55 @@ See [adapter-node's documentation](https://svelte.dev/docs/kit/adapter-node#Envi
 `;
 }
 
+const packageRecord = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+
+/** Paths npm installs from disk, including a folder it links to and an archive it extracts. */
+function localPackagePath(spec: unknown): string | null {
+  if (typeof spec !== 'string') return null;
+  if (spec.startsWith('file:')) return spec.slice('file:'.length);
+  return /^(?:\.{1,2}[\\/]|~[\\/]|[\\/]|[a-z]:[\\/])/i.test(spec) || (!spec.includes(':') && /\.(?:tgz|tar\.gz|tar)$/i.test(spec)) ? spec : null;
+}
+
+/** Carry the tarballs the exported npm install reads, at the same paths the manifest and lockfile name. */
+async function copyNodeTarballs(out: string, project: string, dependencies: Record<string, unknown>, lock: string | null): Promise<string | null> {
+  const sources = new Map<string, string>();
+  const add = (name: string, spec: unknown) => {
+    const path = localPackagePath(spec);
+    if (path !== null) sources.set(path, name);
+  };
+  for (const [name, spec] of Object.entries(dependencies)) add(name, spec);
+  const locked = lock === null ? null : packageRecord(packageRecord(JSON.parse(lock))?.packages);
+  for (const [key, value] of Object.entries(locked ?? {})) {
+    const pkg = packageRecord(value);
+    if (!key || !pkg || pkg.dev === true || pkg.inBundle === true) continue;
+    const name = typeof pkg.name === 'string' ? pkg.name : key.split('node_modules/').at(-1)!;
+    add(name, pkg.link === true && typeof pkg.resolved === 'string' ? `file:${pkg.resolved}` : pkg.resolved);
+  }
+  const copies = new Map<string, { from: string; name: string }>();
+  const missing = (name: string) => `The Node.js server needs the local package “${name}”. Put its npm tarball inside the project, install the package from that tarball, then export again.`;
+  for (const [source, name] of sources) {
+    try {
+      const path = decodeURIComponent(source).replaceAll('\\', '/');
+      if (isAbsolute(path) || win32.isAbsolute(path) || path.startsWith('~/') || !/\.(?:tgz|tar\.gz|tar)$/i.test(path)) return missing(name);
+      const { abs: from, st } = safeJoinLooking(project, path.replace(/^\.\//, ''));
+      if (!st?.isFile() || !sourcePathKept(project, from)) return missing(name);
+      copies.set(relative(project, from), { from, name });
+    } catch {
+      return missing(name);
+    }
+  }
+  for (const [path, { from, name }] of copies) {
+    try {
+      const to = safeJoin(out, path);
+      await fs.mkdir(dirname(to), { recursive: true });
+      await fs.copyFile(from, safeJoin(out, path), fsConstants.COPYFILE_FICLONE | fsConstants.COPYFILE_EXCL);
+    } catch {
+      return `The Node.js server could not include the tarball for “${name}” at “${path.split(sep).join('/')}”. Move the tarball to its own folder inside the project, install it again, then export again.`;
+    }
+  }
+  return null;
+}
+
 /**
  * Make a website built as a Node.js server in `out` (adapter-node's folder) ready to start where it is published: a
  * package.json that runs it as the ES modules it is (`npm start`), with the Node.js it needs, and a README that says
@@ -2372,7 +2421,7 @@ See [adapter-node's documentation](https://svelte.dev/docs/kit/adapter-node#Envi
  * of its bundle) gives them with its lockfile, the manifest listing what the lockfile does, so `npm ci --omit=dev`
  * installs exactly the versions the build used. `project` is the staged project it was built from.
  */
-export async function writeNodeServerFiles(out: string, live: ProjectState, project: string): Promise<void> {
+export async function writeNodeServerFiles(out: string, live: ProjectState, project: string): Promise<string | null> {
   let own: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse((await readExportText(join(project, 'package.json'))) ?? '{}');
@@ -2380,23 +2429,29 @@ export async function writeNodeServerFiles(out: string, live: ProjectState, proj
   } catch {
     // A package.json that cannot be read built nothing: the build would have failed first.
   }
-  const record = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
-  const deps = record(own.dependencies) && Object.keys(record(own.dependencies)!).length ? record(own.dependencies) : null;
+  const runtime = packageRecord(own.dependencies);
+  const deps = runtime && Object.keys(runtime).length ? runtime : null;
   const lock = deps ? await readExportText(join(project, 'package-lock.json')) : null;
+  const optional = packageRecord(own.optionalDependencies);
+  if (deps) {
+    const problem = await copyNodeTarballs(out, project, { ...deps, ...optional }, lock);
+    if (problem) return problem;
+  }
   const manifest = {
     name: typeof own.name === 'string' ? own.name : 'siteorigin-site',
     version: typeof own.version === 'string' ? own.version : '0.0.1',
     private: true,
     type: 'module',
     scripts: { start: NODE_START_COMMAND },
-    engines: record(own.engines) ?? NODE_ENGINES,
+    engines: packageRecord(own.engines) ?? NODE_ENGINES,
     // With a lockfile, what it lists, so npm ci installs from it: the build's tools too, which --omit=dev leaves out.
     // Without one, only what the server imports: npm install would fetch the build's tools all the same.
-    ...(deps ? { dependencies: deps, ...(lock !== null && record(own.devDependencies) ? { devDependencies: own.devDependencies } : {}), ...(record(own.optionalDependencies) ? { optionalDependencies: own.optionalDependencies } : {}), ...(record(own.overrides) ? { overrides: own.overrides } : {}) } : {})
+    ...(deps ? { dependencies: deps, ...(lock !== null && packageRecord(own.devDependencies) ? { devDependencies: own.devDependencies } : {}), ...(optional ? { optionalDependencies: optional } : {}), ...(packageRecord(own.overrides) ? { overrides: own.overrides } : {}) } : {})
   };
   await fs.writeFile(join(out, 'package.json'), JSON.stringify(manifest, null, '\t') + '\n');
   if (lock !== null) await fs.writeFile(join(out, 'package-lock.json'), lock);
   await fs.writeFile(join(out, 'README.md'), nodeServerReadme(live.site.name, deps ? (lock !== null ? 'locked' : 'unlocked') : false));
+  return null;
 }
 
 /**
