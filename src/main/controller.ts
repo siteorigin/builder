@@ -609,7 +609,7 @@ export class Controller {
   /** Early preview servers stopped and not yet exited, by folder: no other server starts there, and no lock goes, first. */
   private earlyExits = new Map<string, Promise<void>>();
   /** The preview started for a recent project pointed at on Welcome, until it is opened or let go (see warm). */
-  private warm: WarmRuntime | null = null;
+  private warmed: WarmRuntime | null = null;
   /** Every one of those still ending, so quitting waits until each process has exited and its lock has gone. */
   private warmEnds = new Set<Promise<void>>();
   private createAbort: AbortController | null = null;
@@ -2113,30 +2113,30 @@ export class Controller {
    * only while the server runs, and let go once the server's process has exited.
    */
   warm(asked: string | null): void {
-    const prior = this.warm;
+    const prior = this.warmed;
     if (prior && asked === prior.asked) return;
-    this.warm = null;
+    this.warmed = null;
     if (prior) void this.endWarm(prior);
     if (asked === null || !this.mayWarm()) return;
     const warm: WarmRuntime = { asked, dir: asked, lease: null, dev: null, started: Promise.resolve(), handed: false, adopted: false, ended: false, ending: null, expiry: null, lost: () => undefined };
     warm.lost = () => {
       if (warm.adopted) return;
       trace('preview', 'warm start stopped: its lock went');
-      if (this.warm === warm) this.warm = null;
+      if (this.warmed === warm) this.warmed = null;
       void this.endWarm(warm);
     };
     warm.expiry = setTimeout(() => {
-      if (this.warm !== warm) return;
-      this.warm = null;
+      if (this.warmed !== warm) return;
+      this.warmed = null;
       void this.endWarm(warm);
     }, WARM_LIMIT_MS);
     warm.expiry.unref?.();
-    this.warm = warm;
+    this.warmed = warm;
     // Counted as ending until its checks are done, so a quit waits for a lock it was taking to go again.
     this.warmEnding(
       this.startWarm(warm, prior).catch((e: unknown) => {
         trace('preview', `warm start failed: ${traced(e)}`);
-        if (this.warm === warm) this.warm = null;
+        if (this.warmed === warm) this.warmed = null;
         void this.endWarm(warm);
       })
     );
@@ -2149,10 +2149,10 @@ export class Controller {
 
   /** warm's checks and fork, each check looked at again after every wait: one called off meanwhile goes no further. */
   private async startWarm(warm: WarmRuntime, prior: WarmRuntime | null) {
-    const live = () => this.warm === warm && !warm.ended && this.mayWarm();
+    const live = () => this.warmed === warm && !warm.ended && this.mayWarm();
     const skip = (why: string) => {
       trace('preview', `warm start skipped: ${why}`);
-      if (this.warm === warm) this.warm = null;
+      if (this.warmed === warm) this.warmed = null;
       void this.endWarm(warm);
     };
     // Only a project listed in Recent projects, by the folder it is listed under.
@@ -2179,7 +2179,7 @@ export class Controller {
     if (!lease) return skip('it has a lock (it is open in another app, or one was left behind)');
     // Called off while the lock was taken: it goes again, with nothing started, before anything else takes the lock.
     if (!live()) {
-      if (this.warm === warm) this.warm = null;
+      if (this.warmed === warm) this.warmed = null;
       void this.endWarm(warm);
       return this.warmEnding(lease.releaseLock().catch(() => undefined), dir);
     }
@@ -2194,9 +2194,9 @@ export class Controller {
 
   /** At an open's start: the preview started for the project pointed at, when the open is of that project (warmForOpen). */
   private takeWarm(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string }): WarmRuntime | null {
-    const warm = this.warm;
+    const warm = this.warmed;
     if (!warm) return null;
-    this.warm = null;
+    this.warmed = null;
     if (warmForOpen({ asked: warm.asked, forked: !!warm.dev, ended: warm.ended }, { dir: dirArg, folder: opts.folder === true, replaces: opts.replaces }) === 'reserve') {
       if (warm.expiry) clearTimeout(warm.expiry);
       trace('preview', 'opening the project pointed at: its preview is the opening\'s to take');
@@ -2245,15 +2245,15 @@ export class Controller {
 
   /** Let go of the preview started for a project pointed at (its window went, the app is quitting), and wait for it. */
   async dropWarm(): Promise<void> {
-    const warm = this.warm;
-    this.warm = null;
+    const warm = this.warmed;
+    this.warmed = null;
     if (warm) void this.endWarm(warm);
     await Promise.all([...this.warmEnds]);
   }
 
   /** A preview started for a project pointed at is running, or still ending. */
   get isWarm(): boolean {
-    return !!this.warm || this.warmEnds.size > 0;
+    return !!this.warmed || this.warmEnds.size > 0;
   }
 
   private async startRuntimeWork() {

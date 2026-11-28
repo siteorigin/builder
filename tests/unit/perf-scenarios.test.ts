@@ -236,6 +236,28 @@ describe('open metrics', () => {
     expect(got.metrics['open.snapshotBytes'].unit).toBe('bytes');
   });
 
+  it('time an open with a lead from the click, counting the server forked when the card was pointed at as taken (#1767)', () => {
+    const plain = open.measure(trace(), facts);
+    // Clicked straight away: nothing was pointed at, and the server was forked after the click.
+    expect(plain.metrics['open.lead']).toBeUndefined();
+    expect(plain.metrics['open.warmTaken']).toEqual({ unit: 'count', value: 0 });
+    // Pointed at 100 ms before the click: its server forked then and is the one the canvas loaded from.
+    const pointed = (records: PerfRecord[]) => new Trace([...records, r('open.pointed', 900, { attrs: { scenario: 'open', leadMs: 100 } })].sort((a, b) => a.t - b.t));
+    const early = (x: PerfRecord) => (x.name.startsWith('runtime.') && !/first(Request|Response)/.test(x.name) ? { ...x, t: x.t - 820 } : x);
+    const got = open.measure(pointed(trace().records.map(early)), facts);
+    expect(got.missing).toEqual([]);
+    const v = (k: string) => got.metrics[k]?.value;
+    expect([v('open.lead'), v('open.warmTaken'), v('open.canvasReady')]).toEqual([100, 1, 1500]);
+    // Phases before the click are negative.
+    expect([v('open.runtimeForked'), v('open.runtimeStarted'), v('open.runtimeViteLoaded'), v('open.runtimeServerCreated'), v('open.runtimeReady')]).toEqual([-80, -30, 30, 130, 180]);
+    expect([v('open.forkToListen'), v('open.runtimeFirstResponse')]).toEqual([260, 1250]);
+    // One forked when pointed at but stopped and replaced (the publication changed its files) is not the one taken.
+    const discarded = [m('runtime.forked', 910, { attrs: { worker: 9 } }), m('runtime.started', 950, { attrs: { worker: 9 } }), m('runtime.ready', 1200, { attrs: { worker: 9 } })];
+    const replaced = open.measure(pointed([...trace().records, ...discarded]), facts);
+    expect(replaced.missing).toEqual([]);
+    expect([replaced.metrics['open.warmTaken'].value, replaced.metrics['open.runtimeForked'].value, replaced.metrics['open.runtimeReady'].value]).toEqual([0, 740, 1000]);
+  });
+
   it('name what is missing instead of timing another event', () => {
     expect(open.measure(trace((x) => x.name === 'canvas.ready' && x.t === 2500), facts).missing).toEqual(['canvas.ready']);
     expect(open.measure(trace((x) => x.name === 'canvas.ready' && x.t === 2500), facts).metrics['open.canvasReady']).toBeUndefined();

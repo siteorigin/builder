@@ -293,6 +293,15 @@ describe('memory in results', () => {
     expect(compareResults(b, windows)).toEqual([{ scenario: 'memory', fixture: 'small', status: 'protocol-differs', metrics: [] }]);
   });
 
+  it('refuse opens that rested on the card for different leads before the click (#1767)', () => {
+    const with_ = (config: Partial<RunResult['config']>) => ({ ...result([]), config: { ...result([]).config, ...config } });
+    expect(protocolDifference(with_({ leadMs: 300 }), with_({ leadMs: 300 }))).toBeNull();
+    // No lead is a lead of 0, however it was written.
+    expect(protocolDifference(result([]), with_({ leadMs: 0 }))).toBeNull();
+    expect(protocolDifference(result([]), with_({ leadMs: 300 }))).toBe('they rested on the card for 0 and 300 ms before opening it');
+    expect(protocolDifference(with_({ leadMs: 800 }), with_({ leadMs: 300 }))).toBe('they rested on the card for 800 and 300 ms before opening it');
+  });
+
   it('never read growth as a percentage of itself, and keep a timing table’s percentages as they were', () => {
     const grew = (v: number[]) => result([memoryCase({ 'memory.edits.growth.total': v, 'memory.edits.growth.processes': [0, 0, 0] })]);
     const [a, b] = [grew([-20, -20, -20]), grew([-5, -5, -5])];

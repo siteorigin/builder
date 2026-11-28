@@ -1,6 +1,6 @@
 /**
  * The benchmark runner (scripts/perf/README.md): `npm run perf:run -- [--scenario launch,open,edit] [--fixture small,large]
- * [--iterations 5] [--out file.json] [--app <checkout>] [--settle 1500] [--cold | --second]`.
+ * [--iterations 5] [--out file.json] [--app <checkout>] [--settle 1500] [--lead 0] [--cold | --second]`.
  *
  * Drives the built app in `out/` of `--app` (this checkout by default) headless through tests/driver, with marks on,
  * once per iteration: each iteration is a fresh launch on the same profile and project files, put back from the state
@@ -40,6 +40,7 @@ function options() {
       out: { type: 'string' },
       app: { type: 'string', default: ROOT },
       settle: { type: 'string', default: '1500' },
+      lead: { type: 'string', default: '0' },
       cold: { type: 'boolean', default: false },
       second: { type: 'boolean', default: false }
     }
@@ -50,9 +51,11 @@ function options() {
   if (!Number.isInteger(iterations) || iterations < 1) throw new Error('--iterations takes a whole number of at least 1.');
   const settleMs = Number(values.settle);
   if (!Number.isInteger(settleMs) || settleMs < 0 || settleMs > 60_000) throw new Error('--settle takes a whole number of milliseconds from 0 to 60000.');
+  const leadMs = Number(values.lead);
+  if (!Number.isInteger(leadMs) || leadMs < 0 || leadMs > 10_000) throw new Error('--lead takes a whole number of milliseconds from 0 to 10000.');
   if (values.cold && values.second) throw new Error('--cold and --second are different launches: take one or the other.');
   const scenarios = values.scenario.split(',').map((s) => s.trim());
-  return { scenarios, chain: chainFor(scenarios), fixtures, iterations, out: values.out ? resolve(values.out) : null, app: resolve(values.app), settleMs, cold: values.cold, second: values.second };
+  return { scenarios, chain: chainFor(scenarios), fixtures, iterations, out: values.out ? resolve(values.out) : null, app: resolve(values.app), settleMs, leadMs, cold: values.cold, second: values.second };
 }
 type Options = ReturnType<typeof options>;
 
@@ -216,6 +219,7 @@ async function iterate(opts: Options, c: { dir: string; profile: string; project
     otherProjectDir: c.other,
     iteration: index,
     settleMs: opts.settleMs,
+    leadMs: opts.leadMs,
     restoredAt: c.restoredAt,
     // The editor's window as it is now: a scenario that closes it and brings up another sets `win` to the new one.
     mark: (name, attrs) => mark(app, ctx.win, name, attrs),
@@ -256,7 +260,7 @@ async function main() {
   const runDir = join(PERF_DIR, 'runs', stamp);
   mkdirSync(runDir, { recursive: true });
   const out = opts.out ?? join(PERF_DIR, 'results', `${stamp}.json`);
-  console.log(`perf: ${opts.chain.map((s) => s.name).join(' → ')} on ${opts.fixtures.join(', ')}, ${opts.iterations} iterations, ${opts.cold ? 'cold' : opts.second ? 'second-launch' : 'warm'} profile, app ${relative(ROOT, opts.app) || '.'} (${build.git?.head.slice(0, 10) ?? 'no git'}${build.git?.dirty ? ', dirty' : ''})`);
+  console.log(`perf: ${opts.chain.map((s) => s.name).join(' → ')} on ${opts.fixtures.join(', ')}, ${opts.iterations} iterations, ${opts.cold ? 'cold' : opts.second ? 'second-launch' : 'warm'} profile${opts.leadMs ? `, resting ${opts.leadMs} ms on the card before opening it` : ''}, app ${relative(ROOT, opts.app) || '.'} (${build.git?.head.slice(0, 10) ?? 'no git'}${build.git?.dirty ? ', dirty' : ''})`);
   const reported = opts.chain.filter((s) => opts.scenarios.includes(s.name));
   const cases: CaseResult[] = [];
   let stamped: { commit: string | null; builtAt: string | null } = { commit: null, builtAt: null };
@@ -378,7 +382,7 @@ async function main() {
     createdAt: new Date().toISOString(),
     build: { commit: stamped.commit, builtAt: stamped.builtAt, fingerprint: build.fingerprint, head: build.git?.head ?? null, dirty: build.git?.dirty ?? null, appDir: opts.app, counters },
     machine: { platform: platform(), arch: arch(), osRelease: release(), cpu: cpus()[0]?.model ?? null, cores: cpus().length, memoryGiB: Math.round(totalmem() / 2 ** 30), node: process.versions.node, electron },
-    config: { iterations: opts.iterations, scenarios: reported.map((s) => s.name), fixtures: opts.fixtures, settleMs: opts.settleMs, cold: opts.cold, ...(opts.second ? { second: true } : {}), ...(opts.chain.some((s) => s.memory) ? { memoryProtocol: MEMORY_PROTOCOL, memorySource: memorySource() } : {}) },
+    config: { iterations: opts.iterations, scenarios: reported.map((s) => s.name), fixtures: opts.fixtures, settleMs: opts.settleMs, cold: opts.cold, ...(opts.second ? { second: true } : {}), ...(opts.leadMs ? { leadMs: opts.leadMs } : {}), ...(opts.chain.some((s) => s.memory) ? { memoryProtocol: MEMORY_PROTOCOL, memorySource: memorySource() } : {}) },
     cases
   };
   mkdirSync(dirname(out), { recursive: true });
