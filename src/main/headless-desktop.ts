@@ -263,6 +263,7 @@ export interface DesktopOptions {
   now?: () => string;
   kind?: PathKind;
   real?: RealPath;
+  platform?: NodeJS.Platform;
 }
 
 const DIALOGS: DialogKind[] = ['open', 'save', 'message'];
@@ -343,6 +344,7 @@ export function createDesktopFixtures(opts: DesktopOptions = {}) {
   const now = opts.now ?? (() => new Date().toISOString());
   const kind = opts.kind ?? pathKind;
   const real = opts.real ?? realPath;
+  const platform = opts.platform ?? process.platform;
   let queue: QueuedAnswer[] = [];
   let log: DesktopEvent[] = [];
   let dropped = 0;
@@ -423,6 +425,7 @@ export function createDesktopFixtures(opts: DesktopOptions = {}) {
     const { window, options } = splitArgs(args);
     const selection = selectionOf(options.properties);
     const filters = filtersOf(options);
+    const appBundlesAreFiles = platform === 'darwin' && !(Array.isArray(options.properties) && options.properties.includes('treatPackageAsDirectory'));
     const e = { ...chooser('open', sync, window, options), selection, ...(filters ? { filters } : {}), outcome: 'unanswered', answer: null, request: null, result: null } as Omit<ChooserEvent, 'seq' | 'at'>;
     const a = take(e);
     let chosen: string[] | null = null;
@@ -438,7 +441,8 @@ export function createDesktopFixtures(opts: DesktopOptions = {}) {
               .map((p) => {
                 const away = strayed(a, p);
                 if (away) return away;
-                const k = kind(p);
+                const entryKind = kind(p);
+                const k = entryKind === 'folder' && appBundlesAreFiles && extname(p).toLowerCase() === '.app' ? 'file' : entryKind;
                 if (!k) return `${p} does not exist`;
                 if (k === 'folder' && !folders) return `${p} is a folder, and it takes files`;
                 if (k === 'file' && !files) return `${p} is a file, and it takes folders`;

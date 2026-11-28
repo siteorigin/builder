@@ -13,6 +13,7 @@ const FILES: Record<string, 'file' | 'folder'> = {
   '/s/imports/hero.jpg': 'file',
   '/s/imports/team.png': 'file',
   '/s/imports/notes.txt': 'file',
+  '/s/Field Editor.app': 'folder',
   '/s/exports': 'folder',
   '/s/exports/site.zip': 'file',
   '/s/workspace': 'folder',
@@ -21,9 +22,9 @@ const FILES: Record<string, 'file' | 'folder'> = {
 };
 
 /** Fixtures over that file system, with editor window 7 open. Paths really lead where they are named unless `real` says otherwise. */
-function setup({ limit, real }: { limit?: number; real?: (p: string) => string | null } = {}) {
+function setup({ limit, real, platform }: { limit?: number; real?: (p: string) => string | null; platform?: NodeJS.Platform } = {}) {
   let t = 0;
-  const d = createDesktopFixtures({ kind: (p) => FILES[p] ?? null, now: () => `t${++t}`, limit, real: real ?? ((p) => p) });
+  const d = createDesktopFixtures({ kind: (p) => FILES[p] ?? null, now: () => `t${++t}`, limit, real: real ?? ((p) => p), platform });
   const win = { id: 7 };
   d.windows.opened(7);
   const choosers = () => d.fixtures.events().entries.filter((e): e is ChooserEvent => e.type === 'chooser');
@@ -177,6 +178,27 @@ describe('installing', () => {
 });
 
 describe('open choosers', () => {
+  it('treats a macOS editor bundle as an app file unless the chooser explicitly takes packages as directories', async () => {
+    const path = '/s/Field Editor.app';
+    const picker = { title: 'Choose your code editor', properties: ['openFile'], filters: [{ name: 'Applications', extensions: ['app'] }] };
+    const mac = setup({ platform: 'darwin' });
+    mac.fixtures.setAnswers([{ dialog: 'open', paths: [path] }]);
+    expect(await mac.dialog.showOpenDialog(mac.win, picker)).toEqual({ canceled: false, filePaths: [path] });
+    expect(mac.last().outcome).toBe('chosen');
+
+    mac.fixtures.setAnswers([{ dialog: 'open', paths: [path] }]);
+    expect(await mac.dialog.showOpenDialog(mac.win, IMAGES)).toEqual({ canceled: true, filePaths: [] });
+    expect(mac.last().reason).toContain('not a type its filters offer');
+
+    mac.fixtures.setAnswers([{ dialog: 'open', paths: [path] }]);
+    expect(await mac.dialog.showOpenDialog(mac.win, { properties: ['openDirectory', 'treatPackageAsDirectory'] })).toEqual({ canceled: false, filePaths: [path] });
+
+    const linux = setup({ platform: 'linux' });
+    linux.fixtures.setAnswers([{ dialog: 'open', paths: [path] }]);
+    expect(await linux.dialog.showOpenDialog(linux.win, picker)).toEqual({ canceled: true, filePaths: [] });
+    expect(linux.last().reason).toContain('is a folder');
+  });
+
   it('a chooser with no answer is closed without a choice, and says so', async () => {
     const { dialog, win, last } = setup();
     expect(await dialog.showOpenDialog(win, FOLDER)).toEqual({ canceled: true, filePaths: [] });
