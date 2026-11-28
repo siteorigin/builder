@@ -5,9 +5,11 @@ import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, promises as fs } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { WebsiteTools } from '@shared/api';
 import { safeJoin, sha } from '../project/fsutil';
+import { trace } from '../trace';
 import { statesFailure, type BuildErrorInfo } from '../../runtime/build-diagnostics';
 import { LineTail } from './line-tail';
 import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, lockedPackages, nativeNotInstalled, npmErrorCode, npmLibc, type LockedPackage, type ToolsAvailability } from './availability';
@@ -33,7 +35,7 @@ function workerPath(): string {
 }
 
 /** Minimal environment for project processes. Credentials and unrelated secrets are never passed through. */
-function projectEnv(extra: Record<string, string> = {}): Record<string, string> {
+export function projectEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {
     PATH: process.platform === 'win32' ? process.env.PATH ?? '' : '/usr/bin:/bin:/usr/sbin:/sbin',
     HOME: process.env.HOME ?? app.getPath('home'),
@@ -91,6 +93,11 @@ export async function dependenciesReady(dir: string): Promise<boolean> {
 /** The npm that installs the website tools: the complete copy shipped with the app, run on Electron's own Node. */
 function npmDir(): string {
   return app.isPackaged ? join(process.resourcesPath, 'npm') : dirname(nodeRequire.resolve('npm/package.json'));
+}
+
+/** npm's command-line script, from the npm shipped with the app: what runs a project's own `npm test` (#1483). */
+export function npmCliPath(): string {
+  return join(npmDir(), 'bin', 'npm-cli.js');
 }
 
 /** The npm cache installs use, in the app's data folder; packaged builds seed it from the cache shipped with the app. */
@@ -164,8 +171,13 @@ export async function prepareDependencies(dir: string, onLine: (line: string) =>
   // pass for set up, so the marker that says they are goes first, and comes back only once they are (#1395).
   await stillMine();
   await fs.rm(join(dir, '.siteorigin', 'cache', 'deps.json'), { force: true });
+  // `npm ci` never writes the package files: changed while it ran (#1480), they may not be the ones it installed, so
+  // the tools are marked set up only when they are as they were when it began (otherwise the next start sets them up
+  // again, once the changed files are trusted). Without a lock, npm writes one.
+  const began = existsSync(join(dir, 'package-lock.json')) ? await lockHash(dir) : null;
   await installTools(dir, onLine, signal, stillMine);
-  await markTools(dir, stillMine);
+  if (began !== null && (await lockHash(dir)) !== began) return;
+  await markTools(dir, stillMine, began);
 }
 
 /** Throws `Canceled` when `signal` has been aborted or `mayWrite` says no. */
@@ -173,23 +185,15 @@ const ownership = (signal: AbortSignal | undefined, mayWrite: () => Promise<bool
   if (signal?.aborted || !(await mayWrite()) || signal?.aborted) throw new Error('Canceled');
 };
 
-/** The cache seeded, what the tools need checked and npm run in `dir`; `stillMine` is asked before each npm run. */
-async function installTools(dir: string, onLine: (line: string) => void, signal: AbortSignal | undefined, stillMine: () => Promise<void>): Promise<void> {
-  const npmCli = join(npmDir(), 'bin', 'npm-cli.js');
-  const seeding = perf.span('tools.seedCache');
-  let cache = await seedCache();
-  seeding();
-  let tools = await checkTools(dir, [cache], signal);
-  // The shipped cache may have what the user cache lost since it was seeded (a cleared or damaged file): seed it again.
-  const bundled = bundledCache();
-  if (tools && !tools.offline && bundled && existsSync(bundled)) {
-    cache = await seedCache(true);
-    tools = await checkTools(dir, [cache], signal);
-  }
+/**
+ * The bundled npm run as `command` with the settings every run in a project uses, whatever the author's own npm
+ * settings say; options of its own go after these, and the packages it is given last (after `--`).
+ */
+function npmArgs(command: 'ci' | 'install' | 'uninstall', cache: string): string[] {
   const libc = npmLibc(npmDir());
-  const base = [
-    npmCli,
-    existsSync(join(dir, 'package-lock.json')) ? 'ci' : 'install',
+  return [
+    join(npmDir(), 'bin', 'npm-cli.js'),
+    command,
     '--ignore-scripts',
     '--no-audit',
     '--no-fund',
@@ -205,8 +209,25 @@ async function installTools(dir: string, onLine: (line: string) => void, signal:
     '--include=optional',
     '--include=peer',
     '--install-strategy=hoisted',
+    // A run that only pretends (`dry-run` in the author's settings) would leave the tools as they were, marked set up.
+    '--dry-run=false',
     `--cache=${cache}`
   ];
+}
+
+/** The cache seeded, what the tools need checked and npm run in `dir`; `stillMine` is asked before each npm run. */
+async function installTools(dir: string, onLine: (line: string) => void, signal: AbortSignal | undefined, stillMine: () => Promise<void>): Promise<void> {
+  const seeding = perf.span('tools.seedCache');
+  let cache = await seedCache();
+  seeding();
+  let tools = await checkTools(dir, [cache], signal);
+  // The shipped cache may have what the user cache lost since it was seeded (a cleared or damaged file): seed it again.
+  const bundled = bundledCache();
+  if (tools && !tools.offline && bundled && existsSync(bundled)) {
+    cache = await seedCache(true);
+    tools = await checkTools(dir, [cache], signal);
+  }
+  const base = npmArgs(existsSync(join(dir, 'package-lock.json')) ? 'ci' : 'install', cache);
   // npm skips an optional native tool it could not fetch without failing: the ones the check counted must be in place.
   const left = () => (tools ? nativeNotInstalled(dir, tools.packages) : []);
   const download = async () => {
@@ -243,10 +264,13 @@ async function installTools(dir: string, onLine: (line: string) => void, signal:
   }
 }
 
-/** The marker that `dir`'s tools are set up for its lock (dependenciesReady), written once `stillMine` agrees. */
-async function markTools(dir: string, stillMine: () => Promise<void>): Promise<void> {
+/**
+ * The marker that `dir`'s tools are set up for its lock (dependenciesReady), written once `stillMine` agrees: for the
+ * package files that hashed to `hash` when given, else for them as they are now.
+ */
+async function markTools(dir: string, stillMine: () => Promise<void>, hash: string | null = null): Promise<void> {
   const marking = perf.span('tools.marker');
-  const hash = await lockHash(dir);
+  hash ??= await lockHash(dir);
   // Cancelled or taken over as the install finished: the project may belong to someone else now.
   await stillMine();
   await writeMarker(dir, hash);
@@ -256,6 +280,39 @@ async function markTools(dir: string, stillMine: () => Promise<void>): Promise<v
 async function writeMarker(dir: string, hash: string): Promise<void> {
   await fs.mkdir(join(dir, '.siteorigin', 'cache'), { recursive: true });
   await fs.writeFile(join(dir, '.siteorigin', 'cache', 'deps.json'), JSON.stringify({ lockHash: hash, preparedAt: new Date().toISOString() }));
+}
+
+/** One of the bundled npm's own modules (`npm-package-arg`), as the npm that runs the installs has it. */
+export function npmModule<T>(name: string): T {
+  return createRequire(join(npmDir(), 'package.json'))(name) as T;
+}
+
+/** A project's package files, with its own npm settings (`.npmrc`) when it has them. */
+export type ProjectPackageFiles = PackageFiles & { '.npmrc'?: string | null };
+
+/**
+ * What npm makes of a project's package files for one change to its packages (#1480): `npm <command> <options> --
+ * <spec>` with `--package-lock-only`, run in a private folder that holds a copy of them. Nothing of the project is
+ * touched (its files, its tools, its preview), so a change npm refuses, a package or version the registry does not
+ * have or no network, leaves everything as it was. The project's own npm settings (a registry of its own) come along.
+ */
+export async function resolvePackageFiles(files: ProjectPackageFiles, command: 'install' | 'uninstall', options: string[], spec: string, signal?: AbortSignal): Promise<PackageFiles> {
+  const dir = await fs.mkdtemp(join(tmpdir(), 'siteorigin-packages-'));
+  try {
+    for (const name of ['package.json', 'package-lock.json', '.npmrc'] as const) {
+      const text = files[name];
+      if (typeof text === 'string') await fs.writeFile(join(dir, name), text);
+    }
+    const cache = await seedCache();
+    // An install asks the registry what is there now (`zod@latest` is the latest), where a removal needs nothing new.
+    // Whatever the author's own npm settings say, the change is saved and made for real.
+    const fresh = command === 'install' ? ['--prefer-online', '--prefer-offline=false'] : ['--prefer-offline'];
+    await runNpm([...npmArgs(command, cache), '--package-lock-only', ...fresh, '--save=true', ...options, '--', spec], dir, () => undefined, signal);
+    const [pkg, lock] = await Promise.all(['package.json', 'package-lock.json'].map((f) => fs.readFile(join(dir, f), 'utf8')));
+    return { 'package.json': pkg, 'package-lock.json': lock };
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 /** Where a new project's website tools are installed before they are moved into it (stageDependencies). */
@@ -643,6 +700,9 @@ export const DEV_SERVER_V8_FLAGS = ['--no-flush-bytecode'];
 /** How long a stopping preview process gets: asked to stop, then terminated, then killed, then no longer waited for. */
 export const STOP_LIMITS = { termMs: 1500, killMs: 3000, giveUpMs: 5000 };
 
+/** Numbers the lines every preview server logs, in one sequence for the app's life, so one started again goes on from the last. */
+let logSeq = 0;
+
 /** Dev server for one project, in its own utility process. */
 export class DevServer {
   private proc: UtilityProcess | null = null;
@@ -653,7 +713,8 @@ export class DevServer {
   private goneListeners = new Set<() => void>();
   /** Holds asked for and not yet released: a save's files are landing. */
   private activeHolds = 0;
-  logs: Array<{ level: string; message: string; time: number }> = [];
+  /** The last lines the server logged, each numbered (`seq`) in the order it was logged, for the code workspace to follow. */
+  logs: Array<{ seq: number; level: string; message: string; time: number }> = [];
   private stopped = false;
   /** Ends a start still waiting for its process: a stopped server has nothing left to wait for. */
   private settleStart: (() => void) | null = null;
@@ -707,12 +768,16 @@ export class DevServer {
 
   private set(s: RuntimeStatus) {
     this.status = s;
+    trace('preview', `server in ${this.dir}: ${s.state}${'message' in s && s.message ? `: ${s.message}` : ''}${'url' in s && s.url ? ` at ${s.url}` : ''}`);
     for (const l of this.listeners) l(s);
   }
 
   private log(level: string, message: string) {
-    this.logs.push({ level, message: message.replace(/\x1b\[[0-9;]*m/g, ''), time: Date.now() });
+    const text = message.replace(/\x1b\[[0-9;]*m/g, '');
+    this.logs.push({ seq: ++logSeq, level, message: text, time: Date.now() });
     if (this.logs.length > 200) this.logs.shift();
+    // Its warnings and errors: the lines it logs for each request it answers would crowd out everything else.
+    if (level !== 'info') trace('vite', `${level}: ${text.trim().slice(0, 600)}`);
   }
 
   async start(): Promise<void> {
@@ -727,6 +792,7 @@ export class DevServer {
     });
     const worker = ++forks;
     perf.mark('runtime.forked', { worker });
+    trace('preview', `forked worker ${worker} for ${this.dir}`);
     this.proc = proc;
     proc.stdout?.on('data', (d) => this.log('info', String(d)));
     proc.stderr?.on('data', (d) => this.log('error', String(d)));
@@ -758,6 +824,7 @@ export class DevServer {
           this.set({ state: 'ready', url: m.url! });
           resolve();
         } else if (m.type === 'log') this.log(m.level ?? 'info', m.message ?? '');
+        else if (m.type === 'trace' && typeof m.message === 'string') trace('preview worker', m.message.slice(0, 600));
         else if (m.type === 'error') {
           this.log('error', m.message ?? '');
           if (this.status.state !== 'ready') {
@@ -769,6 +836,7 @@ export class DevServer {
       });
       proc.on('exit', (code) => {
         perf.mark('runtime.exited', { worker });
+        trace('preview', `worker ${worker} exited (${code})${this.stopped ? ', stopped' : ''}`);
         clearTimeout(timer);
         if (this.proc !== proc) return resolve();
         this.proc = null;
@@ -909,6 +977,80 @@ export const BUILD_ENV = { NODE_ENV: 'production', MIMALLOC_PURGE_DELAY: '0' } a
  * large site still has the room V8 gives it.
  */
 export const BUILD_V8_FLAGS = ['--heap-growing-percent=20', '--max-semi-space-size=4'];
+
+/** How long a built Node.js server may take to start for the export's checks, and to stop once asked to. */
+export const SERVE_BUILT_LIMITS = { startMs: 30_000, exitWaitMs: 3_000 };
+
+/** A website built as a Node.js server, running on loopback for the export's checks (serveBuiltServer). */
+export interface BuiltServer {
+  /** Its origin, `http://127.0.0.1:<port>`, with no path. */
+  url: string;
+  /** Stop it; settles once its process has gone, or has not left after a few seconds. */
+  stop(): Promise<void>;
+}
+
+/**
+ * Start the Node.js server built into `dir` (adapter-node's output) in a worker of its own, on loopback, so the export
+ * opens its pages as visitors will get them, its API endpoints answering (runtime/serve-built.ts). Its environment is
+ * the project processes' own: no credential of the app's, and none of the project's .env, which no export carries.
+ * Rejects, with the worker gone, when the server cannot be loaded or does not start in time.
+ */
+export function serveBuiltServer(dir: string, opts: { cwd?: string; signal?: AbortSignal } = {}): Promise<BuiltServer> {
+  return new Promise((resolve, reject) => {
+    if (opts.signal?.aborted) return reject(new Error('The check was called off.'));
+    const proc = utilityProcess.fork(workerPath(), [], { cwd: opts.cwd ?? dir, env: projectEnv({ NODE_ENV: 'production' }), serviceName: 'SiteOrigin website check', stdio: 'ignore' });
+    let exited = false;
+    let settled = false;
+    const exits: Array<() => void> = [];
+    const stop = () =>
+      new Promise<void>((done) => {
+        if (exited) return done();
+        // One that has not gone a few seconds after it was asked to is ended outright, and given a moment more.
+        const stuck = setTimeout(() => {
+          try {
+            if (!exited && proc.pid) process.kill(proc.pid, 'SIGKILL');
+          } catch {
+            /* already gone */
+          }
+          setTimeout(done, SERVE_BUILT_LIMITS.exitWaitMs);
+        }, SERVE_BUILT_LIMITS.exitWaitMs);
+        exits.push(() => {
+          clearTimeout(stuck);
+          done();
+        });
+        try {
+          proc.kill();
+        } catch {
+          /* already gone */
+        }
+      });
+    const fail = (message: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', calledOff);
+      void stop().then(() => reject(new Error(message)));
+    };
+    const calledOff = () => fail('The check was called off.');
+    opts.signal?.addEventListener('abort', calledOff, { once: true });
+    const timer = setTimeout(() => fail('The website’s Node.js server took too long to start.'), SERVE_BUILT_LIMITS.startMs);
+    proc.on('message', (m: { type?: string; url?: unknown; message?: unknown }) => {
+      if (m?.type === 'serving' && typeof m.url === 'string' && /^http:\/\/127\.0\.0\.1:\d+$/.test(m.url)) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        opts.signal?.removeEventListener('abort', calledOff);
+        resolve({ url: m.url, stop });
+      } else if (m?.type === 'error') fail(`The website’s Node.js server could not start: ${String(m.message ?? '').split('\n')[0]}`);
+    });
+    proc.on('exit', (code) => {
+      exited = true;
+      for (const fn of exits.splice(0)) fn();
+      fail(`The website’s Node.js server stopped before it started (${code}).`);
+    });
+    proc.postMessage({ type: 'serve-built', dir });
+  });
+}
 
 /**
  * Run a production build of the project in a one-shot worker. It always settles: on the build's result, the

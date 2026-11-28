@@ -932,19 +932,32 @@ function checkable(control) {
 	return control instanceof HTMLInputElement && (control.type === 'radio' || control.type === 'checkbox');
 }
 
-// What a ticked control stands for: its choice, which another choice given the same value later is not.
+// A dropdown holds its answer in which of its options is picked; each option's value is fixed by the page.
+function dropdown(control) {
+	return control instanceof HTMLSelectElement;
+}
+
+// What a ticked control or a picked option stands for: its choice, which another choice given the same value later
+// is not. A dropdown's empty first option stands for no answer.
 function choiceOf(control) {
 	return control.dataset.draftChoice || control.value;
 }
 
+// The choice a dropdown has picked, or '' when it has none.
+function picked(control) {
+	const option = control.selectedOptions[0];
+	return option ? choiceOf(option) : '';
+}
+
 // Each answer once, in page order: its name, the kind of control that takes it ('' for text), and the answer, which
-// is the text typed in or the choice ticked ('' when none is).
+// is the text typed in or the choice ticked or picked ('' when none is).
 function answered(form) {
 	const out = new Map();
 	for (const control of answers(form)) {
 		const field = control.dataset.draftField;
-		if (!out.has(field)) out.set(field, { field, kind: checkable(control) ? control.type : '', value: '' });
-		if (!checkable(control)) out.get(field).value = control.value;
+		if (!out.has(field)) out.set(field, { field, kind: checkable(control) ? control.type : dropdown(control) ? 'select' : '', value: '' });
+		if (dropdown(control)) out.get(field).value = picked(control);
+		else if (!checkable(control)) out.get(field).value = control.value;
 		else if (control.checked) out.get(field).value = choiceOf(control);
 	}
 	return [...out.values()];
@@ -970,7 +983,8 @@ function moveOn(form) {
 function forms() {
 	const seen = new Map();
 	return [...call(document, 'querySelectorAll', FORMS)].map((form) => {
-		// A question that became a checkbox or radio buttons is another form: a typed answer never ticks anything.
+		// A question that became a checkbox, radio buttons or a dropdown is another form: a typed answer never ticks or
+		// picks anything.
 		const key = (call(form, 'closest', 'main') ? 'page ' : 'shell ') + answered(form).map((a) => (a.kind ? a.field + ':' + a.kind : a.field)).join(' ');
 		const n = seen.get(key) ?? 0;
 		seen.set(key, n + 1);
@@ -1097,8 +1111,12 @@ function restore(kept) {
 		for (const [field, value] of Array.isArray(draft.values) ? draft.values : []) {
 			if (typeof value !== 'string') continue;
 			const group = controls.filter((a) => a.dataset.draftField === field);
-			// An answer already there, filled in or ticked by the browser or before the page was ready, stays.
-			if (!group.length || !checkable(group[0])) {
+			// An answer already there, filled in, ticked or picked by the browser or before the page was ready, stays. A
+			// choice that is gone from a dropdown picks nothing, even if another choice was given its value since.
+			if (group[0] && dropdown(group[0])) {
+				const choice = value && !picked(group[0]) ? [...group[0].options].find((o) => o.value && choiceOf(o) === value) : undefined;
+				if (choice) choice.selected = true;
+			} else if (!group.length || !checkable(group[0])) {
 				if (group[0] && !group[0].value) group[0].value = value;
 			} else if (value && !group.some((a) => a.checked)) {
 				const choice = group.find((a) => choiceOf(a) === value);
@@ -1164,6 +1182,66 @@ export function keepDrafts(text) {
 			document.removeEventListener('reset', reset);
 		};
 	});
+}
+`;
+
+/**
+ * Brings each Site search back on Back and Forward as the visitor left it in that history entry (#1436). The root
+ * layout hands keptSearches to SvelteKit's snapshot() once; each search on the page hands rememberSearch its box when
+ * it mounts.
+ */
+export const SEARCH_HISTORY_JS = `/**
+ * Back and Forward bring every search on the page back as the visitor left it there: the words in its box and the
+ * results of its last search, ready to open another one. SvelteKit's snapshot() holds them for each history entry,
+ * in memory and in the tab's session storage, never in the address: the root layout hands it keptSearches.
+ *
+ * One snapshot serves the whole site. Each search is known by where it is (the header, the footer, the page) and by
+ * its name, and among searches alike by their order on the page, so a search in the header and one in the page each
+ * get their own back, and one that is not showing when the entry comes back never hands its words to another: it
+ * starts afresh when it shows. The layout mounts after the searches inside it, so on a fresh load every one showing
+ * is here to restore. Nothing here imports SvelteKit, so a search shows wherever its component does.
+ */
+
+// The searches on screen, by the box each one searches from.
+const searches = new Map();
+
+/** Which search a box is, the same each time its entry is shown: where it is on the page, and its name. */
+function keyOf(box) {
+	const form = box.form;
+	const named = form?.getAttribute('aria-labelledby');
+	const name = (named && box.ownerDocument.getElementById(named)?.textContent) || form?.getAttribute('aria-label') || '';
+	const where = box.closest('header, footer, nav, aside, main')?.localName ?? '';
+	return [where, name.trim(), box.labels?.[0]?.textContent.trim() ?? ''].join('\\n');
+}
+
+/** The searches on screen, in their order on the page, each with its key. */
+function inOrder() {
+	return [...searches]
+		.filter(([box]) => box.isConnected)
+		.sort(([a], [b]) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+		.map(([box, search]) => ({ key: keyOf(box), search }));
+}
+
+/** The snapshot the root layout keeps for every search on the page. */
+export const keptSearches = {
+	id: 'siteorigin-searches',
+	capture: () => inOrder().map(({ key, search }) => ({ key, state: search.capture() })),
+	// Each search showing takes what was kept for the first search alike in the entry not yet given back.
+	restore: (kept) => {
+		const left = Array.isArray(kept) ? kept.filter((one) => one && typeof one.key === 'string' && one.state) : [];
+		for (const { key, search } of inOrder()) {
+			const at = left.findIndex((one) => one.key === key);
+			if (at >= 0) search.restore(left.splice(at, 1)[0].state);
+		}
+	}
+};
+
+/** A search on screen, from its box: what it keeps for the entry, and how it takes that back. Returns its removal. */
+export function rememberSearch(box, search) {
+	searches.set(box, search);
+	return () => {
+		if (searches.get(box) === search) searches.delete(box);
+	};
 }
 `;
 
@@ -1342,7 +1420,7 @@ p:where(.so-draft-note) { display: flex; align-items: flex-start; gap: var(--so-
 `;
 
 /**
- * Rewrites the built not-found page so it works at any address (see generateServerHook). Plain JavaScript, written
+ * Rewrites the built not-found page so it works at any address (see generateSiteHandle). Plain JavaScript, written
  * with String.raw so its regular expressions keep their backslashes.
  */
 export const NOT_FOUND_JS = String.raw`/**
@@ -1351,7 +1429,7 @@ export const NOT_FOUND_JS = String.raw`/**
  * serves it at whatever address was missing, however deep, where they would lead nowhere. Each becomes an address
  * from the root, under the sub-path the site is built for, and SvelteKit starts from there rather than from the
  * address the browser shows. Links to sections the page does not have ("#pricing", in the shared header or footer)
- * go to the page that has the section. src/hooks.server.js calls this while the site is built.
+ * go to the page that has the section. The site's server hook (handle.server.js) calls this while the site is built.
  */
 
 /** Scripts and styles whole, or a start tag as Svelte writes one: values in double quotes, quotes inside them escaped. */

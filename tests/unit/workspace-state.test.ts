@@ -2,7 +2,7 @@
  * Workspace state (open page, tabs, unsent AI drafts) belongs to the project it was saved in. Creating or opening
  * another project starts from that project's own state, and a save meant for one project never lands in another.
  */
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -45,6 +45,7 @@ vi.mock('../../src/main/runtime/manager', () => ({
 }));
 
 const { Controller } = await import('../../src/main/controller');
+const { keptSampleKey } = await import('@engine/sample-content');
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
@@ -168,6 +169,36 @@ describe('workspace state per project', () => {
     c.saveLocalState({ chatDrafts: {} }, opening(c));
     await c.close();
     expect(onDisk(a).chatDrafts).toEqual({});
+  });
+
+  it('opens a project whose workspace file holds no object (null, a list, a number, text) as one with no saved state', async () => {
+    const { c, parent } = setup();
+    const sent: Array<[string, unknown]> = [];
+    const send = c.send.bind(c);
+    c.send = (channel, payload) => {
+      sent.push([channel, payload]);
+      send(channel, payload);
+    };
+    /** What the opening sent the editor once attached in the background: its first snapshot, or why it was closed again. */
+    const outcome = async () => {
+      const failed = () => sent.filter(([ch, p]) => ch === 'runtime:status' && (p as { state?: string })?.state === 'error').map(([, p]) => (p as { message?: string }).message);
+      const shown = () => sent.some(([ch]) => ch === 'project:changed');
+      await vi.waitFor(() => expect(shown() || failed().length > 0).toBe(true));
+      return { shown: shown(), failed: failed() };
+    };
+    // A new project from a starter reaches the editor.
+    const dir = await create(c, parent, 'Harbour Lane Studio');
+    expect(await outcome()).toEqual({ shown: true, failed: [] });
+    for (const text of ['null', '[]', '42', '"pages"']) {
+      await c.close();
+      writeFileSync(workspaceFile(dir), text);
+      sent.length = 0;
+      expect(await c.open(dir)).toEqual({ ok: true });
+      // The editor gets the project, and the project stays open.
+      expect(await outcome(), text).toEqual({ shown: true, failed: [] });
+      expect(c.snapshot()?.dir, text).toBe(dir);
+      expect(c.snapshot()!.localState, text).toEqual({});
+    }
   });
 
   it('restores the preview width and zoom chosen in a project when it reopens', async () => {
@@ -383,30 +414,30 @@ describe('a deleted conversation’s workspace state (#235)', () => {
     const { c, parent } = setup();
     const dir = await create(c, parent, 'Kiln and Clay');
     const key = opening(c);
-    c.saveLocalState({ chatDrafts: { c_gone: 'Ask about the contact form', c_kept: 'Warmer hero' }, chatImages: { c_gone: ['a_1'], c_kept: ['a_2'] }, chatConversation: 'c_gone', rightTab: 'chat' }, key);
+    c.saveLocalState({ chatDrafts: { c_gone: 'Ask about the contact form', c_kept: 'Warmer hero' }, chatImages: { c_gone: ['a_1'], c_kept: ['a_2'] }, chatSiteGrants: { c_gone: true, c_kept: true }, chatConversation: 'c_gone', rightTab: 'chat' }, key);
     // Another opening's delete changes nothing here.
     c.forgetConversation('c_gone', 'another-opening');
     expect(c.snapshot()!.localState.chatDrafts).toEqual({ c_gone: 'Ask about the contact form', c_kept: 'Warmer hero' });
     c.forgetConversation('c_gone', key);
     // Closing straight after still writes the state without it.
     await c.close();
-    expect(onDisk(dir)).toEqual({ chatDrafts: { c_kept: 'Warmer hero' }, chatImages: { c_kept: ['a_2'] }, rightTab: 'chat' });
+    expect(onDisk(dir)).toEqual({ chatDrafts: { c_kept: 'Warmer hero' }, chatImages: { c_kept: ['a_2'] }, chatSiteGrants: { c_kept: true }, rightTab: 'chat' });
   });
 
   it('puts everything back for a delete that failed, and drops a remembered place or images held alone', async () => {
     const { c, parent } = setup();
     await create(c, parent, 'Kiln and Clay');
     const key = opening(c);
-    c.saveLocalState({ chatDrafts: { c_gone: 'Ask about the contact form' }, chatImages: { c_gone: ['a_1'] }, chatConversation: 'c_gone' }, key);
+    c.saveLocalState({ chatDrafts: { c_gone: 'Ask about the contact form' }, chatImages: { c_gone: ['a_1'] }, chatSiteGrants: { c_gone: true }, chatConversation: 'c_gone' }, key);
     const restore = c.forgetConversation('c_gone', key);
-    expect(c.snapshot()!.localState).toMatchObject({ chatDrafts: {}, chatImages: {}, chatConversation: undefined });
+    expect(c.snapshot()!.localState).toMatchObject({ chatDrafts: {}, chatImages: {}, chatSiteGrants: {}, chatConversation: undefined });
     restore();
-    expect(c.snapshot()!.localState).toMatchObject({ chatDrafts: { c_gone: 'Ask about the contact form' }, chatImages: { c_gone: ['a_1'] }, chatConversation: 'c_gone' });
+    expect(c.snapshot()!.localState).toMatchObject({ chatDrafts: { c_gone: 'Ask about the contact form' }, chatImages: { c_gone: ['a_1'] }, chatSiteGrants: { c_gone: true }, chatConversation: 'c_gone' });
     // Put back beside whatever changed meanwhile, which stays: another thread's draft, and another one opened.
     const again = c.forgetConversation('c_gone', key);
-    c.saveLocalState({ chatDrafts: { c_new: 'Newer draft' }, chatImages: { c_new: ['a_9'] }, chatConversation: 'c_new' }, key);
+    c.saveLocalState({ chatDrafts: { c_new: 'Newer draft' }, chatImages: { c_new: ['a_9'] }, chatSiteGrants: { c_new: true }, chatConversation: 'c_new' }, key);
     again();
-    expect(c.snapshot()!.localState).toMatchObject({ chatDrafts: { c_new: 'Newer draft', c_gone: 'Ask about the contact form' }, chatImages: { c_new: ['a_9'], c_gone: ['a_1'] }, chatConversation: 'c_new' });
+    expect(c.snapshot()!.localState).toMatchObject({ chatDrafts: { c_new: 'Newer draft', c_gone: 'Ask about the contact form' }, chatImages: { c_new: ['a_9'], c_gone: ['a_1'] }, chatSiteGrants: { c_new: true, c_gone: true }, chatConversation: 'c_new' });
     // Only the remembered place, or only images: each goes on its own.
     c.saveLocalState({ chatDrafts: {}, chatImages: {}, chatConversation: 'c_pointer' }, key);
     c.forgetConversation('c_pointer', key);
@@ -426,3 +457,37 @@ describe('a deleted conversation’s workspace state (#235)', () => {
     expect(c.snapshot()!.localState).toBe(before);
   });
 });
+
+describe('sample content kept as it is (#1640)', () => {
+  const samples = (c: InstanceType<typeof Controller>) => c.snapshot()!.diagnostics.filter((d) => d.code.startsWith('SAMPLE_'));
+
+  it('leaves the snapshot once kept, and stays kept when the project opens again', async () => {
+    const { c, parent } = setup();
+    expect(await c.create({ name: 'Keep Studio', parentDir: parent, starter: 'business', sampleImages: false })).toEqual({ ok: true });
+    const dir = c.session!.dir;
+    const [first, second] = samples(c);
+    expect(first && second).toBeTruthy();
+    c.saveLocalState({ keptSampleContent: [keptSampleKey(first)] }, opening(c));
+    // At once, in what Project health and the AI read, before anything is written.
+    expect(samples(c)).not.toContainEqual(first);
+    expect(samples(c)).toContainEqual(second);
+    expect(c.session!.diagnostics()).not.toContainEqual(first);
+    await c.flushLocalState();
+    expect(onDisk(dir).keptSampleContent).toEqual([keptSampleKey(first)]);
+    await c.close();
+    expect(await c.open(dir)).toEqual({ ok: true });
+    expect(samples(c).map(keptSampleKey)).not.toContain(keptSampleKey(first));
+    expect(samples(c).map(keptSampleKey)).toContain(keptSampleKey(second));
+  });
+
+  it('remembers what the Component showcase placed, so none of it is named', async () => {
+    const { c, parent } = setup();
+    expect(await c.create({ name: 'Showcase', parentDir: parent, starter: 'showcase', sampleImages: false })).toEqual({ ok: true });
+    const fixtures = c.snapshot()!.localState.sampleFixtures ?? [];
+    const home = c.session!.state.pages[c.session!.state.site.homePageId];
+    expect(fixtures).toContain(`page:${home.id}:${home.rootIds[0]}`);
+    await c.flushLocalState();
+    expect(onDisk(c.session!.dir).sampleFixtures).toEqual(fixtures);
+  });
+});
+

@@ -10,7 +10,8 @@ import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agen
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
 import { LIMITS } from '@agent/orchestrator';
-import { copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
+import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
+import { asksToOpenInEditor, asksToSaveVersion, findSectionToOpen } from '@agent/editor-nav';
 import { findingsOf, inTurns, introducedProblems, MEASURE_AT_ONCE, requestedWidths } from '@agent/preview-check';
 import { authorityFor, canEditContracts, checkAuthority, OP_REACH, partReach, requestAuthority, requestedAuthority, widenChoices, type Authority } from '@agent/scope';
 import { OPERATION_SCHEMAS, type EditOperation, type OperationType } from '@shared/ops';
@@ -23,7 +24,8 @@ import { drafts } from '@engine/draft';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
 import { styleToCss, validateStyleValue } from '@shared/styles';
 import { ICONS } from '@shared/icons';
-import { diagnosticKey, validateState } from '@engine/validate';
+import { diagnosticKey, validateState, type Diagnostic } from '@engine/validate';
+import { isSampleFinding } from '@engine/sample-content';
 import { copyProjectSource } from '../../src/main/export';
 import { missingPages, pageCreatesIn, savedPage, type WantedPage } from '@agent/completeness';
 import { turnState } from '@shared/turns';
@@ -36,6 +38,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { runSeoAudit } from '@engine/seo-audit';
 import { findingHandoff } from '../../src/renderer/src/lib/seoHandoff';
 import { managedStarter } from './fixtures/agent-designs';
+import { pagePerformance, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PageSample, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>;
 
@@ -87,6 +90,8 @@ interface SetupOptions {
   managed?: string[];
   /** A change to the project before the session opens it. */
   prepare?: (s: ProjectState) => void;
+  /** What the last website export measured, as the main process keeps it (#1488). */
+  performance?: () => PerformanceStatus | null;
 }
 
 async function setup(turns: Turn[], opts: SetupOptions = {}) {
@@ -105,7 +110,8 @@ async function setup(turns: Turn[], opts: SetupOptions = {}) {
     compileAll: opts.compileAll ? () => opts.compileAll!(session) : async () => [],
     inspectLayout: opts.inspectLayout ?? (async () => ({ issues: [] })),
     onBusyChange: (b) => (busy = b),
-    ...(opts.codeEnabled !== undefined ? { codeEnabled: async () => opts.codeEnabled! } : {})
+    ...(opts.codeEnabled !== undefined ? { codeEnabled: async () => opts.codeEnabled! } : {}),
+    ...(opts.performance ? { performance: opts.performance } : {})
   });
   const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
   const run = async (text: string, extra: Partial<ChatContext> = {}) => {
@@ -386,6 +392,439 @@ describe('agent orchestrator', () => {
   });
 });
 
+describe('going to a page from Chat (#1357)', () => {
+  const pageTitled = (session: ProjectSession, title: string) => Object.values(session.state.pages).find((p) => p.title === title)!;
+  const opens = (events: AiEvent[]) => events.filter((e) => e.kind === 'open-page').map((e) => e.pageId);
+  const lastResult = (adapter: FakeAdapter, i: number) => JSON.parse((adapter.requests[i].items.at(-1) as { content: string }).content);
+
+  it('opens a page named by its title, in a question, as no change to the site', async () => {
+    // Its route says nothing of its title, so only the title can find it.
+    const { session, run, adapter, events } = await setup([() => [call('nav', 'open_page', { page: 'about' })], () => finish('The About page is open.')], {
+      prepare: (s) => {
+        Object.values(s.pages).find((p) => p.title === 'About')!.route = '/our-story/';
+      }
+    });
+    const revision = session.revision;
+    const about = pageTitled(session, 'About');
+    const { result, runId } = await run('Take me to the About page', { mode: 'ask' });
+    expect(adapter.requests[0].tools.map((t) => t.name)).toContain('open_page');
+    expect(adapter.requests[0].system).toContain('call open_page');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, opened: { pageId: about.id, title: 'About', route: '/our-story/' } });
+    const tagged = events.find((e) => e.kind === 'message')!.conversationId;
+    expect(tagged).not.toBe('');
+    expect(events.filter((e) => e.kind === 'open-page')).toEqual([{ runId, conversationId: tagged, kind: 'open-page', pageId: about.id }]);
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'The About page is open.', changes: [], canUndo: false });
+    expect(session.revision).toBe(revision);
+    expect(session.historyInfo().entries).toHaveLength(0);
+  });
+
+  it('opens a page named by its route from an edit request, changing nothing', async () => {
+    const { session, run, events } = await setup([() => [call('nav', 'open_page', { page: '/contact' })], () => finish('Contact is open.')]);
+    const contact = pageTitled(session, 'Contact');
+    const { result } = await run('open /contact', { scope: 'page' });
+    expect(opens(events)).toEqual([contact.id]);
+    expect(result).toMatchObject({ status: 'no-changes', changes: [], canUndo: false });
+    expect(session.historyInfo().entries).toHaveLength(0);
+  });
+
+  it('says a page that does not exist was not found, and opens nothing', async () => {
+    const { run, adapter, events } = await setup([() => [call('nav', 'open_page', { page: 'Careers' })], () => finish('There is no Careers page.')]);
+    const { result } = await run('Take me to the Careers page', { scope: 'page' });
+    const answer = lastResult(adapter, 1);
+    expect(answer).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(answer.error.message).toMatch(/No page has the ID, route or title "Careers"/);
+    expect(answer.error.message).toContain('"About"');
+    expect(opens(events)).toEqual([]);
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'There is no Careers page.', changes: [] });
+  });
+
+  it('tells the model a page deleted while a question was answered was not opened', async () => {
+    let session!: ProjectSession;
+    const { session: s, run, adapter, events } = await setup([
+      async () => {
+        const about = pageTitled(session, 'About');
+        expect((await session.apply({ operations: [{ type: 'page.remove', pageId: about.id, replacementPageId: session.state.site.homePageId }] }, { label: 'Delete page', source: 'user' })).ok).toBe(true);
+        return [call('nav', 'open_page', { page: about.id })];
+      },
+      () => finish('The About page has gone.')
+    ]);
+    session = s;
+    await run('Take me to the About page', { mode: 'ask' });
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/deleted while you answered/) } });
+    expect(opens(events)).toEqual([]);
+  });
+
+  it('opens nothing for a title two pages share, so the model can ask which one', async () => {
+    const { run, adapter, events } = await setup([() => [call('nav', 'open_page', { page: 'About' })], () => finish('Which About page?')], {
+      prepare: (s) => {
+        const about = Object.values(s.pages).find((p) => p.title === 'About')!;
+        s.pages.pg_about_team = { ...structuredClone(about), id: 'pg_about_team', route: '/about-team/' };
+        s.site.pageOrder = [...(s.site.pageOrder ?? []), 'pg_about_team'];
+      }
+    });
+    await run('Show me the About page', { mode: 'ask' });
+    const message = lastResult(adapter, 1).error.message;
+    expect(message).toMatch(/More than one page is titled "About"/);
+    expect(message).toContain('/about/');
+    expect(message).toContain('/about-team/');
+    expect(opens(events)).toEqual([]);
+  });
+
+  it('is not offered to an edit that never asks to go anywhere, and never moves the editor for one', async () => {
+    const { run, adapter, events } = await setup([() => [call('nav', 'open_page', { page: 'About' })], () => finish('Done.')]);
+    await run('Change the heading on the About page to Our story');
+    expect(adapter.requests[0].tools.map((t) => t.name)).not.toContain('open_page');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: false });
+    expect(opens(events)).toEqual([]);
+  });
+
+  it('moves nothing when an edit to another page lands', async () => {
+    let about = '';
+    const { session, run, events } = await setup([
+      () => {
+        return [call('e1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: about, title: 'Our story' }] })];
+      },
+      () => finish('Renamed About to Our story.')
+    ]);
+    about = pageTitled(session, 'About').id;
+    const { result } = await run('Rename the About page to Our story');
+    expect(result?.status).toBe('completed');
+    expect(session.state.pages[about].title).toBe('Our story');
+    expect(opens(events)).toEqual([]);
+  });
+
+  it('lets a small model with only its selection tools ask which page, in the same run', () => {
+    const state = createStarterState('business', 'Test', false);
+    const home = state.pages[state.site.homePageId];
+    const base = { state, capabilities: { toolCalling: 'native' as const, contextWindowTokens: 12_000 }, codeEnabled: false, definitionOps: false };
+    const at = (nodeId: string) => ({ ...base, selection: { owner: { kind: 'page' as const, id: home.id }, nodeId } as never });
+    // A selection whose small set has no question of its own.
+    const nodeId = Object.keys(home.nodes).find((id) => {
+      const run = toolsForRun(at(id));
+      return run.mode === 'selection' && !run.tools.some((t) => t.name === 'request_clarification');
+    })!;
+    expect(nodeId).toBeDefined();
+    const plain = toolsForRun(at(nodeId));
+    const asked = toolsForRun({ ...at(nodeId), pageRequest: true });
+    expect(plain.tools.map((t) => t.name)).not.toContain('open_page');
+    const names = asked.tools.map((t) => t.name);
+    expect(names).toContain('open_page');
+    expect(names.filter((n) => n === 'request_clarification')).toHaveLength(1);
+    const question = asked.tools.find((t) => t.name === 'request_clarification')!;
+    expect(Object.keys((question.parameters as { properties: object }).properties)).not.toContain('widenScope');
+  });
+});
+
+describe('asksToOpenPage', () => {
+  const state = createStarterState('business', 'Test', false);
+  it.each(['Take me to the About page', 'open /contact', 'show me Contact', 'Go to the home page', 'go home', 'switch to Contact', 'navigate to /about/', 'open contact/', 'open "/"', 'Show the About page', 'Display the /about/ page', 'Open in the editor: /about/'])('hears "%s" as going to a page', (text) => {
+    expect(asksToOpenPage(text, state)).toBe(true);
+  });
+  it.each([
+    'Change the heading on the About page to Our story',
+    'Make the hero bigger',
+    'Add a Services section',
+    'What does the Contact page say?',
+    'Make the About page link open in a new tab',
+    'Make the contact link open a new tab',
+    'Make the menu open on click on every page',
+    'Show the phone number on the Contact page',
+    // A title is a whole word: "Contact" is not in "contacts".
+    'Open our contacts list'
+  ])('hears "%s" as no request to go anywhere', (text) => {
+    expect(asksToOpenPage(text, state)).toBe(false);
+  });
+  it('hears a page by its route without slashes, and never by a one-letter title', () => {
+    const named = structuredClone(state);
+    const about = Object.values(named.pages).find((p) => p.title === 'About')!;
+    about.title = 'Our Team';
+    about.route = '/company/';
+    named.pages.pg_a = { ...structuredClone(about), id: 'pg_a', title: 'A', route: '/a-page/' };
+    expect(asksToOpenPage('open company', named)).toBe(true);
+    expect(asksToOpenPage('open our team', named)).toBe(true);
+    expect(asksToOpenPage('View a list of fonts', named)).toBe(false);
+  });
+});
+
+describe('opening entries, sections and editor views, and saving versions, from Chat (#1406)', () => {
+  const openings = (events: AiEvent[]) => events.filter((e) => e.kind === 'open-editor').map((e) => e.opening);
+  const lastResult = (adapter: FakeAdapter, i: number) => JSON.parse((adapter.requests[i].items.at(-1) as { content: string }).content);
+  const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
+  /** A Properties collection (one entry is a "Property") holding the issue's own entry, and a Journal with an entry of the same title as another. */
+  const withEntries = async (session: ProjectSession) => {
+    const r = await session.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'properties', name: 'Properties', singularName: 'Property', kind: 'structured' },
+          { type: 'entry.create', collectionId: 'properties', entryId: 'en_bastide01', title: 'Bastide de Lourmarin' },
+          { type: 'entry.create', collectionId: 'properties', entryId: 'en_mas0001', title: 'Mas des Oliviers' },
+          { type: 'collection.create', collectionId: 'journal', name: 'Field notes' },
+          { type: 'entry.create', collectionId: 'journal', entryId: 'en_mas0002', title: 'Mas des Oliviers' }
+        ] as EditOperation[]
+      },
+      { label: 'Collections', source: 'user' }
+    );
+    expect(r.ok, JSON.stringify(r.error)).toBe(true);
+  };
+
+  it('opens the entry the author names in Content, as no change to the site (the issue\'s first request)', async () => {
+    const { session, run, adapter, events } = await setup([() => [call('nav', 'open_in_editor', { view: 'entry', target: 'Bastide de Lourmarin' })], () => finish('The Bastide de Lourmarin property is open in Content.')]);
+    await withEntries(session);
+    const revision = session.revision;
+    const history = session.historyInfo().entries.length;
+    const { result, runId } = await run('Open the Bastide de Lourmarin property in the editor, or open Site Styles');
+    expect(offered(adapter)).toContain('open_in_editor');
+    expect(adapter.requests[0].system).toContain('call open_in_editor');
+    expect(adapter.requests[0].system).toContain('is called Content');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, opened: { collection: 'Properties', entryId: 'en_bastide01', title: 'Bastide de Lourmarin' } });
+    const conversationId = events.find((e) => e.kind === 'message')!.conversationId;
+    expect(events.filter((e) => e.kind === 'open-editor')).toEqual([{ runId, conversationId, kind: 'open-editor', opening: { kind: 'entry', collectionId: 'properties', entryId: 'en_bastide01' } }]);
+    expect(result).toMatchObject({ status: 'no-changes', changes: [], canUndo: false });
+    expect(session.revision).toBe(revision);
+    expect(session.historyInfo().entries).toHaveLength(history);
+  });
+
+  it('opens Site styles and the other editor views by name, in a question too', async () => {
+    const { run, adapter, events } = await setup([() => [calls(['a', 'open_in_editor', { view: 'site_styles' }], ['b', 'open_in_editor', { view: 'project_health' }])], () => finish('Site styles and Project health are open.')]);
+    await run('Open Site Styles and then Project Health', { mode: 'ask' });
+    expect(offered(adapter)).toContain('open_in_editor');
+    expect(openings(events)).toEqual([
+      { kind: 'view', view: 'site_styles' },
+      { kind: 'view', view: 'project_health' }
+    ]);
+  });
+
+  it('saves the named version and opens Export without exporting (the issue\'s second request)', async () => {
+    const { session, run, adapter, events } = await setup([() => [call('v', 'save_version', { name: 'Before spring launch' })], () => [call('x', 'open_in_editor', { view: 'export' })], () => finish('Saved "Before spring launch" and opened Export.')]);
+    const revision = session.revision;
+    const { result } = await run('Save a version snapshot called Before spring launch and export my website');
+    expect(offered(adapter)).toEqual(expect.arrayContaining(['save_version', 'open_in_editor']));
+    expect(adapter.requests[0].system).toContain('call save_version');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, saved: { name: 'Before spring launch' } });
+    expect(lastResult(adapter, 2)).toMatchObject({ ok: true, opened: { view: 'export' } });
+    expect(lastResult(adapter, 2).note).toMatch(/Nothing was exported/);
+    expect(openings(events)).toEqual([{ kind: 'view', view: 'export' }]);
+    expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['Before spring launch']);
+    expect(result).toMatchObject({ status: 'no-changes', changes: [], canUndo: false, versionsSaved: ['Before spring launch'] });
+    expect(result?.checks).toContainEqual({ status: 'pass', text: 'Saved the version "Before spring launch" (History, Versions).' });
+    expect(session.revision).toBe(revision);
+    expect(session.historyInfo().entries).toHaveLength(0);
+  });
+
+  it('saves a version asked for twice in one request once', async () => {
+    const { session, run, adapter } = await setup([() => [call('v1', 'save_version', { name: 'Launch' })], () => [call('v2', 'save_version', { name: ' launch ' })], () => finish('Saved.')]);
+    await run('Save a version called Launch');
+    expect(session.versionsInfo().list).toHaveLength(1);
+    const [first, second] = [lastResult(adapter, 1), lastResult(adapter, 2)];
+    expect(first).toMatchObject({ ok: true });
+    expect(second).toMatchObject({ ok: true, saved: { id: first.saved.id } });
+  });
+
+  it('says a version it saved was kept when the request fails after it', async () => {
+    const { session, run } = await setup([() => [call('v', 'save_version', { name: 'Kept' })], () => [{ type: 'error', code: 'unknown', message: 'The provider failed.' }]]);
+    const { result } = await run('Save a version called Kept, then add a Services page');
+    expect(result?.status).toBe('failed');
+    expect(result?.versionsSaved).toEqual(['Kept']);
+    expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['Kept']);
+  });
+
+  it('refuses to save a version once the request has changed the site, and keeps the change', async () => {
+    let session!: ProjectSession;
+    const { session: s, run, adapter } = await setup([
+      () => [call('e1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] })],
+      () => [call('v', 'save_version', { name: 'After' })],
+      () => finish('Renamed Home; the version could not be saved yet.')
+    ]);
+    session = s;
+    const { result } = await run('Rename Home to Welcome, then save a version called After');
+    expect(lastResult(adapter, 2)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/already changed the site/) } });
+    expect(session.versionsInfo().list).toHaveLength(0);
+    expect(result?.status).toBe('completed');
+    expect(session.state.pages[session.state.site.homePageId].title).toBe('Welcome');
+  });
+
+  it('never offers save_version to a question, nor the editor tools to an edit that asks for none', async () => {
+    const asked = await setup([() => finish('Switch to Edit to save a version.')]);
+    await asked.run('Save a version called Launch', { mode: 'ask' });
+    expect(offered(asked.adapter)).not.toContain('save_version');
+    const edit = await setup([() => [call('x', 'open_in_editor', { view: 'share' })], () => finish('Done.')]);
+    await edit.run('Change the SEO title of the About page to Our story');
+    expect(offered(edit.adapter)).not.toContain('open_in_editor');
+    expect(offered(edit.adapter)).not.toContain('save_version');
+    expect(lastResult(edit.adapter, 1)).toMatchObject({ ok: false });
+    expect(openings(edit.events)).toEqual([]);
+  });
+
+  it('opens nothing for a title two collections share, and says where each is', async () => {
+    const { session, run, adapter, events } = await setup([() => [call('nav', 'open_in_editor', { view: 'entry', target: 'Mas des Oliviers' })], () => finish('Which one?')]);
+    await withEntries(session);
+    await run('Open Mas des Oliviers', { mode: 'ask' });
+    const message = lastResult(adapter, 1).error.message;
+    expect(message).toMatch(/More than one entry has the title "Mas des Oliviers"/);
+    expect(message).toContain('in Properties');
+    expect(message).toContain('in Field notes');
+    expect(openings(events)).toEqual([]);
+  });
+
+  it('opens an entry its collection narrows down, and says when no entry matches', async () => {
+    const { session, run, adapter, events } = await setup([() => [call('a', 'open_in_editor', { view: 'entry', target: 'mas des oliviers', collection: 'field Notes' })], () => [call('b', 'open_in_editor', { view: 'entry', target: 'Château Nowhere' })], () => finish('Done.')]);
+    await withEntries(session);
+    await run('Open the field notes entry Mas des Oliviers, then Château Nowhere', { mode: 'ask' });
+    expect(openings(events)).toEqual([{ kind: 'entry', collectionId: 'journal', entryId: 'en_mas0002' }]);
+    expect(lastResult(adapter, 2).error.message).toMatch(/No entry in any collection has the ID, address, title or slug "Château Nowhere"/);
+  });
+
+  it('tells the model an entry deleted while a question was answered was not opened', async () => {
+    let session!: ProjectSession;
+    const { session: s, run, adapter, events } = await setup([
+      async () => {
+        expect((await session.apply({ operations: [{ type: 'entry.remove', collectionId: 'properties', entryId: 'en_bastide01' }] }, { label: 'Delete entry', source: 'user' })).ok).toBe(true);
+        return [call('nav', 'open_in_editor', { view: 'entry', target: 'en_bastide01' })];
+      },
+      () => finish('It has gone.')
+    ]);
+    session = s;
+    await withEntries(session);
+    await run('Open the Bastide de Lourmarin property', { mode: 'ask' });
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/deleted while you answered/) } });
+    expect(openings(events)).toEqual([]);
+  });
+
+  /** The About page's call to action, which Home has too, and the name it shows. */
+  const aboutCta = (session: ProjectSession) => {
+    const about = Object.values(session.state.pages).find((p) => p.title === 'About')!;
+    const nodeId = about.rootIds.find((id) => (about.nodes[id] as InstanceNode).definitionId === 'foundation.cta.banner')!;
+    return { about, nodeId, name: lastName(session.state, about.id, nodeId) };
+  };
+
+  it('selects a section on the page on screen, even when the request left that page out', async () => {
+    let session!: ProjectSession;
+    const { session: s, run, events } = await setup([() => [call('nav', 'open_in_editor', { view: 'section', target: aboutCta(session).name })], () => finish('Selected it.')]);
+    session = s;
+    const { about, nodeId, name } = aboutCta(session);
+    const home = session.state.pages[session.state.site.homePageId];
+    expect(home.rootIds.some((id) => (home.nodes[id] as InstanceNode).definitionId === 'foundation.cta.banner')).toBe(true);
+    // Home has the same section: the page the author is on, sent apart from the home page the request names, decides.
+    await run(`Scroll to the ${name} section on this page`, { mode: 'ask', shownPageId: about.id });
+    expect(openings(events)).toEqual([{ kind: 'section', pageId: about.id, ref: { owner: { kind: 'page', id: about.id }, instancePath: [], nodeId } }]);
+  });
+
+  it('asks which section when the name fits one on several pages and none on the page on screen', async () => {
+    let session!: ProjectSession;
+    const { session: s, run, adapter, events } = await setup([() => [call('nav', 'open_in_editor', { view: 'section', target: aboutCta(session).name })], () => finish('Which one?')]);
+    session = s;
+    const contact = Object.values(session.state.pages).find((p) => p.title === 'Contact')!;
+    await run(`Scroll to the ${aboutCta(session).name} section`, { mode: 'ask', pageId: contact.id, pageTitle: 'Contact' });
+    expect(lastResult(adapter, 1).error.message).toMatch(/More than one section fits/);
+    expect(openings(events)).toEqual([]);
+  });
+
+  it('saves a version only for the request that holds the project, and keeps the manual save waiting meanwhile', async () => {
+    const { session } = await setup([]);
+    expect(await session.saveVersionForRun('r1', 'Early')).toMatchObject({ ok: false, message: expect.stringMatching(/no longer holds/) });
+    await session.beginRun('r1');
+    expect(await session.saveVersionForRun('r0', 'Other')).toMatchObject({ ok: false });
+    expect(await session.saveVersion('By hand')).toMatchObject({ ok: false, message: expect.stringMatching(/Wait for the AI/) });
+    expect(await session.saveVersionForRun('r1', '  Kept   name ')).toMatchObject({ ok: true, name: 'Kept name' });
+    expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['Kept name']);
+    expect(session.activeRun?.id).toBe('r1');
+  });
+
+  it('keeps a section asked for on this page to that page, and says it has none', async () => {
+    let session!: ProjectSession;
+    const { session: s, run, adapter, events } = await setup([() => [call('nav', 'open_in_editor', { view: 'section', target: aboutCta(session).name })], () => finish('Contact has none.')]);
+    session = s;
+    const contact = Object.values(session.state.pages).find((p) => p.title === 'Contact')!;
+    await run(`Scroll to the ${aboutCta(session).name} section on this page`, { mode: 'ask', pageId: contact.id, pageTitle: 'Contact' });
+    expect(lastResult(adapter, 1).error.message).toMatch(/No section on the page the author is on, Contact,/);
+    expect(openings(events)).toEqual([]);
+  });
+
+  it('keeps "on this page" to that page even when the call names another', async () => {
+    let session!: ProjectSession;
+    const { session: s, run, adapter, events } = await setup([() => [call('nav', 'open_in_editor', { view: 'section', target: aboutCta(session).name, page: 'About' })], () => finish('Contact has none.')]);
+    session = s;
+    const contact = Object.values(session.state.pages).find((p) => p.title === 'Contact')!;
+    await run(`Scroll to the ${aboutCta(session).name} section on this page`, { mode: 'ask', pageId: contact.id, pageTitle: 'Contact' });
+    expect(lastResult(adapter, 1).error.message).toMatch(/No section on the page the author is on, Contact,/);
+    expect(openings(events)).toEqual([]);
+  });
+
+  it('never takes a page\'s own title for the name of every section on it', async () => {
+    const { session } = await setup([]);
+    const { name } = aboutCta(session);
+    const state = structuredClone(session.state);
+    const contact = Object.values(state.pages).find((p) => p.title === 'Contact')!;
+    contact.title = name;
+    // Contact has no such section: Home's and About's are the two that fit, never every section of the page so titled.
+    const found = findSectionToOpen(state, name, contact.id);
+    expect(found.ok).toBe(false);
+    expect(!found.ok && found.message).toMatch(/More than one section fits/);
+    expect(!found.ok && found.message).not.toContain(`on the ${name} page`);
+  });
+
+  it('refuses arguments a view does not take', async () => {
+    const { run, adapter, events } = await setup([() => [call('nav', 'open_in_editor', { view: 'settings', target: 'Billing' })], () => finish('Done.')]);
+    await run('Open Settings', { mode: 'ask' });
+    expect(lastResult(adapter, 1).error.message).toMatch(/takes no target/);
+    expect(openings(events)).toEqual([]);
+  });
+});
+
+/** The name a placed section shows (its own, else its component's), as the editor and open_in_editor call it. */
+function lastName(state: ProjectState, pageId: string, nodeId: string): string {
+  const n = state.pages[pageId].nodes[nodeId];
+  return n.name ?? state.components[(n as InstanceNode).definitionId].name;
+}
+
+describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
+  const state = createStarterState('business', 'Test', false);
+  it.each([
+    'Open the Bastide de Lourmarin property in the editor, or open Site Styles',
+    'open site styles',
+    'Take me to the SEO view',
+    'Show me Project health',
+    'open settings',
+    'Open the Assets panel',
+    'open the Content panel',
+    'export my website',
+    'Share this site',
+    'Open the blog post about pricing',
+    'Scroll to the testimonials',
+    'Select the hero section',
+    'go to Versions',
+    'Show Site Styles',
+    'Select Testimonials',
+    'Open en_bastide01',
+    'Open the hero section',
+    'Make the button blue, then scroll to the testimonials section'
+  ])('hears "%s" as opening something in the editor', (text) => {
+    expect(asksToOpenInEditor(text, state)).toBe(true);
+  });
+  it.each(['Change the SEO title of the About page', 'Add a Share button to the footer', 'How do I export my website?', 'Make the hero bigger', 'Make the settings link open in a new tab', 'Write a section about our history', 'Make the footer link scroll to Pricing', 'Make the button jump to the contact form', 'Make the button jump to the contact section', 'Display assets in a gallery'])('hears "%s" as no request to open anything', (text) => {
+    expect(asksToOpenInEditor(text, state)).toBe(false);
+  });
+  it('hears an entry by its title, and a collection by what one entry is called', () => {
+    const named = structuredClone(state);
+    named.collections = { properties: { settings: { id: 'properties', name: 'Estates', singularName: 'Property' }, entries: { en_b: { id: 'en_b', title: 'Bastide de Lourmarin', slug: 'bastide' } } } } as never;
+    expect(asksToOpenInEditor('pull up Bastide de Lourmarin', named)).toBe(true);
+    expect(asksToOpenInEditor('open the property', named)).toBe(true);
+    expect(asksToOpenInEditor('pull up the weather', named)).toBe(false);
+  });
+  it('reads a damaged collection without failing the request', () => {
+    const damaged = structuredClone(state);
+    damaged.collections = { odd: { settings: { id: 'odd', name: 7, singularName: { x: 1 } }, entries: { en_x: { id: 'en_x', title: null } } } } as never;
+    expect(() => asksToOpenInEditor('open Pricing', damaged)).not.toThrow();
+    expect(asksToOpenInEditor('pull up Pricing', damaged)).toBe(false);
+  });
+  it.each(['Save a version snapshot called Before spring launch and export my website', 'take a snapshot', 'Create a checkpoint named v1', 'save a version', 'Save a version of the site called Launch', 'Create a version of the website named Draft 2', 'Create a version called Launch', 'Make a backup of my website', 'Create a named version called Launch'])('hears "%s" as saving a version', (text) => {
+    expect(asksToSaveVersion(text)).toBe(true);
+  });
+  it.each(['Make a version of the hero in blue', 'How do I save a version?', 'Save the changes to the About page', 'open Versions', 'Make a mobile version called Compact', 'Make a backup of the hero'])('hears "%s" as no request to save one', (text) => {
+    expect(asksToSaveVersion(text)).toBe(false);
+  });
+});
+
 describe('read-only questions (#203)', () => {
   const contactOf = (session: ProjectSession) => {
     const page = Object.values(session.state.pages).find((p) => p.title === 'Contact')!;
@@ -437,7 +876,7 @@ describe('read-only questions (#203)', () => {
     // The tool told the model the exact path and the value it found there.
     const located = adapter.requests[2].items.at(-1) as { content: string };
     expect(JSON.parse(located.content)).toMatchObject({ path: path.join(' → '), value: 'Monday to Friday, 9am – 5pm' });
-    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'audit_seo', 'locate_field', 'request_clarification', 'read_source']);
+    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification', 'read_source']);
     expect(adapter.requests[0].system).toMatch(/read-only question/);
     expect(lock).toEqual([]);
     expect(compiles).toBe(0);
@@ -648,6 +1087,159 @@ describe('read-only questions (#203)', () => {
       for (const f of page.findings) expect(f.pillar).toBe('content');
       const activities = [...events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities ?? [];
       expect(activities.map((a) => a.label), mode).toEqual(expect.arrayContaining(['Checking site SEO', `Checking SEO for ${about.title}`]));
+      expect(session.revision, mode).toBe(asked);
+    }
+  });
+
+  it('validates the project and measures a page in the live preview in a question, changing nothing (#1409)', async () => {
+    const measured: Array<[string, number]> = [];
+    let compiles = 0;
+    let sessionRef: ProjectSession | null = null;
+    const broken = { severity: 'error' as const, code: 'COMPILE_ERROR', message: 'Hero.svelte does not build.' };
+    const { session, run, adapter } = await setup([() => [call('v1', 'validate_project', { profile: 'component' })], () => [call('l1', 'inspect_layout', { pageId: '/', viewport: 'phone' })], () => finish('The home page is wider than a phone screen.')], {
+      compileAll: async () => {
+        compiles++;
+        return [broken];
+      },
+      inspectLayout: async (pageId, width) => {
+        measured.push([pageId, width]);
+        return { viewportWidth: 390, documentWidth: 520, issues: [{ kind: 'horizontal-overflow', message: 'The page is wider than the screen.' }], previewRevision: sessionRef!.revision };
+      }
+    });
+    sessionRef = session;
+    const lock = watchLock(session);
+    const asked = session.revision;
+    const { result } = await run('Check my site for problems and mobile overflow', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', ask: true, changes: [], canUndo: false });
+    expect(adapter.requests[0].system).toMatch(/validate_project lists problems in the site's pages and settings/);
+    // The build's errors reach the question, as an edit's validation reports them.
+    const validated = JSON.parse((adapter.requests[1].items.at(-1) as { content: string }).content);
+    expect(validated).toMatchObject({ ok: true, revision: asked, profile: 'component' });
+    expect(JSON.stringify(validated)).toContain('Hero.svelte does not build.');
+    expect(compiles).toBe(1);
+    const inspected = JSON.parse((adapter.requests[2].items.at(-1) as { content: string }).content);
+    expect(inspected).toMatchObject({ ok: true, revision: asked, viewport: 'phone', report: { issues: [{ kind: 'horizontal-overflow' }] } });
+    expect(measured).toEqual([[session.state.site.homePageId, 390]]);
+    // The card lists the layout check it ran, as an edit's does.
+    expect(result?.checks).toEqual(expect.arrayContaining([{ status: 'issue', text: 'Content is wider than the screen at phone width on Home.' }]));
+    expect(lock).toEqual([]);
+    expect(session.revision).toBe(asked);
+  });
+
+  it("offers every model's question both checks, a small model's for whole pages and the two document profiles (#1409)", () => {
+    const state = createStarterState('business', 'Test', false);
+    for (const [capabilities, focused] of [
+      [{ toolCalling: 'native' as const, contextWindowTokens: 400_000 }, false],
+      [{ toolCalling: 'native' as const, contextWindowTokens: 32_000 }, true],
+      [{ toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 }, true],
+      [{ toolCalling: 'constrained-json' as const, contextWindowTokens: 200_000 }, true]
+    ] as const) {
+      const label = `${capabilities.toolCalling} ${capabilities.contextWindowTokens}`;
+      const ask = toolsForRun({ state, selection: null, capabilities, codeEnabled: false, definitionOps: false, ask: true });
+      expect(ask.focused, label).toBe(focused);
+      const tool = (name: string) => ask.tools.find((t) => t.name === name)!;
+      const props = (name: string) => Object.keys((tool(name).parameters as { properties: Record<string, unknown> }).properties).sort();
+      const profiles = (tool('validate_project').parameters as { properties: { profile: { enum: string[] } } }).properties.profile.enum;
+      if (focused) {
+        expect(props('inspect_layout'), label).toEqual(['pageId', 'viewport']);
+        // Whichever a model reads, signature brief or native description, it never says to pass refs.
+        for (const text of [tool('inspect_layout').brief, tool('inspect_layout').description]) expect(text, label).not.toMatch(/refs/);
+        expect(props('validate_project'), label).toEqual(['profile']);
+        expect(profiles, label).toEqual(['schema', 'component']);
+      } else {
+        expect(props('inspect_layout'), label).toEqual(['pageId', 'refs', 'viewport']);
+        expect([...profiles].sort(), label).toEqual(['component', 'preview', 'project', 'schema']);
+      }
+    }
+  });
+
+  it('never passes off a check of a site the author changed since the question, or of a preview behind it, as one of the site asked about (#1409)', async () => {
+    let sessionRef: ProjectSession | null = null;
+    let asked = 0;
+    let edited = false;
+    const before = { severity: 'warning' as const, code: 'BEFORE_EDIT', message: 'There before the question.' };
+    const after = { severity: 'warning' as const, code: 'AFTER_EDIT', message: 'Only after the author edited.' };
+    const { session, run, adapter } = await setup(
+      [
+        () => [call('l1', 'inspect_layout', { pageId: '/', viewport: 'phone' })],
+        () => [call('l2', 'inspect_layout', { pageId: '/', viewport: 'tablet' })],
+        () => [calls(['v1', 'validate_project', { profile: 'component' }], ['v2', 'validate_project', {}])],
+        () => finish('Checked what I could.')
+      ],
+      {
+        inspectLayout: async (_pageId, width) => {
+          if (width === 390) return { viewportWidth: 390, documentWidth: 390, issues: [], previewRevision: asked + 7 };
+          // The author renames the site while the page is measured; the preview had served the site asked about.
+          expect((await sessionRef!.apply({ operations: [{ type: 'site.update', name: 'Renamed' }], expectedRevision: sessionRef!.revision }, { label: 'Rename', source: 'user' })).ok).toBe(true);
+          edited = true;
+          return { viewportWidth: width, documentWidth: width, issues: [], previewRevision: asked };
+        }
+      }
+    );
+    sessionRef = session;
+    asked = session.revision;
+    session.diagnostics = () => [edited ? after : before];
+    const { result } = await run('Does the home page fit a phone and a tablet?', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', ask: true });
+    const sent = (id: string) => JSON.parse((adapter.requests.at(-1)!.items.find((i) => i.kind === 'tool_result' && i.callId === id) as { content: string }).content);
+    // A preview serving another revision is no measurement of the site asked about.
+    expect(sent('l1')).toMatchObject({ ok: false, revision: asked, error: { code: 'VALIDATION_FAILED' } });
+    // Once the author has changed the site, even mid-measurement, a live check no longer speaks for the site asked about.
+    for (const id of ['l2', 'v1']) expect(sent(id), id).toMatchObject({ ok: false, revision: asked, error: { code: 'STALE_REVISION', recoverable: false } });
+    // Checking the documents alone still reads the site asked about, with the problems it had then.
+    const schema = sent('v2');
+    expect(schema).toMatchObject({ ok: true, revision: asked, profile: 'schema' });
+    expect(JSON.stringify(schema)).toContain('BEFORE_EDIT');
+    expect(JSON.stringify(schema)).not.toContain('AFTER_EDIT');
+    // Neither measurement is a pass on the card.
+    expect(result?.checks?.some((c) => c.status === 'pass')).toBe(false);
+    expect(result?.checks).toEqual([
+      { status: 'unverified', text: "Couldn't check the layout at phone width on Home, before later changes." },
+      { status: 'unverified', text: "Couldn't check the layout at tablet width on Home, before later changes." }
+    ]);
+  });
+
+  it('says a check passed before the author changed the site, never as one of the site now (#1409)', async () => {
+    let sessionRef: ProjectSession | null = null;
+    const { session, run } = await setup(
+      [
+        () => [call('l1', 'inspect_layout', { pageId: '/', viewport: 'phone' })],
+        async () => {
+          expect((await sessionRef!.apply({ operations: [{ type: 'site.update', name: 'Renamed' }], expectedRevision: sessionRef!.revision }, { label: 'Rename', source: 'user' })).ok).toBe(true);
+          return finish('It fits a phone.');
+        }
+      ],
+      { inspectLayout: async () => ({ viewportWidth: 390, documentWidth: 390, issues: [], previewRevision: sessionRef!.revision }) }
+    );
+    sessionRef = session;
+    const { result } = await run('Does the home page fit a phone?', { mode: 'ask' });
+    expect(result?.checks).toEqual([{ status: 'unverified', text: 'Fits the screen at phone width on Home, before later changes.' }]);
+  });
+
+  it('reads what the last export measured of the site and of one page, in a question and an edit, and says when nothing is measured (#1488)', async () => {
+    for (const mode of ['ask', 'edit'] as const) {
+      let status: PerformanceStatus | null = null;
+      let measure = () => {};
+      // Measured once the first call has said there is nothing yet, as an export the author ran meanwhile would be.
+      const turns: Turn[] = [() => [call('p0', 'audit_performance', {})], () => (measure(), [call('p1', 'audit_performance', {})]), () => [call('p2', 'audit_performance', { route: '/about/' })], () => finish('Here is what was measured.')];
+      const { session, run, adapter, events } = await setup(turns, { performance: () => status });
+      const about = Object.values(session.state.pages).find((p) => p.route === '/about/')!;
+      const sample: PageSample = { complete: true, resources: [{ url: '/about/', kind: 'html', bytes: 2048, preloaded: false, own: true }, { url: '/assets/hero.jpg', kind: 'images', bytes: 300_000, preloaded: false, own: true }], images: [], lcp: { kind: 'image', url: '/assets/hero.jpg', from: 'browser' } };
+      const asked = session.revision;
+      const report: PerformanceReport = { measuredAt: '2026-11-28T10:00:00.000Z', revision: asked, viewport: PERFORMANCE_VIEWPORT, budgets: { ...PERFORMANCE_BUDGETS }, pages: [pagePerformance('/about/', about.title, sample)], cache: { host: 'cloudflare', file: null, path: '/_app/immutable/x.js', value: null, status: 'none' }, findings: [] };
+      measure = () => void (status = { report, stale: true });
+      const { result } = await run('Why is my site slow?', mode === 'ask' ? { mode: 'ask' } : {});
+      expect(result?.status, mode).toBe('no-changes');
+      expect(adapter.requests[0].tools.map((t) => t.name), mode).toContain('audit_performance');
+      const none = JSON.parse((adapter.requests[1].items.at(-1) as { content: string }).content);
+      expect(none, mode).toMatchObject({ status: 'not_measured' });
+      const site = JSON.parse((adapter.requests[2].items.at(-1) as { content: string }).content);
+      expect(site, mode).toMatchObject({ revision: asked, measuredRevision: asked, stale: true, scope: 'site', pages: 1, rows: [{ route: '/about/', hero: { url: '/assets/hero.jpg', preloaded: false } }] });
+      const page = JSON.parse((adapter.requests[3].items.at(-1) as { content: string }).content);
+      expect(page.scope, mode).toEqual({ route: '/about/' });
+      expect(page.findings.map((f: { code: string }) => f.code), mode).toContain('PERF_HERO_NOT_PRELOADED');
+      const activities = [...events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities ?? [];
+      expect(activities.map((a) => a.label), mode).toEqual(expect.arrayContaining(['Reading site performance', 'Reading the performance of /about/']));
       expect(session.revision, mode).toBe(asked);
     }
   });
@@ -1970,6 +2562,21 @@ describe('run budget, parallel calls and validation', () => {
     expect(env.events.some((e) => e.kind === 'status' && e.status === 'repairing')).toBe(true);
     expect(result?.validation.join(' ')).toMatch(/build without errors/);
     expect(result?.canUndo).toBe(true);
+  });
+
+  it('makes a linked page a draft as asked, with no repair of the links to it: only the website export stops on them (#1633)', async () => {
+    let session: ProjectSession;
+    const about = () => Object.values(session.state.pages).find((p) => p.title === 'About')!;
+    const env = await setup([() => [call('c1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.update', pageId: about().id, draft: true }] })], () => finish('About is a draft now.')]);
+    session = env.session;
+    expect(session.diagnostics().filter((d) => d.code === 'LINK_TO_DRAFT')).toEqual([]);
+    const { result } = await env.run('Keep the About page as a draft for now');
+    expect(result?.status).toBe('completed');
+    // The site's links to it are listed in Project health, and the run left them and the draft as asked.
+    expect(session.diagnostics().filter((d) => d.code === 'LINK_TO_DRAFT').length).toBeGreaterThan(0);
+    expect(about().draft).toBe(true);
+    expect(env.adapter.requests).toHaveLength(2);
+    expect(env.events.some((e) => e.kind === 'status' && e.status === 'repairing')).toBe(false);
   });
 
   it('treats an error with the same message as one already there, but somewhere else, as new (#132)', async () => {
@@ -4656,6 +5263,8 @@ describe('the project brief as standing context (#519)', () => {
 });
 
 describe('the project diagnostics in the editor context (#757)', () => {
+  /** What the editor context lists: problems and warnings, but images waiting for the author's pictures (#1633). */
+  const inContext = (d: Diagnostic) => d.severity !== 'info' && d.code !== 'IMAGE_UNFILLED' && !isSampleFinding(d);
   const editorContext = (req: { items: unknown[] }) => JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((req.items.find((i) => (i as { kind?: string }).kind === 'user') as { text: string }).text)![1]);
   const pageCtx = (pageId: string, pageTitle: string, extra: Partial<ChatContext> = {}): ChatContext => ({ pageId, pageTitle, selection: null, selectionLabel: null, viewport: 1280, ...extra });
   /** An error and a warning on each listed page, as the validator finds them, without changing the session's revision. */
@@ -4681,7 +5290,9 @@ describe('the project diagnostics in the editor context (#757)', () => {
       // The other page comes first in the validator's own order.
       env.session.state = { ...env.session.state, site: { ...env.session.state.site, pageOrder: [other, ...env.session.state.site.pageOrder.filter((id) => id !== other)] } };
       seed(env.session, [other, home]);
-      const expected = env.session.diagnostics().filter((d) => d.severity !== 'info');
+      // Sample content still to replace (#1640) is Project health's and validate_project's, not every request's.
+      expect(env.session.diagnostics().some(isSampleFinding)).toBe(true);
+      const expected = env.session.diagnostics().filter(inContext);
       expect(expected.filter((d) => d.severity === 'error').length).toBeGreaterThanOrEqual(2);
       expect(expected.filter((d) => d.severity === 'warning').length).toBeGreaterThanOrEqual(2);
       const { result } = await env.run('Tidy up the footer', pageCtx(home, 'Home', mode === 'ask' ? { mode: 'ask' } : { scope: 'page' }));
@@ -4732,7 +5343,8 @@ describe('the project diagnostics in the editor context (#757)', () => {
 
   it('leaves the section out of a project without problems', async () => {
     const env = await setup([() => finish('Done.')]);
-    expect(env.session.diagnostics().filter((d) => d.severity !== 'info')).toEqual([]);
+    // Its sample content (#1640) is no problem a request carries.
+    expect(env.session.diagnostics().filter(inContext)).toEqual([]);
     await env.run('Tidy up the footer', pageCtx(env.session.state.site.homePageId, 'Home', { scope: 'page' }));
     expect(editorContext(env.adapter.requests[0])).not.toHaveProperty('diagnostics');
   });
@@ -4742,7 +5354,7 @@ describe('the project diagnostics in the editor context (#757)', () => {
     const env = await setup([() => finish('Done.')], { capabilities: { contextWindowTokens: 40_000 } });
     const pages = pagesOf(env.session);
     seed(env.session, pages, 10);
-    const all = env.session.diagnostics().filter((d) => d.severity !== 'info');
+    const all = env.session.diagnostics().filter(inContext);
     const totals = { errors: all.filter((d) => d.severity === 'error').length, warnings: all.filter((d) => d.severity === 'warning').length };
     await env.run('Tidy up the footer', pageCtx(pages[0], 'Home', { scope: 'site' }));
     const listed = editorContext(env.adapter.requests[0]).diagnostics;
@@ -6836,5 +7448,131 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
     await env.run('Show a subtitle instead of the title');
     expect(resultOf(env.adapter.requests[5]).error).toMatchObject({ code: 'VALIDATION_FAILED', message: expect.stringMatching(/does not fit its new properties.*no “title” field/) });
     expect(Object.keys((session.state.components[id].properties.items as { fields: object }).fields)).toEqual(['title']);
+  });
+});
+
+describe('a code component open in Component Studio, edited from Chat (#1410)', () => {
+  const resultOf = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
+  /** Two project code components: the one open in the studio, and another. */
+  const withCode = async (session: ProjectSession) => {
+    const made = await session.apply(
+      {
+        operations: [
+          { type: 'component.createCode', name: 'Note', source: '<script>\n  let { text = "Hi" } = $props();\n</script>\n<p>{text}</p>\n', properties: { text: { type: 'string', label: 'Text', default: 'Hi' } } },
+          { type: 'component.createCode', name: 'Other', source: '<p>Other</p>\n', properties: {} }
+        ]
+      },
+      { label: 'Add code', source: 'user' }
+    );
+    expect(made.ok).toBe(true);
+    const [note, other] = (made.results ?? []).map((r) => (r as { definitionId: string }).definitionId);
+    return { note, other };
+  };
+
+  for (const window of [200_000, 8_000])
+    it(`patches only that component's source, on a ${window > 8_000 ? 'large' : 'small'} model`, async () => {
+      let ids = { note: '', other: '' };
+      let offered: string[] = [];
+      let pinned: unknown[] = [];
+      let system = '';
+      let context = '';
+      let elsewhere: { error?: { code?: string; message?: string } } = {};
+      let onPage: { error?: { code?: string } } = {};
+      let read: { revision: number; hash: string } = { revision: 0, hash: '' };
+      let patched: { ok?: boolean; error?: unknown } = {};
+      const env = await setup(
+        [
+          (req) => {
+            offered = req.tools.map((t) => t.name);
+            pinned = req.tools.filter((t) => t.name.includes('source')).map((t) => (t.parameters as { properties: { definitionId: unknown } }).properties.definitionId);
+            system = req.system;
+            context = JSON.stringify(req.items.at(-1));
+            // Another code component, though the tools name only the one open: reading it changes nothing.
+            return [call('s0', 'read_source', { definitionId: ids.other })];
+          },
+          (req) => {
+            const other = resultOf(req) as { revision: number; hash: string };
+            return [call('s0b', 'apply_source_patch', { definitionId: ids.other, expectedRevision: other.revision, expectedHash: other.hash, scope: { kind: 'component', targetIds: [ids.note] }, source: '<p>Changed</p>\n' })];
+          },
+          (req) => {
+            elsewhere = resultOf(req);
+            return [call('s1', 'apply_operations', { expectedRevision: 1, operations: [{ type: 'page.update', pageId: env.session.state.site.homePageId, patch: { title: 'Changed' } }] })];
+          },
+          (req) => {
+            onPage = resultOf(req);
+            return [call('s2', 'read_source', { definitionId: ids.note })];
+          },
+          (req) => {
+            read = resultOf(req);
+            return [call('s3', 'apply_source_patch', { definitionId: ids.note, expectedRevision: read.revision, expectedHash: read.hash, scope: { kind: 'component', targetIds: [ids.note] }, edits: [{ find: '<p>{text}</p>', replace: '<p class="note" data-was="$&">{text}</p>' }] })];
+          },
+          (req) => {
+            patched = resultOf(req);
+            return finish('Gave the note a class.');
+          }
+        ],
+        { codeEnabled: true, capabilities: { contextWindowTokens: window } }
+      );
+      ids = await withCode(env.session);
+      const page = structuredClone(env.session.state.pages[env.session.state.site.homePageId]);
+      const { result } = await env.run('Give the paragraph a class', { component: { id: ids.note, name: 'Note' } });
+      // Every model gets the same small set: the source to read and patch, pinned to this component.
+      // The editor's Undo and Redo come after it (#1405), on a small model only when the request asks for them.
+      expect(offered).toEqual(['read_source', 'apply_source_patch', 'search_assets', 'request_clarification', ...(window > 8_000 ? ['step_history'] : [])]);
+      expect(pinned).toEqual([
+        { type: 'string', enum: [ids.note] },
+        { type: 'string', enum: [ids.note] }
+      ]);
+      expect(system).toMatch(/one code component/);
+      expect(context).toContain('editingComponent');
+      expect(context).toContain('this is a code component');
+      // Refused as it arrives: the tool names only this component.
+      expect(elsewhere.error?.code).toBe('SCOPE_MISMATCH');
+      expect(elsewhere.error?.message).toMatch(/outside Note/);
+      // A page change is no tool the run has.
+      expect(onPage.error?.code).toBe('INVALID_ARGUMENT');
+      expect(patched.error).toBeUndefined();
+      expect(result?.status).toBe('completed');
+      // The replacement goes in as written: `$&` is code, never the matched text.
+      expect(env.session.state.components[ids.note].source).toContain('<p class="note" data-was="$&">{text}</p>');
+      expect(env.session.state.components[ids.other].source).toBe('<p>Other</p>\n');
+      expect(env.session.state.pages[env.session.state.site.homePageId]).toEqual(page);
+    });
+
+  it('sends no edit without Developer mode, Continue included, and still answers a question', async () => {
+    const env = await setup([() => finish('It shows its text.')], { codeEnabled: false });
+    const { note } = await withCode(env.session);
+    const before = env.session.state.components[note].source;
+    const home = env.session.state.site.homePageId;
+    const ctx: ChatContext = { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, component: { id: note, name: 'Note' }, viewport: 1280 };
+    expect(await env.orch.send('Give the paragraph a class', ctx)).toEqual({ ok: false, message: expect.stringMatching(/Note’s code only with Developer mode on/) });
+    expect(await env.orch.send('continue', { ...ctx, mode: 'edit' })).toMatchObject({ ok: false });
+    expect(env.adapter.requests).toHaveLength(0);
+    // Neither joined the conversation.
+    expect(env.events.filter((e) => e.kind === 'message')).toHaveLength(0);
+    // A question changes nothing, so it is asked.
+    await env.run('What does Note show?', { component: { id: note, name: 'Note' }, mode: 'ask' });
+    expect(env.adapter.requests).toHaveLength(1);
+    expect(env.session.state.components[note].source).toBe(before);
+    // A run that reaches it anyway (Developer mode turned off as it started) can only ask.
+    const tools = toolsForRun({ state: env.session.state, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 200_000 }, codeEnabled: false, definitionOps: false, definition: true, definitionTarget: { definitionId: note } });
+    expect(tools.mode).toBe('source');
+    expect(tools.tools.map((t) => t.name)).toEqual(['request_clarification']);
+  });
+
+  it('refuses a selection sent with a code component, and a theme’s code', async () => {
+    const env = await setup([() => finish('Done.')], { codeEnabled: true });
+    const { note } = await withCode(env.session);
+    const home = env.session.state.pages[env.session.state.site.homePageId];
+    const selected = await env.orch.send('Change it', { pageId: home.id, pageTitle: 'Home', selection: { owner: { kind: 'component', id: note }, instancePath: [], nodeId: 'n_x' }, selectionLabel: 'Text', component: { id: note, name: 'Note' }, viewport: 1280 });
+    expect(selected).toMatchObject({ ok: false, message: expect.stringMatching(/could not be read/) });
+    const theme = await env.orch.send('Change it', { pageId: home.id, pageTitle: 'Home', selection: null, selectionLabel: null, component: { id: 'foundation.shell.header', name: 'Header' }, viewport: 1280 });
+    expect(theme).toMatchObject({ ok: false, message: expect.stringMatching(/Header is no longer in the site/) });
+    // Removed while Developer mode was read: no edit of it is sent.
+    const removing = new Orchestrator({ ...(env.orch as unknown as { deps: ConstructorParameters<typeof Orchestrator>[0] }).deps, codeEnabled: async () => {
+      await env.session.apply({ operations: [{ type: 'component.remove', definitionId: note }] }, { label: 'Remove', source: 'user' });
+      return true;
+    } });
+    expect(await removing.send('Change it', { pageId: home.id, pageTitle: 'Home', selection: null, selectionLabel: null, component: { id: note, name: 'Note' }, viewport: 1280 })).toMatchObject({ ok: false, message: expect.stringMatching(/Note is no longer in the site/) });
   });
 });

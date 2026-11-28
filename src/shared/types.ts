@@ -103,6 +103,11 @@ export interface LinkValue {
    * spells it (see linkQuery), and left out when there is none.
    */
   query?: string;
+  /**
+   * On a `collection` link: the archive of one of the collection's categories or tags, in place of its index. Only an
+   * entry's linked terms (`categories.links`, `tags.links`) are given one, as the site is generated; it is never stored.
+   */
+  term?: { taxonomy: 'categories' | 'tags'; id: string };
   newTab?: boolean;
   /**
    * What a web address link says about where it goes (a paid placement, an untrusted citation): kept on `url` links
@@ -585,8 +590,10 @@ export interface DividerNode extends NodeBase {
  * entry a collection query finds (`$query`: a collection loop, anywhere), or an entry the archive page it is on lists
  * (`$archive`, in a collection's archive layout only). Inside a collection loop, `{ $item: field }` reads a field of
  * the entry (see shared/collection-rows.ts): `title`, `field.<name>`, `featuredImage`, `entryLink`, `terms.<taxonomy>`...
+ * A query's loop with `browse: true` lets visitors search, filter and sort the entries it shows (as a connected list's
+ * does, see ListConnection), the query alone deciding which those are.
  */
-export type RepeatSource = { $prop: string } | { $query: CollectionQuery } | { $archive: true };
+export type RepeatSource = { $prop: string } | { $query: CollectionQuery; browse?: true } | { $archive: true };
 
 /** The list property a repeat shows, or undefined for a collection loop. */
 export function repeatProp(node: { list?: unknown }): string | undefined {
@@ -656,8 +663,10 @@ export interface InstanceNode extends NodeBase {
   /**
    * For the shared header or footer: brand properties (its site name, its copyright line) that keep their text when
    * the site is renamed, although that text says the site's name. The author wrote it before the site took the same
-   * name (see shared/site-name.ts). Editing the property gives it up. An editor that drops it only lets the text
-   * follow the next rename, so it needs no new document version.
+   * name (see shared/site-name.ts). For any placement, `detail:` and a field (`detail:actionLink`,
+   * `detail:items[i1].value`): a value of the author's own that keeps it when the site's business details change,
+   * although it shows the site's (see engine/business-details.ts). Editing the property gives it up. An editor that
+   * drops it only lets the text follow the next change, so it needs no new document version.
    */
   keepsText?: string[];
   /**
@@ -686,6 +695,12 @@ export interface InstanceNode extends NodeBase {
 export interface ListConnection {
   query: CollectionQuery;
   fields: Record<string, string>;
+  /**
+   * Whether visitors can search, filter and sort the entries the list shows, with the controls the collection's
+   * `browse` setting offers (see generator/collection-browse.ts): only those entries, never the rest of the collection.
+   * Absent: they cannot. Kept apart from the query, so it never changes which entries show.
+   */
+  browse?: true;
 }
 
 /** A slot outlet's fallback: what its design shows while a placement gives the slot nothing (none for a list damaged by hand). */
@@ -1032,6 +1047,12 @@ export interface PageDoc extends NodeTree {
   /** Whether this page shows the site's shared footer, independently of the header. */
   showFooter: boolean;
   /**
+   * The author prefers this page as plain HTML on the website, without SvelteKit's scripts, while nothing it shows needs
+   * them (see generator/static-pages.ts). A page that gains something that does keeps the preference and loads its
+   * scripts again until that is gone. Absent: the page loads the site's scripts, as every page does by default.
+   */
+  preferStaticHtml?: boolean;
+  /**
    * A draft stays in the project (editable, previewed, in the editable project export) but is left out of the
    * website: no page file, no sitemap entry, no old address leading to it. Unlike seo.noindex, which publishes the
    * page and only asks search engines not to list it. The Home page is never a draft.
@@ -1111,6 +1132,12 @@ export interface SiteDoc {
    * `vercel.json`. Absent: `_redirects` as Cloudflare Pages reads it.
    */
   redirectHost?: RedirectHost;
+  /**
+   * How the website is built and deployed (src/shared/deploy-target.ts): absent, a static website of prerendered pages
+   * any static host serves; `node`, a Node.js server (SvelteKit's adapter-node) that also answers the project's own
+   * API endpoints (`src/routes/**\/+server.js` or `.ts`) when visitors ask, while its pages stay prerendered.
+   */
+  deployTarget?: 'node';
   /** The not-found page's heading, message and Home link label; the defaults are used while these are unset. */
   notFoundHeading?: string;
   notFoundMessage?: string;
@@ -1136,6 +1163,11 @@ export interface SiteDoc {
    */
   webmcp?: boolean;
   /**
+   * Which search the website's Site search runs (src/shared/site-search.ts): its own index while this is absent, or the
+   * SearchSocket service it names.
+   */
+  search?: SiteSearchSettings;
+  /**
    * Which crawlers the website's robots.txt asks to stay away, and whether its pages ask AI services not to train on
    * them (src/shared/crawler-policy.ts). Absent: every crawler is let in, as the website always did.
    */
@@ -1145,6 +1177,36 @@ export interface SiteDoc {
    * (src/shared/site-identity.ts). Absent: the site's name, as an organization, with nothing else said of it.
    */
   identity?: SiteIdentity;
+  /**
+   * The author's own markup for the <head> of every page of the published website (src/shared/site-code.ts): <meta>,
+   * <link>, <script> and <style> elements, kept as typed. Never in the editor's preview. Absent: none.
+   */
+  headCode?: string;
+  /** The author's own stylesheet, loaded after every other on every page, in the preview too. Absent: none. */
+  globalCss?: string;
+  /** Services added in Site settings, each set up from what the author chose (src/shared/integrations.ts). */
+  integrations?: SiteIntegrations;
+}
+
+/** The integrations added to a site, each under its own key while it is added. */
+export interface SiteIntegrations {
+  /** Fathom Analytics, by the site ID from Fathom's own settings. */
+  fathom?: { siteId: string };
+}
+
+/**
+ * The site's search settings (src/shared/site-search.ts). The SearchSocket fields are kept when the site goes back to
+ * its own index, so switching back finds them again.
+ */
+export interface SiteSearchSettings {
+  /** Absent: the site's own index. */
+  provider?: 'searchsocket';
+  /** The SearchSocket service's public search address (https://…/api/search). */
+  endpoint?: string;
+  /** The part of the site results come from ("/docs/"). Absent: all of it. */
+  pathPrefix?: string;
+  /** False: a result opens its page at the top rather than scrolled to the passage found. */
+  scrollToText?: false;
 }
 
 /** The kinds of entity a site can be published by. */
@@ -1194,6 +1256,9 @@ export type SiteRedirect = { from: string; custom?: true; archiveOf?: string } &
 
 /** Where the website is published, as its redirect rules are written for it (see SiteDoc.redirectHost). */
 export type RedirectHost = 'cloudflare' | 'netlify' | 'vercel';
+
+/** How the website is built and deployed (see SiteDoc.deployTarget). */
+export type DeployTarget = 'static' | 'node';
 
 export interface AssetRecord {
   id: string;
@@ -1256,6 +1321,11 @@ export interface ProjectManifest {
    * toolbar show it in place of the site's name, through every rename of the site. Visitors never see it.
    */
   workingCopyName?: string;
+  /**
+   * The site's name when the Business starter made it, which its sample text was written with ("Meet the team behind
+   * …"): Project health still knows that text as the starter's after the site is renamed.
+   */
+  starterSiteName?: string;
   createdAt: string;
   template: { id: string; version: string };
   generator: string;
@@ -1309,10 +1379,31 @@ export interface ReferenceFieldSchema extends PropBase {
   multiple?: boolean;
   default: string | string[];
 }
-/** The kinds of custom field a collection's entries can fill in: one plain value, a picture, a link, rich text, a date or other entries. */
-export type CollectionFieldSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | DateFieldSchema | ReferenceFieldSchema;
-export const COLLECTION_FIELD_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'date', 'reference'] as const;
-export type CollectionFieldValue = string | number | boolean | ImageValue | LinkValue | RichText | string[];
+/**
+ * One photo of a gallery field: a library picture with the entry's own description of it, and a caption. Its `id` is
+ * the photo's own, given once when it is added and kept through every edit and move, so the same picture can be in a
+ * gallery twice with different words.
+ */
+export interface GalleryItem {
+  id: string;
+  image: ImageValue;
+  caption: string;
+}
+/**
+ * An ordered list of library pictures each entry chooses its own of: a listing's photos, a project's shots. Empty
+ * until an entry adds one. A layout shows it as a list of photos (`image`, `caption`), which a Gallery's images or a
+ * Carousel's slides take.
+ */
+export interface GalleryFieldSchema extends PropBase {
+  type: 'gallery';
+  default: GalleryItem[];
+}
+/** The most photos one entry's gallery field holds: as many as a Gallery or a Carousel shows. */
+export const MAX_GALLERY_PHOTOS = 24;
+/** The kinds of custom field a collection's entries can fill in: one plain value, a picture, a link, rich text, a date, other entries or photos. */
+export type CollectionFieldSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | DateFieldSchema | ReferenceFieldSchema | GalleryFieldSchema;
+export const COLLECTION_FIELD_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'date', 'reference', 'gallery'] as const;
+export type CollectionFieldValue = string | number | boolean | ImageValue | LinkValue | RichText | string[] | GalleryItem[];
 
 /** What a collection holds: dated articles (a blog, news) or structured records (team members, projects, events). */
 export type CollectionKind = 'editorial' | 'structured';
@@ -1520,8 +1611,8 @@ export interface CollectionDoc {
    * category's archive lists, newest first. Absent: 10.
    */
   pageSize?: number;
-  /** Whether each category with a published entry gets an archive at `category/<term ID>/`. Absent: it does. */
-  categoryArchives?: boolean;
+  /** Whether each category and tag with a published entry gets an archive at `category/<term ID>/` or `tag/<term ID>/`. Absent: it does. */
+  termArchives?: boolean;
   /**
    * Whether its published entries with pages of their own are listed in the website's RSS feed. Absent: as its kind
    * says, so a blog's posts are and a structured collection's records (staff, listings) are not.
@@ -1539,6 +1630,21 @@ export interface CollectionDoc {
    * (its share of the index or of one category, page by page). Absent: the ready-made cards. Archives only.
    */
   archiveTemplate?: NodeTree;
+  /**
+   * The controls the first page of the collection's index gives visitors (see shared/collection-browse.ts), which work
+   * in their own browser over every published entry. Absent: none. Only with the ready-made cards.
+   */
+  browse?: CollectionBrowse;
+}
+
+/**
+ * What visitors can do on a collection's index: search its entries' titles and excerpts, filter them (`filters`) and
+ * sort them (`sort`), by fields named as queries name them (`terms.<grouping>`, `field.<name>`, `title`, `publishedAt`).
+ */
+export interface CollectionBrowse {
+  search?: boolean;
+  filters?: string[];
+  sort?: string[];
 }
 
 /** One entry of a collection: `siteorigin/collections/<collectionId>/entries/<id>.json`. */

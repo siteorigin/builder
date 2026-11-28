@@ -1,6 +1,11 @@
 import { axesOf, selectedVariants } from '@shared/variants';
+import { storedBrowse } from '@shared/collection-browse';
+import { archiveLoopIds } from '@generator/collection-browse';
 import { agentDiscovery, oneLine } from '@shared/llms';
 import { toolOverrides, webMcpOn } from '@shared/webmcp';
+import { searchService } from '@shared/site-search';
+import { hasCode } from '@shared/site-code';
+import { fathomSiteId } from '@shared/integrations';
 import { crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
 import type { CollectionFieldSchema, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, SlotDef } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
@@ -11,6 +16,7 @@ import { slotDecl } from '@engine/slots';
 import { shownSlots } from '@engine/theme-updates';
 import { TABLE_LIMITS } from '@engine/table';
 import { effectiveTokens, isDraftPage } from '@generator/index';
+import { staticHtmlReason, staticHtmlVerdict } from '@generator/static-pages';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { catalogueEntries, getTheme } from '@catalogue/index';
 import { hasCollections } from '@shared/entry-feed';
@@ -185,6 +191,19 @@ function agentDiscoverySummary(site: ProjectState['site']): { agentDiscovery?: R
   return { agentDiscovery: { llmsTxt, llmsFull, markdownMirrors, ...(summary ? { summary } : {}), ...(webmcp ? { webmcp } : {}) } };
 }
 
+/**
+ * The site's own code and integrations, only while it has some: how long each piece of code is (read_project with the
+ * siteCode section gives it in full) and each integration's settings.
+ */
+function siteCodeSummary(site: ProjectState['site']): { siteCode?: Record<string, unknown> } {
+  const out: Record<string, unknown> = {};
+  if (hasCode(site.headCode)) out.headCode = { characters: site.headCode.length };
+  if (hasCode(site.globalCss)) out.globalCss = { characters: site.globalCss.length };
+  const fathom = fathomSiteId(site);
+  if (fathom) out.integrations = { fathom: { siteId: fathom } };
+  return Object.keys(out).length ? { siteCode: out } : {};
+}
+
 /** The site's crawler policy as the website follows it, only while it differs from the default (every crawler let in). */
 function crawlerPolicySummary(site: ProjectState['site']): { crawlerPolicy?: ReturnType<typeof storedCrawlerPolicy> } {
   const policy = storedCrawlerPolicy(crawlerRules(site));
@@ -210,17 +229,21 @@ export function projectSummary(state: ProjectState, revision: number) {
       notFoundPage: notFoundCopy(state.site),
       // What the website offers AI agents beside its pages (site.update llmsTxt, llmsFull, markdownMirrors, llmsSummary, webmcp).
       ...agentDiscoverySummary(state.site),
+      // Which search Site search runs, once it is not the site's own index (site.update search).
+      ...(searchService(state.site) ? { search: { provider: 'searchsocket', ...searchService(state.site) } } : {}),
       // Which crawlers robots.txt keeps out, as the website reads the policy, once it differs from the default (site.update crawlerPolicy).
       ...crawlerPolicySummary(state.site),
       // Which pieces of visitor text have the author's own wording, by language; their words are not repeated here.
-      ...visitorTextSummary(state)
+      ...visitorTextSummary(state),
+      // The site's own head code and CSS, and its integrations (site.update headCode, globalCss, integrations).
+      ...siteCodeSummary(state.site)
     },
     theme: { id: theme.id, name: theme.name },
     homePageId: state.site.homePageId,
     pages: state.site.pageOrder.map((id) => {
       const p = state.pages[id];
       const parent = parents.get(id);
-      return { id, title: p.title, route: p.route, ...(parent ? { parentPageId: parent } : {}), sections: p.rootIds.length, showHeader: p.showHeader, showFooter: p.showFooter, ...(isDraftPage(state, p) ? { draft: true } : {}), ...pageLanguageSummary(state, p), ...pageSeoSummary(p), ...(p.article ? { article: p.article } : {}) };
+      return { id, title: p.title, route: p.route, ...(parent ? { parentPageId: parent } : {}), sections: p.rootIds.length, showHeader: p.showHeader, showFooter: p.showFooter, ...(p.preferStaticHtml === true ? { preferStaticHtml: true } : {}), ...(isDraftPage(state, p) ? { draft: true } : {}), ...pageLanguageSummary(state, p), ...pageSeoSummary(p), ...(p.article ? { article: p.article } : {}) };
     }),
     shell: {
       header: state.site.shell.header.rootIds.map((id) => compactNode(state, state.site.shell.header, id)),
@@ -292,6 +315,8 @@ export function collectionsSummary(state: ProjectState) {
         kind: collectionKind(s),
         ...(s?.singularName ? { singularName: s.singularName } : {}),
         pages: { detail: hasDetailPages(s), archive: hasArchivePages(s) },
+        // Its index has a layout of its own (read_layout reads it), in place of the ready-made cards.
+        ...(hasArchivePages(s) && s?.archiveTemplate && typeof s.archiveTemplate === 'object' ? { indexLayout: 'custom' } : {}),
         ...(pagesPrefix(c) !== undefined ? { route: pagesPrefix(c) } : {}),
         ...(!collectionHasBody(s) ? { hasBody: false } : {}),
         // Its entries are in the site's RSS feed: they have pages, and it says so or its kind does.
@@ -301,7 +326,10 @@ export function collectionsSummary(state: ProjectState) {
         entries: entries.length,
         published: entries.filter((e) => e?.draft === false).length,
         ...(fields.length ? { fields } : {}),
-        taxonomies
+        taxonomies,
+        // What visitors can do on its index and in the listings that browse it (define_collection's browse replaces it
+        // whole), and whether the index's own design keeps it from the index: one with no loop over the page's entries.
+        ...(s && storedBrowse(s) ? { browse: storedBrowse(s), ...(s.archiveTemplate && !archiveLoopIds(s.archiveTemplate).length ? { browseOff: "the index's own design has no loop over the page's entries" } : {}) } : {})
       };
     });
 }
@@ -448,6 +476,12 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
   return base;
 }
 
+/** A page that asks for plain HTML (see generator/static-pages.ts), and what keeps its scripts while something does. */
+function staticHtmlDetail(state: ProjectState, pageId: string): { preferStaticHtml: true; loadsScriptsBecause?: string } {
+  const verdict = staticHtmlVerdict(state, pageId);
+  return verdict.static ? { preferStaticHtml: true } : { preferStaticHtml: true, loadsScriptsBecause: staticHtmlReason(verdict) };
+}
+
 export function pageDetail(state: ProjectState, pageId: string) {
   const p = state.pages[pageId];
   if (!p) return null;
@@ -459,6 +493,8 @@ export function pageDetail(state: ProjectState, pageId: string) {
     ...(p.updatedAt !== undefined ? { updatedAt: p.updatedAt } : {}),
     showHeader: p.showHeader,
     showFooter: p.showFooter,
+    // Asked for plain HTML: while something on the page needs scripts, what keeps them.
+    ...(p.preferStaticHtml === true ? staticHtmlDetail(state, p.id) : {}),
     ...(isDraftPage(state, p) ? { draft: true } : {}),
     language: pageLanguage(state.site, p),
     ...(translationPeers(state, p).length ? { translations: translationPeers(state, p).map((t) => ({ id: t.id, title: t.title, route: t.route, language: pageLanguage(state.site, t) })) } : {}),

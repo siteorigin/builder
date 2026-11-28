@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { BuilderApi } from '@shared/api';
 import { editorScheme } from '@shared/appearance';
 import { PERF_ARG } from '@shared/perf';
+import { chromePlatform } from '@shared/chrome-platform';
 
 // The editor's first paint is in its Appearance: its root element is marked as soon as it exists, before any style
 // is computed, with the Appearance saved now (asked for on every page load, so a reload is not left with an older
@@ -26,11 +27,11 @@ if (!markAppearance()) {
 }
 
 const invoke = (channel: string) => (...args: unknown[]) => ipcRenderer.invoke(channel, ...args);
-const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'runtime:status', 'preview:load-failed', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'menu:command', 'menu:history', 'input:key', 'lifecycle:request', 'projects:unpacking', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'notes:changed']);
+const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'runtime:status', 'preview:load-failed', 'project-check:update', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'preview-control:request', 'menu:command', 'menu:history', 'menu:open', 'input:key', 'lifecycle:request', 'projects:unpacking', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'notes:changed']);
 
 const api: BuilderApi = {
-  platform: process.platform,
-  app: { info: invoke('app:info'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut') } as BuilderApi['app'],
+  platform: chromePlatform(process.argv, process.platform),
+  app: { info: invoke('app:info'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut'), chooseExternalEditor: invoke('app:chooseExternalEditor') } as BuilderApi['app'],
   edit: { undo: invoke('edit:undo'), redo: invoke('edit:redo') } as BuilderApi['edit'],
   dialogs: { chooseFolder: invoke('dialogs:chooseFolder'), chooseImages: async () => [], defaultProjectsFolder: invoke('dialogs:defaultProjectsFolder') } as BuilderApi['dialogs'],
   projects: {
@@ -64,6 +65,8 @@ const api: BuilderApi = {
     stepHistory: invoke('project:stepHistory'),
     reviewImport: invoke('project:reviewImport'),
     importAssets: invoke('project:importAssets'),
+    stagePastedImages: invoke('project:stagePastedImages'),
+    releasePastedImages: invoke('project:releasePastedImages'),
     exportComponent: invoke('project:exportComponent'),
     importComponent: invoke('project:importComponent'),
     savedComponents: invoke('project:savedComponents'),
@@ -84,6 +87,15 @@ const api: BuilderApi = {
     photoMetadata: invoke('project:photoMetadata'),
     locateAsset: invoke('project:locateAsset'),
     regenerateAssetCopies: invoke('project:regenerateAssetCopies'),
+    listEndpoints: invoke('project:listEndpoints'),
+    readEndpoint: invoke('project:readEndpoint'),
+    saveEndpoint: invoke('project:saveEndpoint'),
+    createEndpoint: invoke('project:createEndpoint'),
+    sendEndpointRequest: invoke('project:sendEndpointRequest'),
+    stopEndpointRequest: invoke('project:stopEndpointRequest'),
+    endpointEnvironment: invoke('project:endpointEnvironment'),
+    changeEndpointVariable: invoke('project:changeEndpointVariable'),
+    reloadEndpointEnvironment: invoke('project:reloadEndpointEnvironment'),
     storage: invoke('project:storage'),
     reclaimStorage: invoke('project:reclaimStorage'),
     saveVersion: invoke('project:saveVersion'),
@@ -102,6 +114,8 @@ const api: BuilderApi = {
     releaseComponentPreview: invoke('project:releaseComponentPreview'),
     componentThumb: invoke('project:componentThumb'),
     repairDependencies: invoke('project:repairDependencies'),
+    packages: invoke('project:packages'),
+    changePackage: invoke('project:changePackage'),
     readSource: invoke('project:readSource'),
     generatedSource: invoke('project:generatedSource'),
     restoreGenerated: invoke('project:restoreGenerated'),
@@ -113,7 +127,15 @@ const api: BuilderApi = {
     unlock: invoke('project:unlock'),
     saveLocalState: invoke('project:saveLocalState'),
     validateSource: invoke('project:validateSource'),
-    flush: invoke('project:flush')
+    flush: invoke('project:flush'),
+    codeFiles: invoke('project:codeFiles'),
+    readCodeFile: invoke('project:readCodeFile'),
+    saveCodeFile: invoke('project:saveCodeFile'),
+    openInEditor: invoke('project:openInEditor'),
+    runCheck: invoke('project:runCheck'),
+    stopCheck: invoke('project:stopCheck'),
+    checks: invoke('project:checks'),
+    previewLog: invoke('project:previewLog')
   } as BuilderApi['project'],
   ai: {
     providers: invoke('ai:providers'),
@@ -180,8 +202,11 @@ const api: BuilderApi = {
   }) as BuilderApi['on'],
   inspectResult: (requestId, report) => ipcRenderer.send('inspect:result', requestId, report),
   componentPreviewResult: (requestId, results) => ipcRenderer.send('component-preview:result', requestId, results),
+  previewControlResult: (requestId, result) => ipcRenderer.send('preview-control:result', requestId, result),
+  trace: (area, message) => ipcRenderer.send('app:trace', area, message),
   menuReady: () => ipcRenderer.send('menu:ready'),
   menuReceived: (id) => ipcRenderer.send('menu:received', id),
+  popupMenu: (at) => ipcRenderer.invoke('menu:popup', at),
   leaveResult: (requestId, answer) => ipcRenderer.send('lifecycle:result', requestId, answer),
   pathForFile: (file: File) => webUtils.getPathForFile(file)
 };

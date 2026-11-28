@@ -15,6 +15,7 @@ import { canonicalDir, frameAncestorsCsp, framePolicyPlugin, liveGuestPlugin, pr
 import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleCollectPlugin, type IdleCollector } from './idle-collect';
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
 import { waitForPreviewPage } from './preview-ready';
+import { serveBuilt } from './serve-built';
 
 type Msg =
   | { type: 'start'; dir: string; port?: number; packaged?: boolean; perf?: boolean }
@@ -23,6 +24,8 @@ type Msg =
   | { type: 'hold'; id: string }
   | { type: 'release'; id: string; files: string[] }
   | { type: 'build'; dir: string }
+  /** Serve a website built as a Node.js server (its adapter-node folder) on loopback, for the export's checks. */
+  | { type: 'serve-built'; dir: string }
   | { type: 'stop' };
 
 const port = (process as unknown as { parentPort: { on: (e: string, cb: (ev: { data: Msg }) => void) => void; postMessage: (m: unknown) => void } }).parentPort;
@@ -70,8 +73,10 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
   guardProjectFolder(dir);
   const site = JSON.parse(await readFile(join(dir, 'siteorigin/site.json'), 'utf8')) as { homePageId: string };
   const home = JSON.parse(await readFile(join(dir, 'siteorigin/pages', `${site.homePageId}.json`), 'utf8')) as { route: string };
+  post({ type: 'trace', message: `loading Vite for ${dir}` });
   const vite = await loadVite(dir);
   mark('runtime.viteLoaded');
+  post({ type: 'trace', message: `Vite ${vite.version ?? ''} loaded; creating the server` });
   const ignored = unwatched(dir);
   const held = createPublicationGate({ root: dir, ignored });
   // Never while a request is being answered or a save is on its way to the pages, and only once the heap has grown.
@@ -120,6 +125,7 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
       }
     } as never);
     mark('runtime.serverCreated');
+    post({ type: 'trace', message: 'server created; listening' });
     held.attach(s as unknown as GateServer);
     gate = held;
     const ws = (s as unknown as { ws: Ws }).ws;
@@ -133,7 +139,9 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
     const addr = (s.httpServer as { address(): { port: number } | string | null } | null)?.address();
     const bound = addr && typeof addr === 'object' ? addr.port : wantedPort;
     const url = `http://127.0.0.1:${bound}`;
+    post({ type: 'trace', message: `listening at ${url}; waiting for ${home.route} to answer` });
     await waitForPreviewPage(url, home.route);
+    post({ type: 'trace', message: `${home.route} answered` });
     post({ type: 'ready', url });
   } catch (e) {
     if (server) await server.close().catch(() => undefined);
@@ -241,6 +249,10 @@ port.on('message', async (ev) => {
     else if (m.type === 'build') {
       await build(m.dir);
       process.exit(0);
+    } else if (m.type === 'serve-built') {
+      // Run from the folder the main process chose for it (the worker's cwd), never the build being delivered.
+      const { url } = await serveBuilt(canonicalDir(m.dir));
+      post({ type: 'serving', url });
     } else if (m.type === 'stop') {
       idle?.dispose();
       gate?.close();

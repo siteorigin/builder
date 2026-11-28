@@ -13,14 +13,15 @@ import { publicUrl } from '@shared/public-url';
 import { entryRoute, findEntry, hasDetailPages, type SiteEntry } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { entryQuery, feedRows } from '@shared/entry-feed';
-import { SO_ID_ATTR, anchorCapable, anchorsInUse, displayName, findParent, shownUnder } from '@engine/tree';
+import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, shownUnder } from '@engine/tree';
 import { declaredState } from '@engine/schema';
 import { formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
+import { inGenerationRun } from './structured-data';
 import { codeTakesBlocks, defFile, isDraftEntry, isDraftPage, keptPanels, liveRedirects, optionalTabGates, publishedState, resolveLink, siteEntries, stateActionWorks } from './index';
 import { effectiveItem, teaserFields } from '@shared/page-teasers';
 import { pagesShowing, partsShown, SHELL_PARTS, showsPart, type ShellPart } from '@shared/page-shell';
-import { actionWraps } from './card-links';
-import { isVideoContract, parseVideoUrl } from '@shared/video';
+import { actionWraps, cardKey } from './card-links';
+import { isVideoContract, parseVideoUrl, videoFieldNotes } from '@shared/video';
 import { derived } from './cache';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
 import { connectedListItems } from './collection-loops';
@@ -1134,6 +1135,16 @@ export function blankPages(state: ProjectState): PageDoc[] {
   });
 }
 
+/**
+ * Whether what a walk reached through `path` (the nodes on the way down, outermost first, each with its scope and the
+ * definition it belongs to) is hidden at every size: by its own styles, a part around it, or its placement's.
+ */
+function hiddenOnPath(path: ReadonlyArray<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }>): boolean {
+  const sizes = (variants: boolean) =>
+    path.map(({ n, scope, def }) => (def ? (hiddenInDesign(def, n.id, scope, variants)[0] ?? new Set<Size>()) : hiddenSizes([n.styles, n.kind === 'instance' ? n.overrides?.root : undefined])));
+  return hiddenEverySize(sizes(false)) && hiddenEverySize(sizes(true));
+}
+
 export interface EmptySection {
   /** Node in the page or shell tree (the outermost placement, for a section inside a component's design). */
   nodeId: string;
@@ -1208,11 +1219,7 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
   // The nodes on the way down, whose styles decide whether what is inside them shows at any size (see
   // firstSectionImages): read only where a section may be reported, so a page with none pays nothing for them.
   const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
-  const hidden = () => {
-    const sizes = (variants: boolean) =>
-      path.map(({ n, scope, def }) => (def ? (hiddenInDesign(def, n.id, scope, variants)[0] ?? new Set<Size>()) : hiddenSizes([n.styles, n.kind === 'instance' ? n.overrides?.root : undefined])));
-    return hiddenEverySize(sizes(false)) && hiddenEverySize(sizes(true));
-  };
+  const hidden = () => hiddenOnPath(path);
   // The placements being walked that may have nothing to show, innermost last, until something they render says otherwise.
   const open: Array<{ found: EmptySection; filled: boolean; instance: GraphNode; read: boolean; connected: string | undefined; connectedNeeds: string | undefined; slots: number }> = [];
   const filled = () => open.forEach((o) => (o.filled = true));
@@ -1279,6 +1286,112 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
 /** What Project health says of an empty section, after where it is: what it lacks, and what to do. */
 export function emptySectionMessage(e: EmptySection): string {
   return `the ${e.name}${e.heading ? ` “${e.heading}”` : ''} has no ${e.what} to show visitors. ${e.fix}, or remove the section.`;
+}
+
+/** A link, button or card a tree renders with no accessible name: nothing a screen reader can say for it. */
+export interface UnnamedControl {
+  /** Node in the page or shell tree (the outermost placement, for one inside a component's design). */
+  nodeId: string;
+  what: 'link' | 'button' | 'card';
+  /** Tells apart the controls of one placement: the design's node and the list items it is rendered for. */
+  key: string;
+}
+
+/** A video a tree renders whose player visitors cannot use: one with no title for screen readers, or no address its player can play. */
+export interface VideoProblem {
+  nodeId: string;
+  /** Tells apart the videos of one placement: the placements from the tree down to the video's, with their list items. */
+  key: string;
+  name: string;
+  problem: 'title' | 'url';
+  message: string;
+}
+
+/** Text as an accessible name reads it: a string's or rich text's words, any run of whitespace as one space. */
+const nameText = (v: unknown) => (typeof v === 'number' ? String(v) : plainText(v)).trim();
+
+/**
+ * What a page or shell tree renders that screen readers cannot use: links, buttons and whole-card links with nothing to
+ * name them (no words, no described picture inside, no accessible name of their own), and videos with no title or no
+ * address their player can play, caption or not. What visitors never meet is left out: content hidden at every size,
+ * or that a condition leaves out. Panels a visitor can open count. Code shows what its own markup says, so the links
+ * and cards inside it are not judged, and neither is a card around it.
+ */
+export function accessibilityProblems(state: ProjectState, owner: OwnerRef, tree: NodeTree, broken: ReadonlySet<string> = new Set()): { controls: UnnamedControl[]; videos: VideoProblem[] } {
+  const controls: UnnamedControl[] = [];
+  const videos: VideoProblem[] = [];
+  const at = (n: GraphNode, scope: Scope) => `${scope.trail ?? ''}:${n.id}:${(scope.path ?? []).join('/')}`;
+  // The nodes on the way down, whose styles decide whether what is inside them shows at any size (see hiddenOnPath).
+  const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
+  const hidden = () => hiddenOnPath(path);
+  // The cards being walked, innermost last, until something inside them names them.
+  const cards: Array<{ n: GraphNode; scope: Scope; reportId: string; named: boolean }> = [];
+  // The slots whose content has words of its own: shown again by a second slot, it names the cards around that one,
+  // where that one is not hidden.
+  const naming = new Set<string>();
+  const named = () => cards.forEach((c) => (c.named = true));
+  walkRendered(state, tree, {
+    everyState: true,
+    again: (slot) => {
+      if (naming.has(slot) && cards.length && !hidden()) named();
+    },
+    node: (n, scope, reportId, inDef, def) => {
+      path.push({ n, scope, def });
+      if (cards.length || scope.slots?.length) {
+        let names = false;
+        if (n.kind === 'text') names = !!nameText(evaluate(n.text, scope));
+        if (n.kind === 'icon') names = !!nameText(evaluate(n.ariaLabel, scope));
+        if (n.kind === 'image') {
+          const img = evaluate(n.image, scope) as Partial<ImageValue> | null | undefined;
+          // A described picture names the card it is in, and so does what it stands for (said as hidden text when it is
+          // decorative); a decorative picture's own description is never said.
+          names = !!((img && !img.decorative && nameText(img.alt)) || nameText(evaluate(n.fallbackAlt, scope)));
+        }
+        // A link or button inside a card is a problem of its own (CARD_LINK_INTERACTIVE), and has words of its own.
+        if (n.kind === 'link') names = !!(nameText(evaluate(n.label, scope)) || nameText(evaluate(n.ariaLabel, scope)));
+        // Code says what its own markup says: whatever it shows may name the card.
+        if (n.kind === 'instance' && state.components[n.definitionId]?.kind !== 'managed') names = true;
+        // What is hidden at every size names nothing: an accessible name leaves out what is not displayed. Content of a
+        // slot names wherever it is shown again unless its own styles hide it.
+        if (names && !hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined)) for (const slot of scope.slots ?? []) naming.add(slot);
+        if (names && cards.length && !hidden()) named();
+      }
+      if (n.kind !== 'element' || n.link === undefined) return;
+      // A card links the whole container. One with an action follows its destination only while that action is `link`.
+      if (n.action !== undefined && n.action !== null && (!actionWraps(n) || evaluate(n.action, scope) !== 'link')) return;
+      // A card with a link or control inside renders as its plain container (CARD_LINK_INTERACTIVE says so).
+      if (broken.has(cardKey({ owner: inDef && def ? { kind: 'component', id: def.id } : owner, cardId: n.id }))) return;
+      const link = evaluate(n.link, scope) as LinkValue | undefined;
+      if (!resolveLink(link, { state }) || hidden()) return;
+      cards.push({ n, scope, reportId, named: !!nameText(evaluate(n.ariaLabel, scope)) });
+    },
+    done: (n) => {
+      path.pop();
+      const card = cards[cards.length - 1];
+      if (card?.n !== n) return;
+      cards.pop();
+      if (!card.named) controls.push({ nodeId: card.reportId, what: 'card', key: at(n, card.scope) });
+    },
+    link: (n, scope, reportId, _inDef, _ownId, def) => {
+      if (nameText(evaluate(n.label, scope)) || nameText(evaluate(n.ariaLabel, scope))) return;
+      const link = evaluate(n.link, scope) as LinkValue | undefined;
+      const goes = !!resolveLink(link, { state });
+      // A button that changes its component's state renders as a real button with nowhere to go. One choosing an option
+      // of a choice says that option's name when it has no words of its own (see choiceLabel).
+      const action = n.stateAction;
+      const control = !goes && stateActionWorks(def, action, n.id);
+      if ((!goes && !control) || (control && action?.op === 'set' && typeof action.value === 'string') || hidden()) return;
+      controls.push({ nodeId: reportId, what: control ? 'button' : 'link', key: at(n, scope) });
+    },
+    code: (def, props, reportId, placement, n) => {
+      if (!(isComponent(def, 'media.video') || isComponent(def, 'block.video')) || hidden()) return;
+      const notes = videoFieldNotes(props);
+      const name = displayName(state, n);
+      if (notes.url?.error) videos.push({ nodeId: reportId, key: placement, name, problem: 'url', message: notes.url.error });
+      if (notes.title?.error) videos.push({ nodeId: reportId, key: placement, name, problem: 'title', message: notes.title.error });
+    }
+  });
+  return { controls, videos };
 }
 
 /** The unlinked buttons one node of a page or shell tree renders: the node itself, or those inside a placement. */
@@ -1478,7 +1591,16 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
  * that goes nowhere lists only its words.
  */
 export function renderedContent(state: ProjectState, tree: NodeTree): RenderedContent[] {
+  return renderedContentKnown(state, tree).content;
+}
+
+/**
+ * renderedContent, and which of its entries markup the checks know shows: a design's node, or the text a shipped or
+ * Foundation section's own markup shows. Any other is only read by code (`custom`), which may show it or not.
+ */
+export function renderedContentKnown(state: ProjectState, tree: NodeTree): { content: RenderedContent[]; known: Set<RenderedContent> } {
   const out: RenderedContent[] = [];
+  const known = new Set<RenderedContent>();
   const guarded = new Set<string>();
   const keyOf = (c: RenderedContent) =>
     JSON.stringify([c.kind, c.nodeId, c.source ? [c.source.kind, 'field' in c.source ? c.source.field : null, 'prop' in c.source ? c.source.prop : null, 'itemId' in c.source ? (c.source.itemId ?? null) : null] : [c.at ?? null]]);
@@ -1487,9 +1609,10 @@ export function renderedContent(state: ProjectState, tree: NodeTree): RenderedCo
     const k = keyOf(c);
     const had = seen.get(k);
     // One entry per field. A field that a custom code component also reads may be its setting: it stays custom.
-    if (had) return void (c.custom && (had.custom = true));
+    if (had) return void (c.custom ? (had.custom = true) : known.add(had));
     seen.set(k, c);
     out.push(c);
+    if (!c.custom) known.add(c);
   };
   /** Where content a definition node reads is stored, and how to select it. */
   const from = (b: unknown, field: 'text' | 'label' | 'link', scope: Scope, defNodeId: string, inDef: boolean): Pick<RenderedContent, 'source' | 'at' | 'defNodeId' | 'itemPath' | 'direct'> => {
@@ -1607,8 +1730,9 @@ export function renderedContent(state: ProjectState, tree: NodeTree): RenderedCo
           if (!item || typeof item !== 'object') continue;
           // A computed list's rows are pages, not items of the placement: their words are not its fields.
           const itemId = typeof item.id === 'string' && item.id && !schema.feed ? item.id : undefined;
-          // A form field's setting its type never shows (a checkbox's placeholder) is not on the page.
-          const unused = isFormContract(which) && key === 'fields' && offersFormChoices(def) ? formFieldSettingsHidden(item) : [];
+          // A form field's setting its type never shows (a checkbox's placeholder) is not on the page, and nor is anything
+          // of a hidden field, whose label only names it in the editor.
+          const unused = isFormContract(which) && key === 'fields' && offersFormChoices(def) ? [...formFieldSettingsHidden(item), ...(item.type === 'hidden' ? ['label'] : [])] : [];
           for (const f of Object.keys(schema.fields)) {
             const source = !rows && field && !field.itemId && itemId ? { prop: field.prop, itemId, field: f } : undefined;
             const markup = known(schema.fields, item, f, key);
@@ -1623,6 +1747,58 @@ export function renderedContent(state: ProjectState, tree: NodeTree): RenderedCo
   });
   // A field any custom code or setting reads stays out of reach, however else it is shown.
   for (const c of out) if (c.source?.kind === 'prop' && guarded.has(JSON.stringify([c.nodeId, c.source.prop, c.source.itemId ?? null, c.source.field ?? null]))) c.custom = true;
+  return { content: out, known };
+}
+
+/** The theme's Table, or a copy of it made unique (which keeps its code). */
+function drawsTable(state: ProjectState, def: ComponentDefinition): boolean {
+  let d: ComponentDefinition | undefined = def;
+  for (let guard = 0; d && d.owner !== 'theme' && d.kind === 'code' && d.provenance?.forkedFrom && guard < 20; guard++) d = Object.hasOwn(state.components, d.provenance.forkedFrom) ? state.components[d.provenance.forkedFrom] : undefined;
+  return !!d && shippedCode(state, d) === 'data.table';
+}
+
+/**
+ * The tables a page or shell tree renders, each once, by the placement's own table property that holds it: the theme's
+ * Table (or a copy of it), whose markup shows its table, placed in the tree or handed a placement's table by the design
+ * it is placed in. Its words are cells, which renderedContent does not list. Any other code's markup decides what it
+ * shows of a table it is given.
+ */
+export function renderedTables(state: ProjectState, tree: NodeTree): Array<{ nodeId: string; prop: string }> {
+  const out: Array<{ nodeId: string; prop: string }> = [];
+  const seen = new Set<string>();
+  walkRendered(state, tree, {
+    code: (def, _props, reportId, _placement, n, scope, inDef) => {
+      if (!drawsTable(state, def)) return;
+      for (const [key, schema] of Object.entries(def.properties)) {
+        if (schema.type !== 'table') continue;
+        const field = inDef ? placementField(n.props[key], scope) : { prop: key };
+        if (!field || field.itemId !== undefined || field.field !== undefined) continue;
+        const k = JSON.stringify([reportId, field.prop]);
+        if (!seen.has(k)) (seen.add(k), out.push({ nodeId: reportId, prop: field.prop }));
+      }
+    }
+  });
+  return out;
+}
+
+/**
+ * Whether the site hides a node of a page or shell tree at every size: by its own styles, or a container's around it.
+ * `parents` gives each node's container in the tree (treeParents), worked out once for many questions.
+ */
+export function hiddenInTree(tree: NodeTree, nodeId: string, parents: ReadonlyMap<string, string> = treeParents(tree)): boolean {
+  const seen = new Set<string>();
+  for (let id: string | undefined = nodeId; id && !seen.has(id); id = parents.get(id)) {
+    seen.add(id);
+    const n = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
+    if (n && typeof n === 'object' && hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined)) return true;
+  }
+  return false;
+}
+
+/** Each node's container in a tree (its parent, or the placement whose slot holds it), by node ID. */
+export function treeParents(tree: NodeTree): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [id, n] of Object.entries(tree.nodes)) if (n && typeof n === 'object') for (const cl of childLists(n)) for (const c of Array.isArray(cl.ids) ? cl.ids : []) if (typeof c === 'string' && !out.has(c)) out.set(c, id);
   return out;
 }
 
@@ -1682,6 +1858,21 @@ export interface RenderedImage {
   /** Its layer name, and the title of the item it is shown for. */
   name: string;
   item?: string;
+}
+
+/**
+ * The image value an image node shows where it renders. An object's field it has no value for shows the property's
+ * own default for it, as the page does: an image its condition seemed to leave out is then shown.
+ */
+function shownImage(state: ProjectState, n: GraphNode & { kind: 'image' }, scope: Scope): unknown {
+  const def = scope.instance && Object.hasOwn(state.components, scope.instance.definitionId) ? state.components[scope.instance.definitionId] : undefined;
+  const value = evaluate(n.image, scope);
+  const b = n.image;
+  if (value === undefined && def && isBinding(b) && '$prop' in b && b.field !== undefined) {
+    const schema = def.properties[b.$prop];
+    if (schema?.type === 'object') return Object.hasOwn(schema.default ?? {}, b.field) ? schema.default[b.field] : schema.fields[b.field]?.default;
+  }
+  return value;
 }
 
 /** Whether an image value shows a picture from the library. */
@@ -2127,14 +2318,7 @@ export function renderedImages(state: ProjectState, tree: NodeTree): RenderedIma
   };
   const push = (n: GraphNode & { kind: 'image' }, scope: Scope, reportId: string, hidden: boolean) => {
     const def = scope.instance && Object.hasOwn(state.components, scope.instance.definitionId) ? state.components[scope.instance.definitionId] : undefined;
-    // An object's field it has no value for shows the property's own default for it, as the page does: an image its
-    // condition seemed to leave out is then shown.
-    let value = evaluate(n.image, scope);
-    const b = n.image;
-    if (value === undefined && def && isBinding(b) && '$prop' in b && b.field !== undefined) {
-      const schema = def.properties[b.$prop];
-      if (schema?.type === 'object') value = Object.hasOwn(schema.default ?? {}, b.field) ? schema.default[b.field] : schema.fields[b.field]?.default;
-    }
+    const value = shownImage(state, n, scope);
     if (hidden && imageChosen(state, value)) hidden = false;
     let box: string | undefined;
     if (hidden) {
@@ -2261,6 +2445,126 @@ export function renderedImages(state: ProjectState, tree: NodeTree): RenderedIma
   return out;
 }
 
+/** One image a page or shell tree shows as an empty placeholder box: no picture is chosen for it (see unfilledImages). */
+export interface UnfilledImage {
+  /** The tree's node that holds it: the image itself, or the placement it is shown through. */
+  nodeId: string;
+  /** Where it is in that node, told apart from the node's other images: the placements, design node, field and item. */
+  site: string;
+  /** Its layer name, or the label of the component field it shows. */
+  name: string;
+  /** The title of the list item it is shown for. */
+  item?: string;
+  /** The component field it shows, for an image a placement's own value fills: what to choose a picture in. */
+  field?: PlacementField;
+}
+
+/** An image value left empty on purpose to be filled: `assetId: null`, and not marked decorative. */
+const emptyImage = (v: unknown): boolean => !!v && typeof v === 'object' && !isBinding(v) && (v as ImageValue).assetId === null && (v as ImageValue).decorative !== true;
+
+/**
+ * The names a code component's markup can test an image value by: the value's own name (a property, or a list item's
+ * field) and every name its script declares from one of them (`const hasMedia = $derived(has(image))`), followed on.
+ */
+function namesFor(source: string, names: string[]): string[] {
+  const out = new Set(names);
+  const script = [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
+  // The script's declarations, and the markup's own (`{@const hasMedia = !!image?.src}`), outside its comments.
+  const markup = source.replace(/<!--[\s\S]*?-->/g, '');
+  const decls = [...script.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]*)/g), ...markup.matchAll(/\{@const\s+([A-Za-z_$][\w$]*)\s*=([^}]*)\}/g)].map((m) => [m[1], m[2]] as const);
+  // A name declared more than once (a `{@const}` in each of two blocks) tests the value only where every one of its
+  // declarations reads it: one of them may hold something else entirely.
+  const byName = new Map<string, string[]>();
+  for (const [name, rhs] of decls) byName.set(name, [...(byName.get(name) ?? []), rhs]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [name, all] of byName) if (!out.has(name) && all.every((rhs) => [...out].some((n) => mentions(rhs, n)))) (out.add(name), (grew = true));
+  }
+  return [...out];
+}
+
+/** Whether code mentions a name as a name (`image`, `item.image`), not as part of a longer one (`images`, `imageSize`). */
+const mentions = (code: string, name: string) => new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(code);
+
+/**
+ * Whether code markup may leave its one `<SoImage>` (at `at`) out while the image value is empty: it sits inside a
+ * `{#if}` (or a later branch of one) whose conditions test any of `names`, or inside a snippet, which the markup may
+ * render anywhere, or only under a condition. Read from the source: a condition testing the value under another name
+ * this does not follow shows a placeholder this misses, never one that is not there.
+ */
+function guardedImage(source: string, at: number, names: string[]): boolean {
+  const known = namesFor(source, names);
+  // The markup alone, at its own offsets: braces in a script, a stylesheet or a comment open no block.
+  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/g, (m) => ' '.repeat(m.length));
+  const open: Array<{ block: string; conditions: string[] }> = [];
+  for (const m of markup.slice(0, at).matchAll(/\{([#:/])\s*([a-z]+)/g)) {
+    const end = closingBrace(markup, m.index);
+    const inner = end < 0 ? markup.slice(m.index + 1, at) : markup.slice(m.index + 1, end);
+    if (m[1] === '#') open.push({ block: m[2], conditions: m[2] === 'if' ? [inner.replace(/^#\s*if\b/, '')] : [] });
+    else if (m[1] === '/') open.pop();
+    else if (m[2] === 'else' && open.length && open[open.length - 1].block === 'if') open[open.length - 1].conditions.push(inner.replace(/^:\s*else\b\s*(?:if\b)?/, ''));
+  }
+  return open.some((b) => b.block === 'snippet' || b.conditions.some((c) => known.some((n) => mentions(c, n))));
+}
+
+/**
+ * Every image a page or shell tree shows as an empty placeholder box, the way the generated pages show them: an image
+ * element (on the page, or in a design it places, a tab not chosen at first included) whose value has no picture
+ * chosen (`assetId: null`); and a code placement's one image property, or each item's picture of its one list of
+ * pictures, left empty where its markup shows it with no condition on it. An image a design leaves out until it has
+ * one (`when` on its own value), one marked decorative, and one whose picture is gone from the library (reported as a
+ * missing asset) are not listed, and neither is code placed inside a design.
+ */
+export function unfilledImages(state: ProjectState, tree: NodeTree): UnfilledImage[] {
+  const out: UnfilledImage[] = [];
+  const seen = new Set<string>();
+  const add = (nodeId: string, site: string, name: string, item: unknown, field: PlacementField | null) => {
+    const key = `${nodeId}|${site}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ nodeId, site: key, name, ...(typeof item === 'string' && item.trim() ? { item: item.trim() } : {}), ...(field ? { field } : {}) });
+  };
+  walkRendered(state, tree, {
+    everyState: true,
+    image: (n, scope, reportId) => {
+      if (!emptyImage(shownImage(state, n, scope))) return;
+      const def = scope.instance && Object.hasOwn(state.components, scope.instance.definitionId) ? state.components[scope.instance.definitionId] : undefined;
+      const list = scope.list && def ? def.properties[scope.list] : undefined;
+      const title = list?.type === 'list' && list.titleField ? scope.item?.[list.titleField] : undefined;
+      // The field a placement fills it from, when it is the tree's own placement's.
+      const f = scope.instance ? placementField(n.image, scope) : null;
+      const field = f && fieldSchema(state, tree, reportId, f)?.type === 'image' ? f : null;
+      // Told apart by the placements, the design's node and the items it is shown for, those of a list around the
+      // design it is in (a card placed in each item) included.
+      add(reportId, `${(scope.instances ?? []).join('/')}|${n.id}|${(scope.path ?? []).join('/')}|${scope.occurrence ?? ''}`, n.name?.trim() || 'Image', title, field);
+    },
+    code: (def, props, reportId, _placement, n, _scope, inDef) => {
+      if (inDef) return;
+      const source = def.source ?? '';
+      const at = Object.hasOwn(tree.nodes, n.id) ? n.id : reportId;
+      const prop = codeImageProp(def);
+      if (prop) {
+        const shown = soImageAttr(source);
+        if (shown && emptyImage(props[prop]) && showsWithSoImage(source, prop) && !guardedImage(source, shown.at, [prop])) add(at, `code|${prop}`, def.properties[prop].label?.trim() || 'Image', undefined, { prop });
+        return;
+      }
+      const pictures = codeImageList(def);
+      const schema = pictures ? def.properties[pictures.prop] : undefined;
+      if (!pictures || schema?.type !== 'list' || Object.hasOwn(n.listSources ?? {}, pictures.prop) || !showsItemsWithSoImage(source, pictures.prop, pictures.field)) return;
+      const shown = soImageAttr(source);
+      const rows = props[pictures.prop];
+      if (!shown || !Array.isArray(rows) || guardedImage(source, shown.at, [pictures.field])) return;
+      rows.forEach((r, i) => {
+        const row = r && typeof r === 'object' ? (r as Record<string, unknown>) : null;
+        if (!row || !emptyImage(row[pictures.field])) return;
+        const id = typeof row.id === 'string' ? row.id : '';
+        add(at, `code|${pictures.prop}|${id || i}|${pictures.field}`, schema.fields[pictures.field]?.label?.trim() || 'Image', schema.titleField ? row[schema.titleField] : undefined, id ? { prop: pictures.prop, itemId: id, field: pictures.field } : null);
+      });
+    }
+  });
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Section links
 // ---------------------------------------------------------------------------
@@ -2351,6 +2655,66 @@ export function sharedPageIds(state: ProjectState, part: ShellPart): Set<string>
   const sets = pages.map((p) => pageIds(state, p.id, shell));
   if (archived) sets.push(new Set([...LAYOUT_IDS, ...shell.header, ...shell.footer]));
   return new Set([...sets[0]].filter((id) => sets.every((x) => x.has(id))));
+}
+
+/** An HTML id a page renders, with the tree (the page, or the shared header or footer) and the element rendering it. */
+export interface IdUse {
+  id: string;
+  owner: OwnerRef;
+  /** The element in that tree: its own node, or the outermost placement it is rendered through. */
+  nodeId: string;
+}
+
+/** Kept with the source they were read from, as codeIdCache is. */
+const markupIdCache = new WeakMap<ComponentDefinition, { source: string; ids: string[] }>();
+
+/**
+ * Each `id` a code component's markup writes out literally, as often as it writes it: its script, styles and comments
+ * left out, since an id there is no element's. IDs it computes cannot be known here.
+ */
+function markupIds(def: ComponentDefinition): string[] {
+  const source = def.source ?? '';
+  const known = markupIdCache.get(def);
+  if (known?.source === source) return known.ids;
+  const markup = source.replace(/<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>|<!--[\s\S]*?-->/gi, ' ');
+  const ids = [...markup.matchAll(LITERAL_ID)].map((m) => m[1] ?? m[2]);
+  markupIdCache.set(def, { source, ids });
+  return ids;
+}
+
+/**
+ * Every HTML id one tree of a page renders, once per element rendering it, panels kept in the page hidden included:
+ * the ids elements and placements carry, those code writes out literally, and again for content a second slot shows.
+ * What a page's own collection loop repeats is the engine's to count (see engine/accessibility.ts).
+ */
+export function treeIdUses(state: ProjectState, owner: OwnerRef, tree: NodeTree): IdUse[] {
+  const out: IdUse[] = [];
+  // The scope of the node being visited, innermost last: an id is reported before its node is done.
+  const scopes: Scope[] = [];
+  const bySlot = new Map<string, IdUse[]>();
+  const add = (id: string, nodeId: string) => {
+    const use = { id, owner, nodeId };
+    out.push(use);
+    for (const slot of scopes[scopes.length - 1]?.slots ?? []) bySlot.set(slot, [...(bySlot.get(slot) ?? []), use]);
+  };
+  walkRendered(state, tree, {
+    kept: true,
+    node: (_n, scope) => void scopes.push(scope),
+    done: () => void scopes.pop(),
+    id: (id, reportId) => add(id, reportId),
+    code: (def, _props, reportId) => markupIds(def).forEach((id) => add(id, reportId)),
+    // Content shown through a second slot of the same name renders its ids a second time.
+    again: (slot) => {
+      for (const use of bySlot.get(slot) ?? []) out.push(use);
+    }
+  });
+  return out;
+}
+
+/** The trees a page renders, each with its owner, in order: the shared header when it shows it, its own content, the shared footer when it shows it. */
+export function pageTrees(state: ProjectState, page: PageDoc): Array<{ owner: OwnerRef; tree: NodeTree }> {
+  const shell = (part: ShellPart) => (showsPart(page, part) ? [{ owner: { kind: 'shell' as const, id: part }, tree: state.site.shell[part] }] : []);
+  return [...shell('header'), { owner: { kind: 'page', id: page.id }, tree: page }, ...shell('footer')];
 }
 
 /** A link that renders, with what a person would call it. */
@@ -2726,6 +3090,8 @@ export interface DraftLink {
   nodeId: string;
   /** The link's text, when it has one. */
   label: string;
+  /** Which of the node's links it is (a field, or a link in its text), or `body:N` for the Nth link in an entry's text. */
+  key: string;
   /** A link inside rich text. */
   inText: boolean;
   /** The draft page it goes to, or else the draft collection entry (a typed address of the entry's). */
@@ -2808,7 +3174,7 @@ export function ownSiteAddress(state: ProjectState, target: string): { route: st
  * Those links would lead visitors to a page the website does not have, so the website export stops until they
  * change. Links on a draft are not checked: the draft is not published.
  */
-export function publicationPlan(state: ProjectState): PublicationPlan {
+export function publicationPlan(state: ProjectState, parts?: CheckParts): PublicationPlan {
   const pages = state.site.pageOrder.map((id) => state.pages[id]).filter(Boolean);
   const published = pages.filter((p) => !isDraftPage(state, p));
   const drafts = pages.filter((p) => isDraftPage(state, p));
@@ -2852,22 +3218,32 @@ export function publicationPlan(state: ProjectState): PublicationPlan {
     }
     return mayLink.get(collectionId)!;
   };
-  const sources: Array<{ owner: DraftLink['owner']; tree: NodeTree; shownOn?: string }> = [
-    ...published.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: p as NodeTree })),
+  const sources: Array<{ owner: DraftLink['owner']; tree: () => NodeTree; shownOn?: string }> = [
+    ...published.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: () => p as NodeTree })),
     // Each shared part, when a published page shows it: the header and footer can be on different pages.
-    ...SHELL_PARTS.filter((part) => entryShown || published.some((p) => showsPart(p, part))).map((part) => ({ owner: { kind: 'shell' as const, id: part }, tree: state.site.shell[part] })),
+    ...SHELL_PARTS.filter((part) => entryShown || published.some((p) => showsPart(p, part))).map((part) => ({ owner: { kind: 'shell' as const, id: part }, tree: () => state.site.shell[part] })),
     // Each collection's layout, as each published entry shows it: its own words on the layout's buttons, and only the
     // elements that entry shows. Read only for a layout that links where a draft could be at all.
     ...entries
       .filter((e) => !draftEntryIds.has(e.entry.id) && layoutMayLinkToDraft(e.collection.settings.id))
-      .map((e) => ({ owner: { kind: 'template' as const, id: e.collection.settings.id }, tree: entryArticle(state, e.collection, e.entry), shownOn: e.entry.id })),
+      .map((e) => ({ owner: { kind: 'template' as const, id: e.collection.settings.id }, tree: () => entryArticle(state, e.collection, e.entry), shownOn: e.entry.id })),
     // Each archive layout an archive page shows, once: a collection's index shows it with no entry published yet.
-    ...shownArchiveLayouts(state, archives).map(({ collectionId, tree }) => ({ owner: { kind: 'archive' as const, id: collectionId }, tree }))
+    ...shownArchiveLayouts(state, archives).map(({ collectionId, tree }) => ({ owner: { kind: 'archive' as const, id: collectionId }, tree: () => tree }))
   ];
+  // With `parts`, the links each page and shared part renders are kept with its tree, and each entry's page's (which
+  // read what any part of the project but the pages' trees may hold) with those; where they go is read afresh.
+  const entryLinks = parts?.shared('draftLayoutLinks', () => new Map<string, RenderedLink[]>());
+  const linksOf = (src: (typeof sources)[number]): RenderedLink[] => {
+    if (!parts || !entryLinks || src.owner.kind === 'archive') return renderedLinks(state, src.tree(), true);
+    if (src.owner.kind === 'page' || src.owner.kind === 'shell') return parts.tree({ owner: { kind: src.owner.kind, id: src.owner.id }, tree: src.tree(), label: '' }, 'draftLinks', () => renderedLinks(state, src.tree(), true));
+    const key = JSON.stringify([src.owner.id, src.shownOn ?? null]);
+    if (!entryLinks.has(key)) entryLinks.set(key, renderedLinks(state, src.tree(), true));
+    return entryLinks.get(key)!;
+  };
   const seen = new Set<string>();
   // A link a visitor reaches by choosing a tab or opening a disclosure goes to the draft as surely as one shown at first.
   for (const src of sources)
-    for (const { link, label, reportId, key, inText } of renderedLinks(state, src.tree, true)) {
+    for (const { link, label, reportId, key, inText } of linksOf(src)) {
       const to =
         link.type === 'page' && draftIds.has(link.target)
           ? { pageId: link.target, ...(link.anchor ? { anchor: link.anchor } : {}) }
@@ -2882,13 +3258,13 @@ export function publicationPlan(state: ProjectState): PublicationPlan {
       const id = JSON.stringify([src.owner, reportId, key, to]);
       if (seen.has(id)) continue;
       seen.add(id);
-      draftLinks.push({ owner: src.owner, nodeId: reportId, label, inText, ...to, ...(src.shownOn ? { shownOn: src.shownOn } : {}) });
+      draftLinks.push({ owner: src.owner, nodeId: reportId, label, key, inText, ...to, ...(src.shownOn ? { shownOn: src.shownOn } : {}) });
     }
   // A published entry's text: a link to a draft entry, a page link to a draft page, or a typed address of one.
   for (const { entry, collection } of entries) {
     if (draftEntryIds.has(entry.id)) continue;
     const found: DraftLink[] = [];
-    for (const { link, label } of entryTextLinks(entry.body)) {
+    for (const [i, { link, label }] of entryTextLinks(entry.body).entries()) {
       const to: (DraftTarget & { anchor?: string }) | null =
         link.type === 'entry' && draftEntryIds.has(link.target)
           ? { entryId: link.target }
@@ -2897,7 +3273,7 @@ export function publicationPlan(state: ProjectState): PublicationPlan {
             : link.type === 'url'
               ? targetAtAddress(state, link.target, withheld)
               : null;
-      if (to) found.push({ owner: { kind: 'entry', id: entry.id }, nodeId: '', label, inText: true, ...to });
+      if (to) found.push({ owner: { kind: 'entry', id: entry.id }, nodeId: '', label, key: `body:${i}`, inText: true, ...to });
     }
     // Text the entry's layout does not show links nowhere on the website.
     if (found.length && showsBody(collection, entryArticle(state, collection, entry))) draftLinks.push(...found);
@@ -2909,9 +3285,10 @@ export function publicationPlan(state: ProjectState): PublicationPlan {
 export interface SiteLink {
   /**
    * Where it is: a published page, the shared header or footer (when anything published shows it), a collection's
-   * layout as a published entry's page shows it, or a published entry's text.
+   * layout as a published entry's page shows it, a collection's archive layout as its archive pages show it, or a
+   * published entry's text.
    */
-  owner: { kind: 'page' | 'shell' | 'template' | 'entry'; id: string };
+  owner: { kind: 'page' | 'shell' | 'template' | 'archive' | 'entry'; id: string };
   /** The node that holds it (the instance, for a link inside a component); empty in an entry's text. */
   nodeId: string;
   /** Tells apart the links one node holds. */
@@ -2932,10 +3309,16 @@ export interface SiteLink {
 /**
  * Every link the published website shows, as `publicationPlan` reads them: the published pages, the shared header
  * and footer while a published page (or entry, or collection index) shows them, each collection's layout as each
- * published entry's page shows it, and published entries' text where their layout shows it. A link reached by
+ * published entry's page shows it, each archive layout an archive page shows (its fixed links: the entries an archive
+ * page lists are linked by the website's own cards), and published entries' text where their layout shows it. A link reached by
  * choosing a tab or opening a disclosure counts as one shown at first. A link the walk reaches twice is listed once.
  */
 export function siteLinks(state: ProjectState): SiteLink[] {
+  // As one generator run: every post's terms resolve against the same archive pages, worked out once.
+  return inGenerationRun(() => linksOfSite(state));
+}
+
+function linksOfSite(state: ProjectState): SiteLink[] {
   // Read as the website has it: conditions on a draft, and links to one, are judged as the export judges them.
   const live = publishedState(state);
   const published = live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id) && typeof live.pages[id]?.route === 'string').map((id) => live.pages[id]);
@@ -2949,12 +3332,14 @@ export function siteLinks(state: ProjectState): SiteLink[] {
     if (link.type === 'page') return published.some((p) => p.id === link.target) ? link.target : undefined;
     return link.type === 'url' ? targetAtAddress(live, link.target, addresses)?.pageId : undefined;
   };
-  // A link that goes nowhere renders as no link at all.
-  const leads = (link: LinkValue) => link.type !== 'none' && typeof link.target === 'string' && !!link.target.trim();
+  // A link that goes nowhere renders as no link at all, as does an entry's term without an archive to go to.
+  const leads = (link: LinkValue) => link.type !== 'none' && typeof link.target === 'string' && !!link.target.trim() && (!link.term || !!resolveLink(link, { state: live }));
   const sources: Array<{ owner: SiteLink['owner']; tree: NodeTree; entryId?: string }> = [
     ...published.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: p as NodeTree })),
     ...SHELL_PARTS.filter((part) => entries.length > 0 || archived || published.some((p) => showsPart(p, part))).map((part) => ({ owner: { kind: 'shell' as const, id: part }, tree: live.site.shell[part] })),
-    ...entries.map((e) => ({ owner: { kind: 'template' as const, id: e.collection.settings.id }, tree: entryArticle(live, e.collection, e.entry), entryId: e.entry.id }))
+    ...entries.map((e) => ({ owner: { kind: 'template' as const, id: e.collection.settings.id }, tree: entryArticle(live, e.collection, e.entry), entryId: e.entry.id })),
+    // Each archive layout an archive page shows, once: a collection's index shows it with no entry published yet.
+    ...shownArchiveLayouts(live).map(({ collectionId, tree }) => ({ owner: { kind: 'archive' as const, id: collectionId }, tree }))
   ];
   const out: SiteLink[] = [];
   const seen = new Set<string>();
@@ -3243,6 +3628,16 @@ function collectHeadings(state: ProjectState, pageId: string, shell: boolean): {
   // The shared header and footer the page shows, each in its place around the page's own content.
   if (shell && showsPart(page, 'header')) trees.unshift([{ kind: 'shell', id: 'header' }, state.site.shell.header]);
   if (shell && showsPart(page, 'footer')) trees.push([{ kind: 'shell', id: 'footer' }, state.site.shell.footer]);
+  return headingsIn(state, trees);
+}
+
+/** The headings of the shared header or footer, as every page showing it renders them (see headingOutline). */
+export function partHeadings(state: ProjectState, part: ShellPart): OutlineHeading[] {
+  return headingsIn(state, [[{ kind: 'shell', id: part }, state.site.shell[part]]]).outline;
+}
+
+/** The headings `trees` render in turn, as collectHeadings reads them, and whether code among them shows headings that cannot be read. */
+function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { outline: OutlineHeading[]; uninspected: boolean } {
   const out: OutlineHeading[] = [];
   let uninspected = false;
   // The headings shown through each slot: a slot shown again (by a second slot of that name) repeats them.

@@ -21,6 +21,7 @@ import { normalizeProp } from '@engine/values';
 import { codeTextField, parseCodeTextPath } from '@shared/code-text';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import type { SourceWriteGrant } from '@shared/sources';
+import type { BriefWriteGrant } from '@shared/brief';
 
 /** A part selected inside a placement: the run may change only what that part shows. */
 export interface PartAuthority {
@@ -560,8 +561,12 @@ const CONTRACT_EDITS = new Set<OperationType>([
 /** Returns null when every operation stays within one component's own design, otherwise a reason. */
 function checkComponentAuthority(state: ProjectState, ops: EditOperation[], authority: Extract<Authority, { kind: 'component' }>): string | null {
   const def = state.components[authority.definitionId];
-  // A code component's design is its source: a patch to it is a change to that component alone.
-  if (def?.kind === 'code' && ops.every((op) => op.type === 'component.updateSource' && op.definitionId === def.id)) return null;
+  // A code component's design is its source: a patch to it is a change to that component alone, and nothing else is
+  // (#1410: Chat edits one open in Component Studio).
+  if (def?.kind === 'code') {
+    const other = ops.find((op) => !(op.type === 'component.updateSource' && op.definitionId === def.id));
+    return other ? `${other.type} changes something outside ${authority.label}: only its source can change.` : null;
+  }
   if (!def?.tree) return `${authority.label} is no longer in the site.`;
   const nodes = def.tree.nodes;
   // The first top-level node is the component's own root: placements' classes and variants style it, so it stays
@@ -629,7 +634,7 @@ function checkComponentAuthority(state: ProjectState, ops: EditOperation[], auth
 
 /** Settings of a page that are its own. A new route moves the pages inside it and keeps the old address working
  *  site-wide, and a translation joins or leaves another page's group, so neither is the page's alone. */
-const PAGE_SETTINGS = new Set(['title', 'navLabel', 'seoTitle', 'description', 'noindex', 'searchHidden', 'draft', 'language', 'showHeader', 'showFooter', 'socialImage', 'canonical', 'updatedAt', 'articleDate', 'byline', 'excerpt', 'article', 'newsHidden', 'structuredData']);
+const PAGE_SETTINGS = new Set(['title', 'navLabel', 'seoTitle', 'description', 'noindex', 'searchHidden', 'draft', 'language', 'showHeader', 'showFooter', 'preferStaticHtml', 'socialImage', 'canonical', 'updatedAt', 'articleDate', 'byline', 'excerpt', 'article', 'newsHidden', 'structuredData']);
 
 /** What a page's run may also do, granted by the tool call that sends the batch: never by the model. */
 export interface AuthorityGrants {
@@ -644,6 +649,9 @@ export interface AuthorityGrants {
   /** The one source mapping or converter the source tool's call tested (see agent/source-tools.ts): the project
    *  refuses every other source change from a run. */
   sourceWrite?: SourceWriteGrant;
+  /** The one brief field update_project_brief composed (see agent/brief-tools.ts): the project refuses every other
+   *  brief change from a run. */
+  briefWrite?: BriefWriteGrant;
 }
 
 /**

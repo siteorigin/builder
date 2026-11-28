@@ -104,6 +104,16 @@ const HOST_ONLY_METHODS = [
   'project.syncSource',
   'project.sourceSecretNames',
   'project.setSourceSecret',
+  // The host's own API endpoints and the environment they read (#1481).
+  'project.listEndpoints',
+  'project.readEndpoint',
+  'project.saveEndpoint',
+  'project.createEndpoint',
+  'project.sendEndpointRequest',
+  'project.stopEndpointRequest',
+  'project.endpointEnvironment',
+  'project.changeEndpointVariable',
+  'project.reloadEndpointEnvironment',
   'project.undo',
   'project.redo',
   'project.copy',
@@ -266,6 +276,11 @@ describe('checking a batch', () => {
     const copy = { type: 'node.duplicate', owner: page, nodeId: 'n_section' };
     expect(checkEditBatch('collaborator', { operations: Array(LIVE_BATCH_MAX_COPIES).fill(copy) })).toMatchObject({ ok: true });
     expect(checkEditBatch('collaborator', { operations: [...Array(LIVE_BATCH_MAX_COPIES).fill(copy), { type: 'page.duplicate', pageId: 'pg_home' }] })).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', operationIndex: LIVE_BATCH_MAX_COPIES } });
+  });
+
+  it('keeps a draft duplicate to the host', () => {
+    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.duplicate', pageId: 'pg_about' }] })).toMatchObject({ ok: true });
+    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.duplicate', pageId: 'pg_about', draft: true }] })).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringContaining('Only the host') } });
   });
 
   it('lets a collaborator add a page, but not date it, keep it out of News, or make it a draft', () => {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, session as electronSession, shell, Menu, utilityProcess } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
 import type { BaseWindow, KeyboardEvent, MenuItem } from 'electron';
 import { join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,6 +9,7 @@ import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
 import type { Appearance, ChatContext, ConflictChoice, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, ProviderId, SettingsPatch, SourceManifest, SourceSettingsDraft } from '@shared/api';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
+import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
 import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
 import { Controller, resourcesDir, suggestedProjectsFolder } from './controller';
@@ -19,8 +20,11 @@ import { createLeaveGate, type LeaveAnswer } from './leave-gate';
 import { forwardsKey, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
 import { appMenuTemplate, noticesFile, offersDeveloperItems } from './app-menu';
+import { createMenuPopups } from './app-menu-popup';
+import { opensMenuKey, popupPoint, titleBarOverlay, windowChrome, windowChromeOptions } from '@shared/window-chrome';
 import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './build-info';
 import { captureMainErrors, createMainLog } from './main-log';
+import { clearTrace, startTrace, stopTrace, trace, traced, tracing } from './trace';
 import { writingMenuTemplate } from './writing-menu';
 import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, removeRecent, setKey, updateSettings, getKey } from './settings';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
@@ -29,7 +33,7 @@ import { INSPECT_COMPONENT_BUDGET_MS } from '@agent/component-inspection';
 import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter, testLocal } from '@agent/local';
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
-import { checkSvelteSource, codeContractNames, componentSources, projectTokenVars } from './codecheck';
+import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources, packagesUsed, projectTokenVars } from './codecheck';
 import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
@@ -47,6 +51,9 @@ import { createThumbCapturer } from './thumb-capture';
 import { createReviewShooter } from './review-capture';
 import { createPageChecker } from './page-check-window';
 import { desktopForLaunch, headlessSwitches, launchMode } from './headless-desktop';
+import { setEditorHandOff } from './external-editor';
+import { chromePlatformArgs } from '@shared/chrome-platform';
+import { PastedImages } from './pasted-images';
 import { installSourceTestHosts } from './sources/test-hosts';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
@@ -55,6 +62,10 @@ import { createEditorCodeCache, type V8CachePolicy } from './code-cache';
 import { createEditorRecovery, crashQuestion, type EditorRecovery } from './editor-recovery';
 import { createMainErrorReporter, errorText } from './main-errors';
 import { fixComponentSource } from '@agent/fixer';
+import { recordedAdapter, type ChatRecord } from '@agent/learning';
+import { newId } from '@shared/ids';
+import { historyChanges, LearningRecorder, readLearningConfig, type HistoryStep } from './learning';
+import { redact } from '@agent/types';
 import type { Diagnostic } from '@engine/validate';
 import { declareCodeNames } from '@engine/definitions';
 import type { ComponentDefinition } from '@shared/types';
@@ -91,8 +102,17 @@ if (process.env.SITEORIGIN_DOCUMENTS) app.setPath('documents', process.env.SITEO
 let win: BrowserWindow | null = null;
 /** The editor's Appearance, as last saved. It styles the editor only: Electron's theme stays on System. */
 let appearance: Appearance = 'system';
-const windowBackground = () => editorBackground(editorScheme(appearance, nativeTheme.shouldUseDarkColors));
+const windowScheme = () => editorScheme(appearance, nativeTheme.shouldUseDarkColors);
+const windowBackground = () => editorBackground(windowScheme());
+/** The window's backing color and, on Windows, its caption buttons follow the editor's Appearance (#1355). */
+function applyWindowAppearance() {
+  if (!win || win.isDestroyed()) return;
+  win.setBackgroundColor(windowBackground());
+  if (windowChrome(process.platform).titleBar === 'overlay') win.setTitleBarOverlay(titleBarOverlay(windowScheme()));
+}
 const controller = new Controller(() => win);
+/** Images pasted into the AI composer, written as files for the importer while it reads them (#1410). */
+const pastedImages = new PastedImages();
 /**
  * The theme packs, verified once per run while the first editor window loads (packs/gate.ts): every request the
  * editor makes waits for them (handle()), so nothing reaches a pack before it is verified.
@@ -118,7 +138,7 @@ controller.reviewShoot = (url, width, signal) =>
   win && !win.isDestroyed() ? reviewShooter.shoot(url, width, signal) : Promise.resolve({ ok: false as const, reason: 'failed' as const, detail: 'The editor is closed.' });
 /** Opens each page of a website export as a visitor's browser does (#1534), each in a hidden window of its own, while the editor is open. */
 const pageChecker = createPageChecker();
-controller.pageCheck = (url, signal) => (win && !win.isDestroyed() ? pageChecker.check(url, signal) : Promise.resolve({ status: 'unchecked' as const, detail: 'The editor is closed.' }));
+controller.pageCheck = (url, signal, measureUntil) => (win && !win.isDestroyed() ? pageChecker.check(url, signal, measureUntil) : Promise.resolve({ status: 'unchecked' as const, detail: 'The editor is closed.' }));
 // The hidden windows belong to the project's previews: they close with the project, not only with the editor.
 controller.onSessionClosed = () => {
   thumbCapturer.dispose();
@@ -140,6 +160,8 @@ const { headless, automated } = launchMode(process.env, globalThis);
 // Nor do they show a native dialog, open a link or open Finder: the test answers every chooser and sees every hand-off
 // to the desktop (headless-desktop.ts), headed or not. A normal launch keeps Electron's own.
 const desktop = desktopForLaunch(process.env, globalThis, { dialog, shell });
+// Nor do they start the developer's code editor: that hand-off is recorded too (external-editor.ts).
+if (desktop) setEditorHandOff(desktop.codeEditor);
 // And they keep every assistant event in order, for a test to follow each run by its own IDs (ai-journal.ts).
 const aiJournal = automated ? installAiJournal(globalThis) : null;
 // And may serve a source's pictures on this computer, which a sync never fetches from otherwise (sources/test-hosts.ts).
@@ -176,6 +198,45 @@ async function publishedPreview(): Promise<{ previewRevision: number | null; cau
   return { previewRevision, caughtUp: previewRevision === null || (await controller.previewPublished(previewRevision, PUBLISH_WAIT_MS)) };
 }
 const pendingComponentPreviews = new Map<string, (results: unknown) => void>();
+const pendingPreviewControls = new Map<string, (result: unknown) => void>();
+/** How long set_preview waits for the editor's answer. */
+const PREVIEW_CONTROL_MS = 10000;
+/** The editor's answer as set_preview takes it: one of the two shapes it has, or an error. */
+function previewControlAnswer(r: unknown): PreviewControlResult {
+  const o = (r ?? null) as Record<string, unknown> | null;
+  if (o && typeof o === 'object' && typeof o.error === 'string') return { error: o.error };
+  const now = o?.now as Record<string, unknown> | undefined;
+  if (o && typeof o === 'object' && now && typeof now === 'object' && typeof now.width === 'number' && typeof now.mode === 'string' && Array.isArray(o.changed) && Array.isArray(o.refused)) return o as unknown as PreviewControlResult;
+  return { error: 'The editor gave no answer.' };
+}
+
+/**
+ * Change the editor's preview controls for the assistant's set_preview (#1405), and give back what they show after:
+ * the editor applies it as its toolbar would. `signal` stops waiting (the run was stopped); a window that has gone or
+ * does not answer is an error, never a change reported as made.
+ */
+function controlPreview(settings: PreviewControlSettings, signal?: AbortSignal): Promise<PreviewControlResult> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve({ error: 'Stopped.' });
+    if (!win || win.isDestroyed()) return resolve({ error: 'The editor window is closed.' });
+    const requestId = Math.random().toString(36).slice(2);
+    const settle = (result: PreviewControlResult) => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      pendingPreviewControls.delete(requestId);
+      resolve(result);
+    };
+    const onAbort = () => settle({ error: 'Stopped.' });
+    const timer = setTimeout(() => settle({ error: 'The editor did not respond in time.' }), PREVIEW_CONTROL_MS);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    pendingPreviewControls.set(requestId, (r) => settle(previewControlAnswer(r)));
+    try {
+      controller.send('preview-control:request', { requestId, deadline: Date.now() + PREVIEW_CONTROL_MS, ...settings } satisfies PreviewControlRequest);
+    } catch (e) {
+      settle({ error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+}
 
 /**
  * Measure a page in the editor's hidden preview frame at `width` CSS px (see the renderer's runInspection). A report
@@ -400,9 +461,9 @@ const markedAdapter = (open: (typeof orchestratorDeps)['adapter']): (typeof orch
         if ('error' in made) return made;
         const { adapter } = made;
         const stream = adapter.streamTurn.bind(adapter);
-        adapter.streamTurn = (req, sig) => {
+        adapter.streamTurn = (req, sig, note) => {
           perf.mark('ai.modelRequest');
-          return stream(req, sig);
+          return stream(req, sig, note);
         };
         return made;
       }
@@ -431,8 +492,50 @@ const compileCacheFor = (session: object): CompileCache => {
   return cache;
 };
 
+/**
+ * The code workspace's Svelte check compiles in the same workers (#1483), from the same cache as the AI's checks: a file
+ * whose source has not changed since it was last compiled is not compiled again, so the check takes the workers only
+ * for what changed.
+ */
+controller.compileSvelte = async (files) => {
+  const session = controller.session;
+  const cache = session ? compileCacheFor(session) : null;
+  const known = files.map(([path, source]) => cache?.get(path, source));
+  const misses = files.filter((_, i) => known[i] === undefined);
+  const batch = misses.length ? await compileWorkers.compile(misses) : { outcomes: [], runs: 0 };
+  let next = 0;
+  const outcomes = files.map(([path, source], i) => {
+    if (known[i] !== undefined) return known[i];
+    const outcome = batch.outcomes[next++];
+    if (outcome !== undefined && controller.session === session) cache?.set(path, source, outcome);
+    return outcome;
+  });
+  // The check reads every Svelte file there is: what it did not read (a file renamed or deleted since) is forgotten.
+  if (controller.session === session) cache?.keepOnly(new Set(files.map(([path]) => path)));
+  return { outcomes, runs: batch.runs };
+};
+
+/** Learning mode's recorder (#1566), made at launch once the log is open (below); null while learning mode is off. */
+let learning: LearningRecorder | null = null;
+
+/**
+ * `act`, a change of History, with learning mode told of each AI run it took back or brought back (#1566), however it
+ * was asked for: the chat's Undo, the toolbar, History, or a reviewed undo of one turn (learning.ts historyChanges). It
+ * runs at once, as it would with learning mode off; two that overlap may both see a change, which is recorded once.
+ */
+async function learnHistory<T>(via: string, act: () => T): Promise<Awaited<T>> {
+  const session = learning ? controller.session : null;
+  const steps = (): HistoryStep[] => (session ? session.historyInfo().entries.map((e) => ({ id: e.id, applied: e.applied, ...(e.source === 'ai' && e.runId ? { runId: e.runId } : {}), ...(e.revertsRunId ? { revertsRunId: e.revertsRunId } : {}) })) : []);
+  const before = session ? steps() : null;
+  const result = await act();
+  // A step refused (another one got there first) changed nothing of its own.
+  if (learning && session && before && controller.session === session && (result as { ok?: unknown } | undefined)?.ok !== false) for (const c of historyChanges(before, steps())) learning.recordRun(c.runId, { type: c.type, via });
+  return result;
+}
+
 const orchestrator = new Orchestrator({
   session: () => controller.session,
+  learning: () => learning,
   ...(perf.on ? { perfSpan: (name: string) => perf.span(name) } : {}),
   adapter: markedAdapter(orchestratorDeps.adapter),
   emit: (e) => {
@@ -452,7 +555,9 @@ const orchestrator = new Orchestrator({
     }
   },
   inspectLayout,
+  controlPreview,
   fileDiagnostics: () => controller.fileDiagnostics(),
+  performance: () => controller.performanceStatus(),
   inspectComponent: (steps, signal) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS }, signal),
   sources: (signal) => controller.agentSources(signal),
   onBusyChange: (busy) => {
@@ -551,8 +656,67 @@ function handle(channel: string, fn: (...args: never[]) => unknown, { anytime = 
     };
     authorize();
     const run = () => (fn as (...a: unknown[]) => unknown)(...args);
-    return anytime ? run() : packs.after(authorize, run);
+    // Each request and its answer are traced (trace.ts), so one that never answers shows as asked and nothing more.
+    const id = ++ipcAsked;
+    const asked = Date.now();
+    const quiet = QUIET_IPC.has(channel);
+    if (!quiet) trace('ipc', `#${id} ${channel} asked`);
+    let answer: unknown;
+    try {
+      answer = anytime ? run() : packs.after(authorize, run);
+    } catch (e) {
+      if (!quiet) trace('ipc', `#${id} ${channel} threw after ${Date.now() - asked}ms: ${traced(e)}`);
+      throw e;
+    }
+    if (!quiet)
+      void Promise.resolve(answer).then(
+        () => trace('ipc', `#${id} ${channel} answered in ${Date.now() - asked}ms`),
+        (e: unknown) => trace('ipc', `#${id} ${channel} failed after ${Date.now() - asked}ms: ${traced(e)}`)
+      );
+    return answer;
   });
+}
+
+/** The requests made so often that tracing each would crowd out the steps around them. */
+const QUIET_IPC = new Set(['live:presence', 'remote:presence', 'menu:popup']);
+let ipcAsked = 0;
+
+/** The window's pages and frames in the trace: their loads, failures, console output and crashes. */
+function traceWindow(self: BrowserWindow) {
+  const contents = self.webContents;
+  // An address without its query or fragment, which can carry what a page was given.
+  const where = (url: string) => {
+    const bare = url.replace(/[?#].*$/s, '');
+    return bare.length > 200 ? `${bare.slice(0, 200)}…` : bare;
+  };
+  // Warnings and errors only: what a page logs as it works (a component's own console.log) is its business, not the trace's.
+  contents.on('console-message', (e) => {
+    if (e.level !== 'warning' && e.level !== 'error') return;
+    const frame = (() => {
+      try {
+        return e.frame && e.frame !== contents.mainFrame ? ` (frame ${where(e.frame.url)})` : '';
+      } catch {
+        return ' (frame gone)';
+      }
+    })();
+    trace('console', `${e.level}${frame}: ${e.message.slice(0, 400)} at ${where(e.sourceId)}:${e.lineNumber}`);
+  });
+  contents.on('did-start-navigation', (d) => {
+    if (!d.isSameDocument) trace('window', `${d.isMainFrame ? 'page' : 'frame'} navigating to ${where(d.url)}`);
+  });
+  contents.on('did-frame-navigate', (_e, url, code, status, isMainFrame) => trace('window', `${isMainFrame ? 'page' : 'frame'} at ${where(url)}: ${code} ${status}`));
+  contents.on('did-frame-finish-load', (_e, isMainFrame) => trace('window', `${isMainFrame ? 'page' : 'a frame'} finished loading`));
+  contents.on('did-fail-load', (_e, code, description, url, isMainFrame) => trace('window', `${isMainFrame ? 'page' : 'frame'} failed to load ${where(url)}: ${code} ${description}`));
+  contents.on('preload-error', (_e, path, error) => trace('window', `preload ${path} failed: ${traced(error)}`));
+  contents.on('render-process-gone', (_e, d) => trace('window', `the editor's page ended: ${d.reason} (exit code ${d.exitCode})`));
+  self.on('unresponsive', () => trace('window', 'the editor stopped responding'));
+  self.on('responsive', () => trace('window', 'the editor responds again'));
+  self.on('show', () => trace('window', 'shown'));
+  self.on('hide', () => trace('window', 'hidden'));
+  self.on('focus', () => trace('window', 'focused'));
+  self.on('blur', () => trace('window', 'lost focus'));
+  self.on('minimize', () => trace('window', 'minimized'));
+  self.on('restore', () => trace('window', 'restored'));
 }
 
 function registerIpc() {
@@ -590,12 +754,17 @@ function registerIpc() {
     // Reload and the developer tools come and go with Developer mode.
     if (s.developerMode !== developerModeOn) {
       developerModeOn = s.developerMode;
+      // A packaged build traces while Developer mode is on (a build run from the source always does).
+      if (logging && app.isPackaged && developerModeOn && !tracing()) beginTrace();
+      else if (logging && app.isPackaged && !developerModeOn) stopTrace();
       buildMenu();
+      // The code workspace's checks run project code only while Developer mode is on.
+      if (!s.developerMode) void controller.stopProjectChecks();
     }
     // The editor redraws itself; Electron keeps following this computer, so the website preview never changes with it.
     if (s.appearance !== appearance) {
       appearance = s.appearance;
-      if (win && !win.isDestroyed()) win.setBackgroundColor(windowBackground());
+      applyWindowAppearance();
       controller.send('appearance', appearance);
     }
     return s;
@@ -603,8 +772,12 @@ function registerIpc() {
   // While Settings records a shortcut, the app's menus leave every key to it (Cmd/Ctrl+W, say, is refused there by
   // name rather than closing the window). The editor's page still sees every key press.
   handle('app:recordShortcut', (on: unknown) => {
-    if (win && !win.isDestroyed()) win.webContents.setIgnoreMenuShortcuts(on === true);
+    recordingShortcut = on === true;
+    if (win && !win.isDestroyed()) win.webContents.setIgnoreMenuShortcuts(recordingShortcut);
   });
+  // The menu button's (and F10's) application menu, for every screen, the failure screens' too (#1355).
+  handle('menu:popup', (at: unknown) => popupApplicationMenu(at), { anytime: true });
+  handle('app:chooseExternalEditor', () => controller.chooseExternalEditor());
   handle(
     'app:openExternal',
     async (url: string) => {
@@ -703,10 +876,10 @@ function registerIpc() {
   // these only when a text field owns history; project history goes through project:undo and project:redo.
   handle('edit:undo', () => win?.webContents.undo());
   handle('edit:redo', () => win?.webContents.redo());
-  handle('project:undo', () => controller.session?.undo());
+  handle('project:undo', () => learnHistory('undo', () => controller.session?.undo()));
   handle('project:undoEntry', (entryId: unknown, key: unknown) =>
     typeof entryId === 'string' && typeof key === 'string'
-      ? controller.undoEntry(entryId, key)
+      ? learnHistory('history', () => controller.undoEntry(entryId, key))
       : { ok: false, revision: controller.session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: false } }
   );
   handle('project:reviewAiTurn', (entryId: unknown, key: unknown) =>
@@ -715,10 +888,10 @@ function registerIpc() {
   handle('project:revertAiTurn', (entryId: unknown, expected: unknown, key: unknown) => {
     const { revision, history } = (expected ?? {}) as { revision?: unknown; history?: unknown };
     return typeof entryId === 'string' && typeof key === 'string' && Number.isInteger(revision) && typeof history === 'string'
-      ? controller.revertAiTurn(entryId, { revision: revision as number, history }, key)
+      ? learnHistory('review', () => controller.revertAiTurn(entryId, { revision: revision as number, history }, key))
       : { ok: false, revision: controller.session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: false } };
   });
-  handle('project:redo', () => controller.session?.redo());
+  handle('project:redo', () => learnHistory('redo', () => controller.session?.redo()));
   // What History showed: the revision it stood at and how many changes the step takes.
   const shown = (v: unknown): v is { revision: number; count: number } => {
     const o = v as Record<string, unknown> | null;
@@ -726,13 +899,20 @@ function registerIpc() {
   };
   handle('project:stepHistory', (entryId: unknown, direction: unknown, expected: unknown, key: unknown) =>
     typeof entryId === 'string' && (direction === 'undo' || direction === 'redo') && shown(expected) && typeof key === 'string'
-      ? controller.stepHistory(entryId, direction, expected, key)
+      ? learnHistory('history', () => controller.stepHistory(entryId, direction, expected, key))
       : { ok: false, revision: controller.session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to step to.', recoverable: false } }
   );
   const kindOf = (only: unknown) => (only === 'image' || only === 'font' || only === 'document' ? only : undefined);
   const pathList = (paths: unknown) => (Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : undefined);
   handle('project:reviewImport', (paths?: unknown, only?: unknown) => controller.reviewImport(pathList(paths), kindOf(only)));
-  handle('project:importAssets', (paths?: unknown, only?: unknown, choices?: unknown) => controller.importAssets(pathList(paths), kindOf(only), importChoices(choices)));
+  handle('project:importAssets', (paths?: unknown, only?: unknown, choices?: unknown) => {
+    const files = pathList(paths);
+    // A pasted picture being imported stays on disk until the importer has read it, whatever happens to the editor.
+    return pastedImages.reading(files, () => controller.importAssets(files, kindOf(only), importChoices(choices)));
+  });
+  // Images pasted into the AI composer with no file of their own (#1410): written where the importer reads them.
+  handle('project:stagePastedImages', (files: unknown) => pastedImages.stage(files));
+  handle('project:releasePastedImages', (batch: unknown) => pastedImages.release(batch));
   // The file is always one the author chose in the app's own chooser.
   handle('project:exportComponent', (id: unknown) => (typeof id === 'string' ? controller.exportComponent(id) : { ok: false, message: 'That component is no longer in this project.' }));
   handle('project:importComponent', () => controller.importComponent());
@@ -776,6 +956,16 @@ function registerIpc() {
   handle('project:photoMetadata', (assetId: unknown) => (typeof assetId === 'string' ? controller.photoMetadata(assetId) : null));
   handle('project:locateAsset', (assetId: string, path?: string) => controller.locateAsset(String(assetId), typeof path === 'string' && path ? path : undefined));
   handle('project:regenerateAssetCopies', (assetId: string) => controller.regenerateAssetCopies(String(assetId)));
+  // The project's own API endpoints and their environment (#1481): the controller checks the opening and Developer mode.
+  handle('project:listEndpoints', (opening: unknown) => controller.listEndpoints(opening));
+  handle('project:readEndpoint', (file: unknown, opening: unknown) => controller.readEndpoint(file, opening));
+  handle('project:saveEndpoint', (file: unknown, text: unknown, hash: unknown, opening: unknown) => controller.saveEndpoint(file, text, hash, opening));
+  handle('project:createEndpoint', (route: unknown, language: unknown, opening: unknown) => controller.createEndpoint(route, language, opening));
+  handle('project:sendEndpointRequest', (req: unknown, opening: unknown) => controller.sendEndpointRequest(req, opening));
+  handle('project:stopEndpointRequest', () => controller.stopEndpointRequest());
+  handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));
+  handle('project:changeEndpointVariable', (change: unknown, opening: unknown) => controller.changeEndpointVariable(change, opening));
+  handle('project:reloadEndpointEnvironment', (opening: unknown) => controller.reloadEndpointEnvironment(opening));
   handle('project:storage', (key: unknown) => (typeof key === 'string' ? controller.storageInfo(key) : null));
   handle('project:reclaimStorage', (plan: unknown, key: unknown) =>
     typeof plan === 'string' && typeof key === 'string' ? controller.reclaimStorage(plan, key) : { ok: false, message: 'Nothing to free.' }
@@ -822,7 +1012,17 @@ function registerIpc() {
   handle('project:releaseComponentPreview', (key: unknown) => controller.releaseComponentPreview(key));
   handle('project:componentThumb', (definitionId: unknown, opening: unknown, have?: unknown) => controller.componentThumb(definitionId, opening, have));
   handle('project:repairDependencies', () => controller.repairDependencies());
+  handle('project:packages', () => controller.projectPackages());
+  handle('project:changePackage', (change: unknown, opening: unknown) => controller.changeProjectPackage(change, opening));
   handle('project:readSource', (id: string) => controller.readSource(id));
+  handle('project:codeFiles', (opening: string) => controller.codeFiles(opening));
+  handle('project:readCodeFile', (opening: string, path: string) => controller.readCodeFile(opening, path));
+  handle('project:saveCodeFile', (opening: string, path: string, text: string, expectedHash: string) => controller.saveCodeFile(opening, path, text, expectedHash));
+  handle('project:openInEditor', (opening: string, target: unknown) => controller.openInEditor(opening, target));
+  handle('project:runCheck', (opening: string, task: unknown) => controller.runProjectCheck(opening, task));
+  handle('project:stopCheck', (opening: string, runId: string) => controller.stopProjectCheck(opening, runId));
+  handle('project:checks', (opening: string) => controller.projectChecks(opening));
+  handle('project:previewLog', (opening: string, since: number) => controller.previewLog(opening, since));
   handle('project:generatedSource', (kind: 'component' | 'page', id: string) => controller.generatedSource(kind, id));
   handle('project:restoreGenerated', (p: string) => controller.session?.restoreGeneratedFile(p));
   handle('project:resolveConflict', (p: string, choice: ConflictChoice, opts?: { expect?: unknown; opening?: unknown }) => controller.resolveConflict(p, choice, opts && typeof opts === 'object' ? opts : undefined));
@@ -851,9 +1051,16 @@ function registerIpc() {
         // Saving refuses the draft and says why; the code is still held to what the draft names.
       }
     const held = properties ? { manifest: { properties, variantAxes: def?.variantAxes, designFile: !!(state && def && designCalled(state, def)) } } : {};
-    const problems = await checkSvelteSource(String(source), { contract, ...held, ...(state ? { tokens: projectTokenVars(state) } : {}) });
+    // Every project file it imports must be there: compiling it alone never notices one missing.
+    const session = controller.session;
+    const modules = session ? { modules: session.draftModules(String(source), typeof given.definitionId === 'string' ? given.definitionId : undefined) } : {};
+    // The npm packages the project declares, which a developer's code may import (#1480).
+    const packages = session ? { packages: await session.declaredPackages() } : {};
+    const problems = await checkSvelteSource(String(source), { contract, ...held, ...modules, ...packages, ...(state ? { tokens: projectTokenVars(state) } : {}) });
     const errors = problems.filter((p) => p.severity === 'error');
-    return { ok: errors.length === 0, errors: errors.map((e) => (e.line ? `Line ${e.line}: ` : '') + e.message), diagnostics: problems };
+    // What the code takes from $props(), so the editor can declare its properties from it.
+    const props = await codePropsTaken(String(source), { variantAxes: def?.variantAxes, designFile: !!(state && def && designCalled(state, def)) });
+    return { ok: errors.length === 0, errors: errors.map((e) => (e.line ? `Line ${e.line}: ` : '') + e.message), diagnostics: problems, props };
   });
   // Save's last step: resolves once the project's queued writes are on disk, saying whether they all got there.
   handle('project:flush', (opening?: unknown) => controller.flush(typeof opening === 'string' ? opening : undefined));
@@ -974,21 +1181,35 @@ function registerIpc() {
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
   handle('ai:stop', (runId?: unknown) => (typeof runId === 'string' ? orchestrator.stopRun(runId) : orchestrator.stop()));
   handle('ai:answer', (runId: string, questionId: string, answer: string | { assetId: string }) => orchestrator.answer(runId, questionId, answer));
-  handle('ai:undoTurn', (runId: string) => orchestrator.undoTurn(runId));
-  handle('ai:fixCode', async (source: string) => {
+  handle('ai:undoTurn', (runId: string) => learnHistory('chat', () => orchestrator.undoTurn(runId)));
+  handle('ai:fixCode', async (source: string, definitionId?: unknown) => {
     if (aiJournal && !aiJournal.admit()) return { ok: false, message: AI_TURNS_SPENT };
     // One fix at a time; closing the code editor cancels it (ai:cancelFix). The controller is registered
     // before anything is awaited so a cancel can never miss it.
     fixAbort?.abort();
     const abort = (fixAbort = new AbortController());
     try {
+      // The assistant's policy allows no npm package (#1480): a fix of code that uses one, itself or through a project
+      // component it imports, could only pass by dropping it, so the developer fixes it instead.
+      const used = await packagesUsed(String(source), controller.session ? componentSources(controller.session.state.components) : undefined);
+      if (abort.signal.aborted) return { ok: false, cancelled: true, message: 'Canceled' };
+      if (used.length) return { ok: false, message: `The assistant can’t fix code that imports npm packages (${used.map((n) => `“${n}”`).join(', ')}), so fix these problems by hand.` };
       const ad = await orchestratorAdapter(abort.signal);
       if (abort.signal.aborted) return { ok: false, cancelled: true, message: 'Canceled' };
       if ('error' in ad) return { ok: false, message: ad.error };
       // The repaired code is written by the assistant, so it must pass the assistant's stricter policy, and so
       // must the project components it imports.
-      const check = (src: string) => checkSvelteSource(src, { strict: true, resolve: controller.session ? componentSources(controller.session.state.components) : undefined, ...(controller.session ? { tokens: projectTokenVars(controller.session.state) } : {}) });
-      return await fixComponentSource(ad.adapter, ad.model, String(source), check, abort.signal);
+      const session = controller.session;
+      const check = (src: string) => checkSvelteSource(src, { strict: true, resolve: session ? componentSources(session.state.components) : undefined, ...(session ? { tokens: projectTokenVars(session.state), modules: session.draftModules(src, typeof definitionId === 'string' ? definitionId : undefined) } : {}) });
+      // Learning mode keeps each fix as a conversation of its own: the code editor's, in no chat.
+      const recorder = learning;
+      if (!recorder) return await fixComponentSource(ad.adapter, ad.model, String(source), check, abort.signal);
+      const fixId = newId('fix');
+      const learn = (record: ChatRecord) => recorder.record(fixId, record);
+      learn({ type: 'fix', call: 'fixer', provider: ad.provider, model: ad.model, source: String(source) });
+      const result = await fixComponentSource(recordedAdapter(ad.adapter, learn, { call: 'fixer', provider: ad.provider }), ad.model, String(source), check, abort.signal);
+      learn({ type: 'outcome', call: 'fixer', result });
+      return result;
     } finally {
       if (fixAbort === abort) fixAbort = null;
     }
@@ -1013,6 +1234,11 @@ function registerIpc() {
     leaveGate.reply(requestId, answer);
   });
   // The editor shows its screen and listens for File menu commands: one waiting for it is sent now.
+  // The editor's own steps, for the trace (src/renderer/src/lib/trace.ts): from its page only, as short text.
+  ipcMain.on('app:trace', (event, area: unknown, message: unknown) => {
+    if (!tracing() || !win || event.sender !== win.webContents || !event.senderFrame || event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url)) return;
+    if (typeof area === 'string' && typeof message === 'string') trace(`editor ${area.slice(0, 40)}`, message.slice(0, 1500));
+  });
   ipcMain.on('menu:ready', (event) => {
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url)) return;
     menuCommands.ready(win);
@@ -1025,6 +1251,10 @@ function registerIpc() {
     if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame) return;
     pendingInspections.get(requestId)?.(report);
     pendingInspections.delete(requestId);
+  });
+  ipcMain.on('preview-control:result', (event, requestId: unknown, result: unknown) => {
+    if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame || typeof requestId !== 'string') return;
+    pendingPreviewControls.get(requestId)?.(result);
   });
   ipcMain.on('component-preview:result', (event, requestId: string, results: unknown) => {
     if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame) return;
@@ -1071,8 +1301,9 @@ async function createWindow() {
     show: false,
     title: 'SiteOrigin Builder',
     icon: windowIcon({ platform: process.platform, packaged: app.isPackaged, here, resourcesPath: process.resourcesPath }),
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    trafficLightPosition: { x: 16, y: 17 },
+    // macOS's traffic lights over the top bar; Windows's caption buttons over it in the editor's colors; Linux's own
+    // frame. Off macOS no menu bar shows: the menu button opens the menu (#1355).
+    ...windowChromeOptions(process.platform, windowScheme()),
     // The app's --bg (styles.css), so the window never flashes a different color before the editor paints.
     backgroundColor: windowBackground(),
     webPreferences: {
@@ -1087,10 +1318,12 @@ async function createWindow() {
       // second launch after an update reuses it (code-cache.ts).
       v8CacheOptions,
       // Its preload offers the editor a way to send timing marks only while they are on (src/shared/perf.ts).
-      ...(perf.on ? { additionalArguments: [PERF_ARG] } : {})
+      // A test may ask for another platform's chrome (shared/chrome-platform.ts).
+      additionalArguments: [...(perf.on ? [PERF_ARG] : []), ...chromePlatformArgs(process.env, automated)]
     }
   });
   perf.mark('launch.windowCreated', { window: win.id });
+  hideMenuBar();
   // A preview stopped while no window was open starts again now, while the editor loads (#1036).
   controller.windowOpened();
   // A frame inside the editor (the canvas's preview, a page being measured) means the editor's own code has run here.
@@ -1140,10 +1373,17 @@ async function createWindow() {
   });
   // Editor shortcuts come from real keyboard input (including while the preview frame has focus),
   // so content inside the previewed site cannot fake them.
-  win.webContents.on('before-input-event', (_e, input) => {
+  win.webContents.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return;
     const chord = { key: input.key, code: input.code, meta: input.meta, ctrl: input.control, shift: input.shift, alt: input.alt };
     if (forwardsKey(chord, currentShortcuts().askAi, process.platform === 'darwin')) controller.send('input:key', chord);
+    // F10 opens the application menu where the menu button stands in for a menu bar, as it opens a menu bar, from
+    // the editor or the preview alike: the button opens it (WindowMenuButton.tsx), so Edit acts on the field that had
+    // focus, as a press of the button does. Not while a shortcut is recorded.
+    else if (!recordingShortcut && opensMenuKey(process.platform, { ...chord, isAutoRepeat: input.isAutoRepeat })) {
+      e.preventDefault();
+      if (!editorContents.isDestroyed()) editorContents.send('menu:open');
+    }
   });
   // Closing the window first saves what is being typed. On macOS the project stays open without a window,
   // as before; elsewhere the last window closing quits, which then closes the project.
@@ -1184,12 +1424,30 @@ async function createWindow() {
   });
   recoveries.set(self, recovery);
   // A page that is replaced or crashes mid-recording leaves no one to hand the menus' keys back.
-  self.webContents.on('did-navigate', () => self.webContents.setIgnoreMenuShortcuts(false));
-  self.webContents.on('did-fail-load', (_event, _code, _description, url, isMainFrame) => {
-    if (!isMainFrame && /^http:\/\/127\.0\.0\.1:\d+\//.test(url)) self.webContents.send('preview:load-failed', { url });
+  self.webContents.on('did-navigate', () => {
+    recordingShortcut = false;
+    self.webContents.setIgnoreMenuShortcuts(false);
   });
+  self.webContents.on('did-fail-load', (_event, _code, _description, url, isMainFrame, frameProcessId, frameRoutingId) => {
+    if (isMainFrame || !/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) return;
+    // Which frame it was, by its name, so a failure in one frame (the code workspace's preview) is never taken for
+    // another's showing the same page (the canvas).
+    let frame: string | undefined;
+    try {
+      frame = webFrameMain.fromId(frameProcessId, frameRoutingId)?.name;
+    } catch {
+      frame = undefined;
+    }
+    self.webContents.send('preview:load-failed', { url, ...(frame ? { frame } : {}) });
+  });
+  // What the window and the frames in it do, for the trace (trace.ts): the editor's and the preview's console output,
+  // every page and frame load, and a page that stops answering.
+  traceWindow(self);
   self.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason !== 'clean-exit') console.error(`The editor stopped working (${details.reason}, exit code ${details.exitCode}).`);
+    recordingShortcut = false;
+    // Nobody is left to see or stop the code workspace's checks.
+    void controller.stopProjectChecks();
     if (!self.webContents.isDestroyed()) self.webContents.setIgnoreMenuShortcuts(false);
     desktop?.windows.gone(selfId, { closed: false });
     committed = false;
@@ -1197,6 +1455,8 @@ async function createWindow() {
     leaveGate.editorGone();
     // A project ZIP file being unpacked for this editor is called off: no one is left to answer its trust prompt.
     controller.cancelOpen();
+    // Nor is anyone left to release the images it pasted (#1410).
+    pastedImages.releaseAll();
     // Last, once all of that is settled: a page that ended normally (the window closing) has nothing to come back from.
     if (details.reason !== 'clean-exit') recovery.gone();
   });
@@ -1241,6 +1501,7 @@ async function createWindow() {
     recovery.settle();
     menuCommands.unready(self);
     controller.cancelOpen();
+    pastedImages.releaseAll();
     if (committed) desktop?.windows.gone(selfId, { closed: false });
     committed = true;
   });
@@ -1382,6 +1643,54 @@ function buildMenu() {
   };
   const options = { projectOpen: controller.openingKey !== null, remoteActive: controller.remote.active, developer: offersDeveloperItems({ packaged: app.isPackaged, automated, developerMode: developerModeOn }) };
   Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, options, { command: chooseCommand, history, openLink: openMenuLink, about: showAbout, copyBuildDetails, showLog, openNotices })));
+  hideMenuBar();
+}
+
+/** Whether Settings is recording a shortcut, which takes every key, F10 too; cleared with the page that recorded it. */
+let recordingShortcut = false;
+
+/**
+ * Off macOS the window shows no menu bar, though its menu is installed, so its accelerators still work (#1355). Hidden
+ * outright rather than auto-hidden, so Alt never brings the bar back.
+ */
+function hideMenuBar() {
+  if (!windowChrome(process.platform).menuButton || !win || win.isDestroyed()) return;
+  win.setAutoHideMenuBar(false);
+  win.setMenuBarVisibility(false);
+}
+
+const menuPopups = createMenuPopups();
+
+/**
+ * The installed application menu, popped up over the editor window at a point in its page (under the menu button, which
+ * F10 presses too), so
+ * it is the very menu the menu bar would show, with the same enabled states. Read when asked, so a menu built again
+ * since (Developer mode) is the one shown. An automated run records it instead of showing it (headless-desktop.ts).
+ * Resolves once the menu has closed.
+ */
+function popupApplicationMenu(at: unknown): Promise<void> {
+  const w = win && !win.isDestroyed() ? win : null;
+  const menu = Menu.getApplicationMenu();
+  if (!w || !menu || !windowChrome(process.platform).menuButton) return Promise.resolve();
+  const [width, height] = w.getContentSize();
+  const point = popupPoint(at, w.webContents.getZoomFactor(), { width, height });
+  if (!point) return Promise.resolve();
+  if (desktop) {
+    desktop.menuPopup(point);
+    return Promise.resolve();
+  }
+  const contents = w.webContents;
+  return menuPopups.open(
+    (closed) => menu.popup({ window: w, x: point.x, y: point.y, callback: closed }),
+    (gone) => {
+      w.once('closed', gone);
+      contents.once('render-process-gone', gone);
+      return () => {
+        w.off('closed', gone);
+        if (!contents.isDestroyed()) contents.off('render-process-gone', gone);
+      };
+    }
+  );
 }
 
 /** Help > Third-Party Notices: the notices file, in the desktop's own viewer (recorded instead in an automated run). */
@@ -1402,10 +1711,37 @@ if (!app.requestSingleInstanceLock()) app.exit(0);
 const launchLine = () => `${app.name} ${buildVersion(app.getVersion(), BUILD)} on ${process.platform} ${process.arch}`;
 const mainLog = createMainLog({ file: join(app.getPath('userData'), 'logs', 'main.log'), header: launchLine });
 const logging = !automated || !!process.env.SITEORIGIN_USER_DATA;
+/** The developer's trace of this launch (trace.ts), beside the log. */
+const TRACE_FILE = join(app.getPath('userData'), 'logs', 'trace.log');
+/**
+ * Trace this launch from now: in a build run from the source, or with Developer mode on (offersDeveloperItems). Turned
+ * on again later in the launch, it carries on after what it wrote before.
+ */
+let traceBegun = false;
+function beginTrace() {
+  startTrace(TRACE_FILE, { resumed: traceBegun });
+  if (!traceBegun) trace('app', launchLine(), headless ? '(headless)' : '(window shown)', DEV_URL ? `editor from ${DEV_URL}` : 'editor from the build');
+  traceBegun = true;
+}
 if (logging) {
   captureMainErrors(mainLog, { console, process });
   mainLog.write('start', launchLine());
+  // A developer's trace holds this launch alone (trace.ts): the last launch's goes now, whether or not this one traces.
+  // A build run from the source traces from here; a packaged one once its settings say Developer mode is on.
+  if (app.isPackaged) clearTrace(TRACE_FILE);
+  else beginTrace();
 }
+// Learning mode (#1566, learning.ts): on only when SITEORIGIN_LEARNING turns it on at launch, and never in an automated
+// run, so a test never writes a person's recordings.
+const learningConfig = automated ? null : readLearningConfig(process.env, join(app.getPath('userData'), 'learning'));
+if (learningConfig) {
+  learning = new LearningRecorder({ dir: learningConfig.dir, labels: learningConfig.labels, app: { name: app.name, version: app.getVersion(), commit: BUILD.commit }, warn: (m) => mainLog.write('warn', m) });
+  const labels = Object.entries(learningConfig.labels).map(([k, v]) => `${k}=${v}`);
+  mainLog.write('start', redact(`Learning mode is on: every AI chat is recorded to ${learningConfig.dir}${labels.length ? `, labeled ${labels.join(', ')}` : ''}.`));
+  for (const problem of learningConfig.problems) mainLog.write('warn', redact(problem));
+}
+/** Learning mode's last records written before the app quits, waiting no more than two seconds. */
+const drainLearning = (): Promise<void> => (learning?.busy ? Promise.race([learning.flush(), new Promise<void>((resolve) => setTimeout(resolve, 2000))]) : Promise.resolve());
 /** Settles once startup (IPC, the menu) is done: no window may open before then. */
 let markStarted!: () => void;
 const started = new Promise<void>((resolve) => (markStarted = resolve));
@@ -1457,6 +1793,7 @@ app.whenReady().then(async () => {
   // Theme packs are verified once the first window is loading (createWindow): every request waits for them (handle()).
   registerIpc();
   developerModeOn = (await loadSettings()).settings.developerMode;
+  if (logging && app.isPackaged && developerModeOn) beginTrace();
   // The About panel names this app and its version, not the Electron bundle a development build runs in, with the
   // build beside it (macOS shows `version` in brackets after the version).
   app.setAboutPanelOptions({ applicationName: app.name, applicationVersion: app.getVersion(), version: buildLabel(BUILD) });
@@ -1467,9 +1804,7 @@ app.whenReady().then(async () => {
   void sweepSpools(sourceSpoolRoot());
   // Registered once, not per window: macOS brings up a new window after the last one closes.
   // With Appearance on System, the window's backing color follows this computer's setting (the editor follows it itself).
-  nativeTheme.on('updated', () => {
-    if (win && !win.isDestroyed()) win.setBackgroundColor(windowBackground());
-  });
+  nativeTheme.on('updated', () => applyWindowAppearance());
   // Registered before the first window loads: a first load that fails must not leave macOS without a way to open one.
   app.on('activate', () => {
     if (!BrowserWindow.getAllWindows().length) void createWindow();
@@ -1484,6 +1819,7 @@ app.on('window-all-closed', () => {
 // The media worker would be ended with the app anyway; stopping it first settles any import still waiting on it.
 app.on('will-quit', () => {
   perf.stop();
+  pastedImages.removeAll();
   controller.remote.dispose();
   stopMediaWorker();
   compileWorkers.stop();
@@ -1502,6 +1838,16 @@ let quitState: 'idle' | 'asking' | 'closing' | 'done' = 'idle';
 let quitAccepted = false;
 app.on('before-quit', (e) => {
   if (quitState === 'done' || (quitState === 'idle' && !controller.session && !controller.remote.active && !controller.isClosing && !controller.isCreating && !controller.isDuplicating)) {
+    // Learning mode's last records are written first (a project closed just before may have left some).
+    if (quitState === 'idle' && learning?.busy) {
+      e.preventDefault();
+      quitState = 'closing';
+      void drainLearning().finally(() => {
+        quitState = 'done';
+        app.quit();
+      });
+      return;
+    }
     // Nothing to ask: the app quits now, and a crash meanwhile is not asked about.
     quitAccepted = true;
     return;
@@ -1528,6 +1874,8 @@ app.on('before-quit', (e) => {
       controller.remote.dispose();
       await controller.close();
     } finally {
+      // Even when the close failed: what the project's last request left is written before the app goes.
+      await drainLearning();
       quitState = 'done';
       app.quit();
     }

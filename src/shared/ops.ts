@@ -8,8 +8,12 @@ import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { CANONICAL_URL_MAX } from './seo';
 import { VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT } from './visitor-text';
 import { IDENTITY_LIMITS } from './site-identity';
+import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from './site-search';
 import { PAGE_STRUCTURED_TYPES, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
 import { checkCrawlerPath, checkCrawlerToken, CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS } from './crawler-policy';
+import { MAX_BROWSE_KEYS } from './collection-browse';
+import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
+import { FATHOM_ID_MAX } from './integrations';
 
 /**
  * The single, versioned operation union used by manual editing and by the AI agent.
@@ -81,7 +85,7 @@ export const MODEL_BINDING = z
 export const LAYOUT_BINDING = z
   .union([...contentBinding, z.object({ $state: z.string() }).strict(), z.object({ $entry: z.string().max(80) }).strict()])
   .nullable()
-  .describe('{"$entry": field} shows the entry the page is for: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>" or "field.<name>" (a custom field, from read_project collections fields). {"$item": field} inside a collection loop shows its row\'s entry; {"$prop": name} a placement\'s property; {"$state": name} (when, unless and variant only) UI state. null unbinds, keeping the current default.');
+  .describe('{"$entry": field} shows the entry the page is for: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", "categories.links" or "tags.links" (rich text: each term a link to its archive page) or "field.<name>" (a custom field, from read_project collections fields). {"$item": field} inside a collection loop shows its row\'s entry; {"$prop": name} a placement\'s property; {"$state": name} (when, unless and variant only) UI state. null unbinds, keeping the current default.');
 /** What a button does to its component's UI state (see `StateAction` in shared/types). */
 const stateAction = z.discriminatedUnion('op', [
   z.object({ state: z.string(), op: z.literal('set'), value: z.union([z.boolean(), z.string()]).describe('true or false for a yes/no state; one of the options of a choice.') }).strict(),
@@ -256,6 +260,12 @@ const ARTICLE_FIELDS = {
 const COLLECTION_QUERY_TEXT =
   '{ collectionId, where?, sort?, limit?, offset?, excludeCurrent? }: collectionId names the collection ("$current" in a collection\'s layout or archive layout is its own); where is a list of { field, op, value } clauses all entries must pass (op eq, ne, in, contains, gt, gte, lt, lte or exists; fields as bindings name them: title, publishedAt, terms.<grouping>, field.<name>...); sort a list of { field, direction? } ("entryOrder" is the editorial order); drafts are always left out.';
 
+/** A collection list's visitor browsing (see ListConnection.browse), beside its query and never part of it. */
+const BROWSE_LIST = z
+  .literal(true)
+  .optional()
+  .describe("true lets visitors search, filter and sort the entries the list shows, with the controls the collection's browse setting offers (collection.update browse); left out, they cannot. It never changes which entries show.");
+
 const COLLECTION_SETTINGS = {
   name: z.string().min(1).max(80).optional(),
   kind: z.enum(['editorial', 'structured']).optional().describe('What it holds: "editorial", dated articles such as blog posts (the default), or "structured", records such as team members, projects or events.'),
@@ -282,21 +292,33 @@ const COLLECTION_SETTINGS = {
   fields: z
     .record(z.string(), z.record(z.string(), z.unknown()))
     .optional()
-    .describe('Every custom field, by camelCase name: { type, label, default?, ... } with type string, number, boolean, enum (options), image, link, richtext, date (YYYY-MM-DD) or reference (collection: the ID of the collection whose entries it names; multiple: true for a list of them). Replaces the whole set: a field left out is removed from every entry.'),
+    .describe('Every custom field, by camelCase name: { type, label, default?, ... } with type string, number, boolean, enum (options), image, link, richtext, date (YYYY-MM-DD), reference (collection: the ID of the collection whose entries it names; multiple: true for a list of them) or gallery (an ordered list of library photos, default []). Replaces the whole set: a field left out is removed from every entry.'),
   pageSize: z.number().int().min(1).max(100).optional().describe('How many entries each page of the collection\'s index and category archives lists, newest first (later pages at page/2/, page/3/...). Default 10.'),
   rss: z
     .boolean()
     .nullable()
     .optional()
     .describe('Whether its published entries are listed in the website\'s RSS feed (rss.xml). Default: as its kind says, editorial yes and structured no. null goes back to that default.'),
-  categoryArchives: z.boolean().optional().describe('Whether each category with a published entry gets an archive page at category/<term ID>/ under the collection\'s address. Default true.'),
+  termArchives: z.boolean().optional().describe('Whether each category and tag with a published entry gets an archive page under the collection\'s address, at category/<term ID>/ or tag/<term ID>/. Default true.'),
   archiveTemplate: z
     .union([z.object({ rootIds: z.array(z.string()), nodes: z.record(z.string(), z.unknown()) }), z.literal('start'), z.null()])
     .optional()
     .describe('The layout of its archive pages, in place of the ready-made cards: a tree of sections and elements whose collection loop over { "$archive": true } shows the page\'s entries. "start" begins one (a list of linked titles and excerpts); null goes back to the ready-made cards.'),
   description: limited(TEXT_LIMITS.pageDescription)
     .optional()
-    .describe('What the collection\'s index tells search engines and link previews. "" removes it: the index then uses the site\'s description, else a sentence naming the collection.')
+    .describe('What the collection\'s index tells search engines and link previews. "" removes it: the index then uses the site\'s description, else a sentence naming the collection.'),
+  browse: z
+    .object({
+      search: z.boolean().optional(),
+      filters: z.array(z.string().max(80)).max(MAX_BROWSE_KEYS).optional(),
+      sort: z.array(z.string().max(80)).max(MAX_BROWSE_KEYS).optional()
+    })
+    .strict()
+    .nullable()
+    .optional()
+    .describe(
+      'Controls the first page of its index gives visitors, working in their browser over every published entry (ready-made cards only): search (its titles and excerpts), filters (terms.<grouping> or field.<name> of an enum, boolean or number field: pick terms or options, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it.'
+    )
 };
 
 /**
@@ -335,7 +357,7 @@ const ENTRY_FIELDS = {
   featuredImage: z.string().nullable().optional().describe('A library image\'s asset ID; null removes it.'),
   featuredImageAlt: limited(TEXT_LIMITS.imageAlt).nullable().optional().describe('What the featured image shows, for people who cannot see it, on one line. null or "" goes back to the library\'s suggested alt text for the picture. A different featured image given without it starts with none.'),
   terms: z.record(z.string(), z.array(z.string()).max(50)).optional().describe('Term IDs by taxonomy ID. Each taxonomy given replaces that taxonomy\'s terms; others stay.'),
-  values: z.record(z.string(), z.unknown()).optional().describe('Custom field values by field name. Each field given is set; null goes back to the field\'s default; others stay. A date is "YYYY-MM-DD" or ""; a reference is an entry ID ("" for none), or a list of them.'),
+  values: z.record(z.string(), z.unknown()).optional().describe('Custom field values by field name. Each field given is set; null goes back to the field\'s default; others stay. A date is "YYYY-MM-DD" or ""; a reference is an entry ID ("" for none), or a list of them; a gallery is every photo in order, each { id?, image: assetId or { assetId, alt }, caption? } (a photo sent with its id keeps it; [] for none).'),
   body: z.unknown().optional().describe(`The entry's text. ${RICH_TEXT_VALUE} Links may also go to another entry: [label](entry:en_…) or its address.`),
   seoTitle: limited(TEXT_LIMITS.seoTitle).optional().describe('The browser title and link-preview title, used as written. "" goes back to the entry\'s title and the site name.'),
   description: limited(TEXT_LIMITS.pageDescription).optional().describe('What search engines and link previews show. "" goes back to the excerpt, else the site description.'),
@@ -392,6 +414,10 @@ export const OPERATION_SCHEMAS = {
     draft: z.boolean().optional().describe('true keeps the page as a draft: still editable and previewed, but left out of the exported website. false publishes it. The Home page cannot be a draft.'),
     showHeader: z.boolean().optional().describe('Whether this page shows the site\'s shared header. Only this page changes; the footer setting is separate.'),
     showFooter: z.boolean().optional().describe('Whether this page shows the site\'s shared footer. Only this page changes; the header setting is separate.'),
+    preferStaticHtml: z
+      .boolean()
+      .optional()
+      .describe('true prefers this page as plain HTML on the website, without SvelteKit\'s scripts, while nothing it shows needs them (forms, search, tabs, carousels, entrances, the shared header\'s menu). While something does, the page keeps the preference and loads its scripts. false loads them always, the default. The site\'s own head code loads either way.'),
     socialImage: z.string().nullable().optional().describe('Asset ID of the social sharing image; null uses the site image.'),
     canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
     updatedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe('When its content was last revised, YYYY-MM-DD, for the sitemap. null removes it.'),
@@ -402,7 +428,7 @@ export const OPERATION_SCHEMAS = {
     newsHidden: z.boolean().optional().describe('Articles only. true leaves this article out of every News list while the page stays published; false lists it again.'),
     structuredData: STRUCTURED_DATA_PATCH.optional().describe('What the page is for search engines: one of the publisher\'s own services, products, events or guides, with its facts. Only the fields given change; "" (or [] for steps) clears one.')
   }),
-  'page.duplicate': z.object({ type: z.literal('page.duplicate'), pageId: z.string(), title: z.string().optional() }),
+  'page.duplicate': z.object({ type: z.literal('page.duplicate'), pageId: z.string(), title: z.string().optional(), draft: z.boolean().optional() }),
   'page.reorder': z.object({ type: z.literal('page.reorder'), pageIds: z.array(z.string()) }),
   'page.remove': z.object({
     type: z.literal('page.remove'),
@@ -566,7 +592,7 @@ export const OPERATION_SCHEMAS = {
       owner,
       nodeId: z.string().describe('A collection loop: a repeat over a query or over an archive page\'s entries.'),
       source: z
-        .union([z.object({ $query: z.record(z.string(), z.unknown()).describe(COLLECTION_QUERY_TEXT) }).strict(), z.object({ $archive: z.literal(true) }).strict()])
+        .union([z.object({ $query: z.record(z.string(), z.unknown()).describe(COLLECTION_QUERY_TEXT), browse: BROWSE_LIST }).strict(), z.object({ $archive: z.literal(true) }).strict()])
         .describe("What it repeats: a query's entries, or (in a collection's archive layout) the entries of the archive page shown.")
     })
     .describe('Change which entries a collection loop repeats, keeping what each row shows.'),
@@ -596,7 +622,8 @@ export const OPERATION_SCHEMAS = {
       source: z
         .object({
           query: z.record(z.string(), z.unknown()).describe(COLLECTION_QUERY_TEXT),
-          fields: z.record(z.string(), z.string()).describe('Which entry field fills each item field, by item field name: "title", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", "field.<name>", "id", "slug" or "entryLink" (a link to the entry\'s page). Every field an item needs must be filled; others left out show their default.')
+          fields: z.record(z.string(), z.string()).describe('Which entry field fills each item field, by item field name: "title", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", "field.<name>", "id", "slug" or "entryLink" (a link to the entry\'s page). Every field an item needs must be filled; others left out show their default.'),
+          browse: BROWSE_LIST
         })
         .strict()
         .nullable()
@@ -705,10 +732,47 @@ export const OPERATION_SCHEMAS = {
       .optional()
       .describe('The header menu\'s order. "own" (default): its links keep the order the author gave them, whatever the page order. "follow": its links to pages stay in the page order through every edit (a page.reorder, a page added to the menu), a deleted page\'s menu links are removed rather than pointed at its replacement, and its links cannot be moved by hand. Other links and submenus keep their places.'),
     webmcp: z.boolean().optional().describe('WebMCP: declare each contact and signup form, and site search, as tools AI agents in visitors\' browsers can use. Default false.'),
+    search: z
+      .object({
+        provider: z.enum(['builtin', 'searchsocket']).optional().describe('"builtin" (default): Site search finds pages in an index written with the site. "searchsocket": it asks the SearchSocket service at endpoint, which the author hosts and which indexes the built site.'),
+        endpoint: z.string().max(SEARCH_ENDPOINT_MAX).optional().describe('The SearchSocket service\'s public search address (https://…/api/search). "" removes it.'),
+        pathPrefix: z.string().max(SEARCH_PATH_PREFIX_MAX).optional().describe('Only results whose address starts with this ("/docs/"). "" is the whole site.'),
+        scrollToText: z.boolean().optional().describe('A result opens its page scrolled to the passage found. Default true.')
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .describe('Which search Site search runs. Only the fields given change; null restores the site\'s own index and forgets the rest.'),
+    headCode: z
+      .string()
+      .max(HEAD_CODE_MAX)
+      .optional()
+      .describe('Developer mode only. The author\'s own markup for the <head> of every page of the published website (verification <meta> tags, <link> hints and stylesheets, analytics <script>s): only <meta>, <link>, <script> and <style> elements and comments, each closed. Never run in the editor\'s preview. Replaces it whole, kept as written; "" removes it.'),
+    globalCss: z
+      .string()
+      .max(GLOBAL_CSS_MAX)
+      .optional()
+      .describe('Developer mode only. The site\'s own stylesheet, loaded after every other on every page (preview too): rules, @media and the like, no @import; url() must be https:, data: or a path from the site root. Replaces it whole, kept as written; "" removes it.'),
+    integrations: z
+      .object({
+        fathom: z
+          .object({ siteId: z.string().max(FATHOM_ID_MAX).describe('The site ID from Fathom\'s site settings, e.g. "ABCDEFGH".') })
+          .strict()
+          .nullable()
+          .optional()
+          .describe('Fathom Analytics: counts visits to the published website. null removes it.')
+      })
+      .strict()
+      .optional()
+      .describe('Services the website works with, each added with its own settings. Only the integrations given change.'),
     redirectHost: z
       .enum(['cloudflare', 'netlify', 'vercel'])
       .optional()
       .describe('The host the website is published on, for its HTTP 301 redirect rules: "cloudflare" (default) writes _redirects for Cloudflare Pages, "netlify" for Netlify, "vercel" also writes vercel.json.'),
+    deployTarget: z
+      .enum(['static', 'node'])
+      .optional()
+      .describe('How the website is built and deployed: "static" (default) prerenders every page into plain files for any static host, and fails on an API endpoint that needs a server; "node" builds a Node.js server that answers the project\'s own API endpoints (src/routes/**/+server.js or .ts) while its pages stay prerendered.'),
     crawlerPolicy: z
       .object({
         preset: z
@@ -772,7 +836,12 @@ export const OPERATION_SCHEMAS = {
     .object({
       type: z.literal('redirect.add'),
       from: z.string().max(REDIRECT_PATH_MAX).describe('The old address, as a route such as "/old-services/".'),
-      ...REDIRECT_TARGET
+      ...REDIRECT_TARGET,
+      archiveOf: z
+        .string()
+        .max(60)
+        .optional()
+        .describe('With `to`, a collection (by ID) whose archive page `to` is (its index, a later page, or a category\'s or tag\'s archive): the redirect then follows the collection when it moves, even while that page has nothing to list yet.')
     })
     .describe('Keep an old address working: visitors and search engines are sent on with a permanent redirect (HTTP 301). Give exactly one of pageId, entryId or to.'),
   'redirect.update': z

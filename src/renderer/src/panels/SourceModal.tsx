@@ -1,6 +1,6 @@
 import './SourceModal.css';
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { CircleAlert, CircleCheck, Code, FileCode2, Lock, Sparkles } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { CircleAlert, CircleCheck, Code, FileCode2, FileText, ListPlus, Lock, Sparkles } from 'lucide-react';
 import { applyOps, api, markDraft, setState, toast, useStore, confirmDialog, warningsToast } from '../store';
 import { CODE_DRAFT } from '../lib/pending';
 import { Field, Modal, Spinner, Tabs } from '../components/ui';
@@ -11,7 +11,9 @@ import { PropSchemaEditor, hiddenEdits, propertiesFromRows, renamesFromRows, row
 import { propertiesHash } from '@shared/ops';
 import { CODE_STARTER, CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 import { pageFile } from '@generator/index';
-import { EXTERNAL_SOURCE_REFUSED, type SourceManifest } from '@shared/api';
+import { EXTERNAL_SOURCE_REFUSED, type CodePropsTaken, type SourceManifest } from '@shared/api';
+import { MAX_PROPERTIES, codePropsSync, declareFromCode, removeProperties, starterUntouched } from '../lib/prop-schema';
+import { CodeWorkspace } from './CodeWorkspace';
 
 /** False once the modal has closed; closing also cancels an automatic code fix still running. */
 function useAlive(): () => boolean {
@@ -75,13 +77,13 @@ function TabDot({ on }: { on: boolean }) {
   return on ? <span className="code-dot code-tab-dot" role="img" aria-label="unsaved" /> : null;
 }
 
-/** The dialog's badge: a component definition in its own hue (edits reach every page that uses it), a page in
- *  neutral. */
-function CodeBadge({ kind }: { kind: 'component' | 'page' }) {
-  return <span className={`code-badge ${kind}`}>{kind === 'page' ? <FileCode2 aria-hidden="true" /> : <Code aria-hidden="true" />}</span>;
+/** The dialog's badge: a component definition in its own hue (edits reach every page that uses it), a page or a
+ *  project file in neutral. */
+export function CodeBadge({ kind }: { kind: 'component' | 'page' | 'file' }) {
+  return <span className={`code-badge ${kind}`}>{kind === 'page' ? <FileCode2 aria-hidden="true" /> : kind === 'file' ? <FileText aria-hidden="true" /> : <Code aria-hidden="true" />}</span>;
 }
 
-function SourceLoading({ failed, what, onRetry }: { failed: boolean; what: string; onRetry: () => void }) {
+export function SourceLoading({ failed, what, onRetry }: { failed: boolean; what: string; onRetry: () => void }) {
   return failed ? (
     <div className="code-loading" role="alert">
       <span>{what} could not be loaded.</span>
@@ -97,7 +99,7 @@ function SourceLoading({ failed, what, onRetry }: { failed: boolean; what: strin
 }
 
 /** The dialog's heading: what this is, whether it can be changed, and which file it is. */
-function CodeTitle({ name, file, state }: { name: string; file?: string; state?: 'unsaved' | 'draft' | 'readonly' | null }) {
+export function CodeTitle({ name, file, state }: { name: string; file?: string; state?: 'unsaved' | 'draft' | 'readonly' | null }) {
   return (
     <span className="code-title">
       <span className="code-title-row">
@@ -177,13 +179,13 @@ const isSaveKey = (e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'shiftKey' | '
 const busyLabel = (status: string | null, writing = 'Saving…') => (status?.includes('Fixing') ? 'Fixing…' : status ? 'Checking…' : writing);
 /** Progress said with a real ellipsis, whatever the checker wrote. */
 const tidy = (status: string | null) => status?.replace(/\.{3}$/, '…') ?? null;
-const SAVE_KEYS = 'Meta+S Control+S';
-const saveTitle = (label: string) => `${label} (${api.platform === 'darwin' ? '⌘S' : 'Ctrl+S'})`;
+export const SAVE_KEYS = 'Meta+S Control+S';
+export const saveTitle = (label: string) => `${label} (${api.platform === 'darwin' ? '⌘S' : 'Ctrl+S'})`;
 const count = (n: number, one: string) => (n === 1 ? `the ${one}` : `the ${n} ${one}s`);
 
 /** Cmd/Ctrl+S anywhere in the dialog (its header and footer too) runs `run`. The code editor handles its own
  *  press, and a prompt over the dialog is outside it, so neither runs this twice. */
-function useSaveKey(inside: RefObject<HTMLElement | null>, run: () => void) {
+export function useSaveKey(inside: RefObject<HTMLElement | null>, run: () => void) {
   const latest = useRef(run);
   latest.current = run;
   useEffect(() => {
@@ -204,7 +206,7 @@ function useSaveKey(inside: RefObject<HTMLElement | null>, run: () => void) {
  * blocked, a conflict note's choice, Revert once nothing is left to revert. Focus goes to the first listed problem
  * when there is one, else to the code, else to the open tab. Focus that is still on something usable is left alone.
  */
-function useFocusKeeper(inside: RefObject<HTMLElement | null>, alive: () => boolean, list: RefObject<HTMLElement | null>, fallback: () => void) {
+export function useFocusKeeper(inside: RefObject<HTMLElement | null>, alive: () => boolean, list: RefObject<HTMLElement | null>, fallback: () => void) {
   const last = useRef<HTMLElement | null>(null);
   const restore = useRef(fallback);
   restore.current = fallback;
@@ -245,7 +247,34 @@ function refusal(problems: string[], heading = 'Not saved'): string {
   return faults.length ? `${heading}. ${faults.length} ${noun}${faults.length === 1 ? '' : 's'} to fix.` : `${heading}. ${problems[0]}`;
 }
 
+/** What an editor of one file gives the code workspace to frame it with: its heading, badge, footer and body. */
+export interface EditorFrame {
+  title: ReactNode;
+  icon: ReactNode;
+  footer: ReactNode;
+  /** A write is under way: nothing closes the dialog until it ends. */
+  busy: boolean;
+  /** Every way out of the dialog (×, Escape, the backdrop) goes through here, asking about unsaved work first. */
+  onClose: () => void;
+  body: ReactNode;
+}
+
+/**
+ * The open editor's way of letting go of its file: asks about unsaved work first (a discard prompt), then runs `then`
+ * (another file opens), or does nothing when the person keeps editing. Each editor sets it while it is shown.
+ */
+export type LeaveGuard = MutableRefObject<((then: () => void) => void) | null>;
+
+/** A code component's editor in the code workspace (CodeWorkspace.tsx): edit the component with its source and its properties. */
 export function SourceModal({ definitionId }: { definitionId: string }) {
+  return <CodeWorkspace start={{ kind: 'component', definitionId }} />;
+}
+
+/**
+ * The editor of one code component's Svelte source and properties, framed by the code workspace (`frame`). A
+ * component made from its settings shows its generated source, read only.
+ */
+export function ComponentSourceEditor({ definitionId, frame, leave, onSaved }: { definitionId: string; frame: (f: EditorFrame) => ReactElement; leave: LeaveGuard; /** Told after each save that landed, so the preview can show it. */ onSaved?: () => void }) {
   const def = useStore((s) => s.snapshot?.state.components[definitionId]);
   const canFix = useStore((s) => !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured);
   const [src, setSrc] = useState<{ source: string; hash: string; path: string; editable: boolean } | null>(null);
@@ -276,12 +305,14 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
   const [liveLine, setLiveLine] = useState<number | undefined>();
   // The live check is still to report on the code as it stands: until it does, its last count says nothing.
   const [liveChecking, setLiveChecking] = useState(true);
+  // What the code took from $props() when the live check last reported on it, and the code it read.
+  const [taken, setTaken] = useState<{ source: string; props: CodePropsTaken | null } | null>(null);
   const editor = useRef<CodeEditorHandle | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const problemsList = useRef<HTMLElement | null>(null);
   // A discard prompt still open: a save waits for its answer before it writes anything.
   const discarding = useRef<Promise<boolean | null> | null>(null);
-  const latest = useRef({ close: () => {}, save: () => {}, request: () => {} });
+  const latest = useRef({ leave: (_then: () => void, _closing: boolean) => {}, save: () => {}, request: () => {} });
   useSaveKey(body, () => latest.current.request());
   // Closing the editor cancels an automatic fix that is still running, and a save in progress.
   const alive = useAlive();
@@ -367,15 +398,55 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
   }, [edit]);
   // Edits made from an older version of the code (an undo, the AI or an outside edit changed it since).
   const codeStale = codeDirty && !!baseHash && !!src && src.hash !== baseHash;
-  if (!def) return null;
+  if (!def) {
+    // Removed while it was open (an undo, the AI, another window): the code that was being edited stays on screen to
+    // copy, and leaving it asks first, since nothing can save it now.
+    const drop = (then: () => void) =>
+      !dirty
+        ? then()
+        : void confirmDialog({
+            title: 'Discard the changes you were making?',
+            body: codeDirty ? 'Its component is no longer in the project, so your changes can’t be saved. Copy the code first to keep it.' : 'Its component is no longer in the project, so your changes to its properties can’t be saved.',
+            details: [{ kind: 'final', text: 'The changes can’t be brought back.' }],
+            confirmLabel: 'Discard changes',
+            cancelLabel: 'Keep it open',
+            tone: 'caution',
+            icon: 'discard'
+          }).then((ok) => ok === true && then());
+    leave.current = drop;
+    const closeGone = () => drop(() => setState({ modal: null }));
+    // Nothing is left to save: Cmd/Ctrl+S does nothing here, and closing still asks first.
+    latest.current = { leave: (then) => drop(then), save: () => {}, request: () => {} };
+    return frame({
+      title: <CodeTitle name="Component removed" state={src ? 'readonly' : null} />,
+      icon: <CodeBadge kind="component" />,
+      busy: false,
+      onClose: closeGone,
+      footer: (
+        <>
+          <span className="code-foot-note grow">
+            <span>{codeDirty ? 'This component was removed. Copy your code to keep it.' : dirty ? 'This component was removed, so your changes to its properties can’t be saved.' : 'This component is no longer in the project.'}</span>
+          </span>
+          <button className="btn" onClick={closeGone}>
+            Close
+          </button>
+        </>
+      ),
+      body: (
+        <div className="code-dialog" ref={body}>
+          {src ? <CodeEditor value={code} readOnly label="The removed component’s code, read only" height="100%" /> : <div className="code-loading">This component is no longer in the project.</div>}
+        </div>
+      )
+    });
+  }
   const changed = codeDirty && propsDirty ? 'code and properties' : codeDirty ? 'code' : 'properties';
-  // Unsaved code is never lost to Escape, the backdrop or ×: ask first. Nothing closes during the write itself.
-  const close = () => {
+  // Unsaved code is never lost to Escape, the backdrop, × or another file: ask first. Nothing leaves during the write.
+  const leaveNow = (then: () => void, closing: boolean) => {
     if (writing || discarding.current) return;
-    if (!dirty || !src?.editable) return void setState({ modal: null });
+    if (!dirty || !src?.editable) return then();
     const asked = confirmDialog({
       title: 'Discard your changes?',
-      body: `The editor closes without saving your changes to the ${changed}.`,
+      body: closing ? `The editor closes without saving your changes to the ${changed}.` : `Your changes to the ${changed} are not saved.`,
       subject: def.name,
       subjectKind: 'component',
       details: [
@@ -390,10 +461,14 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
     discarding.current = asked;
     void asked.then((ok) => {
       discarding.current = null;
-      if (ok === true) setState({ modal: null });
+      if (ok === true) then();
     });
   };
-  const requestClose = () => (commitField() ? void setTimeout(() => latest.current.close()) : close());
+  const close = () => leaveNow(() => setState({ modal: null }), true);
+  // A property field still being typed in commits first, so its text counts as an edit.
+  const requestLeave = (then: () => void, closing = false) => (commitField() ? void setTimeout(() => latest.current.leave(then, closing)) : leaveNow(then, closing));
+  const requestClose = () => requestLeave(() => setState({ modal: null }), true);
+  leave.current = (then) => requestLeave(then);
   const goToLine = (line: number) => {
     setTab('source');
     setTimeout(() => editor.current?.goTo(line));
@@ -411,6 +486,14 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
     setSaved(false);
     setCheckedOk(false);
     setErrors((e) => (e.length ? [] : e));
+  };
+  /** Declare the properties from the code (or remove those it never reads), then show the result to review. */
+  const syncRows = (edit: (rows: SchemaRow[]) => SchemaRow[]) => {
+    setRows(edit);
+    setSaved(false);
+    setCheckedOk(false);
+    setErrors((e) => (e.length ? [] : e));
+    setTab('manifest');
   };
   /** Settle a code conflict: take the newer code (Undo in the editor brings the edits back), or keep the edits. */
   const takeNewerCode = () => {
@@ -489,6 +572,7 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
       }
       // Save disables itself once the refreshed code shows nothing left to save; the focus keeper hands focus on.
       setSaved(true);
+      onSaved?.();
       if (r.fixed) toast(`Fixed and saved: ${r.fixed}`);
       else if (r.warnings?.length) warningsToast('Saved', r.warnings);
     } catch {
@@ -536,7 +620,7 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
       field.focus();
     });
   };
-  latest.current = { close, save: () => void save(), request: requestSave };
+  latest.current = { leave: leaveNow, save: () => void save(), request: requestSave };
   // Saved stays on screen only while nothing new is waiting, typed-in-but-uncommitted fields included.
   const justSaved = saved && !dirty && !status && !refused;
   const busy = !!status || writing;
@@ -563,15 +647,12 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
   };
   const note = footNote();
   const saveHint = !dirty || blocked || propsStale ? null : reviewing ? 'reviews errors' : action === 'Fix and save' ? 'fixes and saves' : 'saves';
-  return (
-    <Modal
-      wide
-      busy={writing}
-      title={<CodeTitle name={def.name} file={src?.path} state={!src ? null : !src.editable ? 'readonly' : dirty ? 'unsaved' : null} />}
-      icon={<CodeBadge kind="component" />}
-      onClose={requestClose}
-      footer={
-        src?.editable ? (
+  return frame({
+    busy: writing,
+    title: <CodeTitle name={def.name} file={src?.path} state={!src ? null : !src.editable ? 'readonly' : dirty ? 'unsaved' : null} />,
+    icon: <CodeBadge kind="component" />,
+    onClose: requestClose,
+    footer: src?.editable ? (
           <>
             <span className={`code-foot-note grow${justSaved ? ' saved' : ''}`} role="status">
               {busy ? <Spinner decorative /> : justSaved ? <CircleCheck aria-hidden="true" /> : null}
@@ -599,9 +680,8 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
               Close
             </button>
           </>
-        )
-      }
-    >
+        ),
+    body: (
       <div className="code-dialog" ref={body}>
         <Tabs
           value={tab}
@@ -627,6 +707,7 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
                     saveHint={saveHint}
                     onErrorCount={(n, line) => (setLiveErrors(n), setLiveLine(line))}
                     onChecking={setLiveChecking}
+                    onProps={(props, checked) => setTaken({ source: checked, props })}
                     problemsShown={errors.some((p) => /^Line \d+:/.test(p))}
                     manifest={manifest}
                     handle={editor}
@@ -702,12 +783,109 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
             </button>
           </div>
         )}
+        {src?.editable && (
+          <CodePropsNote
+            rows={rows}
+            taken={taken && sameCode(taken.source, code) ? taken.props : null}
+            // A newer version of the code or the properties on its way, or one refused: settle that first.
+            disabled={saving || loading || refreshFailed || !!refused || codeStale || propsStale || behind}
+            onRows={syncRows}
+            onReview={() => setTab('manifest')}
+            stored
+          />
+        )}
         <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} />
         <span className="sr-only" role="status">
           {refusal(errors)}
         </span>
       </div>
-    </Modal>
+    )
+  });
+}
+
+/** Names joined for a sentence: “a”, “a and b”, “a, b and c”. */
+const joined = (names: string[]) => {
+  // A long list says how many more there are, so the note never crowds out the editor.
+  const shown = names.length > 6 ? [...names.slice(0, 5), `${names.length - 5} more`] : names;
+  return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+};
+/** Code as the editor holds it, with its line endings made one, for telling whether a check read this code. */
+const sameCode = (a: string, b: string) => a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
+
+/** A default as the note quotes it. */
+const quoted = (v: unknown) => (typeof v === 'string' ? `“${v.length > 40 ? `${v.slice(0, 39)}…` : v}”` : typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v));
+
+/**
+ * Where the properties and the props the code takes disagree, with one action that declares the props the code takes
+ * (each undeclared one added, each default the code writes taken, and the properties `untouched` says nothing has
+ * been done to removed when the code never reads them). The other properties it never reads are removed in the
+ * Properties tab, with that tab's Undo, or here for a new component's, which nothing has set yet. Either action shows
+ * its result in the Properties tab, to review before saving, and works out what it does from the rows as they are
+ * when it is pressed. `taken` is what the check found in the code as it stands, or null while it has yet to say.
+ */
+function CodePropsNote({ rows, taken, disabled, onRows, onReview, untouched, stored }: {
+  rows: SchemaRow[];
+  taken: CodePropsTaken | null;
+  disabled: boolean;
+  onRows: (edit: (rows: SchemaRow[]) => SchemaRow[]) => void;
+  /** Show the properties to remove the unread ones by hand. */
+  onReview: () => void;
+  /** Properties nothing has been done to yet (a new component's starter ones), which declaring removes when unread. */
+  untouched?: (row: SchemaRow) => boolean;
+  /** The properties are saved ones, which placements may have set: unread ones are removed by hand. */
+  stored?: boolean;
+}) {
+  if (!taken) return null;
+  const plan = (r: SchemaRow[]) => {
+    const sync = codePropsSync(r, taken);
+    const declares = sync.add.length > 0 || sync.defaults.length > 0;
+    const drop = declares && untouched ? r.filter((x) => sync.unread.includes(x.name.trim()) && untouched(x)) : [];
+    const unread = sync.unread.filter((n) => !drop.some((x) => x.name.trim() === n));
+    return { sync, declares, drop, unread, fits: r.length - drop.length + sync.add.length <= MAX_PROPERTIES };
+  };
+  const { sync, declares, drop, unread, fits } = plan(rows);
+  if (sync.ambiguous || (!declares && !sync.manual.length && !sync.invalid.length && !unread.length)) return null;
+  const labelOf = (name: string) => `“${String(rows.find((x) => x.name.trim() === name)?.schema.label || name)}”`;
+  const said: string[] = [];
+  if (sync.add.length) said.push(`The code takes ${joined(sync.add.map((a) => a.name))}, which ${sync.add.length === 1 ? 'is not a property' : 'are not properties'}.`);
+  if (sync.defaults.length === 1) said.push(`It writes ${quoted(sync.defaults[0].value)} as the default for ${labelOf(sync.defaults[0].name)}, which has ${sync.defaults[0].was === undefined ? 'none' : quoted(sync.defaults[0].was)}.`);
+  else if (sync.defaults.length) said.push(`It writes other defaults for ${joined(sync.defaults.map((d) => labelOf(d.name)))}.`);
+  if (drop.length) said.push(`Declaring removes ${joined(drop.map((x) => labelOf(x.name.trim())))}, which it never reads.`);
+  if (declares && !fits) said.push(`That would make more than ${MAX_PROPERTIES} properties, the most a component can have: take fewer props in the code first.`);
+  if (sync.manual.length) said.push(`Declare ${joined(sync.manual)} by hand: no property declared from ${sync.manual.length === 1 ? 'its default' : 'their defaults'} would hand the code ${sync.manual.length === 1 ? 'it' : 'them'} as written.`);
+  if (sync.invalid.length) said.push(`Rename ${joined(sync.invalid)} in the code: a property can’t have that code name.`);
+  if (unread.length) said.push(`It never reads ${joined(unread.map(labelOf))}${stored ? ': removing a property clears what placements set in it' : ''}.`);
+  return (
+    <div className="scope-note code-props-sync" role="status">
+      <ListPlus aria-hidden="true" />
+      <span className="grow">
+        <strong>The properties don’t match the code.</strong> {said.join(' ')}
+      </span>
+      {declares && (
+        <button
+          className="btn btn-sm"
+          disabled={disabled || !fits}
+          onClick={() =>
+            onRows((r) => {
+              const now = plan(r);
+              return now.sync.ambiguous || !now.fits ? r : declareFromCode(r, now.sync, now.drop.map((x) => x.key));
+            })
+          }
+        >
+          Declare from code
+        </button>
+      )}
+      {unread.length > 0 &&
+        (stored ? (
+          <button className="btn btn-sm" onClick={onReview}>
+            Review properties
+          </button>
+        ) : (
+          <button className="btn btn-sm" disabled={disabled} onClick={() => onRows((r) => removeProperties(r, plan(r).unread))}>
+            {unread.length === 1 ? `Remove ${labelOf(unread[0])}` : `Remove ${unread.length} unread`}
+          </button>
+        ))}
+    </div>
   );
 }
 
@@ -804,6 +982,7 @@ export function NewCodeComponentModal() {
   const [liveLine, setLiveLine] = useState<number | undefined>();
   const [liveChecking, setLiveChecking] = useState(true);
   const [checkedOk, setCheckedOk] = useState(false);
+  const [taken, setTaken] = useState<{ source: string; props: CodePropsTaken | null } | null>(null);
   const alive = useAlive();
   const tabNow = useRef(tab);
   tabNow.current = tab;
@@ -970,6 +1149,7 @@ export function NewCodeComponentModal() {
                   saveHint={saveHint}
                   onErrorCount={(n, line) => (setLiveErrors(n), setLiveLine(line))}
                   onChecking={setLiveChecking}
+                  onProps={(props, checked) => setTaken({ source: checked, props })}
                   problemsShown={errors.some((p) => /^Line \d+:/.test(p))}
                   manifest={manifest}
                   handle={editor}
@@ -996,6 +1176,18 @@ export function NewCodeComponentModal() {
             }
           ]}
         />
+        <CodePropsNote
+            rows={rows}
+            taken={taken && sameCode(taken.source, source) ? taken.props : null}
+            disabled={saving}
+            untouched={starterUntouched}
+            onReview={() => setTab('manifest')}
+            onRows={(edit) => {
+              setRows(edit);
+              setErrors((e) => (e.length ? [] : e));
+              setTab('manifest');
+            }}
+          />
         <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} heading="Not created" />
         <span className="sr-only" role="status">
           {refusal(errors, 'Not created')}

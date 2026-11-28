@@ -23,6 +23,8 @@ const apply = async (operations, label) => {
   assert.ok(r.ok, `${label}: ${JSON.stringify(r.error ?? r)}`);
 };
 const rail = (id) => win.locator(`.rail [data-rail="${id}"]`);
+/** The toolbar's Mode toggle: Edit, Preview and SEO (#1583). */
+const modeButton = (name) => win.getByRole('radiogroup', { name: 'Mode', exact: true }).getByRole('radio', { name, exact: true });
 const holder = win.locator('.seo-view-holder');
 const view = win.getByRole('region', { name: 'SEO view' });
 const panel = win.locator('.seo-panel');
@@ -81,7 +83,9 @@ await eventually(async () => assert.equal(await placeShown.innerText(), 'SEO', '
 await eventually(async () => assert.equal(await inspected.innerText(), 'SEO', 'and so does the Inspector'));
 assert.equal(await inspector.locator('input, textarea, select, [contenteditable="true"]').count(), 0, 'nothing in the Inspector changes the page under the view');
 assert.ok(!(await inspector.innerText()).includes(sectionName), 'Home’s section is out of the Inspector');
-for (const name of ['Desktop', 'Tablet', 'Phone', 'Edit', 'Preview']) assert.equal(await win.locator('.toolbar').getByRole('radio', { name, exact: true }).isDisabled(), true, `${name} waits while the view covers the canvas`);
+for (const name of ['Desktop', 'Tablet', 'Phone']) assert.equal(await win.locator('.toolbar').getByRole('radio', { name, exact: true }).isDisabled(), true, `${name} waits while the view covers the canvas`);
+assert.equal(await modeButton('SEO').getAttribute('aria-checked'), 'true', 'the toolbar’s Mode toggle has SEO chosen');
+for (const name of ['Edit', 'Preview']) assert.equal(await modeButton(name).isDisabled(), false, `${name} stays ready to leave the view`);
 assert.equal(await crumbs.count(), 0, 'no path in the status bar leads to the section under the view');
 await noWindowShown('opening the view');
 
@@ -450,7 +454,8 @@ const bothScreensBothThemes = async (d) => {
       await eventually(() => noSidewaysScroll(where));
       const shown = await drawn();
       assert.equal(shown.background, dark ? DARK : LIGHT, `${where}: the results page has its own colours`);
-      assert.deepEqual({ width: shown.width, column: shown.column, scale: shown.scale }, { width, column, scale: 1 }, `${where}: at its real size`);
+      assert.deepEqual({ width: shown.width, column: shown.column }, { width, column }, `${where}: at its designed size`);
+      assert.ok(Math.abs(shown.scale - shown.roomScale) < 0.002, `${where}: scaled to fit the available room`);
       assert.equal(shown.bezel, device === 'mobile' ? '8px' : '0px', `${where}: a phone’s results sit in a phone’s frame`);
       assert.equal(shown.search, 'sample search', `${where}: under a sample search`);
       assert.equal(await result(device).locator('.serp-title').innerText(), d.seoTitle, `${where}: the title`);
@@ -553,11 +558,23 @@ const grounds = () => Promise.all(['Facebook', 'X', 'WhatsApp', 'Slack'].map(asy
 const editorGround = () => win.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const editorBefore = await editorGround();
 const groundsBefore = await grounds();
+const editorQuiet = () => win.evaluate(() => {
+  const sample = document.createElement('span');
+  sample.style.color = 'var(--text-3)';
+  document.body.append(sample);
+  const color = getComputedStyle(sample).color;
+  sample.remove();
+  return color;
+});
+assert.equal(groundsBefore[1][2].split(' on ')[0], await editorQuiet(), 'X’s host uses the editor’s quiet ink outside its card');
 const appearance = await win.evaluate(() => document.documentElement.getAttribute('data-appearance'));
 await win.evaluate((t) => document.documentElement.setAttribute('data-appearance', t === 'dark' ? 'light' : 'dark'), appearance);
 await win.screenshot({ path: join(SHOTS, 'seo-view-cards-other-appearance.png') });
 await eventually(async () => assert.notEqual(await editorGround(), editorBefore, 'the editor’s own colours change'));
-assert.deepEqual(await grounds(), groundsBefore, 'the cards keep their own colours');
+const groundsAfter = await grounds();
+assert.deepEqual(groundsAfter.map((colours, index) => index === 1 ? colours.slice(0, 2) : colours), groundsBefore.map((colours, index) => index === 1 ? colours.slice(0, 2) : colours), 'the cards keep their own colours');
+assert.equal(groundsAfter[1][2].split(' on ')[0], await editorQuiet(), 'X’s host follows the editor’s quiet ink');
+assert.notEqual(groundsAfter[1][2], groundsBefore[1][2], 'X’s host changes with the editor');
 await win.evaluate((t) => (t === null ? document.documentElement.removeAttribute('data-appearance') : document.documentElement.setAttribute('data-appearance', t)), appearance);
 // The Inspector shows one platform at a time, shrunk as one piece to the room it has.
 await apply([{ type: 'page.update', pageId: about.id, seoTitle: documents[0].seoTitle, description: 'A pottery studio by the river, with wheel and hand-building classes for every level.' }], 'Short text again');
@@ -679,7 +696,7 @@ await eventually(async () => assert.equal(await titleBox.inputValue(), 'Glaze we
 const descriptionBox = viewField('Description');
 await descriptionBox.fill('Throw, glaze and fire with us this spring.');
 await eventually(async () => assert.ok((await result('desktop').locator('.serp-desc').innerText()).includes('Throw, glaze and fire with us this spring.'), 'the result follows the description as it is typed'));
-assert.match(await viewMeter('description').innerText(), /^42 characters · short/);
+assert.equal(await viewMeter('description').innerText(), '42 characters · aim for 50–160');
 assert.match((await entryNow('en_spring')).seo.description, /^Throw, glaze and fire with us at the spring open studio/, 'nothing is saved while it is typed');
 await descriptionBox.press('Tab');
 await eventually(async () => assert.equal((await entryNow('en_spring')).seo.description, 'Throw, glaze and fire with us this spring.', 'leaving the field saves it'));
@@ -764,6 +781,52 @@ assert.equal(await placeShown.innerText(), home.title, 'and the toolbar names Ho
 assert.equal(await win.getByRole('radio', { name: 'Edit', exact: true }).isDisabled(), false, 'the mode can change again');
 assert.equal(await crumbs.count(), 1, 'and the status bar leads to the section again');
 
+step('the toolbar’s Mode toggle opens the view, and Edit or Preview leaves it for the canvas in that mode (#1583)');
+// The rail entry left the view with the sidebar; Layers is the panel the view replaces this time.
+await rail('layers').click();
+await modeButton('SEO').click();
+await eventually(async () => assert.equal(await holder.isVisible(), true, 'SEO opens the view'));
+await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours', 'on the document it had chosen'));
+assert.equal(await modeButton('SEO').getAttribute('aria-checked'), 'true');
+assert.equal(await rail('seo').getAttribute('aria-pressed'), 'true', 'the rail agrees');
+for (const name of ['Edit', 'Preview']) assert.doesNotMatch((await modeButton(name).getAttribute('title')) ?? '', /covers the canvas/, `${name} has its own tooltip`);
+await modeButton('Preview').click();
+await eventually(async () => assert.equal(await holder.isVisible(), false, 'Preview leaves the view'));
+assert.equal(await modeButton('Preview').getAttribute('aria-checked'), 'true', 'for the canvas in Preview');
+await eventually(async () => assert.equal(await win.locator('.preview-pill').isVisible(), true, 'the page is previewed'));
+assert.equal(await rail('layers').getAttribute('aria-pressed'), 'true', 'with the sidebar back on the panel the view replaced');
+assert.equal(await canvasInert(), false);
+assert.equal(await frameKept(), true, 'the same preview');
+await modeButton('SEO').click();
+await eventually(async () => assert.equal(await holder.isVisible(), true));
+await modeButton('Edit').click();
+await eventually(async () => assert.equal(await holder.isVisible(), false, 'Edit leaves the view'));
+assert.equal(await modeButton('Edit').getAttribute('aria-checked'), 'true', 'for the canvas in Edit');
+assert.equal(await rail('layers').getAttribute('aria-pressed'), 'true');
+await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'Home’s section is selected again'));
+// The command menu leaves it the same way.
+await modeButton('SEO').click();
+await eventually(async () => assert.equal(await holder.isVisible(), true));
+await win.keyboard.press(`${MOD}+K`);
+await cmdk.waitFor();
+await win.keyboard.type('Switch to preview');
+await eventually(async () => assert.equal(await cmdk.getByRole('option', { name: /^Switch to preview/ }).getAttribute('aria-selected'), 'true'));
+await win.keyboard.press('Enter');
+await eventually(async () => assert.equal(await holder.isVisible(), false, 'Switch to preview leaves the view'));
+assert.equal(await modeButton('Preview').getAttribute('aria-checked'), 'true');
+assert.equal(await rail('layers').getAttribute('aria-pressed'), 'true');
+await modeButton('SEO').click();
+await eventually(async () => assert.equal(await holder.isVisible(), true));
+await win.keyboard.press(`${MOD}+K`);
+await cmdk.waitFor();
+await win.keyboard.type('Switch to editing');
+await eventually(async () => assert.equal(await cmdk.getByRole('option', { name: /^Switch to editing/ }).getAttribute('aria-selected'), 'true'));
+await win.keyboard.press('Enter');
+await eventually(async () => assert.equal(await holder.isVisible(), false, 'Switch to editing leaves the view'));
+assert.equal(await modeButton('Edit').getAttribute('aria-checked'), 'true');
+assert.equal(await rail('layers').getAttribute('aria-pressed'), 'true');
+await eventually(async () => assert.equal(await inspected.innerText(), sectionName, 'with Home’s section selected again'));
+
 step('the chosen document survives switching away and back, and another panel leaves the view too');
 await rail('seo').click();
 await eventually(async () => assert.equal(await view.locator('.seo-title').innerText(), 'Winter hours', 'the view opens on the post it had chosen'));
@@ -794,7 +857,6 @@ step('Preview chosen while a post is written, then the SEO view opened before it
 await rail('posts').click();
 await win.locator('.post-row', { hasText: 'Spring open studio' }).click({ position: { x: 48, y: 12 } });
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer shows the post'));
-const modeButton = (name) => win.locator('.toolbar [aria-label="Mode"]').getByRole('radio', { name, exact: true });
 // Left alone, Preview from the toolbar previews the post once the writer has saved it.
 await modeButton('Preview').click();
 await eventually(async () => assert.equal(await win.locator('.posts-previewing').isVisible(), true, 'the post is previewed'));
@@ -810,9 +872,11 @@ const writingAtClick = await win.evaluate(() => {
 });
 assert.equal(writingAtClick, true, 'Preview was chosen from the writer');
 await eventually(async () => assert.equal(await holder.isVisible(), true, 'the view is open'));
-await eventually(async () => assert.equal(await modeButton('Edit').getAttribute('aria-checked'), 'true', 'the post’s preview never began, so Edit is the mode again'));
+await eventually(async () => assert.equal(await modeButton('SEO').getAttribute('aria-checked'), 'true', 'the view is the toggle’s choice'));
+await eventually(async () => assert.equal(await win.locator('.canvas-holder .canvas.edit-mode').count(), 1, 'the post’s preview never began, so the canvas under the view is in Edit again'));
 await rail('posts').click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'the writer is back'));
+assert.equal(await modeButton('Edit').getAttribute('aria-checked'), 'true', 'with Edit chosen');
 assert.equal(await modeButton('Preview').getAttribute('aria-checked'), 'false', 'with Preview ready to choose again');
 assert.equal(await modeButton('Preview').isDisabled(), false);
 
@@ -1304,7 +1368,7 @@ await postDescription.press('Escape');
 await eventually(async () => assert.match(await viewMeter('description').innerText(), /^Default ·/, 'Escape puts the fallback back'));
 await surface('Link preview').click();
 await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-title').textContent(), fullTitle, 'a shared link shows the post’s own title, without the site’s name'));
-assert.equal(await card('Facebook').locator('.share-card-host').textContent(), 'No usable public URL');
+assert.equal(await card('Facebook').locator('.share-card-host').textContent(), 'No public URL');
 await postTitle.fill('Raku firing notes from the weekend');
 await eventually(async () => assert.equal(await card('Facebook').locator('.share-card-title').textContent(), 'Raku firing notes from the weekend', 'the card follows the title as it is typed'));
 await postTitle.press('Enter');
@@ -1405,8 +1469,8 @@ assert.equal(await problem.count(), 0, 'nothing is missing');
 await jsonBlock.locator('summary').click();
 assert.equal(await graphShown.isVisible(), true, 'the JSON-LD is one click away');
 const shownJson = await graphShown.textContent();
-assert.equal(shownJson, JSON.stringify(JSON.parse(shownJson)).replace(/</g, '\\u003c'), 'as the text of the exported page’s script');
-assert.ok(await graphShown.evaluate((el) => el.scrollWidth <= el.clientWidth), 'wrapped, so it never scrolls sideways');
+assert.equal(shownJson, JSON.stringify(JSON.parse(shownJson), null, 2).replace(/</g, '\\u003c'), 'the JSON-LD is formatted for reading and escapes markup');
+assert.ok(await graphShown.evaluate((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === 'auto'), 'long JSON-LD lines scroll inside their own code block');
 assert.deepEqual(await entity('Breadcrumb trail').getByRole('listitem').allInnerTexts().then((all) => all.map((t) => t.split('\n')[0])), ['Home', 'About'], 'the trail in order');
 await apply([{ type: 'page.update', pageId: about.id, structuredData: { price: '14' } }], 'Change the price');
 await eventually(async () => assert.match(await entity('Product').innerText(), /14 ZAR/), 20000);

@@ -3,8 +3,8 @@
  * every address held once across pages, old page addresses, collections and entries; links to entries kept or
  * pointed elsewhere when an entry goes; pictures and links in entries pointing at things that exist.
  */
-import type { Collection, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntrySeo, GraphNode, LinkValue, NodeTree, ProjectState, ReferenceFieldSchema, RichText, SiteRedirect } from '@shared/types';
-import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, SCHEMA_VERSION, conditionRef, isEntryBinding } from '@shared/types';
+import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema, CollectionFieldValue, CollectionPages, CollectionTaxonomy, EntryDoc, EntrySeo, GalleryItem, GraphNode, LinkValue, NodeTree, ProjectState, ReferenceFieldSchema, RichText, SiteRedirect } from '@shared/types';
+import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, MAX_GALLERY_PHOTOS, SCHEMA_VERSION, conditionRef, isEntryBinding } from '@shared/types';
 import type { Op } from '@shared/ops';
 import {
   ARCHIVE_FOLDERS,
@@ -29,18 +29,20 @@ import {
 } from '@shared/collections';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { archivePages, archiveRoute, type ArchivePage } from '@shared/archives';
-import { customFieldName } from '@shared/entry-fields';
+import { customFieldName, entryFieldLabel, entryFieldSchema } from '@shared/entry-fields';
+import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { addressSlug, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { isImageBlock, isRichBlock } from '@shared/richtext';
 import { newId } from '@shared/ids';
-import { TEXT_LIMITS } from '@shared/text-limits';
+import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { EngineError, allTrees, fail } from './tree';
 import { starterArchiveLayout } from './collection-sources';
-import { normalizeLink, normalizeRichText, normalizeScalar } from './values';
+import { normalizeImage, normalizeLink, normalizeRichText, normalizeScalar } from './values';
+import { GALLERY_CAPTION_MAX, GALLERY_ITEM_ID, galleryRows } from '@shared/gallery-field';
 import { bindingSlots, checkPropName, normalizePropSchema } from './schema';
 import { collectionLinkUses, entryLinkUses, type LinkHolder, type PageLinkUse } from './page-links';
-import { defaultLayout, isDefaultLayout } from './collection-layouts';
+import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 
 type OpResult = Record<string, unknown>;
 
@@ -147,7 +149,7 @@ function refuseSlugTaken(state: ProjectState, c: Collection, slug: string, entry
 /**
  * Refuses an address for collection `collectionId`'s pages where an archive's could not have theirs: one inside
  * another collection's archive folders, or, when it has an archive (`archive`), one whose own archive folders (`page/`,
- * `category/`) already hold a page, an old address or another collection's pages (see ARCHIVE_FOLDERS).
+ * `category/`, `tag/`) already hold a page, an old address or another collection's pages (see ARCHIVE_FOLDERS).
  */
 function refuseArchiveClash(state: ProjectState, route: string, collectionId: string, archive = true) {
   const key = route.toLowerCase();
@@ -164,11 +166,11 @@ function refuseArchiveClash(state: ProjectState, route: string, collectionId: st
   const inFolder = (o: RouteOwner) => underArchiveFolder(route, o.route) || (o.kind === 'collection' && ARCHIVE_FOLDERS.some((f) => o.route.toLowerCase() === `${key}${f}/`));
   const clash = routeOwners(state).find((o) => !mine(o) && inFolder(o));
   if (clash)
-    fail(`${clash.route} is the address of ${clash.label}, and the addresses under ${route}page/ and ${route}category/ are kept for the collection's archive pages. Choose another address for the collection, or move that first.`);
+    fail(`${clash.route} is the address of ${clash.label}, and the addresses under ${route}page/, ${route}category/ and ${route}tag/ are kept for the collection's archive pages. Choose another address for the collection, or move that first.`);
   // Nor one whose entries have pages there, with or without an archive of its own, or entries yet.
   const nested = Object.values(state.collections).find((c) => c.settings.id !== collectionId && ARCHIVE_FOLDERS.some((f) => pagesPrefix(c)?.toLowerCase().startsWith(`${key}${f}/`)));
   if (nested)
-    fail(`${nested.settings.route} is the address of the ${nested.settings.name} collection's pages, and the addresses under ${route}page/ and ${route}category/ are kept for the collection's archive pages. Choose another address for the collection, or move that first.`);
+    fail(`${nested.settings.route} is the address of the ${nested.settings.name} collection's pages, and the addresses under ${route}page/, ${route}category/ and ${route}tag/ are kept for the collection's archive pages. Choose another address for the collection, or move that first.`);
 }
 
 /** A page size as given: a whole number of entries from 1 to MAX_PAGE_SIZE. */
@@ -279,12 +281,20 @@ export function archivesAtStartOf(state: ProjectState): ArchivesAtStart {
   };
 }
 
-/** The rest of an archive page's address after its collection's own (`page/2/`, `category/news/`, or none for the index). */
-const ARCHIVE_REST = /^(?:page\/\d+\/|category\/[a-z0-9-]+\/(?:page\/\d+\/)?)?$/;
+/** The rest of an archive page's address after its collection's own (`page/2/`, `category/news/`, `tag/nitrogen/`, or none for the index). */
+const ARCHIVE_REST = /^(?:page\/\d+\/|(?:category|tag)\/[a-z0-9-]+\/(?:page\/\d+\/)?)?$/;
+
+/** Whether `route` is where one of collection `c`'s archive pages is, or would be once it has entries to list there. */
+export function isArchiveAddressOf(c: Collection, route: string): boolean {
+  const prefix = c.settings.route;
+  if (typeof prefix !== 'string' || prefix === '/' || !hasArchivePages(c.settings)) return false;
+  const key = route.toLowerCase();
+  return key.startsWith(prefix.toLowerCase()) && ARCHIVE_REST.test(key.slice(prefix.length));
+}
 
 /**
  * Keeps the archive pages collection `collectionId` had at `from` (`before`) working at their old addresses now it
- * is at `prefix` (#1548): each old address of its index, of a later page or of a category's archive sends visitors on
+ * is at `prefix` (#1548): each old address of its index, of a later page or of a category's or tag's archive sends visitors on
  * to the same page at the new address, where the website has one. Only an address visitors had as the batch began
  * (`atStart`) is kept, not one the collection only passed through in it, and never one anything else holds now. The
  * old addresses an earlier move kept are sent straight to the new one too, so they never lead through each other;
@@ -316,7 +326,7 @@ function keepArchiveAddresses(state: ProjectState, collectionId: string, from: s
   const holder = routeIndex({ ...state, site: { ...state.site, redirects: list } });
   const visited = before.length ? atStart?.get() : undefined;
   for (const p of before) {
-    const to = archiveRoute(prefix, p.category, p.page);
+    const to = archiveRoute(prefix, p.term, p.page);
     if (!after.has(to.toLowerCase()) || (visited && !visited.has(archiveAddressKey(collectionId, p.route)))) continue;
     if (after.has(p.route.toLowerCase()) || underArchiveFolder(prefix, p.route) || holder(p.route) || archiveRouteOwner(state, p.route, collectionId)) continue;
     list.push({ from: p.route, to, archiveOf: collectionId });
@@ -388,7 +398,7 @@ function normalizeField(name: string, raw: Record<string, unknown>, state: Proje
   checkPropName(name, 'Field');
   const type = raw?.type;
   if (!(COLLECTION_FIELD_TYPES as readonly unknown[]).includes(type)) fail(`Field "${name}" needs a type of ${COLLECTION_FIELD_TYPES.join(', ')}.`);
-  if (type !== 'date' && type !== 'reference') {
+  if (type !== 'date' && type !== 'reference' && type !== 'gallery') {
     // An entry's field has no sample content to mark: every entry is written by its author (shared/sample-defaults.ts).
     const { sampleDefault: _sample, ...field } = normalizePropSchema(raw, state, name, true) as CollectionFieldSchema & { sampleDefault?: true };
     void _sample;
@@ -402,6 +412,11 @@ function normalizeField(name: string, raw: Record<string, unknown>, state: Proje
     const d = raw.default ?? '';
     if (d !== '' && !(typeof d === 'string' && isArticleDate(d))) fail(`${what}: its default must be a calendar date written YYYY-MM-DD, or "" for none.`);
     return { type: 'date', ...base, default: d as string };
+  }
+  if (type === 'gallery') {
+    // Which photos it shows is each entry's own, as a reference's entries are: a default would follow every new entry.
+    if (raw.default !== undefined && !(Array.isArray(raw.default) && !raw.default.length)) fail(`${what}: a gallery holds no photo until an entry adds one, so its default is [].`);
+    return { type: 'gallery', ...base, default: [] };
   }
   const target = raw.collection;
   if (typeof target !== 'string' || (target !== collectionId && !Object.hasOwn(state.collections, target)))
@@ -441,6 +456,42 @@ function referenceValue(state: ProjectState, schema: ReferenceFieldSchema, v: un
 }
 
 /**
+ * The photos a gallery field holds, as given: at most MAX_GALLERY_PHOTOS, in their order, each a library picture
+ * (`image`: its asset ID, or `{ assetId, alt?, decorative? }`) with an optional caption. A photo keeps the `id` it is
+ * sent with, which is how an edit or a move names the one it changes; one sent without is a new photo and gets its
+ * own. The same picture may be in it twice, each photo with its own words; the same photo may not.
+ */
+function galleryValue(state: ProjectState, v: unknown, label: string, stored?: unknown): GalleryItem[] {
+  if (!Array.isArray(v)) fail(`${label}: expected a list of photos, each { image, caption? }.`);
+  const rows = v as unknown[];
+  if (rows.length > MAX_GALLERY_PHOTOS) fail(`${label}: a gallery holds at most ${MAX_GALLERY_PHOTOS} photos.`);
+  const before = new Map((Array.isArray(stored) ? stored : []).flatMap((r) => (r && typeof r === 'object' && typeof (r as GalleryItem).id === 'string' ? [[(r as GalleryItem).id, r as GalleryItem]] : [])));
+  const seen = new Set<string>();
+  const out = rows.map((row, i) => {
+    const at = `${label} → Photo ${i + 1}`;
+    if (!row || typeof row !== 'object' || Array.isArray(row)) fail(`${at}: expected { image, caption? }.`);
+    const r = row as Record<string, unknown>;
+    const extra = Object.keys(r).filter((k) => k !== 'id' && k !== 'image' && k !== 'caption');
+    if (extra.length) fail(`${at}: a photo has an image and a caption, not ${extra.map((k) => `"${k.slice(0, 40)}"`).join(', ')}.`);
+    if (r.id !== undefined && (typeof r.id !== 'string' || !GALLERY_ITEM_ID.test(r.id))) fail(`${at}: ${JSON.stringify(r.id)?.slice(0, 60)} is not a photo ID.`);
+    const id = typeof r.id === 'string' ? r.id : newId('i');
+    if (seen.has(id)) fail(`${at}: the photo "${id}" is in the gallery twice. Add the picture again as a new photo (with no id) to show it twice.`);
+    seen.add(id);
+    const given = r.image;
+    if (given === undefined || given === null || given === '' || (typeof given === 'object' && !(given as { assetId?: unknown }).assetId)) fail(`${at}: choose its picture from Assets.`);
+    if (typeof given !== 'string' && (typeof given !== 'object' || Array.isArray(given))) fail(`${at}: its image is an asset ID or { assetId, alt }.`);
+    const image = normalizeImage(given, state, at, before.get(id)?.image?.alt);
+    const caption = r.caption === undefined ? '' : r.caption;
+    if (typeof caption !== 'string') fail(`${at}: its caption is text.`);
+    if (caption.length > GALLERY_CAPTION_MAX) fail(`${at}: its caption: ${tooLongMessage(caption.length, GALLERY_CAPTION_MAX)}`);
+    return { id, image, caption: caption as string };
+  });
+  // Unchanged, it is kept exactly as stored (its keys in whatever order a hand edit wrote them), so a change elsewhere
+  // in the collection never reads it as changed (see settleEntries).
+  return stored !== undefined && JSON.stringify(v) === JSON.stringify(stored) ? (v as GalleryItem[]) : out;
+}
+
+/**
  * A value an entry gives one of its collection's custom fields, as stored. `stored` is the value it has now, kept while
  * it is unchanged (see normalizeScalar). Its links may go to entries, as the entry's own text's may; its rich text is
  * not an article (no section headings or pictures).
@@ -453,6 +504,8 @@ function fieldValue(state: ProjectState, schema: CollectionFieldSchema, v: unkno
       return v as string;
     case 'reference':
       return referenceValue(state, schema, v, label);
+    case 'gallery':
+      return galleryValue(state, v, label, stored);
     case 'link':
       return unchanged && v && typeof v === 'object' ? (v as LinkValue) : normalizeLink(v, state, label, { entries: true });
     case 'richtext':
@@ -521,6 +574,27 @@ function applyIdentity(settings: CollectionDoc, op: Pick<Op<'collection.update'>
   }
 }
 
+/**
+ * The browsing a collection's index gives visitors, as given, checked against the fields and groupings the collection
+ * has once the rest of the change is made: undefined when it offers nothing.
+ */
+function browseOf(settings: CollectionDoc, input: CollectionBrowse): CollectionBrowse | undefined {
+  const name = settings.name;
+  // A field it has by its label; any other name as given.
+  const label = (k: string) => (entryFieldSchema({ settings }, k) ? `“${entryFieldLabel({ settings }, k)}”` : `"${k.slice(0, 80)}"`);
+  for (const k of input.filters ?? [])
+    if (!browseFilterKind(settings, k)) fail(`Visitors can filter ${name} by one of its groupings (terms.<ID>) or by a choice, yes/no or number field (field.<name>), and ${label(k)} is none of those.`);
+  for (const k of input.sort ?? [])
+    if (!browseSortKind(settings, k)) fail(`Visitors can sort ${name} by title, publishedAt, or a text, number or date field (field.<name>), and ${label(k)} is none of those.`);
+  return storedBrowse({ ...settings, browse: input });
+}
+
+/** Sets or removes a collection's browsing (see browseOf). */
+function setBrowse(settings: CollectionDoc, browse: CollectionBrowse | undefined) {
+  if (browse) settings.browse = browse;
+  else delete settings.browse;
+}
+
 export function collectionCreate(state: ProjectState, op: Op<'collection.create'>): OpResult {
   if (!isCollectionId(op.collectionId)) fail(`"${op.collectionId.slice(0, 60)}" is not a collection ID: use lowercase letters, numbers and single hyphens, such as "posts" or "case-studies".`);
   if (Object.hasOwn(state.collections, op.collectionId)) fail(`The collection "${op.collectionId}" already exists.`);
@@ -548,10 +622,12 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   if (op.hasBody !== undefined) settings.hasBody = op.hasBody;
   // Articles start with the theme's article layout, records with a page of their own fields (see collection-layouts).
   settings.template = defaultLayout(state, settings);
+  installLayoutComponents(state, settings.template);
   if (pages) settings.pages = pages;
   if (op.pageSize !== undefined) settings.pageSize = pageSizeOf(op.pageSize);
-  if (op.categoryArchives !== undefined) settings.categoryArchives = op.categoryArchives;
+  if (op.termArchives !== undefined) settings.termArchives = op.termArchives;
   if (typeof op.rss === 'boolean') settings.rss = op.rss;
+  if (op.browse) setBrowse(settings, browseOf(settings, op.browse));
   state.collections[op.collectionId] = { settings, entries: {} };
   if (op.archiveTemplate) setArchiveLayout(state, state.collections[op.collectionId], op.archiveTemplate);
   return { collectionId: op.collectionId, ...(route !== undefined ? { route } : {}) };
@@ -647,7 +723,7 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     else setArchiveLayout(state, c, op.archiveTemplate);
   }
   if (op.pageSize !== undefined) c.settings.pageSize = pageSizeOf(op.pageSize);
-  if (op.categoryArchives !== undefined) c.settings.categoryArchives = op.categoryArchives;
+  if (op.termArchives !== undefined) c.settings.termArchives = op.termArchives;
   // In or out of the site's RSS feed, or back to what its kind says.
   if (op.rss === null) delete c.settings.rss;
   else if (op.rss !== undefined) c.settings.rss = op.rss;
@@ -678,8 +754,16 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     settleEntries(state, c, taxonomies, fields);
     c.settings.taxonomies = taxonomies;
     c.settings.fields = fields;
+    // A filter or sort whose field has gone, or no longer gives that control, goes with it.
+    if (op.browse === undefined && c.settings.browse !== undefined) setBrowse(c.settings, storedBrowse(c.settings));
   }
-  if (follows && !isDefaultLayout(state, c.settings)) c.settings.template = defaultLayout(state, c.settings);
+  // Once its fields and groupings are what the change makes them.
+  if (op.browse === null) delete c.settings.browse;
+  else if (op.browse !== undefined) setBrowse(c.settings, browseOf(c.settings, op.browse));
+  if (follows && !isDefaultLayout(state, c.settings)) {
+    c.settings.template = defaultLayout(state, c.settings);
+    installLayoutComponents(state, c.settings.template);
+  }
   if (op.categoryDescription !== undefined) {
     const { termId } = op.categoryDescription;
     const terms = c.settings.taxonomies?.categories?.terms;
@@ -1278,6 +1362,18 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
           else if (a && a.kind !== 'image') out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${what}: ${f.label} shows “${a.name}”, which is a ${a.kind}, not a picture.`, owner: eo, site: `values|${k}|${a.id}` });
           continue;
         }
+        if (f.type === 'gallery') {
+          // The photos it can show still show; a damaged one is left out, and each picture gone is a problem of its own.
+          const rows = galleryRows(v);
+          if (!Array.isArray(v) || rows.length !== v.length || v.length > MAX_GALLERY_PHOTOS || rows.some((r) => r.caption.length > GALLERY_CAPTION_MAX))
+            out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: its ${f.label} is not a list of at most ${MAX_GALLERY_PHOTOS} photos, each with its own ID, a picture and a caption of at most ${GALLERY_CAPTION_MAX} characters, so the ones that are not show nothing.`, owner: eo, site: `values|${k}` });
+          for (const row of rows) {
+            const a = own(assets, row.image.assetId as string);
+            if (!a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${what}: a photo of ${f.label} shows an image that is not in the library.`, owner: eo, site: `values|${k}|${row.id}` });
+            else if (a.kind !== 'image') out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${what}: a photo of ${f.label} shows “${a.name}”, which is a ${a.kind}, not a picture.`, owner: eo, site: `values|${k}|${row.id}|${a.id}` });
+          }
+          continue;
+        }
         if (f.type === 'link' || f.type === 'richtext') {
           // A rich text field's text is no article: a section heading or a picture in it is left out, and the rest shows.
           const readable = f.type === 'link' ? !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string' : Array.isArray(v) && v.every(isRichBlock);
@@ -1393,7 +1489,7 @@ function collectionSettingProblem(s: CollectionDoc): string | null {
   const terms = s.taxonomies?.categories?.terms;
   const term = terms && typeof terms === 'object' ? Object.entries(terms).find(([, t]) => t && typeof t === 'object' && longDescription(t.description)) : undefined;
   if (term) return `what the category “${typeof term[1].label === 'string' ? term[1].label : term[0]}” tells search engines is not text of at most ${TEXT_LIMITS.pageDescription} characters.`;
-  return null;
+  return browseProblem(s, (k) => `"${k.slice(0, 80)}"`);
 }
 
 /** Whether a custom field's schema is one no entry's value can be judged by: an unknown kind, a choice without choices, a reference to nothing. */
@@ -1403,6 +1499,8 @@ function fieldDamaged(state: ProjectState, f: CollectionFieldSchema | undefined)
   // A reference names no entry by default (see normalizeField): one that did would escape the guard on removing it.
   if (f.type === 'reference') return typeof f.collection !== 'string' || !Object.hasOwn(state.collections, f.collection) || JSON.stringify(f.default) !== JSON.stringify(f.multiple ? [] : '');
   if (f.type === 'date') return f.default !== '' && !(typeof f.default === 'string' && isArticleDate(f.default));
+  // A gallery holds no photo by default (see normalizeField).
+  if (f.type === 'gallery') return !Array.isArray(f.default) || f.default.length > 0;
   if (f.type === 'link') return !f.default || typeof f.default !== 'object';
   if (f.type === 'richtext') return !Array.isArray(f.default) || !f.default.every((b) => isRichBlock(b) && !isArticleBlock(b));
   return false;

@@ -1,19 +1,20 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
-import type { AiEvent, AppSettings, BuilderApi, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState } from '@shared/api';
+import type { AiEvent, AppSettings, EditorOpening, BuilderApi, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { FirstStepsRecord } from '@shared/first-steps';
 import { refKey, type ElementRef, type OwnerRef, type ResponsiveScope, type StyleState } from '@shared/types';
 import type { SampleContactKind } from '@shared/sample-contact';
 import type { SeoSubject } from '@shared/seo';
+import { openingInSite } from '@shared/editor-opening';
 import { seoSubjectKey } from './lib/seo-view';
 import { panelAfterSeo, rememberPanelBeforeSeo } from './lib/workspace';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
 import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages } from './lib/chatDrafts';
-import { PANEL_DEFAULTS } from './lib/layout';
+import { PANEL_DEFAULTS, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, sendTyped, setDraft, trackApply, type ApplyOutcome } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
 import { checkHeld, fieldKey, placeOf, readFields, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
@@ -40,13 +41,28 @@ export const transport = createTransport(() => window.builder);
 export const api = transport.api;
 
 export type LeftTab = 'pages' | 'posts' | 'layers' | 'insert' | 'assets' | 'seo';
+const LEFT_TABS: readonly LeftTab[] = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo'];
 export type { PostRef };
 export type RightTab = 'chat' | 'inspect' | 'styles' | 'project';
 /** Every view of the right panel, in the order the dock shows them: the AI first, as the view a new window opens on. */
 export const RIGHT_TABS: readonly RightTab[] = ['chat', 'inspect', 'styles', 'project'];
 /** The view remembered from an earlier opening, or the AI when there is none or it names a view this version does not have. */
 export const restoreRightTab = (saved: unknown): RightTab => RIGHT_TABS.find((t) => t === saved) ?? 'chat';
-export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' } | { kind: 'export' } | { kind: 'source'; definitionId: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'paste-style'; ref: ElementRef; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string };
+/**
+ * The sidebar, the panel widths and the page's width and zoom a project opens with, from its saved workspace state (or
+ * the defaults). The project's arrival sets them (App openSnapshot), and so does a click on its recent card, from the
+ * same saved state, so the outline shown between is drawn where the editor will draw (#1758).
+ */
+export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth: number; rightWidth: number; viewport: number; zoom: Zoom } => ({
+  // A sidebar that was closed, or a view this version does not have (a hand-edited file), opens on Pages.
+  leftTab: LEFT_TABS.find((t) => t === saved.leftTab) ?? 'pages',
+  // Every project opens with its own panel widths (or the defaults), never the last project's.
+  leftWidth: restorePanelWidth('left', saved.leftWidth),
+  rightWidth: restorePanelWidth('right', saved.rightWidth),
+  viewport: restoreViewport(saved.viewport),
+  zoom: restoreZoom(saved.zoom)
+});
+export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' } | { kind: 'export' } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'paste-style'; ref: ElementRef; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string };
 
 export interface Rect {
   x: number;
@@ -395,6 +411,12 @@ export interface State {
   chatRequest: { id: string; text: string; context: ChatContext; workspaceKey: string; held?: boolean } | null;
   /** What the next message is about: the open page (or Home), and how far an edit may reach (see chatTarget.editScope). */
   chatContextEnabled: { page: boolean; scope: ChatEditScope };
+  /**
+   * The open project's conversations in which the author allowed the AI to change the whole site, by conversation ID
+   * (#1412): their later edits start from the whole site (chatTarget.grantedScope) until the page is chosen by hand.
+   * Kept with the project's workspace state, so a conversation reopened later keeps it.
+   */
+  chatSiteGrants: Record<string, true>;
   /** What the next message is: a change for the AI to make, or a read-only question. */
   chatMode: ChatMode;
   /**
@@ -404,6 +426,8 @@ export interface State {
   chatFocus: ChatFocusRequest | null;
   /** Sample contact details the author chose to publish as they are, so the export stops reviewing them. */
   keptSamples: string[];
+  /** Sample content Project health named that the author chose to keep as it is (LocalWorkspaceState.keptSampleContent). */
+  keptSampleContent: string[];
   /** This project's Get started list (shared/first-steps), or null for a project that has none. */
   firstSteps: FirstStepsRecord | null;
   /** A field to bring into view and focus once its component shows in the Inspector ("Open in inspector"). */
@@ -554,9 +578,11 @@ const live = create<State>((set) => ({
   chatAnswer: { key: '', text: '' },
   chatRequest: null,
   chatContextEnabled: { page: true, scope: 'selection' },
+  chatSiteGrants: {},
   chatMode: 'edit',
   chatFocus: null,
   keptSamples: [],
+  keptSampleContent: [],
   firstSteps: null,
   inspectorFocus: null,
   heldEdits: [],
@@ -797,6 +823,17 @@ export function saveLocal(state: LocalWorkspaceState) {
   if (key) void api.project.saveLocalState(state, key);
 }
 
+/**
+ * Remember the starter's sample contact details the author keeps on purpose (or, with `keep` false, review again), for
+ * this project: Project health and the Export dialog both leave them out (lib/sample-review).
+ */
+export function keepSamples(values: string[], keep: boolean) {
+  const was = getState().keptSamples;
+  const next = keep ? [...new Set([...was, ...values])] : was.filter((v) => !values.includes(v));
+  setState({ keptSamples: next });
+  saveLocal({ keptSamples: next });
+}
+
 /** Show the preview at `width` and remember it for this project, wherever the width was chosen. */
 export function setViewport(width: number) {
   setState({ viewport: width });
@@ -817,6 +854,16 @@ export function trackHistory<T extends ApplyResult | null | undefined>(start: ()
 let pageOpener: ((pageId: string) => void) | null = null;
 export function setPageOpener(open: (pageId: string) => void) {
   pageOpener = open;
+}
+
+/**
+ * How Chat opens an entry, a section or an editor view the author asked for (#1406): lib/actions openFromChat, handed
+ * over from there as the page opener is. `still` says whether the request that asked is still the one to follow,
+ * checked again after anything the opening waits for.
+ */
+let editorOpener: ((opening: EditorOpening, still: () => boolean) => void) | null = null;
+export function setEditorOpener(open: (opening: EditorOpening, still: () => boolean) => void) {
+  editorOpener = open;
 }
 
 /** How long a saved Undo or Redo waits for the editor to show it before asking for the whole project again (projectHistory). */
@@ -1005,8 +1052,8 @@ export function attachToChat(opening: string, assetId: string) {
 /** Save drafts and the open conversation to the project they belong to, as they change. */
 export function persistChatState(s: State, prev: State) {
   const out = chatStatePatch(
-    { key: prev.snapshot?.workspaceKey ?? null, drafts: prev.chatDrafts, images: prev.chatImages, conversationId: prev.conversation?.id ?? null },
-    { key: s.snapshot?.workspaceKey ?? null, drafts: s.chatDrafts, images: s.chatImages, conversationId: s.conversation?.id ?? null }
+    { key: prev.snapshot?.workspaceKey ?? null, drafts: prev.chatDrafts, images: prev.chatImages, conversationId: prev.conversation?.id ?? null, grants: prev.chatSiteGrants },
+    { key: s.snapshot?.workspaceKey ?? null, drafts: s.chatDrafts, images: s.chatImages, conversationId: s.conversation?.id ?? null, grants: s.chatSiteGrants }
   );
   if (out) void api.project.saveLocalState(out.patch, out.key);
 }
@@ -1233,7 +1280,9 @@ export async function commitOps(operations: EditOperation[], label: string, coal
         r.error?.code === 'BUSY' ? refuseWhileAiBusy(typed, operations, label) : r.error?.code === 'STALE_REVISION' ? 'The project changed while you were choosing. Choose again.' : (r.error?.message ?? 'That change could not be applied.');
       // The field the edit was made in may say why itself (see claimRefusals).
       const claimed = !!r.error && r.error.code !== 'BUSY' && r.error.code !== 'STALE_REVISION' && !!sink?.({ code: r.error.code, message, details: r.error.details });
-      if (r.error?.code !== 'BUSY' && !claimed && !saidElsewhere(r.error)) toast(message, 'error');
+      // Refused by a live session's host or its pause (#1318): what was typed is offered back to copy, never only dropped.
+      const copy = r.error?.code === 'CANCELLED' && typed?.text?.trim() ? copyTextAction(typed.text, label) : undefined;
+      if (r.error?.code !== 'BUSY' && !claimed && !saidElsewhere(r.error)) toast(message, 'error', copy);
       // Not written to the project's folder: what was typed is kept, to copy (or try again), never only put back. One
       // whose documents landed is on the page already.
       const save = saveKind(r.error);
@@ -1909,6 +1958,25 @@ export function applyAiEvent(e: AiEvent) {
   // A run's messages belong to the conversation it was filed in: one shown in any other thread (or from a project
   // closed mid-run, tagged with none) would look sent there while being saved elsewhere.
   if (!conv || e.conversationId !== conv.id) return;
+  if (e.kind === 'open-page') {
+    // The page the author asked to go to (#1357), opened as Pages opens it: only while that request is the one running,
+    // and only if the page is still in the site this window shows.
+    const pageId = e.pageId;
+    if (pageId && s.activeRunId === e.runId && s.snapshot && Object.hasOwn(s.snapshot.state.pages, pageId)) pageOpener?.(pageId);
+    return;
+  }
+  if (e.kind === 'open-editor') {
+    // An entry, a section or an editor view the author asked for (#1406), on the same terms as a page, checked again
+    // after anything the opening waits for (an entry open in the writer saving its text first).
+    const opening = e.opening;
+    const key = s.snapshot?.workspaceKey;
+    const still = () => {
+      const now = getState();
+      return !!opening && !!now.snapshot && now.snapshot.workspaceKey === key && now.conversation?.id === e.conversationId && now.activeRunId === e.runId && now.runStatus !== 'stopping' && openingInSite(now.snapshot.state, opening);
+    };
+    if (opening && still()) editorOpener?.(opening, still);
+    return;
+  }
   if (e.kind === 'message' && e.message) {
     const msgs = [...conv.messages];
     const i = msgs.findIndex((m) => m.id === e.message!.id);

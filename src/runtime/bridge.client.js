@@ -113,6 +113,8 @@ function askedFor(path) {
 }
 /** Load the page again when it is one the editor asked for and the server did not have yet; true when it will. */
 function reloadMissingPage() {
+  // The marker is the canvas's (frames of one origin share their session storage): a measuring frame leaves it be.
+  if (measuring) return false;
   let asked = null;
   try {
     asked = JSON.parse(sessionStorage.getItem(ASKED_KEY) || 'null');
@@ -182,6 +184,15 @@ function partIdOf(el) {
   let part = '';
   for (const c of el.classList || []) if (c.startsWith(PART_CLASS) && c.length > PART_CLASS.length) part = c.slice(PART_CLASS.length);
   return part;
+}
+/**
+ * Whether a code component's element is `part`: by its author's marker, or, without one, by any part class the
+ * placement gave it. One element can take two parts' classes (a header's current page link is one of its menu links
+ * too), and is found as either, while a click on it names the last (partIdOf).
+ */
+function marksPart(el, part) {
+  if (HAS_ATTRIBUTE.call(el, 'data-so-part')) return el.getAttribute('data-so-part') === part;
+  return !!el.classList && el.classList.contains(PART_CLASS + part);
 }
 /** The attribute a code component's author marks text with, through the hook only the preview gives it (#1074). */
 const TEXT_ATTR = 'data-so-text';
@@ -326,7 +337,7 @@ function findAll(desc) {
   const marked = `[data-so-part="${cssEscape(part)}"], .${cssEscape(PART_CLASS + part)}`;
   return els
     .filter((el) => el.hasAttribute('data-so-code'))
-    .flatMap((el) => [...el.querySelectorAll(marked)].filter((p) => !p.hasAttribute('data-so-node') && partIdOf(p) === part && partOwner(p) === el && (!item || partItemOf(p, el, part) === item)));
+    .flatMap((el) => [...el.querySelectorAll(marked)].filter((p) => !p.hasAttribute('data-so-node') && marksPart(p, part) && partOwner(p) === el && (!item || partItemOf(p, el, part) === item)));
 }
 /** The box an element is laid out as (with display: contents, its first child that shows), and whether its container
  *  lays its items out by CSS order: only a flex or grid container does. */
@@ -695,7 +706,11 @@ function sendRects() {
   // A slot's placeholder is outlined where it first shows: a copy hidden at this width (a layout's mobile copy on
   // desktop) has no box to outline.
   const hovEls = hovered && mode === 'edit' ? findAll(hovered) : [];
-  const hov = (typeof hovered?.slot === 'string' ? hovEls : hovEls.slice(0, 1)).map(rectOf).filter(Boolean).slice(0, 1);
+  // A part shown more than once (a header's menu links) is outlined where the pointer is on it, else where it first
+  // shows. Called from Node: a form's control named "contains" shadows the method.
+  const under = typeof hovered?.slot === 'string' || !pointerEl?.isConnected ? null : hovEls.find((el) => el === pointerEl || Node.prototype.contains.call(el, pointerEl));
+  const underBox = under ? rectOf(under) : null;
+  const hov = underBox ? [underBox] : (typeof hovered?.slot === 'string' ? hovEls : hovEls.slice(0, 1)).map(rectOf).filter(Boolean).slice(0, 1);
   // A divider between items is not part of the item it follows.
   const rev = revealRoots().filter((el) => !isSeparator(el)).map(rectOf).filter(Boolean);
   // The padding, border and margin of the first selected box the editor outlines, for its spacing handles, with
@@ -1717,9 +1732,12 @@ document.addEventListener(
     const next = at ? at.desc : null;
     // Another element with the same descriptor is news too: the same part of a component placed in another list item
     // differs only further out, in the items its placement carries.
-    if (el === pointerEl && sameDesc(next, pointerAt)) return;
+    const same = sameDesc(next, pointerAt);
+    if (el === pointerEl && same) return;
     pointerAt = next;
     pointerEl = el;
+    // Onto another showing of the same part: the editor's hover stays as it was, and its outline moves here.
+    if (same && hovered && typeof hovered.slot !== 'string') scheduleRects();
     // `at`: when the pointer moved, on the clock the editor's timing marks use, so the time to its outline can be told.
     send('hover', { chain: chainFrom(el, true), at: performance.timeOrigin + e.timeStamp });
   },
@@ -1989,11 +2007,11 @@ new MutationObserver(scheduleForms).observe(document.documentElement, {
   attributeFilter: ['action', 'method', 'data-netlify', 'value', 'aria-labelledby', 'aria-label', 'href']
 });
 
-/** What the visitor typed into a form: its text answers, long enough to recognise in a request. */
+/** What the visitor typed into a form: its text answers and dates and times, long enough to recognise in a request. */
 function answersOf(form) {
   const answers = [];
   for (const el of Element.prototype.querySelectorAll.call(form, 'input, textarea, select')) {
-    if (el instanceof HTMLInputElement && !['text', 'email', 'tel', 'url', 'search', 'number'].includes(el.type)) continue;
+    if (el instanceof HTMLInputElement && !['text', 'email', 'tel', 'url', 'search', 'number', 'date', 'time'].includes(el.type)) continue;
     const value = String(el.value ?? '').trim();
     if (value.length >= 3) answers.push(value);
   }
@@ -2317,7 +2335,8 @@ function wordRange(el, node, at) {
  * selected (or a caret, off a word), as a double-click does in any text. Whole text is for Select All. An answer to
  * an earlier double-click than the last one starts nothing: the author has double-clicked something else since.
  */
-function beginTextEdit(desc, editId, hitId, wantRich) {
+/** `copyOnly`: a live session's copy editor (#1318), who rewords text but never adds, retargets or removes its links or lists. */
+function beginTextEdit(desc, editId, hitId, wantRich, copyOnly) {
   // An answer to an older double-click leaves the newer one waiting for its own answer.
   const hit = hitId && pendingHit && pendingHit.id === hitId ? pendingHit : null;
   if (hit) pendingHit = null;
@@ -2350,7 +2369,7 @@ function beginTextEdit(desc, editId, hitId, wantRich) {
   if (node && !el.contains(node)) node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue === hit.at.text);
   const rich = el.classList.contains('so-rich');
   // before: the plain text shown as the edit began, so the editor can tell what the author typed over.
-  editing = { el, desc, editId, original: el.innerHTML, rich, before: rich ? null : el.innerText.replace(/\s+/g, ' ').trim() };
+  editing = { el, desc, editId, original: el.innerHTML, rich, copyOnly: !!copyOnly, before: rich ? null : el.innerText.replace(/\s+/g, ' ').trim() };
   // Rich text keeps its bold, italic (⌘B, ⌘I) and links (⌘K); everything else is plain text.
   el.setAttribute('contenteditable', rich ? 'true' : 'plaintext-only');
   el.setAttribute('spellcheck', 'true');
@@ -2380,7 +2399,7 @@ function beginTextEdit(desc, editId, hitId, wantRich) {
   el.addEventListener('paste', onEditPaste);
   el.addEventListener('drop', onEditDrop);
   if (desc.bind) el.addEventListener('input', keepTyped);
-  if (rich) openToolbar();
+  if (rich && !copyOnly) openToolbar();
   send('textEditStarted', { desc });
 }
 /** Space left between the text being edited and what covers the top of the frame, or the frame's edge. */
@@ -2479,6 +2498,7 @@ function onEditKey(e) {
   }
   if (mod && !e.altKey && !e.shiftKey && k === 'k') {
     e.preventDefault();
+    if (editing.copyOnly) return;
     openLinkEditor();
     return;
   }
@@ -5623,7 +5643,7 @@ window.addEventListener('message', async (e) => {
       setReveal(m.payload.target);
       break;
     case 'beginTextEdit':
-      beginTextEdit(m.payload.desc, m.payload.editId, m.payload.hit, m.payload.rich);
+      beginTextEdit(m.payload.desc, m.payload.editId, m.payload.hit, m.payload.rich, m.payload.copyOnly);
       break;
     case 'linkChecked':
       linkChecked(m.payload);

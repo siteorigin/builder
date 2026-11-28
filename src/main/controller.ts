@@ -2,18 +2,20 @@ import { app, BrowserWindow, dialog, nativeTheme, shell, type OpenDialogOptions,
 import { markdownMirrorRoute } from '@shared/llms';
 import { PREVIEW_PROJECT_STYLES } from '@shared/component-preview';
 import { firstStepsStart } from '@shared/first-steps';
-import { constants as fsConstants, existsSync, mkdtempSync, promises as fs, statSync } from 'node:fs';
+import { sampleFixtures } from '@engine/sample-content';
+import { constants as fsConstants, existsSync, mkdtempSync, promises as fs, readdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNote, ExportResult, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, ProgressEvent, RecentExport, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools } from '@shared/api';
+import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNote, ExportResult, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, ProgressEvent, RecentExport, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
-import type { NearbyProject, SavedCopy, SourceSettingsDraft, TrustRequest, Unpacking } from '@shared/api';
+import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, TrustRequest, Unpacking } from '@shared/api';
+import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { STARTERS, createStarterState, starterProblem, starterTakesSamples } from '@catalogue/starters';
-import { findTheme } from '@catalogue/index';
+import { findTheme, installedThemeNote, installedThemeRequirement } from '@catalogue/index';
 import { routeUrl, slugify } from '@shared/routes';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { websiteFormNotes, type Diagnostic } from '@engine/validate';
@@ -24,6 +26,7 @@ import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
 import { redirectHost, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { runsOnNode } from '@shared/deploy-target';
 import type { BuildFailureContext } from './build-failure';
 import { zipDirectory } from './zip';
 import { notAProject, NOT_A_PROJECT } from './near-project';
@@ -34,7 +37,7 @@ import { reviewSheet, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
-import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, rivalHookStop, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, heldDraftAssetsNote, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, readNotFoundPage, settleServerHook, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, runtimeFontWarnings, brokenPagesStop, uncheckedPagesWarning, inBatches, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, heldDraftAssetsNote, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, runtimeFontWarnings, brokenPagesStop, uncheckedPagesWarning, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
@@ -63,7 +66,7 @@ import { MAX_PICTURE_BYTES, type ParsedSource } from './posts-import/source';
 import { heicDecoder, type PhotoDecoder } from './project/photo-convert';
 import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from './project/asset-files';
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from './project/draft-assets';
-import { atomicWrite, readIfExists, safeJoin, sha, toJson } from './project/fsutil';
+import { atomicWrite, readIfExists, safeJoin, sha, stageWrites, syncStaged, toJson } from './project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner } from '@shared/collections';
 import { fontCoverage } from './project/media';
@@ -71,7 +74,14 @@ import { isValidFontAsset } from '@shared/fonts';
 import { LibraryImageReader } from './project/library-image';
 import { watchTree, type FolderWatch } from './folder-watch';
 import { importSamples, type SampleCache } from './project/starter-samples';
-import { DevServer, buildProject, dependenciesReady, prepareDependencies, stageDependencies, starterTools, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
+import { DevServer, buildProject, dependenciesReady, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
+import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
+import { declaredTestScript, runProjectTests } from './runtime/project-tests';
+import { codeFilePath, listCodeFiles, projectFile, readCodeFile, saveCodeFile } from './project/code-files';
+import { checkEditorApp, desktopHandOff, openInEditor } from './external-editor';
+import { compileFile, type Compile } from './compile-file';
+import type { CompiledBatch } from './compile-client';
+import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileList, type CodeFileRead, type CodeFileSave, type EditorOpenResult, type EditorTarget, type PreviewLogLine, type ProjectCheckProblem, type ProjectCheckRun } from '@shared/code-workspace';
 import { NETWORK_CODES, ToolsDownloadError } from './runtime/availability';
 import { type BuildTools, createPreviewStage, KeptTools, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
 import { clearComponentPreviews, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
@@ -81,7 +91,7 @@ import { generateComponentPreview } from '@generator/preview';
 import { canonicalDir } from '../runtime/policy';
 import { unservableLocation, unservableProject } from './project-location';
 import { waitForPreviewPage } from '../runtime/preview-ready';
-import { addRecent, isTrusted, keyValues, wasTrusted, loadSettings, rememberGetStartedHidden, rememberProjectParent, usableProjectParent, renameRecent, trust, untrust } from './settings';
+import { addRecent, isTrusted, keyValues, wasTrusted, loadSettings, rememberGetStartedHidden, rememberProjectParent, setExternalEditor, usableProjectParent, renameRecent, trust, untrust } from './settings';
 import { MAX_COPY_NAME, projectDisplayName, projectFolder, projectFolderName } from '@shared/project-name';
 import { RELAY_URL_ENV, resolveRelayUrl } from '@shared/live/relay-url';
 import { LIVE_BATCH_LABEL_MAX, type LiveEditBatch } from '@shared/live/capabilities';
@@ -89,7 +99,7 @@ import { MAX_MESSAGE_LENGTH } from '@shared/live/limits';
 import { normalizeDisplayName, RPC_ERROR_CODES, type RpcError } from '@shared/live/messages';
 import { liveSnapshot, scrubHostPaths, type LiveApplyResult, type LiveProjectSnapshot, type LiveSnapshotSource } from '@shared/live/snapshot';
 import { guestEditProblem } from '@engine/guest-edits';
-import { copyEditorBatchProblem } from '@engine/copy-editor';
+import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { formDestinationProblems } from '@engine/collection-sources';
 import { displayName } from '@engine/tree';
 import { LiveHostManager, type LiveGuestEdit, type LiveNotesAnswer } from './live/host';
@@ -97,6 +107,11 @@ import { makeNote, notePlace, NotesStore, type NotesChange } from './project/not
 import { NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type LiveNote, type LiveNoteResult, type LiveNotes, type NoteAuthorRole, type NoteDraft } from '@shared/live/notes';
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
+import { createEndpoint, listEndpoints, readEndpoint, saveEndpoint, type EndpointWrite } from './project/endpoints';
+import { changeEndpointVariable, readEndpointEnvironment, type EnvChange } from './project/endpoint-env';
+import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
+import { endpointAnswers, type EndpointFile } from '@shared/endpoints';
+import type { EndpointEnvironment } from '@shared/endpoint-env';
 import { newId } from '@shared/ids';
 import { packageFileName, type ComponentPackage } from '@shared/component-package';
 import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, type ImportPlacement } from '@engine/component-package';
@@ -104,6 +119,9 @@ import { definitionRole } from '@engine/insert-role';
 import { findSaved, listSaved, removeSaved, saveToLibrary, savedPackagePath } from './saved-components';
 import { buildComponentPackage, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
 import { perf, perfNow, serializedSize, timed } from './perf';
+import { trace, traced } from './trace';
+import { pagePerformance, unmeasuredPage, cacheFinding, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
+import { exportCachePolicies, immutableFiles } from './cache-policy';
 
 /** Said with every editable project export: a statement, never a note to review, since nothing needs doing about it. */
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
@@ -119,6 +137,12 @@ const EXPORTED_SOURCE = 'Exported source project';
 /** How long a website export spends opening its built pages in a browser (openBuiltPages), at most, and how many at once. */
 const PAGE_CHECKS_MS = 30_000;
 const PAGE_CHECKS_AT_ONCE = 3;
+/**
+ * The share of the page checks' time in which pages are also measured (#1488), given on top of it: pages checked after
+ * it are checked unmeasured, and the checks keep all their own time, so measuring never takes the time a check of a
+ * later page needs to find that it fails.
+ */
+const MEASURE_SHARE = 0.4;
 
 interface SnapshotOptions {
   forBuild?: boolean;
@@ -129,7 +153,7 @@ interface SnapshotOptions {
   held?: Array<() => void>;
 }
 /** A snapshot for the editable project carries `drafts`: the text the drafts add to its generated files (leaveOutDrafts). */
-type SourceSnapshot = { ok: true; revision: number; state: ProjectState; milestone?: ExportedVersion; unsaved?: string; drafts?: Map<string, string> } | { ok: false; message: string };
+type SourceSnapshot = { ok: true; revision: number; epoch: number; state: ProjectState; milestone?: ExportedVersion; unsaved?: string; drafts?: Map<string, string> } | { ok: false; message: string };
 
 /** Fingerprinted by projectInventory before and after an export's copy: any change there stops the export already. */
 const FINGERPRINTED = new Set(['src', 'static', 'siteorigin']);
@@ -169,7 +193,63 @@ const STALE_INSERT = 'The page changed while the component was being inserted. I
 const STOPPED = 'stopped';
 const BUILD_CALLED_OFF = 'The build was called off.';
 const REVIEW_STOPPED = 'The capture was stopped. No edition was kept; the editions captured before are unchanged.';
+/** How long a close waits for the code workspace's stopped checks to end before it goes on without them. */
+const CHECKS_END_MS = 10_000;
 const TRUST_CHANGED = "This project's build settings changed outside SiteOrigin Builder. Close and reopen the project to review and trust them.";
+/** A change to the project's packages asked for in an opening that has since closed (#1480). */
+const PACKAGES_CLOSED = 'The project was closed before its packages could be changed.';
+
+/** Why a package can't be removed: code components still import it, by name. */
+const packageInUse = (name: string, users: string[]): string =>
+  `“${name}” is still imported by ${users.length === 1 ? `the code component “${users[0]}”` : `${users.length} code components (${users.slice(0, 3).map((u) => `“${u}”`).join(', ')}${users.length > 3 ? ', …' : ''})`}. Remove the import from ${users.length === 1 ? 'it' : 'them'} first.`;
+
+/** A file's text, or null when there is none; one that is there but can't be read throws. */
+const readStrict = (path: string): Promise<string | null> => fs.readFile(path, 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+
+/** A project's own npm settings, or null when it has none; settings that are there but can't be read throw. */
+const readNpmrc = (dir: string): Promise<string | null> => readStrict(join(dir, '.npmrc'));
+
+/**
+ * Put a project's new package files in place together (#1480): both written out in full and flushed first, then the
+ * lock and the manifest renamed over the old ones. `ready` is asked right before the first rename, and may refuse
+ * (nothing is replaced); package.json must still be as it was right before the second, or the old lock goes back, so
+ * the pair never disagree and an edit made meanwhile outside the app is never written over. Says whether they landed.
+ */
+async function writePackageFiles(dir: string, files: PackageFiles, before: ConfigFiles, ready: () => Promise<boolean>): Promise<boolean> {
+  const lockPath = join(dir, 'package-lock.json');
+  const pkgPath = join(dir, 'package.json');
+  const [lock, pkg] = await stageWrites([
+    { path: lockPath, data: files['package-lock.json'] },
+    { path: pkgPath, data: files['package.json'] }
+  ]);
+  try {
+    if (!(await lock.replace(ready))) return false;
+    let landed = false;
+    let failure: unknown = null;
+    try {
+      landed = await pkg.replace(async () => (await readIfExists(pkgPath)) === before['package.json']);
+    } catch (e) {
+      failure = e;
+    }
+    if (landed) {
+      // Both are in place, whatever flushing their folder says: the change has landed.
+      await syncStaged([lock, pkg]).catch(() => undefined);
+      return true;
+    }
+    try {
+      // Only the lock this wrote goes back, checked right before it does: one written meanwhile by someone else is theirs.
+      const ours = async () => (await readStrict(lockPath)) === files['package-lock.json'];
+      if (before['package-lock.json'] !== null) await atomicWrite(lockPath, before['package-lock.json'], { beforeReplace: ours });
+      else if (await ours()) await fs.rm(lockPath, { force: true });
+    } catch (e) {
+      throw new Error(`package-lock.json no longer matches package.json, and the old one couldn’t be put back (${(e as Error).message}). Reinstall the website tools once package.json is as you want it.`);
+    }
+    if (failure) throw failure;
+    return false;
+  } finally {
+    await Promise.all([lock.discard(), pkg.discard()]);
+  }
+}
 const PREVIEW_UNAVAILABLE = 'This project was made with a newer version of SiteOrigin Builder, which is needed to show its preview. Update the app to see and edit the site.';
 
 /**
@@ -265,12 +345,63 @@ async function removeCreatedProject(dir: string, session: ProjectSession | null,
   return removed;
 }
 
+/** The files of a project's build configuration, which run as code: what the author trusts (configHash). */
+const CONFIG_FILES = ['package.json', 'package-lock.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js'] as const;
+type ConfigFiles = Record<(typeof CONFIG_FILES)[number], string | null>;
+
+async function readConfig(dir: string): Promise<ConfigFiles> {
+  const parts = await Promise.all(CONFIG_FILES.map((f) => readIfExists(join(dir, f))));
+  return Object.fromEntries(CONFIG_FILES.map((f, i) => [f, parts[i]])) as ConfigFiles;
+}
+
+const hashConfig = (files: ConfigFiles): string => sha(CONFIG_FILES.map((f) => files[f] ?? '').join('\n--\n'));
+
 async function configHash(dir: string): Promise<string> {
-  const parts = await Promise.all(['package.json', 'package-lock.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js'].map((f) => readIfExists(join(dir, f))));
-  return sha(parts.map((p) => p ?? '').join('\n--\n'));
+  return hashConfig(await readConfig(dir));
+}
+
+/** What the editor is sent, for the trace (trace.ts): each message's channel, and for the open project's, what moved. */
+function traceSent(channel: string, payload: unknown) {
+  try {
+    traceSentNow(channel, payload);
+  } catch {
+    // A payload that cannot be described (a damaged file's value) is never the send's problem.
+  }
+}
+function traceSentNow(channel: string, payload: unknown) {
+  // The assistant's events stream as it answers: far too many, and none of them the opening's.
+  if (channel === 'ai:event') return;
+  const p = (payload ?? {}) as Record<string, unknown>;
+  if (channel === 'runtime:status') return trace('send', `runtime:status ${String(p.state)}${typeof p.message === 'string' ? `: ${p.message.slice(0, 200)}` : ''}${typeof p.url === 'string' ? ` at ${p.url}` : ''}`);
+  if (channel === 'project:changed') {
+    const snap = (p.snapshot ?? p.fields ?? {}) as Record<string, unknown>;
+    const runtime = snap.runtime as { state?: unknown } | undefined;
+    return trace('send', `project:changed #${String(p.seq)} revision ${String(p.revision)}${p.base === null ? ' whole' : ` on #${String(p.base)}`}${typeof snap.workspaceKey === 'string' ? ` for ${snap.workspaceKey}` : ''}${runtime ? `, runtime ${String(runtime.state)}` : ''}`);
+  }
+  trace('send', channel);
 }
 
 type OpenResult = { ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject };
+
+/** Whether every part of `file` below `root` is there under exactly that name, as a disk that ignores case would not say. */
+function spelledExactly(root: string, file: string): boolean {
+  let at = root;
+  for (const part of file.slice(root.length + 1).split(sep)) {
+    try {
+      if (!readdirSync(at).includes(part)) return false;
+    } catch {
+      return false;
+    }
+    at = join(at, part);
+  }
+  return true;
+}
+
+/** A built website served for the export's own look at it (Controller.serveBuild), at its base path, ending in "/". */
+interface ServedBuild {
+  url: string;
+  stop(): Promise<void>;
+}
 
 /**
  * A preview server started while its project was still opening (prepareRuntime), until its start takes it over:
@@ -472,6 +603,13 @@ export class Controller {
   private previews = new StaticPreviews();
   /** What the open project exported since it was opened, newest first. */
   private recentExports: RecentExport[] = [];
+  /**
+   * Each open project's count of changes that can change its website: every change but an export's own record of the
+   * addresses it delivered. A performance report measured from a snapshot taken at one count is out of date at another.
+   */
+  private changeEpochs = new WeakMap<ProjectSession, number>();
+  /** Each project's last performance report (#1488), with the change count of the snapshot it was built from. */
+  private performanceReports = new WeakMap<ProjectSession, { report: PerformanceReport; epoch: number }>();
   private localState: LocalWorkspaceState = {};
   /** Names this opening of the project in workspace saves; null while none is open or the open one is closing. */
   private workspaceKey: string | null = null;
@@ -651,6 +789,19 @@ export class Controller {
   onOpeningChange: (() => void) | null = null;
   aiBusy = () => false;
   aiRunId = (): string | null => null;
+  /** Compiles Svelte files in the app's compile workers (index.ts sets it); the code workspace's Svelte check uses it. */
+  compileSvelte: ((files: Array<[string, string]>) => Promise<CompiledBatch>) | null = null;
+  /** Runs a project's own tests (runtime/project-tests.ts; a stand-in in tests). */
+  projectTestRunner: typeof runProjectTests = runProjectTests;
+  /** The code workspace's checks (#1483), each with its opening, as they last stood, and how to stop one still running. */
+  private codeChecks = new Map<string, { run: ProjectCheckRun; abort: AbortController; done: Promise<void> }>();
+  /** Checks stopped and still ending: a close waits for each, so no test of the project outlives its lock. */
+  private checksEnding = new Set<Promise<void>>();
+  /**
+   * Moves on whenever what the workspace may do changes under a call already under way (Developer mode turned off, the
+   * project taken over, the editor gone): a save or a hand-off begun before then does nothing.
+   */
+  private codeEpoch = 0;
   /** No editor window is open: macOS keeps the app, and the project with it, running without one (#1036). */
   private windowless = false;
   /**
@@ -679,8 +830,9 @@ export class Controller {
 
   send(channel: string, payload?: unknown) {
     const w = this.getWindow();
-    if (!w || w.isDestroyed()) return;
+    if (!w || w.isDestroyed()) return void (channel !== 'ai:event' && trace('send', `${channel} not sent: no window`));
     w.webContents.send(channel, payload);
+    traceSent(channel, payload);
     // What the editor is sent on every change (src/shared/perf.ts), only while marks are on: marked as sent now, then
     // sized as IPC serializes it, after the send so the editor gets it no later than it would. Sizing never throws.
     if (perf.on && channel === 'project:changed') {
@@ -722,11 +874,13 @@ export class Controller {
       missingAssets: s.missingAssets,
       conflicts: s.shownConflicts,
       savedCopies: s.savedCopies,
+      keptPageModules: s.keptPageModules,
       readOnly: s.readOnly,
       themeUpdates: s.readOnly ? undefined : s.themeUpdates(),
       localState: this.localState,
       workspaceKey: this.workspaceKey ?? '',
       recentExports: this.recentExports,
+      performance: this.performanceStatus(),
       saveFailure: s.saveFailure
     };
     timing();
@@ -802,11 +956,13 @@ export class Controller {
     const s = this.session;
     if (!s || !this.workspaceKey || opening !== this.workspaceKey) return null;
     const settled = this.settled.get(s) ?? { state: s.state, revision: s.revision };
-    const source: LiveSnapshotSource = { state: settled.state, revision: settled.revision, readOnly: !!s.readOnly, aiBusy: this.aiBusy(), runtime: this.runtimeStatus().state };
+    const source = { state: settled.state, revision: settled.revision, readOnly: !!s.readOnly, aiBusy: this.aiBusy(), runtime: this.runtimeStatus().state };
     const last = this.shared;
     if (last && last.state === source.state && last.revision === source.revision && last.readOnly === source.readOnly && last.aiBusy === source.aiBusy && last.runtime === source.runtime) return last.snapshot;
-    const snapshot = liveSnapshot(source, [s.dir, homedir()]);
-    this.shared = { ...source, snapshot };
+    // What a copy editor may change is worked out from the same documents the guests are sent, once for each.
+    const copyEditable = last && last.state === source.state ? last.copyEditable : copyEditableProps(source.state);
+    const snapshot = liveSnapshot({ ...source, copyEditable } satisfies LiveSnapshotSource, [s.dir, homedir()]);
+    this.shared = { ...source, copyEditable, snapshot };
     return snapshot;
   }
 
@@ -1207,8 +1363,11 @@ export class Controller {
       const hidden = seed && !!(await loadSettings().catch(() => null))?.getStartedHidden;
       const colorIds = (findTheme(staged.state.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
       const firstSteps = seed ? { firstSteps: { start: firstStepsStart(staged.state, colorIds), ...(hidden ? { hidden: true } : {}) } } : {};
-      await this.attach(staged, firstSteps, toolsMissing);
-      if (seed) {
+      // The showcase's sections show their designs' defaults and the sample photos on purpose: Project health names
+      // only what the author adds to it.
+      const fixtures = opts.starter === 'showcase' ? { sampleFixtures: sampleFixtures(staged.state) } : {};
+      await this.attach(staged, { ...firstSteps, ...fixtures }, toolsMissing);
+      if (seed || opts.starter === 'showcase') {
         this.localDirty = true;
         void this.flushLocalState();
       }
@@ -1315,9 +1474,11 @@ export class Controller {
     // A project reached through a link (macOS: /var is /private/var) is opened by its real path. Trust is never
     // carried over from the linked name: that link could since have been pointed at a different folder.
     dir = canonicalDir(dir);
+    trace('open', `asked to open ${dir}`);
     if (!(await isTrusted(dir, await configHash(dir)))) {
       // The trust prompt names the project, so a manifest that cannot be read (a truncated copy, say) stops here.
       const manifest = await readManifestSummary(dir);
+      trace('open', `not trusted: ${manifest.ok ? 'asking to trust it' : manifest.message}`);
       if (!manifest.ok) return { ok: false, message: manifest.message };
       return { ok: false, needsTrust: { dir, name: manifest.name, reason: (await wasTrusted(dir)) ? 'changed' : 'new' } };
     }
@@ -1415,6 +1576,7 @@ export class Controller {
   async trustAndOpen(opened: string, opts: { replaces?: string } = {}): Promise<{ ok: boolean; message?: string }> {
     try {
       const dir = canonicalDir(opened);
+      trace('open', `trusted and opening ${dir}`);
       await trust(dir, await configHash(dir));
       return await this.openTrusted(dir, { replaces: opts.replaces });
     } catch (e) {
@@ -1444,17 +1606,26 @@ export class Controller {
     let ready!: (s: ProjectSession) => void;
     const readied = new Promise<{ session: ProjectSession; shownEarly: boolean }>((r) => (ready = (session) => r({ session, shownEarly: true })));
     const early = !this.session && !this.remote.active;
+    const began = Date.now();
+    trace('open', `reading ${dir}${this.session ? ` (beside ${this.session.dir}, which stays open until it has opened)` : ''}`);
     const opening = ProjectSession.open(dir, INSTANCE_ID, { force: opts.force, preview: { start: (s) => this.prepareRuntime(s), stop: (s) => this.dropEarly(s) }, sweepLater: true, ...(early ? { shown: (s: ProjectSession) => (ready(s), gate) } : {}) });
     let session: ProjectSession;
     try {
       const first = await Promise.race([readied, opening.then((s) => ({ session: s, shownEarly: false }))]);
       session = first.session;
+      trace('open', `read in ${Date.now() - began}ms: revision ${typeof session.revision === 'number' ? session.revision : '?'}${session.readOnly ? ', read-only' : ''}, ${first.shownEarly ? 'shown before its publication' : 'opened whole'}`);
+      if (first.shownEarly)
+        void opening.then(
+          () => trace('open', `publication done ${Date.now() - began}ms after the open began`),
+          (e: unknown) => trace('open', `publication failed after ${Date.now() - began}ms: ${traced(e)}`)
+        );
       // Shown before its publication: the preview waits for it (startRuntimeWork), the editor is told what it found.
       if (first.shownEarly) {
         this.publications.set(session, opening.then(() => undefined, () => undefined));
         void this.afterPublication(session, opening).catch(() => undefined);
       }
     } catch (e) {
+      trace('open', `could not be read after ${Date.now() - began}ms: ${(e as Error)?.constructor?.name ?? 'Error'}: ${traced(e)}`);
       // A newer format, or a project another app is editing, opens for inspection instead (spec 16.6, 18.1).
       const locked = e instanceof ProjectLockedError;
       if (locked || (e instanceof ProjectFormatError && e.readOnly)) {
@@ -1479,11 +1650,14 @@ export class Controller {
       // Workspace layout and recents are conveniences: a broken file or a failed save never blocks opening.
       let workspace: LocalWorkspaceState = {};
       try {
-        workspace = JSON.parse((await readIfExists(session.local('workspace.json'))) ?? '{}');
+        // Only an object is saved state: anything else in the file (`null`, a list) is read as none.
+        const saved: unknown = JSON.parse((await readIfExists(session.local('workspace.json'))) ?? '{}');
+        if (saved && typeof saved === 'object' && !Array.isArray(saved)) workspace = saved as LocalWorkspaceState;
       } catch {
         workspace = {};
       }
       const way = await this.makeWay(since).catch((e: Error) => ({ ok: false, message: `The open project could not be closed: ${e.message}` }));
+      trace('open', way.ok ? 'attaching' : `not attached: ${way.message ?? 'the project open now stays'}`);
       if (!way.ok) {
         shown();
         await this.dropEarly(session);
@@ -1497,6 +1671,7 @@ export class Controller {
     }
     // Only an opening that is listed takes over a missing entry: one open read-only leaves the list as it was.
     if (!session.readOnly) await addRecent(dir, projectDisplayName(session.state), session.state.manifest.projectId, opts.replaces).catch(() => undefined);
+    trace('open', `answered ok ${Date.now() - began}ms after the open began`);
     return { ok: true };
   }
 
@@ -1505,6 +1680,7 @@ export class Controller {
     // Attached in the same turn as the switch (attach makes it the open project before it waits on anything), so no
     // other switch can come between the two.
     void this.attach(session, workspace, null, shown).catch(async (e) => {
+      trace('open', `attaching failed: ${traced(e)}`);
       await this.dropEarly(session);
       if (this.session === session) await this.close();
       else await session.close();
@@ -1606,6 +1782,7 @@ export class Controller {
       shown?.();
     }
     attaching({ revision: session.revision });
+    trace('open', `attached as ${this.workspaceKey}${runtimeError ? `, with the preview's error: ${runtimeError.state}` : ', starting the preview'}`);
     if (runtimeError) this.send('runtime:status', runtimeError);
     else await this.startRuntime();
   }
@@ -1622,6 +1799,7 @@ export class Controller {
     if (runtimeError) this.pendingStatus = runtimeError;
     this.localState = workspace;
     this.localDirty = false;
+    session.keepSamples(workspace.keptSampleContent, workspace.sampleFixtures);
     // A live session belongs to the opening it was started in, never the next one (closing has already ended it).
     if (this.live.running) void this.live.end();
     // A project of this computer's is open now: the editor shows it, not another computer's (#766).
@@ -1636,6 +1814,8 @@ export class Controller {
     // install into it), then start it again from a private copy.
     session.on('lock-lost', () => {
       if (this.session !== session) return;
+      // The project's tests ran in its folder, which is another app's now.
+      void this.stopProjectChecks();
       this.prepareAbort?.abort();
       // A private copy's preview goes on only where there is still a project to copy.
       if (!this.stage || previewUnavailable(session)) void this.dev?.stop();
@@ -1681,6 +1861,8 @@ export class Controller {
     this.settled.set(session, { state: session.state, revision: session.revision });
     session.on('changed', (ev) => {
       this.settled.set(session, { state: session.state, revision: session.revision });
+      // An export's record of the addresses it delivered changes nothing the website downloads.
+      if (!(ev.changedDocs.length === 1 && ev.changedDocs[0] === PUBLISHED_FILE && !ev.changedFiles.length)) this.changeEpochs.set(session, (this.changeEpochs.get(session) ?? 0) + 1);
       if (!session.readOnly && projectDisplayName(session.state) !== listedName) {
         listedName = projectDisplayName(session.state);
         void renameRecent(session.dir, listedName).catch(() => undefined);
@@ -1808,18 +1990,21 @@ export class Controller {
     const mine = async () => this.early === early && (await session.stillOwner()) && this.early === early;
     early.started = (async () => {
       // No preview can run from this folder (#1366): the start says why, with no server forked.
-      if (unservableProject(dir)) return;
-      if (!(await isTrusted(dir, await configHash(dir)))) return;
-      if (this.early !== early || !(await dependenciesReady(dir)) || !(await mine())) return;
+      if (unservableProject(dir)) return void trace('preview', 'early start skipped: the folder cannot be served');
+      if (!(await isTrusted(dir, await configHash(dir)))) return void trace('preview', 'early start skipped: not trusted');
+      if (this.early !== early) return;
+      if (!(await dependenciesReady(dir))) return void trace('preview', 'early start skipped: the website tools need setting up');
+      if (!(await mine())) return void trace('preview', 'early start skipped: the lock is not this app\'s');
       // One started for this folder by an earlier opening and stopped since has exited first.
       await this.earlyExits.get(dir);
       await clearComponentPreviews(dir).catch(() => undefined);
       // Nobody to see it (the window closed while the project opened): it starts once a window shows the project.
-      if (!(await mine()) || this.previewUnseen()) return;
+      if (!(await mine()) || this.previewUnseen()) return void trace('preview', 'early start skipped: no window, or the lock went');
+      trace('preview', 'early start: forking the preview server while the project opens');
       const dev: DevServer = new DevServer(dir, async (): Promise<boolean> => this.dev === dev && (await session.stillOwner()));
       early.dev = dev;
       await dev.start();
-    })().catch(() => undefined);
+    })().catch((e: unknown) => trace('preview', `early start failed: ${traced(e)}`));
   }
 
   /**
@@ -1863,10 +2048,11 @@ export class Controller {
     const session = this.session;
     if (!session) return;
     // The server started while it opened is judged only once the opening's publication is done (usableEarly).
+    if (this.publications.has(session)) trace('preview', 'start waits for the opening\'s publication');
     await this.publications.get(session);
-    if (this.session !== session) return;
+    if (this.session !== session) return void trace('preview', 'start dropped: another project is open now');
     await this.stopPreview();
-    if (this.session !== session) return;
+    if (this.session !== session) return void trace('preview', 'start dropped: another project is open now');
     // Nobody can see it (a restart asked for with no window open, a takeover's copy): it starts, with every check
     // below, once a window shows the project again. At rest from now, before the wait below, so a window brought up
     // meanwhile starts it.
@@ -1879,6 +2065,7 @@ export class Controller {
     // before the checks below: so they run, as always, with no wait between them and anything running in the folder.
     // One that can be is taken only after them (startRuntimeNow stops it if the start ends without it).
     const early = await this.usableEarly(session);
+    trace('preview', early ? 'taking over the server started while the project opened' : 'starting a server of its own');
     if (!early) await this.earlyExits.get(session.dir);
     await this.startRuntimeChecked(session, early);
   }
@@ -1897,6 +2084,7 @@ export class Controller {
       return;
     }
     const ready = await dependenciesReady(session.dir);
+    trace('preview', ready ? 'website tools are set up' : 'website tools need setting up');
     // A project in a folder the preview cannot run from (#1366) still gets its tools (an export copies them), but a
     // setup that fails there says what would stop the preview anyway, not that the tools need reinstalling.
     const unservableHere = session.readOnly ? null : unservableProject(session.dir);
@@ -1912,6 +2100,8 @@ export class Controller {
       // The lock is read again first: a takeover the heartbeat has not seen yet must not get an install.
       if (!(await session.stillOwner()) || this.session !== session) return;
       this.status({ state: 'preparing', message: 'Setting up website tools…' });
+      // Without a lock, npm writes one from the trusted package.json: that lock is the install's own, not an edit.
+      const unlocked = existsSync(join(session.dir, 'package-lock.json')) ? null : await readConfig(session.dir);
       const abort = (this.prepareAbort = new AbortController());
       const done = this.changingTools();
       try {
@@ -1926,6 +2116,14 @@ export class Controller {
         if (!abort.signal.aborted) this.toolsLooked.add(session);
         done();
         if (this.prepareAbort === abort) this.prepareAbort = null;
+      }
+      // Setting the tools up takes a while: the configuration the preview is about to run must still be the one trusted.
+      // A lock npm wrote for a project with none is trusted with it, when nothing else changed from what was trusted.
+      const now = await readConfig(session.dir);
+      if (unlocked && CONFIG_FILES.every((f) => f === 'package-lock.json' || now[f] === unlocked[f]) && (await isTrusted(session.dir, hashConfig(unlocked)))) await trust(session.dir, hashConfig(now));
+      else if (!(await isTrusted(session.dir, hashConfig(now)))) {
+        if (this.session === session) this.status({ state: 'error', message: TRUST_CHANGED });
+        return;
       }
     }
     // Previews an earlier run left behind (it crashed, or the app did not close) are never shown again: cleared while
@@ -2575,6 +2773,139 @@ export class Controller {
     });
   }
 
+  /** Why the open project's npm packages can't be changed now (#1480), or null when they can. */
+  private async packagesLocked(s: ProjectSession): Promise<string | null> {
+    if (s.readOnly) return s.readOnly.reason;
+    if (!(await loadSettings()).settings.developerMode) return 'Turn on Developer mode in Settings to change the project’s packages.';
+    // The package files are part of what the author trusted: changed outside the app, they are reviewed first.
+    if (!(await isTrusted(s.dir, await configHash(s.dir)))) return TRUST_CHANGED;
+    return null;
+  }
+
+  /** The open project's npm packages (#1480), as Project health lists them, and why they can't be changed now. */
+  async projectPackages(): Promise<ProjectPackages> {
+    const s = this.session;
+    if (!s) return { packages: [], locked: 'No project is open.' };
+    // A package.json that is there but can't be read is said so, never listed as one with no packages.
+    const pkg = await fs.readFile(join(s.dir, 'package.json'), 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(new Error(`package.json can’t be read: ${e.message}`))));
+    const packages = await listPackages(s.dir, pkg);
+    return { packages, locked: await this.packagesLocked(s) };
+  }
+
+  /**
+   * Add or update (`{ add }`) or remove (`{ remove }`) one npm package of the project open as `opening` (#1480). npm
+   * works out the new package files in a private folder first, while the preview runs on, so a change it refuses leaves
+   * the project as it was. Then the preview stops, and the two files are written as every write into the project is
+   * (writeFence): only when the build settings are still the ones npm started from, and a package being removed is
+   * still imported by no code component. They are trusted as written, the author having made the change here, with the
+   * rest of the build settings as they were trusted, so one changed meanwhile outside the app is still reviewed. The
+   * preview then sets the website tools up for the new files, as for any changed lock, and starts again.
+   */
+  async changeProjectPackage(change: unknown, opening: unknown): Promise<{ ok: boolean; message?: string }> {
+    const s = this.session;
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: PACKAGES_CLOSED };
+    let result: { ok: boolean; message?: string } = { ok: false, message: PACKAGES_CLOSED };
+    await this.enqueue(async () => {
+      result = await this.changePackageNow(s, opening, change);
+    });
+    return result;
+  }
+
+  private async changePackageNow(s: ProjectSession, opening: string, change: unknown): Promise<{ ok: boolean; message?: string }> {
+    const closed = { ok: false, message: PACKAGES_CLOSED };
+    // Registered before anything is waited for: a close or takeover from here on stops npm (prepareAbort), as it stops
+    // an install, and one that came while something was read is seen before npm starts.
+    const abort = new AbortController();
+    this.prepareAbort = abort;
+    const gone = () => this.session !== s || this.workspaceKey !== opening || !!this.closing;
+    const stopped = () => (gone() ? closed : abort.signal.aborted ? { ok: false, message: s.readOnly?.reason ?? READ_ONLY } : null);
+    let req: Extract<ReturnType<typeof packageRequest>, { ok: true }>;
+    let before: ConfigFiles;
+    let npmrc: string | null;
+    let files: PackageFiles;
+    try {
+      if (gone()) return closed;
+      const locked = await this.packagesLocked(s);
+      if (locked) return stopped() ?? { ok: false, message: locked };
+      before = await readConfig(s.dir);
+      // What npm starts from is what was trusted, byte for byte.
+      if (!(await isTrusted(s.dir, hashConfig(before)))) return stopped() ?? { ok: false, message: TRUST_CHANGED };
+      const asked = packageRequest(change, before['package.json']);
+      if (!asked.ok) return asked;
+      req = asked;
+      const users = req.verb === 'remove' ? await s.packageUsers(req.name) : [];
+      if (users.length) return stopped() ?? { ok: false, message: packageInUse(req.name, users) };
+      if (before['package.json'] === null) return { ok: false, message: 'The project has no package.json, so it has no packages to change.' };
+      // The project's own npm settings (its registry) decide what npm finds: settings it can't read are never taken for none.
+      try {
+        npmrc = await readNpmrc(s.dir);
+      } catch (e) {
+        return { ok: false, message: `The project’s npm settings (.npmrc) can’t be read: ${(e as Error).message}` };
+      }
+      const halt = stopped();
+      if (halt) return halt;
+      try {
+        files = await resolvePackageFiles({ 'package.json': before['package.json'], 'package-lock.json': before['package-lock.json'] ?? '', '.npmrc': npmrc }, req.command, req.options, req.spec, abort.signal);
+      } catch (e) {
+        return stopped() ?? { ok: false, message: packageFailure(req, e) };
+      }
+    } finally {
+      if (this.prepareAbort === abort) this.prepareAbort = null;
+    }
+    const halt = stopped();
+    if (halt) return halt;
+    // npm says it succeeded: what it wrote must say so too (an `.npmrc` of the author's can tell it to change nothing).
+    const declared = declaredVersion(files['package.json'], req.name);
+    if ((req.verb === 'remove') !== (declared === null)) return { ok: false, message: `npm didn’t change the project’s package files for “${req.name}”, so nothing was changed. Check the project’s npm settings (.npmrc).` };
+    // An update keeps the package where package.json had it (npm settings can move one: `save-prod` turns a peer into a dependency).
+    if (req.verb === 'update' && placeOf(files['package.json'], req.name) !== placeOf(before['package.json'], req.name)) return { ok: false, message: `npm would move “${req.name}” to another part of package.json (the project’s npm settings ask for that), so nothing was changed. Check the project’s .npmrc.` };
+    if (files['package.json'] === before['package.json'] && files['package-lock.json'] === before['package-lock.json']) return { ok: true, message: `The project already has that version of “${req.name}”.` };
+    await this.stopPreview();
+    // Set in the write, which TypeScript does not follow into.
+    let result = null as { ok: boolean; message?: string } | null;
+    let done: (() => void) | null = null;
+    try {
+      const wrote = await this.writeFence(s)(async () => {
+        if (gone()) return void (result = closed);
+        // Settings changed meanwhile: what was asked with Developer mode on lands only while it still is.
+        if (!(await loadSettings()).settings.developerMode) return void (result = { ok: false, message: 'Developer mode was turned off, so the project’s packages were not changed.' });
+        const using = req.verb === 'remove' ? await s.packageUsers(req.name) : [];
+        if (using.length) return void (result = { ok: false, message: packageInUse(req.name, using) });
+        const changedMeanwhile = { ok: false, message: 'The project’s build settings changed while the package was being worked out, so nothing was changed. Try again.' };
+        // The website tools are changing from here: a website build copying them meanwhile is called off (toolsWork).
+        done = this.changingTools();
+        // Right before the files are replaced, the build settings and npm settings are still what npm started from. The
+        // tools' marker stays: it is for the files as they were, so it says nothing of the new ones, and the tools are
+        // still set up for the old ones should the change not land.
+        const ready = async () => {
+          const now = await readConfig(s.dir);
+          return !CONFIG_FILES.some((f) => now[f] !== before[f]) && (await readNpmrc(s.dir).catch(() => undefined)) === npmrc;
+        };
+        if (!(await writePackageFiles(s.dir, files, before, ready))) return void (result = changedMeanwhile);
+        // Set up again for the new files, not missing, until the preview has looked at them once more.
+        this.toolsLooked.delete(s);
+        try {
+          // Trusted as written, with the rest of the build settings as they were trusted.
+          await trust(s.dir, hashConfig({ ...before, ...files }));
+        } catch (e) {
+          return void (result = { ok: false, message: `The package files changed, but saving them as trusted failed (${(e as Error).message}). They are used until SiteOrigin Builder restarts, which then asks to review them.` });
+        }
+        result = { ok: true };
+      });
+      if (!wrote) result ??= gone() ? closed : { ok: false, message: s.readOnly?.reason ?? READ_ONLY };
+    } catch (e) {
+      result = { ok: false, message: `The project’s package files couldn’t be written: ${friendlyError((e as Error).message)}` };
+    } finally {
+      (done as (() => void) | null)?.();
+    }
+    // The preview starts again either way: on the new files, setting the website tools up for them first, or as it was.
+    if (!gone()) await this.startRuntimeNow();
+    if (!result?.ok) return result ?? closed;
+    const what = req.verb === 'remove' ? `Removed “${req.name}”.` : `${req.verb === 'add' ? 'Added' : 'Updated'} “${req.name}” ${declared}.`;
+    if (gone()) return { ok: true, message: what };
+    return (await dependenciesReady(s.dir)) ? { ok: true, message: what } : { ok: true, message: `${what} The website tools couldn’t be set up for it yet: Project health says why.` };
+  }
+
   /** The website tools in the project's folder are being changed until the function returned is called (toolsWork). */
   private changingTools(): () => void {
     this.toolsWork.running++;
@@ -2693,6 +3024,8 @@ export class Controller {
     // Workspace state belongs to the project it was saved in: accept no more of it, and write it before the lock goes.
     this.workspaceKey = null;
     this.onOpeningChange?.();
+    // The code workspace's checks belong to it too: a test run's processes are ended before the lock goes (waited below).
+    const checksEnded = this.stopProjectChecks();
     await this.settleReviews();
     // A live session ends with its project: guests lose the preview now, and the relay is told (waited for below).
     const liveEnded = this.live.end();
@@ -2729,6 +3062,7 @@ export class Controller {
       // Closed before its start took over the server started while it opened (Close Project during attach).
       await this.dropEarly(s);
       await liveEnded;
+      await checksEnded;
       await s.close();
       // Its entry in Recent projects leaves with the name it has now, whichever way it was left: back to Welcome or
       // for another project. A list that cannot be saved never stops the close.
@@ -2897,6 +3231,11 @@ export class Controller {
     this.localDirty = true;
     if (this.localTimer) clearTimeout(this.localTimer);
     this.localTimer = setTimeout(() => void this.flushLocalState(), 300);
+    // Sample content kept as it is leaves Project health (and what the AI is told) at once.
+    if (state.keptSampleContent !== undefined || state.sampleFixtures !== undefined) {
+      this.session.keepSamples(this.localState.keptSampleContent, this.localState.sampleFixtures);
+      this.sendSnapshot();
+    }
   }
 
   /**
@@ -2907,7 +3246,7 @@ export class Controller {
    */
   forgetConversation(id: string, key: string): () => void {
     if (!this.session || !key || this.workspaceKey !== key) return () => undefined;
-    const { chatDrafts, chatImages, chatConversation } = this.localState;
+    const { chatDrafts, chatImages, chatConversation, chatSiteGrants } = this.localState;
     const patch: LocalWorkspaceState = {};
     const back: LocalWorkspaceState = {};
     if (chatDrafts && Object.hasOwn(chatDrafts, id)) {
@@ -2917,6 +3256,10 @@ export class Controller {
     if (chatImages && Object.hasOwn(chatImages, id)) {
       patch.chatImages = Object.fromEntries(Object.entries(chatImages).filter(([k]) => k !== id));
       back.chatImages = { [id]: chatImages[id] };
+    }
+    if (chatSiteGrants && Object.hasOwn(chatSiteGrants, id)) {
+      patch.chatSiteGrants = Object.fromEntries(Object.entries(chatSiteGrants).filter(([k]) => k !== id)) as Record<string, true>;
+      back.chatSiteGrants = { [id]: true };
     }
     // Left out of the file when it is written: the project reopens on the conversation main shows first.
     if (chatConversation === id) (patch.chatConversation = undefined), (back.chatConversation = id);
@@ -2929,6 +3272,7 @@ export class Controller {
         {
           ...(back.chatDrafts ? { chatDrafts: { ...now.chatDrafts, ...back.chatDrafts } } : {}),
           ...(back.chatImages ? { chatImages: { ...now.chatImages, ...back.chatImages } } : {}),
+          ...(back.chatSiteGrants ? { chatSiteGrants: { ...now.chatSiteGrants, ...back.chatSiteGrants } } : {}),
           // Only while no other conversation has been opened since.
           ...(back.chatConversation && now.chatConversation === undefined ? { chatConversation: back.chatConversation } : {})
         },
@@ -3329,7 +3673,7 @@ export class Controller {
       if ((!only || only === 'image') && isAssetOfKind(f, 'image')) rows.push(await reviewImportFile(f, { converter: !!this.photoDecoder, opaque: isOpaquePicture }));
       else if (only ? isAssetOfKind(f, only) : isAssetOfKind(f, 'font') || isAssetOfKind(f, 'document')) rows.push({ path: f, name, bytes: 0, action: 'import' });
       // What the import would skip or refuse, the review names, so it is never counted among the files added.
-      else rows.push({ path: f, name, bytes: 0, action: 'refuse', reason: only ? `it is not ${only === 'font' ? 'a font' : only === 'document' ? 'a document' : 'an image'}.` : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2 or WOFF fonts, and PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents can be added.' });
+      else rows.push({ path: f, name, bytes: 0, action: 'refuse', reason: only ? `it is not ${only === 'font' ? 'a font' : only === 'document' ? 'a document' : 'an image'}.` : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, and PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents can be added.' });
     }
     return { paths: files, rows };
   }
@@ -4095,6 +4439,137 @@ export class Controller {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // API endpoints (#1481): the project's own +server.js and +server.ts files, tested against its preview, and the
+  // environment variables they read. The developer's code, so only with Developer mode, and only in the opening the
+  // editor asked in.
+  // -------------------------------------------------------------------------
+
+  /** The test request under way, called off by the next, by stopEndpointRequest, and when the project closes. */
+  private endpointRequest: AbortController | null = null;
+
+  /** The open project, when the Endpoints panel may use it in the opening `opening`; else why not. */
+  private async endpointsSession(opening: unknown, opts: { write?: boolean } = {}): Promise<{ s: ProjectSession } | { message: string }> {
+    const s = this.session;
+    const current = () => this.session === s && !this.closing && typeof opening === 'string' && opening === this.workspaceKey;
+    if (!s || !current()) return { message: 'No project is open.' };
+    if (!(await loadSettings()).settings.developerMode) return { message: 'API endpoints are custom code, which needs Developer mode. Turn it on in Settings.' };
+    if (!current()) return { message: 'No project is open.' };
+    if (opts.write && s.readOnly) return { message: s.readOnly.reason };
+    return { s };
+  }
+
+  /** The project's own API endpoints, by route. */
+  async listEndpoints(opening: unknown): Promise<{ ok: true; endpoints: EndpointFile[] } | { ok: false; message: string }> {
+    const at = await this.endpointsSession(opening);
+    if ('message' in at) return { ok: false, message: at.message };
+    try {
+      return { ok: true, endpoints: await listEndpoints(at.s.dir) };
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
+  }
+
+  /** One endpoint's text, with the hash its save names. */
+  async readEndpoint(file: unknown, opening: unknown): Promise<{ ok: true; text: string; hash: string } | { ok: false; message: string }> {
+    const at = await this.endpointsSession(opening);
+    if ('message' in at) return { ok: false, message: at.message };
+    if (typeof file !== 'string') return { ok: false, message: 'Choose an endpoint.' };
+    return readEndpoint(at.s.dir, file);
+  }
+
+  /** Save an endpoint's text, while it still holds what was read (`hash`). The preview picks it up as any edit. */
+  async saveEndpoint(file: unknown, text: unknown, hash: unknown, opening: unknown): Promise<EndpointWrite> {
+    const at = await this.endpointsSession(opening, { write: true });
+    if ('message' in at) return { ok: false, message: at.message };
+    if (typeof file !== 'string' || typeof text !== 'string' || typeof hash !== 'string') return { ok: false, message: 'Nothing to save.' };
+    return saveEndpoint(at.s.dir, file, text, hash, this.writeFence(at.s));
+  }
+
+  /** Make a new endpoint under /api/, with a starter handler. */
+  async createEndpoint(route: unknown, language: unknown, opening: unknown): Promise<EndpointWrite> {
+    const at = await this.endpointsSession(opening, { write: true });
+    if ('message' in at) return { ok: false, message: at.message };
+    if (typeof route !== 'string' || (language !== 'ts' && language !== 'js')) return { ok: false, message: 'Give the endpoint an address and a language.' };
+    return createEndpoint(at.s.dir, route, language, this.writeFence(at.s));
+  }
+
+  /**
+   * Send one test request to the project's preview server, calling off any still under way. Its answer is given only
+   * while the project is still the one it was sent in.
+   */
+  async sendEndpointRequest(req: unknown, opening: unknown): Promise<EndpointResponse> {
+    const at = await this.endpointsSession(opening);
+    if ('message' in at) return { ok: false, message: at.message };
+    const preview = loopbackPreview(this.dev?.url);
+    if (!preview) return { ok: false, message: 'The preview is not running yet. Wait for it to start, then send the request again.' };
+    this.endpointRequest?.abort();
+    const job = new AbortController();
+    this.endpointRequest = job;
+    try {
+      const answer = await sendEndpointRequest(`http://127.0.0.1:${preview.port}`, req as EndpointRequest, { signal: job.signal });
+      return this.session === at.s && opening === this.workspaceKey ? answer : { ok: false, message: 'The project was closed before the answer came.' };
+    } finally {
+      if (this.endpointRequest === job) this.endpointRequest = null;
+    }
+  }
+
+  /** Call off the test request under way, if any. */
+  stopEndpointRequest() {
+    this.endpointRequest?.abort();
+  }
+
+  /** The endpoints' environment variables: names, and whether each has a local value. Never a value. */
+  async endpointEnvironment(opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
+    const at = await this.endpointsSession(opening);
+    if ('message' in at) return { ok: false, message: at.message };
+    try {
+      return { ok: true, environment: await readEndpointEnvironment(at.s.dir) };
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
+  }
+
+  /**
+   * Declare a variable, or take its declaration away, and set or remove its local value in .env. The preview starts
+   * again after a change, since the server reads its environment only as it starts.
+   */
+  async changeEndpointVariable(change: unknown, opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
+    const at = await this.endpointsSession(opening, { write: true });
+    if ('message' in at) return { ok: false, message: at.message };
+    const r = await changeEndpointVariable(at.s.dir, change as EnvChange, this.writeFence(at.s));
+    if (!r.ok) return r;
+    if (r.changed) this.restartForEnvironment(at.s);
+    return { ok: true, environment: r.environment };
+  }
+
+  /**
+   * Start the preview again so its server reads the environment as it is now: after .env was changed outside the app,
+   * which the dev server does not watch. Says what the panel shows of it.
+   */
+  async reloadEndpointEnvironment(opening: unknown): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }> {
+    const at = await this.endpointsSession(opening);
+    if ('message' in at) return { ok: false, message: at.message };
+    this.restartForEnvironment(at.s);
+    return this.endpointEnvironment(opening);
+  }
+
+  /** A preview restart asked for by an environment change, and not yet begun: later changes share it. */
+  private environmentRestart: ProjectSession | null = null;
+
+  /**
+   * Start `s`'s preview again once the preview work under way is done, for the environment its server reads as it
+   * starts. Changes made before that restart begins are read by it, so they ask for no other; one made after asks again.
+   */
+  private restartForEnvironment(s: ProjectSession) {
+    if (this.session !== s || this.environmentRestart === s) return;
+    this.environmentRestart = s;
+    void this.runtimeQueue.then(() => {
+      if (this.environmentRestart === s) this.environmentRestart = null;
+      if (this.session === s && !this.closing) return this.startRuntime();
+    });
+  }
+
   /**
    * An imported font file's bytes, for the editor to draw its samples in the file itself, and the alphabets it covers.
    * Null when the project has moved on (`opening`), the record is not a sound font, or the file can't be read.
@@ -4347,6 +4822,237 @@ export class Controller {
   }
 
   // -------------------------------------------------------------------------
+  // Code workspace (#1483)
+  // -------------------------------------------------------------------------
+
+  /**
+   * The open project, for a code workspace call made in `opening`: only in Developer mode, and only while that opening
+   * is the open project's and it is not closing. Otherwise why not.
+   */
+  private async codeSession(opening: unknown): Promise<{ ok: true; session: ProjectSession } | { ok: false; reason: 'closed' | 'read-only'; message: string }> {
+    const s = this.session;
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey || this.closing) return { ok: false, reason: 'closed', message: 'The project was closed, so its code can’t be reached from here.' };
+    if (!(await loadSettings()).settings.developerMode) return { ok: false, reason: 'read-only', message: 'The code workspace needs Developer mode. Turn it on in Settings.' };
+    if (this.session !== s || opening !== this.workspaceKey || this.closing) return { ok: false, reason: 'closed', message: 'The project was closed, so its code can’t be reached from here.' };
+    return { ok: true, session: s };
+  }
+
+  /** Why nothing of `s` can be saved, started or opened from the workspace, or null when it can. */
+  private codeReadOnly(s: ProjectSession): string | null {
+    return s.readOnly ? s.readOnly.reason : null;
+  }
+
+  async codeFiles(opening: unknown): Promise<CodeFileList> {
+    const at = await this.codeSession(opening);
+    if (!at.ok) return { ok: false, message: at.message };
+    const { files, truncated } = await listCodeFiles(at.session.dir, at.session.appWrites());
+    return { ok: true, files, truncated, readOnly: this.codeReadOnly(at.session) };
+  }
+
+  async readCodeFile(opening: unknown, path: unknown): Promise<CodeFileRead> {
+    const at = await this.codeSession(opening);
+    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
+    const read = await readCodeFile(at.session.dir, path, at.session.appWrites());
+    return read.ok ? { ...read, readOnly: this.codeReadOnly(at.session) } : read;
+  }
+
+  async saveCodeFile(opening: unknown, path: unknown, text: unknown, expectedHash: unknown): Promise<CodeFileSave> {
+    const at = await this.codeSession(opening);
+    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
+    const s = at.session;
+    const readOnly = this.codeReadOnly(s);
+    if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
+    const epoch = this.codeEpoch;
+    // What the app writes is asked again at each check, as of the project then: a page added meanwhile takes its route.
+    return saveCodeFile(s.dir, path, text, expectedHash, {
+      appWrites: (p) => s.appWrites()(p),
+      fence: this.writeFence(s),
+      open: () => this.session === s && this.workspaceKey === opening && !this.closing && !s.readOnly && this.codeEpoch === epoch
+    });
+  }
+
+  /** Hand a file, a code component's file or the project's folder to the code editor chosen in Settings. */
+  async openInEditor(opening: unknown, target: unknown): Promise<EditorOpenResult> {
+    const at = await this.codeSession(opening);
+    if (!at.ok) return { ok: false, message: at.message };
+    const s = at.session;
+    const readOnly = this.codeReadOnly(s);
+    if (readOnly) return { ok: false, message: readOnly };
+    const t = target as Partial<EditorTarget> | null;
+    // Taken before anything is awaited: a change while the target is looked for (Developer mode off, a crash) counts.
+    const epoch = this.codeEpoch;
+    let abs: string;
+    if (t?.kind === 'project') abs = s.dir;
+    else if (t?.kind === 'file') {
+      const found = await codeFilePath(s.dir, t.path, s.appWrites());
+      if (!found.ok) return { ok: false, message: found.message };
+      abs = found.abs;
+    } else if (t?.kind === 'component' && typeof t.definitionId === 'string' && Object.hasOwn(s.state.components, t.definitionId)) {
+      const def = s.state.components[t.definitionId];
+      if (def.kind !== 'code' || def.owner !== 'project') return { ok: false, message: `${def.name} is made from its settings, so it has no file of its own to edit.` };
+      const found = await projectFile(s.dir, defFile(def));
+      if (!found.ok) return { ok: false, message: found.message };
+      abs = found.abs;
+    } else return { ok: false, message: 'There is nothing to open.' };
+    const { externalEditor: editor, developerMode } = (await loadSettings()).settings;
+    // Read again last: the project still this opening's and this app's, Developer mode still on.
+    if (!developerMode || !(await s.stillOwner()) || this.session !== s || opening !== this.workspaceKey || this.closing || this.codeEpoch !== epoch) return { ok: false, message: 'The project was closed, so nothing was opened.' };
+    return openInEditor(editor, abs, desktopHandOff((p) => shell.openPath(p), (p) => shell.showItemInFolder(p)));
+  }
+
+  /** Choose the code editor from the system's chooser (Settings), checked to be an application that can be started. */
+  async chooseExternalEditor(): Promise<{ ok: true; settings: AppSettings } | { ok: false; message: string } | null> {
+    const win = this.getWindow();
+    const platform = process.platform;
+    const options: OpenDialogOptions = {
+      title: 'Choose your code editor',
+      ...(platform === 'darwin' ? { defaultPath: '/Applications', filters: [{ name: 'Applications', extensions: ['app'] }] } : platform === 'win32' ? { filters: [{ name: 'Programs', extensions: ['exe'] }] } : {}),
+      properties: ['openFile']
+    };
+    const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    if (r.canceled || !r.filePaths[0]) return null;
+    const checked = checkEditorApp(r.filePaths[0]);
+    if (!checked.ok) return checked;
+    return { ok: true, settings: await setExternalEditor(checked.editor) };
+  }
+
+  /** The workspace's checks of this opening, newest first. */
+  async projectChecks(opening: unknown): Promise<ProjectCheckRun[]> {
+    if (typeof opening !== 'string' || opening !== this.workspaceKey) return [];
+    return [...this.codeChecks.values()].map((c) => c.run).filter((r) => r.opening === opening).sort((a, b) => b.startedAt - a.startedAt);
+  }
+
+  /** Start a check of the project, or give back the one of the same kind still running. */
+  async runProjectCheck(opening: unknown, task: unknown): Promise<{ ok: true; run: ProjectCheckRun } | { ok: false; message: string }> {
+    if (task !== 'svelte' && task !== 'test') return { ok: false, message: 'That is not a check the workspace runs.' };
+    const at = await this.codeSession(opening);
+    if (!at.ok) return { ok: false, message: at.message };
+    const s = at.session;
+    const key = opening as string;
+    for (const c of this.codeChecks.values()) if (c.run.opening === key && c.run.task === task && c.run.status === 'running') return { ok: true, run: c.run };
+    if (task === 'test' && this.codeReadOnly(s)) return { ok: false, message: `${this.codeReadOnly(s)} Its tests can’t be run while it is.` };
+    // One run of each kind is kept: a new one replaces the last.
+    for (const [id, c] of this.codeChecks) if (c.run.task === task) this.codeChecks.delete(id);
+    const run: ProjectCheckRun = { runId: randomUUID(), task, opening: key, status: 'running', lines: [], problems: [], startedAt: Date.now() };
+    const abort = new AbortController();
+    const update = (patch: Partial<ProjectCheckRun>) => {
+      Object.assign(run, patch);
+      // A run stopped (and forgotten), or of an opening since closed, tells nobody.
+      if (this.workspaceKey === key && this.codeChecks.get(run.runId)?.run === run) this.send('project-check:update', { ...run });
+    };
+    const done = (task === 'svelte' ? this.checkSvelte(s, abort.signal, update) : this.runTests(s, abort.signal, update)).catch((e: unknown) =>
+      update({ status: 'failed', summary: `The check could not finish: ${e instanceof Error ? e.message : String(e)}`, endedAt: Date.now() })
+    );
+    this.codeChecks.set(run.runId, { run, abort, done });
+    return { ok: true, run: { ...run } };
+  }
+
+  /** Stop a check still running. */
+  async stopProjectCheck(opening: unknown, runId: unknown): Promise<void> {
+    const c = typeof runId === 'string' ? this.codeChecks.get(runId) : undefined;
+    if (c && c.run.opening === opening) c.abort.abort();
+  }
+
+  /**
+   * Stop every check still running and wait (a few seconds at most) for its processes to end: the project closing,
+   * Developer mode turned off, or the editor that asked for them gone. What they found is forgotten.
+   */
+  async stopProjectChecks(): Promise<void> {
+    this.codeEpoch++;
+    const running = [...this.codeChecks.values()];
+    this.codeChecks.clear();
+    for (const c of running) {
+      // Said stopped now, while the opening is still shown (a takeover leaves it open): the run itself tells nobody more.
+      if (c.run.status === 'running') {
+        Object.assign(c.run, { status: 'cancelled', summary: 'Stopped.', endedAt: Date.now() });
+        if (this.workspaceKey === c.run.opening) this.send('project-check:update', { ...c.run });
+      }
+      c.abort.abort();
+      this.checksEnding.add(c.done);
+      void c.done.finally(() => this.checksEnding.delete(c.done));
+    }
+    // Each run ends within moments of being stopped (runProjectTests kills what is left); one stuck past that (a read
+    // the system never answers) is not let hold a close for ever.
+    let cap: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([Promise.all([...this.checksEnding]), new Promise<void>((r) => (cap = setTimeout(r, CHECKS_END_MS)))]);
+    clearTimeout(cap);
+  }
+
+  /** Compile every Svelte file of the website and of the project's own code, as its build would, and list what fails. */
+  private async checkSvelte(s: ProjectSession, signal: AbortSignal, update: (patch: Partial<ProjectCheckRun>) => void): Promise<void> {
+    const stopped = () => update({ status: 'cancelled', summary: 'Stopped.', endedAt: Date.now() });
+    const files = new Map<string, string>();
+    for (const [path, source] of s.websiteFiles()) if (path.endsWith('.svelte')) files.set(path, source);
+    const own = await listCodeFiles(s.dir, s.appWrites());
+    const unread: string[] = [];
+    for (const f of own.files) {
+      if (signal.aborted) return stopped();
+      if (!f.path.endsWith('.svelte')) continue;
+      const read = await readCodeFile(s.dir, f.path, s.appWrites());
+      if (read.ok) files.set(f.path, read.text);
+      else unread.push(f.path);
+    }
+    if (signal.aborted) return stopped();
+    const list = [...files];
+    const aborted = new Promise<null>((r) => signal.addEventListener('abort', () => r(null), { once: true }));
+    const batch = this.compileSvelte ? await Promise.race([this.compileSvelte(list), aborted]) : { outcomes: list.map(() => undefined), runs: 0 };
+    if (!batch || signal.aborted) return stopped();
+    let compile: Compile | null = null;
+    const problems: ProjectCheckProblem[] = [];
+    for (let i = 0; i < list.length; i++) {
+      if (signal.aborted) return stopped();
+      let outcome = batch.outcomes[i];
+      // What no worker answered for is compiled here.
+      if (outcome === undefined) {
+        compile ??= (await import('svelte/compiler')).compile;
+        outcome = compileFile(compile, list[i][0], list[i][1]);
+      }
+      if (outcome) problems.push({ file: list[i][0], ...(outcome.start ? { line: outcome.start.line } : {}), message: outcome.message.split('\n')[0] });
+    }
+    // A file that could not be read, or one past what a listing holds, was not checked: the check says so, and does not pass.
+    for (const path of unread) problems.push({ file: path, message: 'Could not be read, so it was not checked.' });
+    if (own.truncated) problems.push({ message: `The project has more files than one check reads (${MAX_CODE_FILES}): those past it were not checked.` });
+    const counted = `${list.length} Svelte file${list.length === 1 ? '' : 's'}`;
+    const failed = problems.length - unread.length - (own.truncated ? 1 : 0);
+    const incomplete = unread.length || own.truncated ? ' Some files were not checked.' : '';
+    update({
+      status: problems.length ? 'failed' : 'passed',
+      problems,
+      files: list.length,
+      lines: problems.map((p) => `${p.file ?? ''}${p.line ? `:${p.line}` : ''}${p.file ? ': ' : ''}${p.message}`),
+      summary: failed ? `${failed} of ${counted} did not compile.${incomplete}` : `All ${counted} compiled.${incomplete}`,
+      endedAt: Date.now()
+    });
+  }
+
+  /** Run the project's own `npm test`, once its setup is still what its author trusted and its tools are set up. */
+  private async runTests(s: ProjectSession, signal: AbortSignal, update: (patch: Partial<ProjectCheckRun>) => void): Promise<void> {
+    const notStarted = (summary: string) => update({ status: 'not-started', summary, endedAt: Date.now() });
+    const stopped = () => update({ status: 'cancelled', summary: 'Stopped before the tests started.', endedAt: Date.now() });
+    // Only a plain file is read: anything else (a pipe) could hold the check, and the close waiting on it, for ever.
+    const manifest = await projectFile(s.dir, 'package.json');
+    if (!manifest.ok) return notStarted('This project has no package.json, so it has no tests to run.');
+    if (!declaredTestScript(await readIfExists(manifest.abs))) return notStarted('This project’s package.json has no test script. Add one, such as "test": "vitest run", to run its tests here.');
+    if (signal.aborted) return stopped();
+    if (!(await isTrusted(s.dir, await configHash(s.dir)))) return notStarted(TRUST_CHANGED);
+    if (!(await dependenciesReady(s.dir))) return notStarted('The website tools are not set up yet. Wait for the preview to start, then run the tests again.');
+    // Read last, just before anything runs: still this app's project, still open, still asked for.
+    if (signal.aborted || this.session !== s || s.readOnly || !(await s.stillOwner()) || signal.aborted) return stopped();
+    const outcome = await this.projectTestRunner({ dir: s.dir, npmCli: npmCliPath(), execPath: process.execPath, env: projectEnv(), signal, timeoutMs: PROJECT_TEST_TIMEOUT_MS, onOutput: (lines) => update({ lines }) });
+    update({ status: outcome.status, exitCode: outcome.exitCode, summary: outcome.summary, endedAt: Date.now() });
+  }
+
+  /** What the preview's server logged after line `since`, secrets masked, for the workspace's Preview log. */
+  async previewLog(opening: unknown, since: unknown): Promise<PreviewLogLine[]> {
+    const at = await this.codeSession(opening);
+    if (!at.ok || !this.dev) return [];
+    const after = typeof since === 'number' && Number.isFinite(since) ? since : 0;
+    return this.dev.logs
+      .filter((l) => l.seq > after && l.message.trim())
+      .map((l) => ({ seq: l.seq, level: l.level === 'error' ? 'error' : l.level === 'warn' || l.level === 'warning' ? 'warn' : 'info', message: maskSecrets(l.message).trimEnd().slice(0, 4000), time: l.time }));
+  }
+
+  // -------------------------------------------------------------------------
   // Export
   // -------------------------------------------------------------------------
 
@@ -4488,7 +5194,11 @@ export class Controller {
       const leftover = await heldDraftAssetFiles(folder);
       if (leftover.length) return { ok: false, message: heldDraftAssetsStop(leftover), warnings: [] };
       if (snap.unsaved) warn(snap.unsaved);
-      await settleServerHook(folder, publishedState(snap.state));
+      // Anyone who edits the handoff in SiteOrigin Builder needs the installed theme it uses (#1477).
+      const theme = installedThemeRequirement(snap.state);
+      if (theme) warn(installedThemeNote(theme));
+      await settleServerHook(folder);
+      await settlePageModules(folder);
       // The exported source is the published site; its drafts are kept to edit but not built.
       const live = publishedState(snap.state);
       // The project handed over knows the addresses this export publishes, as this one does once it records them: added
@@ -4514,6 +5224,9 @@ export class Controller {
       warn(...missingSourceWarnings(snap.state, await findMissingAssetFiles(folder, snap.state.assets.assets)));
       const ownNotFound = ownNotFoundFileNote(folder);
       if (ownNotFound) warn(ownNotFound);
+      // The handoff is never built here: a server hook of its own that leaves the site's out is only seen in a build.
+      const ownHook = await ownServerHookNote(folder);
+      if (ownHook) warn(ownHook);
       await holdDraftAssets(folder, draftOnly);
       const problem = await this.publish(s, folder, dest, format, `${slugify(snap.state.site.name) || 'website'}-source`);
       if (problem) return { ok: false, message: problem, warnings: [] };
@@ -4583,7 +5296,7 @@ export class Controller {
    * Opens one page of a served website build as a visitor's browser does, to see that it still shows its content once
    * started; set by the app (main/page-check-window). Without it, exports open no page.
    */
-  pageCheck: ((url: string, signal: AbortSignal) => Promise<PageCheck>) | null = null;
+  pageCheck: ((url: string, signal: AbortSignal, measureUntil?: number) => Promise<PageCheck>) | null = null;
   /** The website exports opening their pages, called off when their project closes. */
   private pageChecks = new Set<AbortController>();
   /** How long a website export spends opening its pages, at most (tests shorten it). */
@@ -4643,12 +5356,13 @@ export class Controller {
         const pages = pickReviewPages(built.pages ?? [], routes);
         if ('error' in pages) return { ok: false, message: pages.error };
         const base = built.basePath ?? '';
-        let server: string;
+        let served: ServedBuild;
         try {
-          server = await this.previews.serve(site, base);
+          served = await this.serveBuild(site, base, built.nodeServer === true, job.signal);
         } catch {
           return gone() ? closed() : { ok: false, message: 'The review build could not be served to be captured.' };
         }
+        const server = served.url;
         try {
           const { manifest, dir } = await writeReviewEdition({
             projectDir: s.dir,
@@ -4676,7 +5390,8 @@ export class Controller {
           const shots = manifest.captures.length;
           return { ok: true, edition: manifest, path: dir, message: missing ? `Captured ${shots - missing} of ${shots} pictures; ${missing} could not be taken.` : `Captured ${shots} ${shots === 1 ? 'picture' : 'pictures'}.` };
         } finally {
-          this.previews.stop(server);
+          // Gone before the staging folder is: a Node.js server runs from the build in it.
+          await served.stop();
         }
       });
     } catch (e) {
@@ -5173,9 +5888,6 @@ export class Controller {
       const trusted = new Map([...before.hashes].filter(([rel]) => before.stamps.get(rel)?.trusted));
       const edited = await timed('export.generatedCheck', () => editedGeneratedFile(s.dir, trusted))();
       if (edited) return stop(`${edited} was changed outside SiteOrigin Builder. Open Project health to restore it, then export again.`);
-      // Both exports are the published site: its pages decide whether it needs the generated server hook.
-      const rival = await rivalHookStop(s.dir, publishedState(s.state));
-      if (rival) return stop(rival);
       // A source's settings go out as the project holds them, and only when the folder holds them so too.
       const sources = opts.forBuild ? null : await this.sourcesCopyProblem(s);
       if (sources) return stop(sources);
@@ -5224,7 +5936,7 @@ export class Controller {
       if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
       // The session's state is frozen through and through, and a change makes a new one, so the state the files were
       // copied from is kept as it is: no copy of the whole project for the length of the export (#1044).
-      return { ok: true as const, revision: s.revision, state: s.state, ...(milestone ? { milestone } : {}), ...(unsaved ? { unsaved } : {}), ...(drafts ? { drafts } : {}) };
+      return { ok: true as const, revision: s.revision, epoch: this.changeEpochs.get(s) ?? 0, state: s.state, ...(milestone ? { milestone } : {}), ...(unsaved ? { unsaved } : {}), ...(drafts ? { drafts } : {}) };
     }));
   }
 
@@ -5253,10 +5965,14 @@ export class Controller {
 
   private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; held?: Array<() => void>; signal?: AbortSignal } = {}): Promise<ExportResult> {
     const project = join(staging, 'project');
+    // The tools copied below must be the ones set up for the package files this snapshot holds: a change to the
+    // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
+    const begun = this.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
     const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
-    await settleServerHook(project, publishedState(snap.state));
+    await settleServerHook(project);
+    await settlePageModules(project);
     const { revision, state } = snap;
     // The library's size, beside the bytes the export reads (scripts/perf/README.md).
     if (perf.on) perf.mark('export.library', { files: Object.values(state.assets.assets).length, bytes: Object.values(state.assets.assets).reduce((n, a) => n + (a.bytes || 0), 0) });
@@ -5273,6 +5989,16 @@ export class Controller {
     // be built with the website's page there: the built page alone cannot tell (#1363).
     const around = await answeredAddressFile(project, state, live);
     if (around) return { ok: false, message: `The website has ${around.file} at ${around.route}, the address of the draft ${around.draft}. Remove or move the file, then export again.`, warnings: [] };
+    // A Node.js server runs the project's own endpoints when visitors ask (#1481): one whose route can answer at a
+    // draft's address, or at an old address that leads to one, would publish what the author kept back, and no built
+    // file shows it.
+    if (runsOnNode(live.site)) {
+      const endpoints = await listEndpoints(project);
+      for (const { route, draft } of withheldRoutes(state, live)) {
+        const answering = endpoints.find((e) => endpointAnswers(e.route, route));
+        if (answering) return { ok: false, message: `The API endpoint ${answering.file} can answer at ${route}, the address of the draft ${draft}, so the Node.js server would publish it. Move the endpoint, or publish the draft, then export again.`, warnings: [] };
+      }
+    }
     // An image file the site uses but the folder does not have fails the build without naming the picture: stop first,
     // naming it. The staged copy is checked, not what Project health last saw, so the answer is right for this export.
     const missingFiles = await timed('export.assets.missing', () => missingWebsiteAssets(project, state))();
@@ -5292,7 +6018,6 @@ export class Controller {
     // taken over by the time the build starts. The copy is kept between exports, checked against the project's tools.
     // Only tools that are set up, copied while nothing was setting them up or reinstalling them (#1395): a copy made
     // while one of those ran may hold some files from before it and some from after, or none at all.
-    const begun = this.toolsWork.begun;
     const unready = await this.toolsUnready(s);
     if (unready) return { ok: false, message: unready, warnings: [] };
     const changed = () => this.toolsWork.begun !== begun || this.toolsWork.running > 0;
@@ -5311,12 +6036,21 @@ export class Controller {
     // A review stopped meanwhile (#1413) starts no build: one under way runs to its end, as nothing can stop it.
     if (opts.signal?.aborted) return { ok: false, message: BUILD_CALLED_OFF, warnings: [] };
     const build = await timed('export.build', () => buildProject(project), (b) => ({ ok: b?.ok ?? false }))();
-    // Kept for the next export only once the build's worker is gone, so nothing it ran is still writing in the copy.
-    if (build.exited) await timed('export.keepTools', () => tools.keep())();
+    // Kept for the next export only once the build's worker is gone, so nothing it ran is still writing in the copy. A
+    // Node.js server keeps them until its pages have been opened: the packages its server code imports at run time
+    // (the project's own dependencies, which adapter-node leaves out of its bundle) are loaded from them.
+    const keepTools = () => (build.exited ? timed('export.keepTools', () => tools.keep())() : Promise.resolve());
+    if (!runsOnNode(live.site)) await keepTools();
     if (!build.ok) return { ok: false, ...explainBuildFailure(live, build, this.buildFailureContext(staging, project, s.dir)) };
     const out = join(project, 'build');
-    // Vercel's redirect rules go beside the website's files, where it reads them.
-    const vercelStop = await deliverVercelConfig(project, out, live);
+    // A Node.js server (shared/deploy-target.ts) keeps its prerendered pages and its assets in folders of their own,
+    // each under the site's sub-path, beside the server that answers everything else (adapter-node).
+    const node = runsOnNode(live.site);
+    const mount = basePath(state).split('/').filter(Boolean);
+    const pagesRoot = node ? join(out, 'prerendered', ...mount) : out;
+    const publicRoots = node ? [pagesRoot, join(out, 'client', ...mount)] : [out];
+    // Vercel's redirect rules go beside the website's files, where it reads them. A Node.js server reads none.
+    const vercelStop = node ? null : await deliverVercelConfig(project, out, live);
     if (vercelStop) return { ok: false, message: vercelStop, warnings: [] };
     // What the export says about what it delivered, in order, with where to fix what the editor can fix.
     const notes: ExportNote[] = [];
@@ -5327,7 +6061,15 @@ export class Controller {
     // cleaned sources: a package, generated code). What the checks below need of each is noted then, from the file as
     // the build wrote it; they still decide in their own order, and read what the pass did not see.
     const builtRel = (file: string) => (file.startsWith(out + sep) ? file.slice(out.length + 1).split(sep).join('/') : '');
-    const pageFile = (route: string) => join(out, route === '/' ? 'index.html' : join(route, 'index.html'));
+    const pageFile = (route: string) => join(pagesRoot, route === '/' ? 'index.html' : join(route, 'index.html'));
+    const notFoundRel = builtRel(join(pagesRoot, NOT_FOUND_FILE));
+    // A file of the site's own (static/) that adapter-node would send at a page's address in place of the page.
+    // Spelled exactly: adapter-node keys its files by their names, case and all, whatever the disk compares.
+    const shadowing = (route: string) => (node ? [join(publicRoots[1], route, 'index.html'), ...(route === '/' ? [] : [join(publicRoots[1], `${route.replace(/\/$/, '')}.html`)])].find((f) => isPlainFile(f) && spelledExactly(publicRoots[1], f)) : undefined);
+    const shadowStop = (route: string, file: string) => ({ ok: false as const, message: `The website has its own file ${file.slice(publicRoots[1].length + 1).split(sep).join('/')} in static/, which the Node.js server would send at ${route} in place of the page there. Remove or rename the file, then export again.`, warnings: warnings() });
+    // What a Node.js server's build would need rewritten to be cleaned: it records every file's size and hash as it
+    // is built, so nothing is rewritten in it, and the export stops instead.
+    const unrewritten: string[] = [];
     const pageAt = new Map(live.site.pageOrder.map((id) => [builtRel(pageFile(live.pages[id].route)), live.pages[id]]));
     const builtPages = new Map<string, { markup: boolean; language: string | null }>();
     const scripts = new Map<string, boolean>();
@@ -5340,9 +6082,9 @@ export class Controller {
           const html = bytes.toString('utf8');
           const page = pageAt.get(rel);
           builtPages.set(rel, { markup: editorMarkup(html), language: page ? pageLanguageWarning(live, page, html) : null });
-          if (rel === NOT_FOUND_FILE) notFoundSeen = html;
+          if (rel === notFoundRel) notFoundSeen = html;
         } else if (rel.endsWith('.js')) scripts.set(rel, editorScript(bytes.toString('utf8')));
-      }).catch((error: unknown) => {
+      }, node ? { unrewritten } : {}).catch((error: unknown) => {
         cleaningFailed = { error };
         return [] as string[];
       })
@@ -5360,26 +6102,34 @@ export class Controller {
       const p = live.pages[id];
       const file = pageFile(p.route);
       if (!existsSync(file)) return { ok: false, message: `The build is missing ${p.route}.`, warnings: warnings() };
+      const shadow = shadowing(p.route);
+      if (shadow) return shadowStop(p.route, shadow);
       const built = await pageAtFile(file);
       if (built.markup) return { ok: false, message: `Editor-only markup was found in ${p.route}. Export aborted.`, warnings: warnings() };
       if (built.language) warn(built.language);
     }
     // Every published collection entry is a page of its own.
     for (const { route } of siteEntries(live)) {
-      const file = join(out, route, 'index.html');
+      const file = join(pagesRoot, route, 'index.html');
       if (!existsSync(file)) return { ok: false, message: `The build is missing ${route}.`, warnings: warnings() };
+      const shadow = shadowing(route);
+      if (shadow) return shadowStop(route, shadow);
       if ((await pageAtFile(file)).markup) return { ok: false, message: `Editor-only markup was found in ${route}. Export aborted.`, warnings: warnings() };
     }
     // So is each page of every collection's index and category archives.
     for (const { route } of archivePages(live)) {
-      const file = join(out, route, 'index.html');
+      const file = join(pagesRoot, route, 'index.html');
       if (!existsSync(file)) return { ok: false, message: `The build is missing ${route}.`, warnings: warnings() };
+      const shadow = shadowing(route);
+      if (shadow) return shadowStop(route, shadow);
       if ((await pageAtFile(file)).markup) return { ok: false, message: `Editor-only markup was found in ${route}. Export aborted.`, warnings: warnings() };
     }
     // Old addresses kept working are pages of their own on a static host: each must be there to send visitors on.
     for (const { from } of liveRedirects(live)) {
-      const file = join(out, from, 'index.html');
+      const file = join(pagesRoot, from, 'index.html');
       if (!existsSync(file)) return { ok: false, message: `The build is missing ${from}, an old address that should send visitors on.`, warnings: warnings() };
+      const shadow = shadowing(from);
+      if (shadow) return shadowStop(from, shadow);
       if ((await pageAtFile(file)).markup) return { ok: false, message: `Editor-only markup was found in ${from}. Export aborted.`, warnings: warnings() };
     }
     // Nothing may answer at a draft's address, or at an old address that leads to one: a file of the same name in
@@ -5387,14 +6137,17 @@ export class Controller {
     // An archive page, or an old address kept working, the website has at such an address is its own
     // (route/index.html); any other file there is not.
     for (const { route, draft, answered } of withheldRoutes(state, live)) {
-      if ((!answered && existsSync(join(out, route, 'index.html'))) || existsSync(join(out, `${route.replace(/\/$/, '')}.html`)))
-        return { ok: false, message: `The website has a page at ${route}, which leads to the draft ${draft}. Remove the file that puts it there, then export again.`, warnings: warnings() };
-      // The website never writes a Markdown copy at such an address (an archive page has none): one there is a file of the draft's.
-      if (isPlainFile(join(out, markdownMirrorRoute(route))))
-        return { ok: false, message: `The website has a Markdown copy of the draft ${draft} at ${markdownMirrorRoute(route)}. Remove the file that puts it there, then export again.`, warnings: warnings() };
+      // A Node.js server answers from its pages' folder and its assets' alike.
+      for (const root of publicRoots) {
+        if ((!answered && existsSync(join(root, route, 'index.html'))) || existsSync(join(root, `${route.replace(/\/$/, '')}.html`)))
+          return { ok: false, message: `The website has a page at ${route}, which leads to the draft ${draft}. Remove the file that puts it there, then export again.`, warnings: warnings() };
+        // The website never writes a Markdown copy at such an address (an archive page has none): one there is a file of the draft's.
+        if (isPlainFile(join(root, markdownMirrorRoute(route))))
+          return { ok: false, message: `The website has a Markdown copy of the draft ${draft} at ${markdownMirrorRoute(route)}. Remove the file that puts it there, then export again.`, warnings: warnings() };
+      }
     }
     // The not-found page, which hosts show at any address the site does not have (null when it is no plain file).
-    const notFound = notFoundSeen ?? (await readNotFoundPage(out));
+    const notFound = notFoundSeen ?? (await readNotFoundPage(pagesRoot));
     const notFoundStop = notFoundPageProblem(notFound);
     if (notFoundStop || notFound === null) return { ok: false, message: notFoundStop ?? '', warnings: warnings() };
     perf.mark('export.verify.pagesChecked');
@@ -5404,6 +6157,7 @@ export class Controller {
     perf.mark('export.verify.scriptsChecked');
     if (cleaningFailed) throw (cleaningFailed as { error: unknown }).error;
     if (unchecked.length) return { ok: false, message: builtPhotosMessage(unchecked), warnings: warnings() };
+    if (unrewritten.length) return { ok: false, message: nodeUncleanedMessage(unrewritten), warnings: warnings() };
     // A form visitors cannot send leads the notes: enquiries that fail are what the author most needs to know about.
     notes.unshift(...websiteFormNotes(state));
     const noPublicUrl = publicUrlNote(state);
@@ -5426,24 +6180,45 @@ export class Controller {
     // A page can fail only in a browser (a code component's $effect that writes what it reads never runs while the site
     // is built), when SvelteKit puts the site's error page in place of all of it: each page is opened as a visitor's
     // browser opens it, before anything is delivered (#1534). A review build is pictured, and shows it there.
+    // What a first visit to each page downloads is measured as it is opened (#1488), and read before the website moves.
+    let measured: PerformanceReport | null = null;
     if (!opts.review) {
-      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live))();
+      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node))();
       if (opened.stop) return { ok: false, ...opened.stop };
       if (opened.unchecked) warn(opened.unchecked);
+      if (opened.checks) measured = await this.measuredPerformance(out, live, revision, opened.checks);
+    }
+    if (node) await keepTools();
+    // A Node.js server goes out ready to start: the package file that runs it, and how. Its package files (the
+    // packages its server code imports, and their lockfile) are checked as published ones are, for an address with a
+    // password or token in it.
+    if (node) {
+      await writeNodeServerFiles(out, live, project);
+      for (const name of ['package.json', 'package-lock.json']) {
+        const file = join(out, name);
+        if (!existsSync(file)) continue;
+        // Held to a lockfile's rules, which also read a token in an address's query, whichever file it is.
+        if (await credentialProblem([{ path: `${name}/package-lock.json`, read: () => fs.readFile(file) }], []))
+          return { ok: false, message: `The Node.js server would go out with a ${name} that names a package address with a password or token in it. Install that package from an address without one, then export again.`, warnings: warnings() };
+      }
     }
     const problem = await timed('export.publish', () => this.publish(s, out, dest, format))();
     if (problem) return { ok: false, message: problem, warnings: warnings() };
     // A review build is put in place and nothing more: no address it holds was delivered to visitors.
-    if (opts.review) return { ok: true, path: dest, message: `Built ${exported} for review.`, warnings: warnings(), notes, revision, basePath: basePath(state), pages: reviewPages(live) };
-    // How the host shows the not-found page is guidance, not a warning: it goes beside the notes, never among them.
-    const hosting = notFoundHostNote(basePath(state), redirectHost(live.site));
+    if (opts.review) return { ok: true, path: dest, message: `Built ${exported} for review.`, warnings: warnings(), notes, revision, basePath: basePath(state), pages: reviewPages(live), ...(node ? { nodeServer: true } : {}) };
+    // Kept for Project health and the assistant once the website is delivered: a failed export leaves the last report.
+    if (measured && this.session === s) this.performanceReports.set(s, { report: measured, epoch: snap.epoch });
+    // How the host shows the not-found page, or how a Node.js server starts, is guidance, not a warning: it goes beside
+    // the notes, never among them.
+    const hosting = node ? nodeServerHostNote() : notFoundHostNote(basePath(state), redirectHost(live.site));
     const exportedAt = new Date().toISOString();
     this.exportPaths.add(dest);
     await this.notePublished(s, live, warn);
     await this.listExported(s, snap.milestone, warn);
-    if (format === 'zip') {
+    if (format === 'zip' || node) {
+      // A Node.js server is started where it is published: the export has no preview of its own to open.
       this.recordExport(s, { kind: 'site', format, path: dest, revision, exportedAt, notes });
-      return { ok: true, path: dest, message: `Exported ${exported} as a ZIP file.`, warnings: warnings(), notes, revision, hosting };
+      return { ok: true, path: dest, message: `Exported ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`, warnings: warnings(), notes, revision, hosting };
     }
     // The export is done either way; a preview that cannot start only loses the preview button.
     const previewUrl = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes }, basePath(state));
@@ -5457,7 +6232,7 @@ export class Controller {
    * the checks under way are called off and no more are begun. Nothing when there is no browser to open them in, or
    * the project closes meanwhile (the export then stops as it is put in place).
    */
-  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState): Promise<{ stop?: { message: string; warnings: string[]; details: string }; unchecked?: string }> {
+  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false): Promise<{ stop?: { message: string; warnings: string[]; details: string }; unchecked?: string; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
     const check = this.pageCheck;
     const pages = reviewPages(live);
     if (!check || !pages.length || this.session !== s) return {};
@@ -5470,19 +6245,24 @@ export class Controller {
     job.signal.addEventListener('abort', endRest, { once: true });
     let timeUp = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let server: string | undefined;
+    let served: ServedBuild | undefined;
     try {
       try {
-        server = await this.previews.serve(out, basePath(live));
-      } catch {
-        return gone() ? {} : { unchecked: uncheckedPagesWarning(pages.map((page) => ({ page, detail: 'the built website could not be served to open it' }))) ?? undefined };
+        served = await this.serveBuild(out, basePath(live), node, job.signal);
+      } catch (e) {
+        if (gone()) return {};
+        // A Node.js server that cannot start would not start where it is published either: the export stops on it.
+        if (node) return { stop: { message: 'The website’s Node.js server could not be started to check its pages.', warnings: [e instanceof Error ? e.message : String(e)], details: '' } };
+        return { unchecked: uncheckedPagesWarning(pages.map((page) => ({ page, detail: 'the built website could not be served to open it' }))) ?? undefined };
       }
       if (gone()) return {};
-      const at = server;
+      const at = served.url;
+      const measuring = this.pageChecksMs * MEASURE_SHARE;
       timer = setTimeout(() => {
         timeUp = true;
         rest.abort();
-      }, this.pageChecksMs);
+      }, this.pageChecksMs + measuring);
+      const measureUntil = Date.now() + measuring;
       let failed = false;
       const outOfTime = (page: ReviewPage) => ({ page, check: { status: 'unchecked' as const, detail: 'the export ran out of time to open it' } });
       const checks = await inBatches(
@@ -5497,7 +6277,7 @@ export class Controller {
             rest.signal.addEventListener('abort', onEnd, { once: true });
           });
           const r = await Promise.race([
-            check(new URL(routeUrl(page.route).slice(1), at).href, rest.signal).catch((e: unknown): PageCheck => ({ status: 'unchecked', detail: `The page could not be checked: ${e instanceof Error ? e.message : String(e)}` })),
+            check(new URL(routeUrl(page.route).slice(1), at).href, rest.signal, measureUntil).catch((e: unknown): PageCheck => ({ status: 'unchecked', detail: `The page could not be checked: ${e instanceof Error ? e.message : String(e)}` })),
             ended
           ]).finally(() => rest.signal.removeEventListener('abort', onEnd!));
           if (r.status === 'error-page') {
@@ -5515,14 +6295,79 @@ export class Controller {
       const broken = checks.flatMap((c) => (c?.check.status === 'error-page' ? [{ page: c.page, check: c.check }] : []));
       if (broken.length) return { stop: brokenPagesStop(live, broken) };
       const unchecked = checks.flatMap((c) => (c?.check.status === 'unchecked' ? [{ page: c.page, detail: c.check.detail }] : []));
-      return { unchecked: uncheckedPagesWarning(unchecked) ?? undefined };
+      return { unchecked: uncheckedPagesWarning(unchecked) ?? undefined, checks: checks.filter((c) => c !== null) };
     } finally {
       clearTimeout(timer);
       job.signal.removeEventListener('abort', endRest);
       rest.abort();
       this.pageChecks.delete(job);
-      if (server) this.previews.stop(server);
+      await served?.stop();
     }
+  }
+
+  /**
+   * Serve a built website at its base path ("…/studio/"), for the export's own look at it: a static website from its
+   * folder (StaticPreviews), a Node.js server by starting it (serveBuiltServer), so its API endpoints answer as they
+   * will where it is published.
+   */
+  private async serveBuild(out: string, base: string, node: boolean, signal?: AbortSignal): Promise<ServedBuild> {
+    if (!node) {
+      const url = await this.previews.serve(out, base);
+      return { url, stop: async () => this.previews.stop(url) };
+    }
+    // The server runs in a folder of its own: whatever its endpoints write where they run (a visit counter's database,
+    // say) lands there, never in the build that is delivered. Removed once the server has gone.
+    const cwd = await fs.mkdtemp(join(tmpdir(), 'siteorigin-check-'));
+    const drop = () => fs.rm(cwd, { recursive: true, force: true }).catch(() => undefined);
+    let server: Awaited<ReturnType<typeof serveBuiltServer>>;
+    try {
+      server = await serveBuiltServer(out, { cwd, signal });
+    } catch (e) {
+      await drop();
+      throw e;
+    }
+    return { url: `${server.url}${base}/`, stop: () => server.stop().then(drop) };
+  }
+
+  /**
+   * The performance report of the website built in `out` from `live` (revision `revision`), from what each page's
+   * check measured (`checks`): every page of the site, those not measured saying why, and how its host caches its
+   * hashed files. Files are matched to the library pictures they are, or are copies of, by their addresses.
+   */
+  private async measuredPerformance(out: string, live: ProjectState, revision: number, checks: Array<{ page: ReviewPage; check: PageCheck }>): Promise<PerformanceReport> {
+    const base = basePath(live);
+    const pictures = new Map<string, string>();
+    for (const a of Object.values(live.assets.assets)) {
+      if (a?.kind !== 'image' || typeof a.file !== 'string') continue;
+      const files = [a.file, ...(Array.isArray(a.variants) ? a.variants.flatMap((v) => (typeof v?.file === 'string' ? [v.file] : [])) : [])];
+      for (const file of files) {
+        const at = `/${file.replace(/^static\//, '')}`;
+        pictures.set(at, a.id);
+        pictures.set(base + at, a.id);
+      }
+    }
+    const assetFor = (url: string) => pictures.get(url.split('?')[0]);
+    const byRoute = new Map(checks.map((c) => [c.page.route, c.check] as const));
+    // A page of the site's own is also known by its ID, which a later move of the page leaves as it is.
+    const ids = new Map(live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => [live.pages[id].route, id] as const));
+    const pages = reviewPages(live).map((page) => {
+      const check = byRoute.get(page.route);
+      const measured = check?.status === 'working' && check.sample ? pagePerformance(page.route, page.title, check.sample, assetFor) : unmeasuredPage(page.route, page.title, check?.status === 'unchecked' ? check.detail : 'the export did not measure it (it ran out of time, or the page could not be set up to be measured)');
+      const pageId = ids.get(page.route);
+      return pageId ? { ...measured, pageId } : measured;
+    });
+    const cache = await exportCachePolicies(out, redirectHost(live.site), base, await immutableFiles(out));
+    // A Node.js server (adapter-node) gives its hashed files a year's caching itself: no host rule to advise.
+    const finding = runsOnNode(live.site) ? null : cacheFinding(cache);
+    return { measuredAt: new Date().toISOString(), revision, viewport: PERFORMANCE_VIEWPORT, budgets: { ...PERFORMANCE_BUDGETS }, pages, cache, findings: finding ? [finding] : [] };
+  }
+
+  /** The open project's last performance report, and whether it has changed since the website it measured was built. */
+  performanceStatus(): PerformanceStatus | null {
+    const s = this.session;
+    const kept = s ? this.performanceReports.get(s) : undefined;
+    if (!s || !kept) return null;
+    return { report: kept.report, stale: kept.epoch !== (this.changeEpochs.get(s) ?? 0) };
   }
 
   /**
@@ -5574,6 +6419,8 @@ export class Controller {
     for (const job of this.pageChecks) job.abort();
     this.previews.stopAll();
     this.recentExports = [];
+    // A test request to the project's endpoints is the project's too.
+    this.endpointRequest?.abort();
   }
 
   /** Only the open project, files inside it, or folders this app exported can be revealed. */

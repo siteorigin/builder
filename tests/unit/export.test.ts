@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync, inflateRawSync, crc32 } from 'node:zlib';
 import { createStarterState } from '@catalogue/starters';
+import { findTheme, installedThemeRequirement, listThemes, registerPacks } from '@catalogue/index';
 import { applyOperations, assetUsages } from '@engine/apply';
 import { defFile, generateProject, publishedState, RUNTIME_DIR } from '@generator/index';
 import { SEARCH_INDEX_FILE } from '@generator/search';
@@ -314,6 +315,126 @@ describe('website export assets', () => {
     expect(omittedAssetsWarning(omitted)).toBe("Left out of the website because no page or code refers to them: draft.jpg, legacy.svg. They stay in the project's assets.");
   });
 
+  it('#1402: ships the pictures a collection index browses, never a file its entries only name in a field', async () => {
+    let state = createStarterState('business', 'Test', false);
+    const photo = image('photo', 'static/assets/house-22222222.jpg', ['static/assets/house-22222222-480w.jpg', 'static/assets/house-22222222-480w.webp', 'static/assets/house-22222222-1000w.webp']);
+    const offer: AssetRecord = { id: 'offer', name: 'offer.pdf', file: 'static/assets/offer-33333333.pdf', mime: 'application/pdf', bytes: 1, hash: 'x', kind: 'document', createdAt: '' };
+    state.assets.assets.photo = photo;
+    state.assets.assets.offer = offer;
+    state = applyOperations(state, [
+      // Its entries' pages show no custom field: the note is only sorted by.
+      { type: 'collection.create', collectionId: 'homes', route: '/homes/', fields: { note: { type: 'string', label: 'Note' } }, browse: { sort: ['field.note'] } },
+      { type: 'entry.create', collectionId: 'homes', entryId: 'en_house', title: 'House', draft: false, featuredImage: 'photo', values: { note: 'See offer-33333333.pdf' } }
+    ] as EditOperation[]).state;
+    const files = generateProject(state);
+    const index = 'src/lib/siteorigin/runtime/collections/homes.js';
+    expect(files.get(index)).toContain('offer-33333333.pdf');
+    expect(files.get(index)).toContain('house-22222222-480w.webp');
+    const exported = async (only?: string) => {
+      const dir = temp();
+      for (const [path, text] of files) if (!only || path === only) write(dir, path, text);
+      for (const f of [photo.file, ...(photo.variants ?? []).map((v) => v.file), offer.file]) write(dir, f, 'x');
+      await pruneWebsiteAssets(dir, state);
+      return (f: string) => existsSync(join(dir, f));
+    };
+    // The whole site: the note names the offer, but nothing the visitor reaches links to it.
+    const site = await exported();
+    expect(site(offer.file)).toBe(false);
+    expect(site(photo.file)).toBe(true);
+    // The browse index alone keeps the pictures its cards show.
+    const alone = await exported(index);
+    expect(alone(photo.file)).toBe(true);
+    expect(alone('static/assets/house-22222222-480w.webp')).toBe(true);
+    expect(alone(offer.file)).toBe(false);
+    // A field named by hand to read like a picture's address in the index names nothing either.
+    const forged = structuredClone(state);
+    const homes = forged.collections.homes;
+    homes.settings.fields['note"src'] = { type: 'string', label: 'Forged', default: '' };
+    homes.settings.browse = { sort: ['field.note"src'] };
+    homes.entries.en_house.values['note"src'] = 'offer-33333333.pdf';
+    const forgedIndex = generateProject(forged).get(index)!;
+    expect(forgedIndex).toContain('"field.note\\"src":"offer-33333333.pdf"');
+    const dir = temp();
+    write(dir, index, forgedIndex);
+    for (const f of [photo.file, offer.file]) write(dir, f, 'x');
+    await pruneWebsiteAssets(dir, forged);
+    expect(existsSync(join(dir, offer.file))).toBe(false);
+    expect(existsSync(join(dir, photo.file))).toBe(true);
+  });
+
+  it("#1730: ships the pictures an index's own design browses, never a file a browsed listing's entries only name in a field", async () => {
+    let state = createStarterState('business', 'Test', false);
+    const photo = image('photo', 'static/assets/house-22222222.jpg', ['static/assets/house-22222222-480w.jpg', 'static/assets/house-22222222-480w.webp', 'static/assets/house-22222222-1000w.webp']);
+    const offer: AssetRecord = { id: 'offer', name: 'offer.pdf', file: 'static/assets/offer-33333333.pdf', mime: 'application/pdf', bytes: 1, hash: 'x', kind: 'document', createdAt: '' };
+    state.assets.assets.photo = photo;
+    state.assets.assets.offer = offer;
+    const homeOwner = { kind: 'page' as const, id: state.site.homePageId };
+    state = applyOperations(state, [
+      // One to a page of the index: the house with the picture is on its second page. Its note is only sorted by.
+      { type: 'collection.create', collectionId: 'homes', route: '/homes/', pageSize: 1, fields: { note: { type: 'string', label: 'Note' } }, browse: { sort: ['field.note'] } },
+      { type: 'entry.create', collectionId: 'homes', entryId: 'en_house', title: 'House', draft: false, publishedAt: '2026-01-01', featuredImage: 'photo', values: { note: 'See offer-33333333.pdf' } },
+      { type: 'entry.create', collectionId: 'homes', entryId: 'en_flat', title: 'Flat', draft: false, publishedAt: '2026-02-01', values: { note: 'Ask us' } },
+      { type: 'collection.update', collectionId: 'homes', archiveTemplate: 'start' }
+    ] as EditOperation[]).state;
+    // The design's loop shows each entry's picture.
+    const layout = state.collections.homes.settings.archiveTemplate!;
+    const card = Object.values(layout.nodes).find((n) => n.kind === 'repeat')!.children[0];
+    const placed = applyOperations(state, [{ type: 'node.insert', owner: { kind: 'archive', id: 'homes' }, parentId: card, primitive: 'image' }] as EditOperation[]);
+    state = applyOperations(placed.state, [{ type: 'node.setBinding', owner: { kind: 'archive', id: 'homes' }, nodeId: placed.results[0].nodeId as string, field: 'image', binding: { $item: 'featuredImage' } }] as EditOperation[]).state;
+    // Home lists the houses' titles, which visitors sort by the note.
+    const box = applyOperations(state, [{ type: 'node.insert', owner: homeOwner, parentId: null, primitive: 'container' }] as EditOperation[]);
+    const loop = applyOperations(box.state, [{ type: 'node.insert', owner: homeOwner, parentId: box.results[0].nodeId as string, primitive: 'repeat', query: { collectionId: 'homes' } }] as EditOperation[]);
+    const loopId = loop.results[0].nodeId as string;
+    const title = applyOperations(loop.state, [{ type: 'node.insert', owner: homeOwner, parentId: loopId, primitive: 'heading', text: 'x' }] as EditOperation[]);
+    state = applyOperations(title.state, [
+      { type: 'node.setBinding', owner: homeOwner, nodeId: title.results[0].nodeId as string, field: 'text', binding: { $item: 'title' } },
+      { type: 'node.setRepeatSource', owner: homeOwner, nodeId: loopId, source: { $query: { collectionId: 'homes' }, browse: true } }
+    ] as EditOperation[]).state;
+    const files = generateProject(state);
+    const index = 'src/lib/siteorigin/runtime/collections/homes.js';
+    const home = 'src/routes/+page.svelte';
+    expect(files.get(index)).toContain('house-22222222-480w.webp');
+    expect(files.get(home)).toContain('offer-33333333.pdf');
+    const exported = async (only: string) => {
+      const dir = temp();
+      write(dir, only, files.get(only)!);
+      for (const f of [photo.file, ...(photo.variants ?? []).map((v) => v.file), offer.file]) write(dir, f, 'x');
+      await pruneWebsiteAssets(dir, state);
+      return (f: string) => existsSync(join(dir, f));
+    };
+    // The index's rows for its design keep the picture the second page shows, and its sorted note names nothing.
+    const alone = await exported(index);
+    expect(alone(photo.file)).toBe(true);
+    expect(alone('static/assets/house-22222222-480w.webp')).toBe(true);
+    expect(alone(offer.file)).toBe(false);
+    // What Home's controls read of each house names nothing either, even past a line separator in its text.
+    const page = await exported(home);
+    expect(page(offer.file)).toBe(false);
+    const separated = structuredClone(state);
+    separated.collections.homes.entries.en_house.values.note = 'See\u2028offer-33333333.pdf';
+    const written = generateProject(separated).get(home)!;
+    expect(written).toContain('See\\u2028offer-33333333.pdf');
+    const sepDir = temp();
+    write(sepDir, home, written);
+    write(sepDir, offer.file, 'x');
+    await pruneWebsiteAssets(sepDir, separated);
+    expect(existsSync(join(sepDir, offer.file))).toBe(false);
+    // A declaration of that name in code of the author's is code, and the file it names ships.
+    const authored = temp();
+    write(authored, 'src/lib/menu.js', `export function menu() {\n\tconst so_browse_0 = '/assets/offer-33333333.pdf';\n\treturn so_browse_0;\n}\n`);
+    write(authored, offer.file, 'x');
+    await pruneWebsiteAssets(authored, state);
+    expect(existsSync(join(authored, offer.file))).toBe(true);
+    // Nor in a code component, even one converted from a design's file that keeps its note and reads such rows.
+    const converted = structuredClone(state);
+    converted.components.cmp_rows = { id: 'cmp_rows', kind: 'code', name: 'Rows', properties: {}, source: '' } as unknown as ComponentDefinition;
+    const rows = temp();
+    write(rows, defFile(converted.components.cmp_rows), `<!-- Generated by SiteOrigin Builder from siteorigin/components/cmp_rows/component.json. -->\n<script>\n\tconst so_browse_0 = [{"id":"a","i":0,"values":{"file":"offer-33333333.pdf"}}];\n</script>\n<a href={so_browse_0[0].values.file}>Offer</a>\n`);
+    write(rows, offer.file, 'x');
+    await pruneWebsiteAssets(rows, converted);
+    expect(existsSync(join(rows, offer.file))).toBe(true);
+  });
+
   it('lists every asset it left out, and says nothing when it left none out', () => {
     expect(omittedAssetsWarning([])).toBeUndefined();
     expect(omittedAssetsWarning([image('a', 'static/assets/a-aaaaaaaa.svg')])).toBe("Left out of the website because no page or code refers to it: a.svg. It stays in the project's assets.");
@@ -408,7 +529,7 @@ describe('website export assets', () => {
     );
     // Code of the published site's that imports the component only the draft places makes it the website's, and its picture too.
     const box = Object.values(state.components).find((d) => d.name === 'Gallery box')!;
-    write(dir, 'src/lib/Showcase.svelte', `<script>\n\timport Box from '$lib/${defFile(box).replace(/^src\/lib\//, '')}';\n</script>\n\n<Box />\n`);
+    write(dir, 'src/lib/Showcase.svelte', `<script>\n\timport Box from '#lib/${defFile(box).replace(/^src\/lib\//, '')}';\n</script>\n\n<Box />\n`);
     expect(await draftOnlyAssetFiles(dir, state, drafts)).toEqual(held.filter((f) => f !== 'static/assets/gallery-cccccccc.svg'));
     rmSync(join(dir, 'src/lib/Showcase.svelte'));
     // On a disk that ignores case, the copy may spell a record's file otherwise: it is still that record's.
@@ -900,6 +1021,50 @@ describe('source export helpers', () => {
     await finishExportedSource(dest, createStarterState('blank', 'New', false), join(dest, 'missing.md'));
     expect(readFileSync(join(dest, 'README.md'), 'utf8')).toBe(own);
     expect(existsSync(join(dest, 'NOTICE.md'))).toBe(false);
+  });
+
+  it('#1477: says in the README which installed theme the project needs to be edited, and still knows the README as its own', async () => {
+    const packs = listThemes();
+    // An installed copy of the development fixture under another name and release.
+    const harbour = { ...findTheme('foundation-alt')!, name: 'Harbour', version: '1.2.0', source: 'user' as const, digest: 'd1' };
+    registerPacks([...packs.filter((p) => p.id !== 'foundation-alt'), harbour]);
+    try {
+      const state = applyOperations(createStarterState('blank', 'Harbour Site', false), [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
+      expect(installedThemeRequirement(state)).toEqual({ id: 'foundation-alt', name: 'Harbour', version: '1.2.0' });
+      const dest = temp();
+      await finishExportedSource(dest, state, join(dest, 'missing.md'));
+      const readme = readFileSync(join(dest, 'README.md'), 'utf8');
+      expect(readme).toContain('## Editing in SiteOrigin Builder\n\nThis project uses the installed theme Harbour (`foundation-alt`) 1.2.0, which does not come with SiteOrigin Builder.');
+      expect(readme).toContain('the same copy of 1.2.0 the project was made with, or a newer release, and restart SiteOrigin Builder.');
+      expect(readme).toContain('Without it, SiteOrigin Builder opens the project read-only.');
+      expect(readme.indexOf('## Editing in SiteOrigin Builder')).toBeLessThan(readme.indexOf('## Notices'));
+      expect(isGeneratedReadme(readme)).toBe(true);
+      // The release the lock records, not the installed copy's: a newer copy installed since still opens it.
+      const locked = { ...state, themeLock: { ...state.themeLock, theme: { ...state.themeLock.theme, version: '1.1.0' } } };
+      expect(installedThemeRequirement(locked)?.version).toBe('1.1.0');
+      // Without a lock for it, the installed copy's own release.
+      expect(installedThemeRequirement({ site: state.site })?.version).toBe('1.2.0');
+      expect(installedThemeRequirement({ ...state, themeLock: { ...state.themeLock, theme: { id: 'other', version: '1.1.0' } } })?.version).toBe('1.2.0');
+      // A later export rewrites it for the release then recorded, and after a switch back to a built-in theme, without it.
+      await finishExportedSource(dest, locked, join(dest, 'missing.md'));
+      expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain('Harbour (`foundation-alt`) 1.1.0,');
+      const builtIn = applyOperations(state, [{ type: 'theme.apply', themeId: 'foundation' }]).state;
+      expect(installedThemeRequirement(builtIn)).toBeNull();
+      await finishExportedSource(dest, builtIn, join(dest, 'missing.md'));
+      expect(readFileSync(join(dest, 'README.md'), 'utf8')).not.toContain('## Editing in SiteOrigin Builder');
+      // An owner's change to the section makes the README theirs.
+      expect(isGeneratedReadme(readme.replace('Ask whoever sent you the project for the theme pack.', 'The pack is in our shared drive.'))).toBe(false);
+      expect(isGeneratedReadme(readme.replace('1.2.0, which', '1.3.0, which'))).toBe(false);
+    } finally {
+      registerPacks(packs);
+    }
+  });
+
+  it('#1477: a built-in theme needs nothing installed', () => {
+    expect(installedThemeRequirement(createStarterState('blank', 'Plain', false))).toBeNull();
+    expect(installedThemeRequirement({ site: { themeId: 'foundation-alt' } })).toBeNull();
+    expect(installedThemeRequirement({ site: { themeId: 'not-installed' } })).toBeNull();
+    expect(projectReadme('Plain')).not.toContain('## Editing in SiteOrigin Builder');
   });
 
   it('tells whoever receives the project how to serve its not-found page and what its folders hold', () => {

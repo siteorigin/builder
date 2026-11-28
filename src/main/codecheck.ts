@@ -11,6 +11,7 @@
  */
 import { posix } from 'node:path';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
+import type { CodePropsTaken } from '@shared/api';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
 import { CODE_TEXT_ATTR, CODE_TEXT_HOOK, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { codeTakesBlocks, effectiveTokens, propKey, slotIdent } from '@generator/index';
@@ -31,8 +32,32 @@ export interface CodeProblem {
 const COMPONENT_DIR = 'src/lib/siteorigin/custom';
 
 const inLib = (p: string) => !p.includes('\0') && (p === 'src/lib' || p.startsWith('src/lib/'));
+/** The site's own name for src/lib (`#lib`, `#lib/…`), which its package.json maps there as SvelteKit 3 has it. */
+const LIB_ALIAS = /^#lib(?=$|[/?])/;
+/** The alias SvelteKit 3 removed, spelled as its build refuses it (`$lib`, `$lib/…`, `$lib?…`). */
+const REMOVED_LIB = /^\$lib(?:\/.*|\?.*)?$/;
+/** The project path an import names, query and all, or null when it names no project file. */
 const resolveSpec = (spec: string): string | null =>
-  spec.startsWith('$lib/') ? posix.normalize(`src/lib/${spec.slice(5)}`) : spec.startsWith('./') || spec.startsWith('../') ? posix.normalize(`${COMPONENT_DIR}/${spec}`) : null;
+  LIB_ALIAS.test(spec) ? posix.normalize(`src/lib${spec.slice(4)}`) : spec.startsWith('./') || spec.startsWith('../') ? posix.normalize(`${COMPONENT_DIR}/${spec}`) : null;
+/** The import without its query or fragment (`./data.js?raw`), which never decides which file it is; `#lib` is no fragment. */
+const withoutQuery = (spec: string): string => {
+  const from = LIB_ALIAS.test(spec) ? 4 : 0;
+  const cut = spec.slice(from).search(/[?#]/);
+  return cut < 0 ? spec : spec.slice(0, from + cut);
+};
+
+/** The extensions Vite tries after a path without one and in a folder's index, as the site's build resolves them. */
+const MODULE_EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];
+/** TypeScript's sources for a `.js` name (`./calc.js` is `calc.ts`), which Vite finds too. */
+const TS_FOR_JS: Record<string, string[]> = { '.js': ['.ts', '.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'], '.jsx': ['.ts', '.tsx'] };
+
+/** The files an import of the project path `p` may be, any of which the build would load. */
+function moduleFiles(p: string): string[] {
+  const ext = posix.extname(p);
+  const stem = p.slice(0, p.length - ext.length);
+  // A component named without `.svelte` is found as it always was here; a folder's index never is one.
+  return [p, ...[...MODULE_EXTENSIONS, '.svelte'].map((e) => p + e), ...MODULE_EXTENSIONS.map((e) => `${p}/index${e}`), ...(TS_FOR_JS[ext] ?? []).map((e) => stem + e)];
+}
 
 /** The authored source saved at each project path, so the strict check can follow imports between components. */
 export function componentSources(components: Record<string, ComponentDefinition>): (path: string) => string | undefined {
@@ -50,10 +75,56 @@ export const themeTokenVars = (tokens: ReadonlyArray<{ id: string; group: string
 /** The CSS variables a project's theme and own tokens define, for CheckOptions.tokens. */
 export const projectTokenVars = (state: ProjectState): Set<string> => themeTokenVars(effectiveTokens(state), getTheme(state.site.themeId).baseCss);
 
-/** Is this import specifier available to a project component? */
-export function importAllowed(spec: string, strict = false): boolean {
+/** An npm package name: `zod`, `chart.js`, `@scope/name`, `@scope/_name`, and the capitals of an old one (`JSONStream`). */
+const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/(?!\.)[a-z0-9._~-]+|[a-z0-9][a-z0-9._~-]*)$/i;
+
+/**
+ * The package a bare import names (`zod` for `zod`, `searchsocket` for `searchsocket/svelte`, `@scope/name` for
+ * `@scope/name/sub`, whatever query Vite is given: `zod?raw`), or null when the import is no plain import of a package:
+ * a path, an alias (`#lib`, `$app`), a URL or a Node.js builtin (`node:fs`), or a package path that climbs out of the
+ * package (`zod/../x`).
+ */
+export function packageOf(spec: string): string | null {
+  const cut = spec.search(/[?#]/);
+  const parts = (cut < 0 ? spec : spec.slice(0, cut)).split('/');
+  const n = spec.startsWith('@') ? 2 : 1;
+  const name = parts.slice(0, n).join('/');
+  if (parts.length < n || !PACKAGE_NAME.test(name)) return null;
+  return parts.slice(n).some((s) => s === '' || s === '.' || s === '..' || s.includes('\\') || s.includes('\0')) ? null : name;
+}
+
+/** The sections of a package.json whose packages npm installs into the project (the website tools include them all). */
+export const PACKAGE_SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const;
+
+/**
+ * The packages a project's package.json declares, which its code components may import (see CheckOptions.packages):
+ * only those it names itself, never one that is there only because another needs it.
+ */
+export function declaredPackages(packageJson: string | null | undefined): Set<string> {
+  let pkg: unknown;
+  try {
+    pkg = packageJson ? JSON.parse(packageJson) : null;
+  } catch {
+    return new Set();
+  }
+  const names = new Set<string>();
+  if (!pkg || typeof pkg !== 'object') return names;
+  for (const field of PACKAGE_SECTIONS) {
+    const deps = (pkg as Record<string, unknown>)[field];
+    if (deps && typeof deps === 'object' && !Array.isArray(deps)) for (const name of Object.keys(deps)) if (PACKAGE_NAME.test(name)) names.add(name);
+  }
+  return names;
+}
+
+/**
+ * Is this import specifier available to a project component? `packages` are the npm packages the project declares
+ * (declaredPackages): a developer's code may import them, and their subpaths, but code held to the strict policy never.
+ */
+export function importAllowed(spec: string, strict = false, packages?: ReadonlySet<string>): boolean {
   if (spec === 'svelte' || spec.startsWith('svelte/')) return !strict || !spec.startsWith('svelte/compiler');
   if (spec.startsWith('$app/')) return strict ? ['$app/environment', '$app/state', '$app/navigation', '$app/paths'].includes(spec) : spec !== '$app/server';
+  const pkg = packageOf(spec);
+  if (pkg !== null) return !strict && !!packages?.has(pkg);
   const p = resolveSpec(spec);
   if (p === null || !inLib(p)) return false;
   // The assistant may use the generated runtime helpers and other project components, nothing else in the project.
@@ -147,6 +218,11 @@ export interface CheckOptions {
    * suggestion: an error in strict mode, a warning otherwise.
    */
   tokens?: ReadonlySet<string>;
+  /**
+   * The npm packages the project's package.json declares (declaredPackages). A developer's code may import them and
+   * their subpaths (`searchsocket/svelte`); code held to the strict policy may import none.
+   */
+  packages?: ReadonlySet<string>;
 }
 
 /**
@@ -189,6 +265,79 @@ interface Reach {
   done: Map<string, Checked>;
 }
 
+/**
+ * The npm packages a component's code imports (`zod` for `import { z } from 'zod'`), however it imports them: an import
+ * for its effects alone, a re-export, or `import()` of a fixed name. Svelte is no package here. Code the compiler cannot
+ * read is looked through as text, so a broken draft still says which packages it uses.
+ */
+export async function importedPackages(source: string): Promise<string[]> {
+  return packagesIn(await importSpecs(source));
+}
+
+/**
+ * The npm packages a component's code uses (importedPackages), with those of every project component it imports, and
+ * theirs in turn, as `resolve` (componentSources) has their code.
+ */
+export async function packagesUsed(source: string, resolve?: (path: string) => string | null | undefined): Promise<string[]> {
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const visit = async (code: string) => {
+    const specs = await importSpecs(code);
+    for (const name of packagesIn(specs)) found.add(name);
+    for (const spec of specs) {
+      const p = resolveSpec(withoutQuery(spec));
+      const file = p && inLib(p) ? moduleFiles(p).find((f) => typeof resolve?.(f) === 'string') : undefined;
+      if (!file || seen.has(file)) continue;
+      seen.add(file);
+      await visit(resolve!(file)!);
+    }
+  };
+  await visit(source);
+  return [...found];
+}
+
+/** The packages that import specifiers name (packageOf), each once; Svelte is no package here. */
+const packagesIn = (specs: string[]): string[] => [...new Set(specs.filter((s) => s !== 'svelte' && !s.startsWith('svelte/')).flatMap((s) => packageOf(s) ?? []))];
+
+/**
+ * An import of the code's (`from '…'`, `import '…'`, `import('…')`), as text, for code the compiler can't read, with
+ * spaces, comments and the call's bracket between its words. Each thing between them starts with a character of its
+ * own, so the text is read once through, however it is written.
+ */
+const IMPORT_TEXT = /\b(?:from|import)(?:\s|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|\/\/[^\n]*\n|\()*(['"])([^'"\n]+)\1/g;
+/**
+ * A stylesheet's `@import '…'`, `@import url('…')` or `@import url(…)` where a rule may start, which Vite resolves as it
+ * resolves the code's (text in a declaration, `content: "@import …"`, is none).
+ */
+const CSS_IMPORT = /(?:^|[;{}>])\s*@import\s*(?:url\(\s*(['"]?)([^'"()\s]+)\1\s*\)|(['"])([^'"\n]+)\3)/g;
+/** The imports of a stylesheet, each comment read as the space it is. */
+const cssImports = (css: string): string[] => [...css.replace(/\/\*[\s\S]*?\*\//g, ' ').matchAll(CSS_IMPORT)].map((m) => m[2] ?? m[4]);
+
+/** Every module a component's code and styles import, by the specifier written. */
+async function importSpecs(source: string): Promise<string[]> {
+  const specs: string[] = [];
+  const { parse } = await import('svelte/compiler');
+  try {
+    const ast = parse(source, { modern: true }) as unknown as Node;
+    const walk = (n: unknown) => {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) return n.forEach(walk);
+      const node = n as Node;
+      if (typeof node.type === 'string' && ['ImportDeclaration', 'ExportAllDeclaration', 'ExportNamedDeclaration', 'ImportExpression'].includes(node.type)) {
+        const src = node.source as Node | null | undefined;
+        if (src?.type === 'Literal' && typeof src.value === 'string') specs.push(src.value);
+      }
+      for (const [k, v] of Object.entries(node)) if (k !== 'parent' && v && typeof v === 'object') walk(v);
+    };
+    walk([ast.instance, ast.module, ast.fragment]);
+    specs.push(...cssImports((ast.css as { content?: { styles?: string } } | null)?.content?.styles ?? ''));
+  } catch {
+    for (const m of source.matchAll(IMPORT_TEXT)) specs.push(m[2]);
+    specs.push(...cssImports(source));
+  }
+  return specs;
+}
+
 export async function checkSvelteSource(source: string, opts: CheckOptions = {}): Promise<CodeProblem[]> {
   return (await check(source, opts, { visiting: new Set(opts.filename ? [opts.filename] : []), done: new Map() })).problems;
 }
@@ -203,7 +352,7 @@ async function checkSibling(path: string, opts: CheckOptions, reach: Reach): Pro
   if (source === null || source === undefined) return null;
   reach.visiting.add(path);
   try {
-    const r = await check(source, { strict: true, resolve: opts.resolve, author: opts.author, generated: opts.generated, modules: opts.modules, tokens: opts.tokens }, reach);
+    const r = await check(source, { strict: true, resolve: opts.resolve, author: opts.author, generated: opts.generated, modules: opts.modules, tokens: opts.tokens, packages: opts.packages }, reach);
     const checked = { errors: r.problems.filter((p) => p.severity === 'error'), sinks: r.sinks };
     reach.done.set(path, checked);
     return checked;
@@ -254,13 +403,21 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const missing = (spec: string) => {
     // The file is the path before any query or fragment, which never decides which file it is; a query whose own
     // `..` would carry the path elsewhere names no file the other checks looked at.
-    const p = resolveSpec(spec.replace(/[?#].*$/, ''));
+    const p = resolveSpec(withoutQuery(spec));
     if (p && resolveSpec(spec)?.split(/[?#]/)[0] !== p) return !!opts.modules;
-    return !!p && !!opts.modules && !['', '.js', '.ts', '.svelte', '/index.js'].some((ext) => opts.modules!(`${p}${ext}`));
+    return !!p && !!opts.modules && !moduleFiles(p).some((f) => opts.modules!(f));
   };
   const checkSpec = (spec: unknown, node: Node) => {
     if (typeof spec !== 'string') return;
-    if (!importAllowed(spec)) add('error', `"${spec}" is not available in this project. Use relative imports inside src/lib, $lib, svelte or $app modules only.`, node);
+    // The npm package it names; Svelte is one too, allowed as it always was (importAllowed).
+    const pkg = spec === 'svelte' || spec.startsWith('svelte/') ? null : packageOf(spec);
+    // SvelteKit 3's build stops at it, so it is refused here, with the spelling that works.
+    if (REMOVED_LIB.test(spec)) add('error', `"$lib" was removed in SvelteKit 3. Use "#lib${spec.slice(4)}" instead.`, node);
+    // The assistant's code never brings in a package, installed or not: what a package does is beyond these checks.
+    else if (pkg !== null && strict) forbid(`npm packages ("${spec}")`, node);
+    else if (pkg !== null && !opts.packages?.has(pkg))
+      add('error', `${spec === pkg ? `"${spec}" is` : `"${spec}" is part of "${pkg}", which is`} not a package this project has. Add it under Packages in Project health, then import it.`, node);
+    else if (!importAllowed(spec, false, opts.packages)) add('error', `"${spec}" is not available in this project. Use relative imports inside src/lib, #lib, svelte or $app modules, or a package the project has.`, node);
     else if (strict && !importAllowed(spec, true) && !generated(spec)) forbid(`"${spec}"`, node);
     else if (missing(spec)) add('error', `It imports "${spec}", which is not a file in this project.`, node);
   };
@@ -894,6 +1051,40 @@ function manifestProblems(ast: Node, manifest: CodeManifest, strict: boolean): A
 }
 
 /**
+ * The props a code component's code takes from $props() that a property could set (see manifestProblems): by name
+ * in the destructuring, in the order written, with the default written for each when it is a literal (`computed` when
+ * it is not one), then those it reads by name from the whole props object or the rest of them. The editor's own props, the slots' and the axes'
+ * are left out. `handed` says the code hands the props object or the rest on, where any property may be read. Null
+ * when the code cannot be parsed, or for a design's file, which takes its properties by other keys.
+ */
+export async function codePropsTaken(source: string, manifest: Pick<CodeManifest, 'variantAxes' | 'designFile'> = {}): Promise<CodePropsTaken | null> {
+  if (manifest.designFile) return null;
+  const { parse } = await import('svelte/compiler');
+  let ast: Node;
+  try {
+    ast = parse(source, { modern: true }) as unknown as Node;
+  } catch {
+    return null;
+  }
+  const axisProps = new Set(axesOf(manifest).flatMap(([, a]) => (typeof a.prop === 'string' ? [a.prop] : [])));
+  const editors = (name: string) => EDITOR_PROPS.has(name) || name.startsWith('slot_') || axisProps.has(name);
+  const whole = wholePropsReads(ast);
+  const props: CodePropsTaken['props'] = [];
+  const seen = new Set<string>();
+  for (const [name, { right }] of propsTaken(ast)) {
+    if (editors(name)) continue;
+    seen.add(name);
+    // A bindable prop's default is the one handed to $bindable().
+    const callee = right?.type === 'CallExpression' ? (right.callee as Node) : undefined;
+    const fallback = callee?.type === 'Identifier' && callee.name === '$bindable' ? ((right!.arguments as Node[]) ?? [])[0] : right;
+    const written = literalValue(fallback);
+    props.push({ name, ...(written ? { default: written } : fallback ? { computed: true } : {}) });
+  }
+  for (const name of whole.read) if (!seen.has(name) && !editors(name)) props.push({ name });
+  return { props, handed: whole.handed, axes: [...axisProps] };
+}
+
+/**
  * Where a code component's code and its manifest's properties disagree (see manifestProblems), for a check of the
  * manifest alone: code that is unchanged passed every other check when it was saved. Null when the code cannot be
  * parsed.
@@ -1104,8 +1295,8 @@ const PART_HOSTS = new Set(['RegularElement', 'SvelteElement', 'Component', 'Sve
  * The Builder's own components that put what they are given on one element where they are placed: their class, their
  * other attributes and their children (Link), or their value (RichText). The rest may show it anywhere, or not at all.
  */
-const IN_PLACE = /^(?:\.\.|\$lib\/siteorigin)\/runtime\/(?:Link|RichText)\.svelte$/;
-const RUNTIME_UTIL = /^(?:\.\.|\$lib\/siteorigin)\/runtime\/util\.js$/;
+const IN_PLACE = /^(?:\.\.|#lib\/siteorigin)\/runtime\/(?:Link|RichText)\.svelte$/;
+const RUNTIME_UTIL = /^(?:\.\.|#lib\/siteorigin)\/runtime\/util\.js$/;
 
 /** What a part's code shows of its text (codePartTexts): the marked paths, and the properties whose presence also decides what shows outside it. */
 export interface CodePartText {
@@ -1741,12 +1932,13 @@ function declares(scope: Node, name: string): boolean {
 const attrName = (attr: Node, host: Node | undefined) => (host?.type === 'RegularElement' ? String(attr.name).toLowerCase() : String(attr.name));
 
 /**
- * A code component's source with every editor marker (see shared/code-markers.ts) taken out, as both exports ship it.
- * The markers are the editor's, written in the code so the preview can find what it edits; the published site carries
- * none. Source that cannot be parsed is returned as it is: it does not build either.
+ * A code component's source with every editor marker (see shared/code-markers.ts) taken out, as both exports ship it,
+ * and the text hook (see shared/code-text.ts) out of its $props() once nothing reads it. The markers and the hook are
+ * the editor's, written in the code so the preview can find what it edits; the published site carries neither. Source
+ * that cannot be parsed is returned as it is: it does not build either.
  */
 export async function withoutCodeMarkers(source: string): Promise<string> {
-  if (!mentionsCodeMarker(source)) return source;
+  if (!mentionsCodeMarker(source) && !source.includes(CODE_TEXT_HOOK)) return source;
   const { parse } = await import('svelte/compiler');
   // The parser reads past a byte order mark, so its offsets count from after it.
   const bom = source.charCodeAt(0) === 0xfeff ? 1 : 0;
@@ -1762,19 +1954,86 @@ export async function withoutCodeMarkers(source: string): Promise<string> {
     const host = around[around.length - 1];
     if (n.type === 'Attribute' && isCodeMarker(String(n.name)) && host && Array.isArray(host.attributes)) markers.push(n);
   });
-  const cuts = markers
-    .map((attr) => {
-      let start = Number(attr.start);
-      const end = Number(attr.end);
-      // With the space before it when the tag goes on with a space or ends there, so the tag reads as if the
-      // attribute was never written; otherwise that space is what parts its neighbours, and stays.
-      if (/[\s/>]/.test(body[end] ?? '')) while (start > 0 && /\s/.test(body[start - 1])) start--;
-      return { start, end };
-    })
-    .sort((a, b) => b.start - a.start);
+  const cuts = markers.map((attr) => {
+    let start = Number(attr.start);
+    const end = Number(attr.end);
+    // With the space before it when the tag goes on with a space or ends there, so the tag reads as if the
+    // attribute was never written; otherwise that space is what parts its neighbours, and stays.
+    if (/[\s/>]/.test(body[end] ?? '')) while (start > 0 && /\s/.test(body[start - 1])) start--;
+    return { start, end };
+  });
+  const hook = unreadTextHook(ast, new Set(markers));
+  if (hook) cuts.push(...propertyCuts(body, hook.pattern, hook.at));
   let out = body;
-  for (const c of cuts) out = out.slice(0, c.start) + out.slice(c.end);
+  for (const c of cuts.sort((a, b) => b.start - a.start)) out = out.slice(0, c.start) + out.slice(c.end);
   return source.slice(0, bom) + out;
+}
+
+/** Where the script's $props() pattern takes the text hook, when nothing but the markers reads the name it gives. */
+function unreadTextHook(ast: Node, markers: ReadonlySet<Node>): { pattern: Node[]; at: number } | null {
+  const prop = propsTaken(ast).get(CODE_TEXT_HOOK)?.node;
+  if (!prop) return null;
+  let value = prop.value as Node;
+  if (value?.type === 'AssignmentPattern') {
+    // A default that does something when it is worked out is the code's own.
+    const fallback = value.right as Node;
+    if (!literalValue(fallback) && !(fallback.type === 'Identifier' && fallback.name === 'undefined')) return null;
+    value = value.left as Node;
+  }
+  if (value?.type !== 'Identifier') return null;
+  const local = String(value.name);
+  let read = false;
+  let found: { pattern: Node[]; at: number } | null = null;
+  for (const root of [ast.module, ast.instance, ast.fragment])
+    walkAst(root, (n, around) => {
+      if (n.type === 'ObjectPattern' && (n.properties as Node[]).includes(prop)) found = { pattern: n.properties as Node[], at: (n.properties as Node[]).indexOf(prop) };
+      if (read || n === prop || around.includes(prop) || markers.has(n) || around.some((a) => markers.has(a))) return;
+      // A property of something else (`note.so_text`, `{ so_text: 1 }`, a type's member) only shares the name.
+      const parent = around[around.length - 1];
+      if (parent && !parent.computed && ((parent.type === 'MemberExpression' && parent.property === n) || ((parent.type === 'Property' || parent.type === 'TSPropertySignature') && parent.key === n && parent.value !== n))) return;
+      // `use:so_text`, `class:so_text` and `<so_text.Part>` read it by a name written on the node itself.
+      const named = n.type === 'Identifier' || n.type === 'Component' || /Directive$/.test(String(n.type));
+      // `$so_text` subscribes to it as a store.
+      const name = named ? String(n.name).split('.')[0] : null;
+      if (name === local || name === `$${local}`) read = true;
+    });
+  return read ? null : found;
+}
+
+/** Where the comma after a property is, past any space and comments; null when the next thing is not one. */
+function commaAfter(body: string, from: number): number | null {
+  // One token at a time from where the last ended, so a comment is never read into.
+  const skip = /\s+|\/\*[\s\S]*?\*\/|\/\/[^\n\r\u2028\u2029]*/y;
+  let at = from;
+  for (skip.lastIndex = at; skip.test(body); ) at = skip.lastIndex;
+  return body[at] === ',' ? at : null;
+}
+
+/**
+ * What to cut so a destructured property reads as never written: its line when it has one to itself, and one comma.
+ * Comments around it stay.
+ */
+function propertyCuts(body: string, pattern: Node[], at: number): Array<{ start: number; end: number }> {
+  const start = Number(pattern[at].start);
+  const end = Number(pattern[at].end);
+  const comma = commaAfter(body, end);
+  // A comment between the property and its comma: each goes by itself.
+  if (comma !== null && body.slice(end, comma).trim()) return [{ start, end }, { start: comma, end: comma + 1 }];
+  const after = comma === null ? end : comma + 1;
+  const lineStart = body.lastIndexOf('\n', start - 1) + 1;
+  const newline = /^[\t ]*\r?\n/.exec(body.slice(after))?.[0].length;
+  const ownLine = newline !== undefined && !body.slice(lineStart, start).trim();
+  // The last of the list, with no comma of its own, takes the one that led to it.
+  const previous = at > 0 ? Number(pattern[at - 1].end) : null;
+  if (comma === null && previous !== null && /^\s*,\s*$/.test(body.slice(previous, start))) {
+    const led = body.indexOf(',', previous);
+    return ownLine ? [{ start: led, end: led + 1 }, { start: lineStart, end: end + newline }] : [{ start: led, end }];
+  }
+  if (ownLine) return [{ start: lineStart, end: after + newline }];
+  const space = /^[\t ]*/.exec(body.slice(after))![0].length;
+  // The only property leaves `{}`.
+  if (pattern.length === 1 && body[start - 1] === ' ' && body[after + space] === '}') return [{ start: start - 1, end: after + space }];
+  return [{ start, end: after + space }];
 }
 
 /** The text of a string literal or a template literal without expressions; null for anything computed. */

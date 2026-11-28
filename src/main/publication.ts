@@ -27,6 +27,7 @@ import { keptPublishedAddresses } from '@shared/collections';
 import { getTheme } from '@catalogue/index';
 import { defFile, publishedState, webMcpFormFile } from '@generator/index';
 import { redirectHost } from '@generator/host-redirects';
+import { runsOnNode } from '@shared/deploy-target';
 import { holdsSecret } from './sources/sync';
 import { withoutCodeMarkers } from './codecheck';
 import { GIT_LIMITS, GitError, PUBLISH_BRANCH, PUBLISH_EMAIL, type GitRepository, type Identity, type Oid } from './git/protocol';
@@ -48,6 +49,7 @@ import {
   projectReadme,
   pruneWebsiteAssets,
   settleServerHook,
+  settlePageModules,
   SYNC_COMMAND,
   SYNC_SCRIPT,
   themeNotice,
@@ -367,7 +369,8 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   if (cleaned.marked) return stop(`The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then prepare the publication again.`);
   projected = cleaned.state;
   await leaveOutDrafts(dir, live, projected);
-  await settleServerHook(dir, projected);
+  await settleServerHook(dir);
+  await settlePageModules(dir);
   // A route file the generator does not own (one of the author's own beside a draft's page, or a page it no longer
   // lists as its own) would still answer at an address kept back.
   // A route group's folder (`(shop)`) is no part of the address. An archive's own page at such an address, or an old
@@ -397,7 +400,7 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   await writePublicationDocs(dir, projected);
   await leaveOutSyncScript(dir);
   const readme = await readIfExists(join(dir, 'README.md'));
-  if (readme !== null && isGeneratedReadme(readme)) await fs.writeFile(join(dir, 'README.md'), projectReadme(projected.site.name, false, themeNotice(getTheme(projected.site.themeId)), false, redirectHost(projected.site), false));
+  if (readme !== null && isGeneratedReadme(readme)) await fs.writeFile(join(dir, 'README.md'), projectReadme(projected.site.name, false, themeNotice(getTheme(projected.site.themeId)), false, redirectHost(projected.site), false, null, runsOnNode(projected.site)));
   const listed = await publicationFiles(dir);
   if (!listed.ok) return stop(listed.message);
   return { ok: true, state: projected, files: listed.files };

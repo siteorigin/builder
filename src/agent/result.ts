@@ -3,7 +3,7 @@
  * reflects, then the tool's own fields beside them on success, or why it failed. A model handles every tool's failure
  * the same way: read `ok`, look at `error.code`, and try again only when `error.recoverable` is true.
  */
-import type { FieldLocation } from '@shared/api';
+import type { EditorOpening, FieldLocation } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 
 export type { ToolError, ToolErrorCode };
@@ -20,6 +20,10 @@ export type ToolResult = ToolSuccessResult | ToolFailureResult;
 interface Landed {
   /** A field locate_field found, for the answer's "Open in inspector". */
   location?: FieldLocation;
+  /** The page open_page resolved, for the editor to show (#1357). Nothing in the site changes. */
+  openPage?: string;
+  /** The entry, section or editor view open_in_editor resolved, for the editor to show (#1406). Nothing in the site changes. */
+  openEditor?: EditorOpening;
   mutated?: boolean;
   ops?: EditOperation[];
   results?: unknown[];
@@ -99,7 +103,8 @@ const MORE: Record<string, string> = {
   list_collection_entries: 'List the rest from a later offset.',
   read_collection_entry: 'Read the rest from a later offset.',
   read_layout: 'Read one section at a time with read_layout and its nodeId.',
-  audit_seo: 'Audit one page or one pillar, or page through the findings with offset.'
+  audit_seo: 'Audit one page or one pillar, or page through the findings with offset.',
+  audit_performance: 'Audit one page with route, or page through the rows with offset.'
 };
 
 /** The longest start of `s` whose JSON form fits in `room` characters, never splitting a character in two. */

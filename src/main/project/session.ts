@@ -6,12 +6,12 @@ import { hostname } from 'node:os';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import type { ComponentDefinition, PageDoc, ProjectBriefDoc, ProjectState, PublishedDoc, SiteDoc } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
-import { BRIEF_FILE } from '@shared/brief';
+import { BRIEF_FILE, briefWriteRefusal, type BriefWriteGrant } from '@shared/brief';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
 import type { SourceWriteGrant } from '@shared/sources';
 import { sourceWriteRefusal } from '../sources/grant';
-import type { ApplyResult, EditBatch, EditOperation, ToolError } from '@shared/ops';
+import type { ApplyResult, EditBatch, EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { AiTurnReview, ConflictChoice, FileText, RestoreVersionResult, SavedCopy, SaveFailure, StorageInfo, TurnLaterChange, VersionReview, VersionsInfo } from '@shared/api';
 import { validateOperation } from '@shared/ops';
 import { axesOf, choicesLost } from '@shared/variants';
@@ -30,14 +30,16 @@ import { formRoutingChanges, formRoutingRefusal, type FormRoutingGrant, type For
 import { admits, FormRoutingGrants, reviewed } from './form-routing-grants';
 import { codeNeeds, declareCodeNames, dependentsOf, filledSlots, removalWithPlacements } from '@engine/definitions';
 import { publicationPlan } from '@generator/checks';
-import { adviceValidation, blocksSaving, coreValidation, diagnosticKey, introducedDiagnostics, joinValidation, validateState, type CoreValidation, type Diagnostic } from '@engine/validate';
+import { adviceValidation, blocksSaving, coreValidation, diagnosticKey, introducedDiagnostics, joinValidation, stopsExportOnly, validateState, type CoreValidation, type Diagnostic } from '@engine/validate';
+import { withoutKeptSamples } from '@engine/sample-content';
 import { developerModeRefusal } from '@engine/developer-mode';
 import { findMissingAssetFiles, IMPORTED_DOCUMENT_FILE, IMPORTED_MEDIA_FILE } from './asset-files';
 import { keptDraftAssetsNote, restoreDraftAssets } from './draft-assets';
 import type { MissingAssetFiles } from '@shared/api';
 import type { WriteFailure } from './save-error';
 import { EXTERNAL_SOURCE_REFUSED, HISTORY_LIMIT } from '@shared/api';
-import { defFile, designCalled, GENERATED_DIR, generateManagedComponent, generateProject, GENERATOR_VERSION, packFileCopies, SERVER_HOOK_FILE, webMcpFormFile, type PackFileCopy } from '@generator/index';
+import { CUSTOM_DIR, defFile, designCalled, GENERATED_DIR, generateManagedComponent, generateProject, GENERATOR_VERSION, packFileCopies, SERVER_HOOK_FILE, webMcpFormFile, type PackFileCopy } from '@generator/index';
+import { STATIC_PAGE_JS } from '@generator/static-pages';
 import type { ComponentImport } from '@engine/component-package';
 import { sendsFormMessages } from '@shared/form-contract';
 import { GenerationCache } from '@generator/cache';
@@ -46,12 +48,14 @@ import { ValidationCache } from '@engine/validation-cache';
 import { packFileInfo, readPackFile } from '../packs/files';
 import { SITE_ICON_PATHS, SiteIconMaker, siteIconRecord, type IconInput } from './site-icons';
 import { ownServerHook } from './server-hook';
-import { checkSvelteSource, codeAxisPropProblems, codeContractNames, codeManifestProblems, codePartTexts, componentSources, projectTokenVars } from '../codecheck';
+import { isPageModule, isSourceCode, ownRouteFiles } from './page-module';
+import { checkSvelteSource, codeAxisPropProblems, codeContractNames, codeManifestProblems, codePartTexts, componentSources, declaredPackages, importedPackages, projectTokenVars } from '../codecheck';
 import { isWebMcpForm } from '@shared/webmcp';
+import { isAppCodePath } from '@shared/code-workspace';
 import { asRoute, COMPONENT_DOC, componentCycle, linksInto, ownUrlLinks, placementsOf, siteAddresses, siteBases, stepChanges, type DocVersions } from './turn-review';
 import { isDiscoveryPath } from '@shared/llms';
 import { RSS_PATH } from '@generator/rss';
-import { HOST_REDIRECTS_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { HOST_REDIRECTS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, eachAtMost, ensureDir, ensureParents, inBatches, readBytesIfExists, readIfExists, readJson, removeDurable, removeEmptyDirs, safeJoin, safeJoinLooking, sha, stageWrites, syncDir, syncStaged, toJson, FolderPass, WRITES_AT_ONCE, type Looked, type StagedWrite } from './fsutil';
 import { designAt, relocateSource, textOfBytes } from './edited-design';
 import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, newestStoredVersion, ProjectFormatError, readProject, shareUnchanged, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
@@ -108,8 +112,12 @@ const OBSOLETE_FEED_REASON = 'This RSS feed was edited outside SiteOrigin Builde
 /** A generated file of redirect rules a host follows ahead of the website's pages (generator/host-redirects.ts). */
 const routesVisitors = (path: string) => path === HOST_REDIRECTS_FILE || path === VERCEL_CONFIG_FILE;
 const OBSOLETE_REDIRECTS_REASON = 'These redirect rules were edited outside SiteOrigin Builder, and the website no longer has any, so its host would still follow them, even past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
+/** Why a page's route module the page no longer has, edited outside the app, is in conflict (generator/static-pages.ts). */
+const OBSOLETE_PAGE_MODULE_REASON = 'This page’s route module was edited outside SiteOrigin Builder, and the page no longer has one, so a build would still serve the page as it says, perhaps without the scripts the page needs now. Restore it to remove it (your version is kept as a copy), or move it.';
 /** An obsolete generated file that stays claimed while edited outside the app, since a build would still act on it. */
-const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path);
+/** vercel.json, once the site's host is no longer Vercel: it holds Vercel's caching rule as well as any redirects. */
+const OBSOLETE_VERCEL_REASON = 'This vercel.json was edited outside SiteOrigin Builder, and the website is no longer published on Vercel, so Vercel would still follow its rules if the site went back there, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
+const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path);
 const UNREADABLE_REASON = 'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
 
 /**
@@ -826,6 +834,8 @@ export class ProjectSession extends EventEmitter {
   private docs = new Map<string, string>();
   private history: HistoryFile = emptyHistory();
   private generated: GeneratedManifest = { generator: GENERATOR_VERSION, files: {} };
+  /** The files the app writes for each state an import check has asked about (writtenFiles). */
+  private written = new WeakMap<ProjectState, Set<string> | null>();
   /**
    * The generated manifest as opening read it, with the stat of its file when that can stand for its text
    * (statTrusted); null once anything has written it since. A publication that would write it unchanged leaves it.
@@ -879,6 +889,12 @@ export class ProjectSession extends EventEmitter {
   /** The parts of validation one state can share with the next: each document checked again only when it changes. */
   private validation = new ValidationCache();
   conflicts: Conflict[] = [];
+  /**
+   * The route modules of pages served as plain HTML (generator/static-pages.ts) that the last publication left out, as
+   * the project's own route files or generated code edited outside the app decide how those pages run: they load their
+   * scripts, whatever the documents say.
+   */
+  keptPageModules: string[] = [];
   /** While the open's publication runs after the project is shown: the conflicts as they were before it (shownConflicts). */
   private conflictsBeforeOpen: Conflict[] | null = null;
   /**
@@ -1710,9 +1726,10 @@ export class ProjectSession extends EventEmitter {
         }
         const errors = this.introducedProblems(next);
         if (errors.length) return { ok: false, message: `Keeping the external version of ${path} would leave the site inconsistent: ${errors.slice(0, 3).map((d) => d.message).join(' ')} Restore SiteOrigin Builder's version instead, or fix the file.` };
+        const packages = await this.declaredPackages();
         for (const def of Object.values(next.components)) {
           if (def.kind !== 'code' || def.source === this.state.components[def.id]?.source) continue;
-          const bad = (await checkSvelteSource(def.source ?? '')).filter((p) => p.severity === 'error');
+          const bad = (await checkSvelteSource(def.source ?? '', { packages })).filter((p) => p.severity === 'error');
           if (bad.length) return { ok: false, message: `The external code for "${def.name}" has problems, so it was not kept: ${bad[0].message}` };
         }
         const pin = themePinProblem(next);
@@ -1799,20 +1816,7 @@ export class ProjectSession extends EventEmitter {
       return refuse(`The project could not be generated with the code component: ${(e as Error).message}`);
     }
     const resolve = componentSources(next.components);
-    /** A file the project has there: one the app writes, a component's code, or the project's own (never a folder). */
-    const exists = (p: string) => {
-      // The check tries each extension after the whole reference, a query too (`./data?raw.js`): the file is the path
-      // before the query, with that extension.
-      const q = p.search(/[?#]/);
-      const tail = q < 0 ? '' : p.slice(q);
-      const file = q < 0 ? p : p.slice(0, q) + (['/index.js', '.svelte', '.js', '.ts'].find((ext) => tail.endsWith(ext)) ?? '');
-      if (files.has(file) || resolve(file) !== undefined) return true;
-      try {
-        return statSync(safeJoin(this.dir, file)).isFile();
-      } catch {
-        return false;
-      }
-    };
+    const exists = this.projectModules(next, files);
     const problems = (
       await checkSvelteSource(def.source, {
         filename: def.sourcePath,
@@ -1820,7 +1824,8 @@ export class ProjectSession extends EventEmitter {
         // The design's properties, which the converted file must still take under the keys its design's file did.
         manifest: { ...def, designFile: true },
         resolve,
-        modules: exists
+        modules: exists,
+        packages: await this.declaredPackages()
       })
     ).filter((p) => p.severity === 'error');
     if (problems.length) return refuse(`The edited file can’t become a code component: ${problems.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')} Fix the file and try again, or use SiteOrigin Builder’s version.`);
@@ -2809,6 +2814,101 @@ export class ProjectSession extends EventEmitter {
     return atomicWrite(this.local('journal.json'), toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal), beforeReplace ? { beforeReplace, retryCheck: beforeReplace } : {});
   }
 
+  /**
+   * The npm packages the project's package.json declares now (#1480), which a developer's code may import. Read when a
+   * check needs them, so a package added or removed (in the app or outside it) counts from the next check on.
+   */
+  async declaredPackages(): Promise<Set<string>> {
+    return declaredPackages(await readIfExists(join(this.dir, 'package.json')).catch(() => null));
+  }
+
+  /** The names of the code components whose code imports the npm package `name` (#1480), however it imports it. */
+  async packageUsers(name: string): Promise<string[]> {
+    const users: string[] = [];
+    for (const def of Object.values(this.state.components)) if (def.kind === 'code' && def.source && (await importedPackages(def.source)).includes(name)) users.push(def.name);
+    return users;
+  }
+
+  /**
+   * Whether code in `state` finds a file of the project at `path` (CheckOptions.modules): a code component's source,
+   * a file of the project's own on disk (never a folder) that the app never wrote nor holds a component's code in, or a file the app writes for
+   * `writes` (the runtime helpers, the designs' files, the theme's font copies). A file the app wrote before is there
+   * only while it still writes it, whatever is on disk now. The app's files are made only when an import reaches
+   * past the others, once per resolver and state, unless `files` already holds them.
+   */
+  projectModules(state: ProjectState, files?: Map<string, string>, writes: ProjectState = state): (path: string) => boolean {
+    const sources = componentSources(state.components);
+    const saved = componentSources(this.state.components);
+    let made: Set<string> | null | undefined = files ? new Set([...files.keys(), ...packFileCopies(writes, this.generation).map((c) => c.path)]) : undefined;
+    return (path) => {
+      if (sources(path) !== undefined) return true;
+      // A code component's file is the app's too: it goes with the component.
+      if (!Object.hasOwn(this.generated.files, path) && saved(path) === undefined) {
+        try {
+          if (statSync(safeJoin(this.dir, path)).isFile()) return true;
+        } catch {
+          // Not a file of the project's own: the app may still write one there.
+        }
+      }
+      made ??= this.writtenFiles(writes);
+      // A project that cannot be generated is refused by its save, which says why; no import is blamed for it.
+      return made === null || made.has(path);
+    };
+  }
+
+  /**
+   * Whether the app writes a project-relative path or holds it as its own, for the code workspace (#1483): anything in
+   * src/lib/siteorigin/, a file it generated or is generating, one its next publication writes for the project as it is
+   * now (a page added since takes its route), and a code component's file. A server hook of the project's own (as
+   * publication finds it, ownServerHook) is the project's. Names are compared folded, as a disk that ignores case
+   * compares them. When the project cannot be generated, so what it writes cannot be said, every path is the app's.
+   */
+  appWrites(): (path: string) => boolean {
+    const claimed = [...Object.keys(this.generated.files), ...Object.keys(this.generated.pending ?? {})];
+    const written = this.writtenFiles(this.state);
+    const hook = ownServerHook(this.dir, Object.hasOwn(this.generated.files, SERVER_HOOK_FILE) || Object.hasOwn(this.generated.pending ?? {}, SERVER_HOOK_FILE));
+    const sources = componentSources(this.state.components);
+    const app = new Set([...claimed, ...(written ?? [])].map(foldName));
+    return (path) => {
+      if (isAppCodePath(path) || written === null) return true;
+      if (hook !== undefined && foldName(hook) === foldName(path)) return false;
+      return app.has(foldName(path)) || sources(path) !== undefined;
+    };
+  }
+
+  /** The files the app writes for `state`, or null when it cannot be generated; kept per state, as states never change. */
+  private writtenFiles(state: ProjectState): Set<string> | null {
+    const known = this.written.get(state);
+    if (known !== undefined) return known;
+    let files: Set<string> | null;
+    try {
+      files = new Set([...this.generate(state, false).keys(), ...packFileCopies(state, this.generation).map((c) => c.path)]);
+    } catch {
+      files = null;
+    }
+    this.written.set(state, files);
+    return files;
+  }
+
+  /**
+   * projectModules for code being edited and not yet saved (the code editor's check, as it types): the project as it
+   * is, with the draft as the code of the component it edits. What the app writes is read from the project as it is
+   * (made once per saved state), and only for an import that finds nothing there, from the project with the draft in
+   * it: what the app writes can hang on the code itself (the search helper is written once a component searches).
+   * A new component's draft stands in under a name of its own, which no import may find.
+   */
+  draftModules(source: string, definitionId?: string): (path: string) => boolean {
+    const was = definitionId !== undefined && Object.hasOwn(this.state.components, definitionId) ? this.state.components[definitionId] : undefined;
+    const own = was?.kind === 'code';
+    const stand = `${CUSTOM_DIR}/.draft-check.svelte`;
+    const def: ComponentDefinition = own ? { ...was!, source } : { schemaVersion: SCHEMA_VERSION, id: 'code.draft-check', componentId: 'project.draft-check', contractVersion: 1, kind: 'code', owner: 'project', name: 'Draft', description: '', category: 'custom', tags: [], properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, source, sourcePath: stand };
+    const draft: ProjectState = { ...this.state, components: { ...this.state.components, [def.id]: def } };
+    const base = own ? draft : this.state;
+    const now = this.projectModules(base, undefined, this.state);
+    let drafted: ((path: string) => boolean) | undefined;
+    return (path) => now(path) || (path !== stand && (drafted ??= this.projectModules(base, undefined, draft))(path));
+  }
+
   /** Every generated file for `state`, reusing what earlier generations made from inputs that are unchanged. */
   private generate(state: ProjectState, instrument: boolean): Map<string, string> {
     const files = generateProject(state, { instrument }, this.generation);
@@ -2919,10 +3019,21 @@ export class ProjectSession extends EventEmitter {
     const prev = this.generated.files;
     const inflight = this.generated.pending ?? {};
     const known = (path: string) => !!prev[path] || !!inflight[path];
-    // SvelteKit runs one server hook: a project with its own keeps it, and the generated one is left out (the
-    // not-found page then keeps the addresses it was built with, and the export says so or, for a site with pages in
-    // another language, stops).
+    // SvelteKit runs one server hook: a project with its own keeps it, and the generated one is left out. The site's
+    // server hook is still written to the library, for the project's own to run (see generateServerHook); one that
+    // does not leaves the not-found page with the addresses it was built with, and pages without their languages, which
+    // the export of the website says.
     if (ownServerHook(this.dir, known(SERVER_HOOK_FILE))) for (const files of [clean, dev]) files.delete(SERVER_HOOK_FILE);
+    // A page served as plain HTML says so in a route module of its own (generator/static-pages.ts). A page with route
+    // files of the project's own runs as they say instead (see ownRouteFiles), its preview's copy of the module gone too.
+    const pageModules = [...clean].filter(([, content]) => content === STATIC_PAGE_JS).map(([path]) => path);
+    const kept: string[] = [];
+    for (const path of pageModules) {
+      if (!ownRouteFiles(this.dir, path, known)) continue;
+      for (const files of [clean, dev]) files.delete(path);
+      await fs.rm(safeJoin(devRoot, path), { force: true });
+      kept.push(path);
+    }
     const ours = (path: string, hash: string | null) => hash !== null && (hash === prev[path] || hash === inflight[path]);
     const nextFiles: Record<string, string> = {};
     const authored = new Set(stateToAuthoredSources(this.state).keys());
@@ -3069,8 +3180,10 @@ export class ProjectSession extends EventEmitter {
         continue;
       }
       if (!initial && diskHash !== null && !known(path)) {
-        // A file we never wrote already lives here: never overwrite someone's own work.
+        // A file we never wrote already lives here: never overwrite someone's own work. One that only tunes caching
+        // (the host's _headers, a vercel.json with no redirect) gives way to it unnamed.
         delete nextFiles[path];
+        if (yieldsToOwnFile(path, content)) continue;
         this.conflicts.push({ path, reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.', kind: 'generated' });
         continue;
       }
@@ -3078,6 +3191,21 @@ export class ProjectSession extends EventEmitter {
     }
     next('session.publish.variants');
     const keptExternal = new Set(this.conflicts.filter((c) => c.kind === 'generated').map((c) => c.path));
+    // Generated code kept as edited outside the app, or someone else's file where it goes, may need scripts the
+    // documents know nothing of: while there is any, no page is served as plain HTML (generator/static-pages.ts).
+    if ([...keptExternal].some((path) => isSourceCode(path) && !pageModules.includes(path))) {
+      for (const path of pageModules) {
+        if (!clean.has(path) || keptExternal.has(path)) continue;
+        for (const files of [clean, dev]) files.delete(path);
+        delete desired[path];
+        delete nextFiles[path];
+        hashes.delete(safeJoin(this.dir, path));
+        const planned = plan.findIndex((f) => f.path === path);
+        if (planned >= 0) plan.splice(planned, 1);
+        kept.push(path);
+      }
+    }
+    this.keptPageModules = kept.sort();
     // Dev variants (with editor identity attributes, never part of the portable source) are written before the
     // project files, so the dev server never loads a stale instrumented file. A file kept as edited outside the
     // app has no variant: the preview shows the external version, as the exported site would.
@@ -3224,7 +3352,7 @@ export class ProjectSession extends EventEmitter {
         // or moved away.
         nextFiles[path] = prev[path] ?? inflight[path];
         // So would redirect rules a host follows, even past a page given one of their addresses since.
-        this.conflicts.push({ path, reason: path === RSS_PATH ? OBSOLETE_FEED_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
+        this.conflicts.push({ path, reason: path === RSS_PATH ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
       }
     }
     await this.writeManifest(nextFiles);
@@ -3555,7 +3683,8 @@ export class ProjectSession extends EventEmitter {
    * `codeAllowed: false` refuses code, and copies that would make new code, as the project is when the batch applies.
    * `componentImport` is the checked package a `component.import` in the batch lands; only the editor's import has one.
    * `collectionWrite` is what the assistant's post tool may write in this one batch (see shared/collection-grant), and
-   * `sourceWrite` the one source mapping or converter its source tool tested (see sources/grant.ts).
+   * `sourceWrite` the one source mapping or converter its source tool tested (see sources/grant.ts), and `briefWrite`
+   * the one brief field its brief tool composed (see shared/brief).
    * `formRouting` is the grant `grantFormRouting` gave when the user allowed an AI batch that changes where a contact
    * form sends: used up by this call, whatever it does.
    * `guard` (CommitOptions) is also asked as the batch's turn comes, with no state, so a grant already gone costs nothing.
@@ -3569,6 +3698,7 @@ export class ProjectSession extends EventEmitter {
       componentImport?: ComponentImport;
       collectionWrite?: CollectionWriteGrant;
       sourceWrite?: SourceWriteGrant;
+      briefWrite?: BriefWriteGrant;
       sourceSync?: SourceSyncGrant;
       formRouting?: FormRoutingGrant;
       stillWanted?: () => boolean;
@@ -3666,9 +3796,12 @@ export class ProjectSession extends EventEmitter {
       // And a component's placement role, chosen in Component Studio (#661).
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'component.setInsertAs'))
         return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'component.setInsertAs is only for the editor.', recoverable: true } };
-      // The project brief is the author's own (#518): the assistant reads it as background (#519) but never changes it.
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'brief.update'))
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'The project brief can only be changed in the editor.', recoverable: true } };
+      // The project brief is the author's own (#518): the assistant reads it as background (#519), and changes it only
+      // as its brief tool composed, when the author asked (#1407).
+      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'brief.update')) {
+        const refused = opts.briefWrite ? briefWriteRefusal(ops, opts.briefWrite, this.state.brief) : 'The project brief can only be changed in the editor, or with update_project_brief when the author asks for it.';
+        if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+      }
       // So are external sources' settings (#676), which name the secrets the user signs in with, apart from the one
       // mapping or converter the assistant's source tool tested (#680), as it tested it.
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'source.upsert' || o.type === 'source.remove')) {
@@ -3676,13 +3809,14 @@ export class ProjectSession extends EventEmitter {
         if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
       }
       // The assistant reaches a collection only through its collection and entry tools, and a layout only from a request
-      // sent while it is open: each grants exactly that batch (see shared/collection-grant). Any other collection change
+      // sent while it is open or through a whole-site run's layout tool: each grants exactly that batch (see
+      // shared/collection-grant). Any other collection change
       // is the editor's.
       const ai = opts.source === 'ai' || !!opts.runId;
       const granted = ai && opts.collectionWrite ? collectionGrantRefusal(ops, opts.collectionWrite, this.state.collections) : null;
       if (granted) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: granted, recoverable: true } };
       if (ai && !opts.collectionWrite && ops.some(isCollectionOperation))
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Collections, their entries and their layouts can only be changed in the editor, apart from what define_collection and upsert_collection_entry write and a layout edited from a request sent while it is open.', recoverable: true } };
+        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Collections, their entries and their layouts can only be changed in the editor, apart from what define_collection, upsert_collection_entry and edit_collection_layout write and a layout edited from a request sent while it is open.', recoverable: true } };
       // A fork of every placement moves a collection layout's too, which is the editor's in the same way: the placements
       // the request covers are listed instead. So does new code's whole property schema, which renames or drops the values
       // a layout's placement holds: the code alone may change. Each is checked against the project as the batch leaves it
@@ -3740,6 +3874,10 @@ export class ProjectSession extends EventEmitter {
       // A form decides in its code where visitors' messages go, so a package's code may never place one.
       const guarded = new Set(results.flatMap((r) => (Array.isArray(r?.guarded) ? (r.guarded as string[]) : [])));
       const files = brought ? new Set(brought.filter((d) => !sendsFormMessages(d) && !guarded.has(d.id)).map(defFile)) : null;
+      let modules: ((path: string) => boolean) | undefined;
+      // The npm packages the project declares, read once for the batch and only when some code is checked.
+      let packages: Promise<Set<string>> | undefined;
+      const declared = () => (packages ??= this.declaredPackages());
       for (const def of Object.values(next.components)) {
         if (def.kind !== 'code' || def.source === undefined) continue;
         const was = this.state.components[def.id];
@@ -3760,7 +3898,7 @@ export class ProjectSession extends EventEmitter {
           if (ai && def.owner === 'project' && JSON.stringify(was.properties) !== JSON.stringify(def.properties)) {
             const source = def.source;
             const contracted = async (properties: ComponentDefinition['properties']) =>
-              (await checkSvelteSource(source, { filename: def.sourcePath, resolve, contract: { slots: def.slots, parts: def.parts, filled: filledSlots(next, def), variantAxes: def.variantAxes, properties } })).filter((p) => p.severity === 'error');
+              (await checkSvelteSource(source, { filename: def.sourcePath, resolve, packages: await declared(), contract: { slots: def.slots, parts: def.parts, filled: filledSlots(next, def), variantAxes: def.variantAxes, properties } })).filter((p) => p.severity === 'error');
             const had = new Set((await contracted(was.properties)).map((p) => p.message));
             const fresh = (await contracted(def.properties)).filter((p) => !had.has(p.message));
             if (fresh.length)
@@ -3792,14 +3930,16 @@ export class ProjectSession extends EventEmitter {
             strict: opts.source === 'ai' || installed || importing,
             filename: def.sourcePath,
             tokens: projectTokenVars(next),
+            packages: await declared(),
             // A project's own code is held to its contract: the slots it declares must render safely when left empty.
             ...(def.owner === 'project' ? { contract: { slots: def.slots, parts: def.parts, filled: filledSlots(next, def), variantAxes: def.variantAxes, properties: def.properties } } : {}),
             // Its code takes what its properties hold, and nothing they do not.
             manifest,
             resolve: files ? (p: string) => (files.has(p) ? resolve(p) : undefined) : resolve,
+            // Every file it imports is there once the change lands: compiling it alone never notices one missing.
             ...(files && built
               ? { author: 'Code in a component package', generated: (p: string) => files.has(p), modules: (p: string) => files.has(p) || (p.startsWith('src/lib/siteorigin/runtime/') && built!.has(p)) }
-              : {})
+              : { modules: (modules ??= this.projectModules(next)) })
           })
         ).filter((p) => p.severity === 'error');
         // A theme's or a package's code is held to its axes' props alone (its slots and parts are the theme's to check).
@@ -3942,11 +4082,23 @@ export class ProjectSession extends EventEmitter {
     return true;
   }
 
-  /** Document problems. File conflicts are reported separately (`conflicts`), with their actions, never twice. */
+  /** The sample content the author kept as it is, and the Component showcase's own placements (see withoutKeptSamples). */
+  private keptSamples: { kept: ReadonlySet<string>; fixtures: ReadonlySet<string> } = { kept: new Set(), fixtures: new Set() };
+
+  /** What this opening's workspace state says of sample content: kept as it is, and placed by the showcase on purpose. */
+  keepSamples(kept: readonly string[] | undefined, fixtures: readonly string[] | undefined) {
+    const strings = (v: readonly unknown[] | undefined) => new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string'));
+    this.keptSamples = { kept: strings(kept), fixtures: strings(fixtures) };
+  }
+
+  /**
+   * Document problems, without the sample content the author kept as it is. File conflicts are reported separately
+   * (`conflicts`), with their actions, never twice.
+   */
   diagnostics(): Diagnostic[] {
     try {
       const missing = this.missingCode();
-      const problems = this.problemsOf(this.state);
+      const problems = withoutKeptSamples(this.problemsOf(this.state), this.keptSamples.kept, this.keptSamples.fixtures);
       return missing.length ? [...missing, ...problems] : problems;
     } catch (e) {
       // A project from a newer version may not follow this version's shapes; it is open read-only anyway.
@@ -4849,31 +5001,53 @@ export class ProjectSession extends EventEmitter {
    * Save the site as it is now as a named version, kept until the author deletes it. A file its documents name that
    * is missing from the folder does not stop the save: it is listed in `missing`, and the version records it as such.
    */
-  saveVersion(name: string): Promise<{ ok: boolean; message?: string; id?: string; missing?: string[] }> {
+  saveVersion(name: string): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
+    return this.serialize(async () => this.storeVersion(name, await this.versionsBlocked()));
+  }
+
+  /**
+   * Save a named version for the AI request `runId`, which the author asked for (#1406). Only a run that has changed
+   * nothing can: its documents are then the author's own, settled, and the version holds no provisional work. A
+   * version is no change to the site, so the run keeps the project and may go on to change it.
+   */
+  saveVersionForRun(runId: string, name: string, stopped?: () => boolean): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
     return this.serialize(async () => {
-      const why = (await this.versionsBlocked()) ?? (await this.pendingVersionBlocks());
-      if (why) return { ok: false, message: why };
-      const clean = name.replace(/\s+/g, ' ').trim();
-      if (!clean) return { ok: false, message: 'Give the version a name.' };
-      if (clean.length > VERSION_NAME_MAX) return { ok: false, message: `Use a name of at most ${VERSION_NAME_MAX} characters.` };
-      // A change made outside the app and not loaded yet would be missing from it, under the author's chosen name.
-      const unloaded = await this.unloadedEdit(new Set());
-      if (unloaded) return { ok: false, message: `${unloaded} changed outside the app. Try again in a moment.` };
-      let v: SavedVersion;
-      try {
-        v = await this.captureVersion(clean);
-        // Storing a large library takes a while: something may have changed outside the app meanwhile, or an Unlock
-        // from another app taken the project over.
-        const late = await this.unloadedEdit(new Set());
-        if (late) return { ok: false, message: `${late} changed outside the app. Try again in a moment.` };
-        if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
-        v = await this.versions.add(v);
-      } catch (e) {
-        return { ok: false, message: (e as Error).message };
-      }
-      this.emit('history');
-      return { ok: true, id: v.id, missing: Object.keys(v.media).filter((p) => v.media[p] === null) };
+      const run = this.activeRun;
+      if (!run || run.id !== runId) return { ok: false, message: 'This request no longer holds the project.' };
+      if (this.runChanged() || this.revision !== run.startRevision) return { ok: false, message: 'This request has already changed the site, so a version saved now would hold its unfinished changes. Nothing was saved: the author can save it from History, Versions, once this request finishes.' };
+      const blocked = await this.writeBlocked();
+      return this.storeVersion(name, blocked ? (blocked.error?.message ?? LOCK_UNCHECKED) : this.versions.problem, stopped);
     });
+  }
+
+  /**
+   * saveVersion's work, run inside serialize once `why` (what stops a version being saved now, if anything) is known.
+   * `stopped`: the request that asked was stopped meanwhile, so the version it captured is never listed.
+   */
+  private async storeVersion(name: string, why: string | null, stopped?: () => boolean): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }> {
+    why ??= await this.pendingVersionBlocks();
+    if (why) return { ok: false, message: why };
+    const clean = name.replace(/\s+/g, ' ').trim();
+    if (!clean) return { ok: false, message: 'Give the version a name.' };
+    if (clean.length > VERSION_NAME_MAX) return { ok: false, message: `Use a name of at most ${VERSION_NAME_MAX} characters.` };
+    // A change made outside the app and not loaded yet would be missing from it, under the author's chosen name.
+    const unloaded = await this.unloadedEdit(new Set());
+    if (unloaded) return { ok: false, message: `${unloaded} changed outside the app. Try again in a moment.` };
+    let v: SavedVersion;
+    try {
+      v = await this.captureVersion(clean);
+      // Storing a large library takes a while: something may have changed outside the app meanwhile, or an Unlock
+      // from another app taken the project over.
+      const late = await this.unloadedEdit(new Set());
+      if (late) return { ok: false, message: `${late} changed outside the app. Try again in a moment.` };
+      if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
+      if (stopped?.()) return { ok: false, message: 'Canceled' };
+      v = await this.versions.add(v);
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
+    this.emit('history');
+    return { ok: true, id: v.id, name: clean, missing: Object.keys(v.media).filter((p) => v.media[p] === null) };
   }
 
   /**
@@ -5009,10 +5183,12 @@ export class ProjectSession extends EventEmitter {
     const fatal = validateState(state, { sectionLinks: false }).find((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
     if (fatal) return refuse(`“${v.name}” can’t be restored: ${fatal.message}`);
     const resolve = componentSources(state.components);
+    // The package files stay as they are now: restored code may import what the project declares now.
+    const packages = await this.declaredPackages();
     for (const def of Object.values(state.components)) {
       if (def.kind !== 'code' || def.source === undefined || def.source === this.state.components[def.id]?.source) continue;
       if (def.owner === 'theme' && listThemes().some((t) => t.components.some((c) => c.id === def.id && c.source === def.source))) continue;
-      const bad = (await checkSvelteSource(def.source, { filename: def.sourcePath, resolve })).filter((p) => p.severity === 'error');
+      const bad = (await checkSvelteSource(def.source, { filename: def.sourcePath, resolve, packages })).filter((p) => p.severity === 'error');
       if (bad.length) return refuse(`The code for “${def.name}” in “${v.name}” has problems, so it can’t be restored: ${bad[0].message}`);
     }
     const files: Array<{ path: string; hash: string; replaces: boolean }> = [];
@@ -5594,6 +5770,60 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
+   * Undo or redo `steps` History entries for the AI run `runId`, which the author asked to do just that (#1405): the
+   * same step the toolbar's Undo or Redo takes, recorded as the author's, never as an AI change. The run lets go of
+   * the project for it, so it must have changed nothing, and the project must be at the revision the run started from:
+   * an edit of the author's saved while it waited moves what "the latest change" is, and the step is refused. Once taken,
+   * the run holds nothing (completeRun and abortRun find no run) and can change nothing more.
+   */
+  stepHistoryForRun(runId: string, direction: 'undo' | 'redo', steps = 1): Promise<ApplyResult> {
+    return this.serialize(async () => {
+      const run = this.activeRun;
+      const refuse = (code: ToolErrorCode, message: string, recoverable = false): ApplyResult => ({ ok: false, revision: this.revision, error: { code, message, recoverable } });
+      if (!run || run.id !== runId) return refuse('CONFLICT', 'This request no longer holds the project.');
+      if (this.runChanged()) return refuse('CONFLICT', `This request has already changed the site, so it cannot also ${direction}. The author can ${direction} from the toolbar once it finishes.`);
+      if (this.revision !== run.startRevision) return refuse('STALE_REVISION', `The author saved changes while this request ran, so its ${direction} might take back other changes than they meant. Nothing was ${direction === 'undo' ? 'undone' : 'redone'}: ask them to send it again.`);
+      const blocked = await this.writeBlocked();
+      if (blocked) return blocked;
+      const h = this.history;
+      const to = direction === 'undo' ? h.cursor - steps : h.cursor + steps;
+      const left = direction === 'undo' ? h.cursor : h.entries.length - h.cursor;
+      if (!left) return refuse('INVALID_ARGUMENT', `Nothing to ${direction}.`);
+      if (to < 0 || to > h.entries.length) return refuse('INVALID_ARGUMENT', `Only ${left} ${left === 1 ? 'change' : 'changes'} can be ${direction === 'undo' ? 'undone' : 'redone'}.`, true);
+      // Unchanged since its checkpoint, the run's project is the author's as it was: letting go of it restores nothing.
+      const at = { revision: this.revision, cursor: h.cursor };
+      const label = steps === 1 ? h.entries[direction === 'undo' ? h.cursor - 1 : h.cursor].label : undefined;
+      this.activeRun = null;
+      /** Nothing of the step was written: the run may hold the project again, as it was. Once anything was, the step
+       *  is the author's and stays (restoring the run would let its rollback write the old documents under a moved cursor). */
+      const untouched = () => this.revision === at.revision && this.history.cursor === at.cursor && !this.unsettled;
+      // A marker left behind names no document the run changed, so reopening restores nothing from it.
+      const letGo = () => removeDurable(this.local('sessions', 'active-run.json')).catch(() => undefined);
+      let r: ApplyResult;
+      try {
+        r = await this.travel(to);
+      } catch (e) {
+        if (untouched()) {
+          this.activeRun = run;
+          throw e;
+        }
+        // Saved, and something after the save failed (a listener): the step landed, and is reported as it stands. A
+        // save that did not finish is reopening's to settle, and is no success.
+        await letGo();
+        if (this.history.cursor !== to || this.unsettled) throw e;
+        return { ok: true, revision: this.revision, ...(label ? { label } : {}) };
+      }
+      if (!r.ok) {
+        if (untouched()) this.activeRun = run;
+        else await letGo();
+        return r;
+      }
+      await letGo();
+      return r;
+    });
+  }
+
+  /**
    * Undo one history entry, for an Undo offered beside the change it made. The newest entry is undone like Undo.
    * An older one is undone on its own only when it removed one section or element from a page and nothing since
    * stands in the way: that subtree is put back where it was, as a new change, and every later edit stays. Anything
@@ -5900,7 +6130,8 @@ export class ProjectSession extends EventEmitter {
     if (synced) return refuse(`Undoing it on its own ${synced}`);
     // Anything the project would newly fail, warnings aside: a broken link is as much a reason as a page left out of
     // the page order.
-    const broken = introducedDiagnostics(this.problemsOf(this.state), this.problemsOf(next), { byNode: true }).filter((d) => d.severity === 'error');
+    // A link to a draft is no problem of the project's: only the website export stops on it, and says so.
+    const broken = introducedDiagnostics(this.problemsOf(this.state), this.problemsOf(next), { byNode: true }).filter((d) => d.severity === 'error' && !stopsExportOnly(d));
     if (broken.length) return problem(broken[0].message);
     // Links to a page that would be gone, counted rather than told apart by message, so one already broken nearby
     // never hides another.
@@ -5940,9 +6171,10 @@ export class ProjectSession extends EventEmitter {
       if (path.startsWith(`${GENERATED_DIR}/`) && path.includes('.svelte')) return generated.has(path);
       return true;
     };
+    const packages = await this.declaredPackages();
     for (const def of Object.values(next.components)) {
       if (def.kind !== 'code' || def.source === undefined || def.source === this.state.components[def.id]?.source) continue;
-      const bad = (await checkSvelteSource(def.source, { filename: def.sourcePath, resolve, modules })).filter((p) => p.severity === 'error');
+      const bad = (await checkSvelteSource(def.source, { filename: def.sourcePath, resolve, modules, packages })).filter((p) => p.severity === 'error');
       if (bad.length) return problem(`the code for “${def.name}” would have problems: ${bad[0].message}`);
     }
     // Nor may restored code close a loop with code changed since, a component that ends up rendering itself.
@@ -6398,9 +6630,10 @@ export class ProjectSession extends EventEmitter {
    */
   private async editedSources(next: ProjectState): Promise<EditedSource[]> {
     const edited: EditedSource[] = [];
+    let packages: Set<string> | undefined;
     for (const def of Object.values(next.components)) {
       if (def.kind !== 'code' || def.source === this.state.components[def.id]?.source) continue;
-      const problem = (await checkSvelteSource(def.source ?? '')).find((p) => p.severity === 'error');
+      const problem = (await checkSvelteSource(def.source ?? '', { packages: (packages ??= await this.declaredPackages()) })).find((p) => p.severity === 'error');
       const path = def.sourcePath ?? componentDocPath(def.id);
       const where = problem?.line ? `${path}, line ${problem.line}${def.sourcePath ? '' : ' of its source'}` : path;
       edited.push({ id: def.id, name: def.name, path, problem: !!problem, message: problem ? `The edited code for "${def.name}" has problems, so it was not loaded (${where}): ${problem.message}` : '' });

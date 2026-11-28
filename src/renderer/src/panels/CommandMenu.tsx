@@ -1,13 +1,13 @@
 import './CommandMenu.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookmarkPlus, ListChecks, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
+import { BookmarkPlus, ListChecks, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
 import { useDialogFocus, sendCommand } from '../components/ui';
 import { closeProject } from '../lib/leave';
 import { api, projectHistory, setState, setViewport, toast, useStore } from '../store';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
-import { insert, pageOutOfSight, selectPage, askAiAbout, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner } from '../lib/actions';
+import { insert, revealSection, selectPage, askAiAbout, chooseMode, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner } from '../lib/actions';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
@@ -161,6 +161,7 @@ export function CommandMenu() {
   const dockOpen = useStore((s) => s.dockOpen);
   const leftTab = useStore((s) => s.leftTab);
   const dev = useStore((s) => !!s.settings?.developerMode);
+  const remote = useStore((s) => s.remote.phase !== 'idle');
   const getStartedHidden = useStore((s) => !!s.firstSteps?.hidden);
   // Where an insert lands follows the selection and what is being edited (see currentOwner).
   const selection = useStore((s) => s.selection);
@@ -218,7 +219,13 @@ export function CommandMenu() {
       { id: 'redo', kbd: '⇧⌘Z', label: 'Redo', group: 'Edit', icon: <Redo2 />, run: () => projectHistory('redo') },
       { id: 'newproject', kbd: '⇧⌘N', label: 'New project…', action: 'Start a new project', group: 'Project', icon: <Plus />, run: () => sendCommand('new-project') },
       { id: 'openproject', kbd: '⌘O', label: 'Open project…', action: 'Choose a project to open', group: 'Project', icon: <FolderOpen />, run: () => sendCommand('open-project') },
-      { id: 'preview', label: mode === 'edit' ? 'Switch to preview' : 'Switch to editing', keywords: 'edit preview mode', action: undefined, group: 'View', icon: <Eye />, run: () => setMode(useStore.getState().mode === 'edit' ? 'preview' : 'edit') },
+      // From the SEO view, either mode leaves it, as the toolbar's Mode toggle does (#1583).
+      ...(leftTab === 'seo'
+        ? [
+            { id: 'edit', label: 'Switch to editing', keywords: 'edit mode leave seo', action: undefined, group: 'View', icon: <MousePointer2 />, run: () => chooseMode('edit') },
+            { id: 'preview', label: 'Switch to preview', keywords: 'preview mode leave seo', action: undefined, group: 'View', icon: <Eye />, run: () => chooseMode('preview') }
+          ]
+        : [{ id: 'preview', label: mode === 'edit' ? 'Switch to preview' : 'Switch to editing', keywords: 'edit preview mode', action: undefined, group: 'View', icon: <Eye />, run: () => setMode(useStore.getState().mode === 'edit' ? 'preview' : 'edit') }]),
       { id: 'desktop', label: 'Preview at desktop width', group: 'View', icon: <Monitor />, run: () => setViewport(VIEWPORT_PRESETS.desktop) },
       { id: 'tablet', label: 'Preview at tablet width', group: 'View', icon: <Tablet />, run: () => setViewport(VIEWPORT_PRESETS.tablet) },
       { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => setViewport(VIEWPORT_PRESETS.phone) },
@@ -227,6 +234,8 @@ export function CommandMenu() {
       { id: 'history', label: 'History…', action: 'Open History', group: 'Project', icon: <History />, run: () => setState({ modal: { kind: 'history' } }) },
       { id: 'save-version', label: 'Save a version of the site…', action: 'Open Versions', group: 'Project', icon: <BookmarkPlus />, run: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
       { id: 'health', label: 'Project health…', action: 'Open Project health', group: 'Project', icon: <Stethoscope />, run: () => setState({ modal: { kind: 'health' } }) },
+      // The project's own code, its checks and its tests (#1483), with Developer mode on, for a project on this computer.
+      ...(dev && !remote ? [{ id: 'code-workspace', label: 'Code workspace…', keywords: 'code files editor developer svelte javascript typescript helpers routes endpoints hooks tests vitest checks vscode cursor', action: 'Open the code workspace', group: 'Project', icon: <FileCode2 />, run: () => setState({ modal: { kind: 'code-workspace' } }) }] : []),
       { id: 'outline', label: 'Show the page outline', keywords: 'headings', action: 'Show the outline', group: 'View', icon: <ListTree />, run: () => openOutline() },
       // The sidebar's views, as the rail opens them.
       ...LEFT_TABS.map((t) => ({ id: `panel:${t.id}`, label: `Show the ${t.label} panel`, keywords: 'left sidebar panel view', group: 'View', icon: t.icon, run: () => setState({ leftTab: t.id }) })),
@@ -235,7 +244,7 @@ export function CommandMenu() {
       { id: 'dock', kbd: '⇧⌘\\', label: dockOpen ? 'Hide the right panel' : 'Show the right panel', keywords: 'show hide right panel inspector', group: 'View', icon: <PanelRight />, run: () => setState({ dockOpen: !useStore.getState().dockOpen }) },
       { id: 'close', kbd: '⇧⌘W', label: 'Close project', group: 'Project', icon: <LogOut />, run: () => void closeProject() }
     ];
-  }, [snap, mode, dockOpen, leftTab, dev, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits]);
+  }, [snap, mode, dockOpen, leftTab, dev, remote, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits]);
   // What is already on the site comes before what can be added: the sections placed on each page, and a few of the
   // words and destinations the search finds (the full list is in Find and replace).
   const sections = useMemo(() => (snap ? placedSections(snap.state) : []), [snap]);
@@ -285,9 +294,8 @@ export function CommandMenu() {
             const now = st.snapshot?.state ?? snap.state;
             const pageId = x.pageId ?? (x.ref.owner.kind === 'shell' ? pageShowing(now, x.ref.owner.id, st.pageId) : undefined) ?? null;
             if (!pageId) return toast(`No page shows ${partName(x.ref.owner.id)}.`, 'info');
-            if (pageOutOfSight(st, pageId)) selectPage(pageId);
             // Shown on the page, also when it is selected already and has been scrolled away from (issue #902).
-            setState({ mode: 'edit', selection: x.ref, rightTab: 'inspect', dockOpen: true, showSelection: useStore.getState().showSelection + 1 });
+            revealSection(pageId, x.ref);
           }
         };
       });
@@ -330,7 +338,7 @@ export function CommandMenu() {
   const copyable = useStore((s) => s.mode === 'edit' && !s.definitionMode && planLayers(s)?.group.owner.kind === 'page');
   const pasteable = useStore((s) => !!copiedHere(s));
   // The page under the post writer or the SEO view, or behind a post's preview, is out of sight: nothing is copied from
-  // it, pasted into it or inserted on it (#578, #700). The SEO view also keeps the canvas's mode as it was.
+  // it, pasted into it or inserted on it (#578, #700). Edit and Preview leave the SEO view, as the toolbar does (#1583).
   const workspace = useStore(activeWorkspace);
   // The page on screen: none while a workspace is in front of it, so going to the page under it is offered.
   const pageShown = workspace ? null : pageId;
@@ -338,7 +346,7 @@ export function CommandMenu() {
   const unavailable = (c: Cmd) => {
     if (c.id === 'undo') return history?.canUndo ? undefined : 'Nothing to undo';
     if (c.id === 'redo') return history?.canRedo ? undefined : 'Nothing to redo';
-    if (workspace === 'seo' && (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'preview' || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not in the SEO view';
+    if (workspace === 'seo' && (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not in the SEO view';
     if (workspace && (c.id === 'copy' || c.id === 'paste' || c.inserts)) return workspace === 'write' ? 'Not while writing a post' : 'Not while previewing a post';
     if (c.inserts) return readOnly ? 'Read-only' : c.refused;
     if (c.id === `panel:${leftTab}`) return 'Already open';

@@ -86,11 +86,11 @@ const OPERATIONS: Record<GuestRole, readonly string[]> = { viewer: [], 'copy-edi
 export const GUEST_OWNER_KINDS = ['page', 'shell'] as const;
 
 /**
- * The page settings a collaborator may change: its name, address, search text and image, its shared parts, and an
- * article's byline and excerpt (copy the page shows). Whether and when a page is published, indexed, listed in News
- * or dated stays with the host.
+ * The page settings a collaborator may change: its name, address, search text and image, its shared parts, whether it
+ * prefers plain HTML (which never overrides what the page needs), and an article's byline and excerpt (copy the page
+ * shows). Whether and when a page is published, indexed, listed in News or dated stays with the host.
  */
-export const COLLABORATOR_PAGE_FIELDS = ['title', 'navLabel', 'route', 'seoTitle', 'description', 'socialImage', 'showHeader', 'showFooter', 'byline', 'excerpt'] as const;
+export const COLLABORATOR_PAGE_FIELDS = ['title', 'navLabel', 'route', 'seoTitle', 'description', 'socialImage', 'showHeader', 'showFooter', 'preferStaticHtml', 'byline', 'excerpt'] as const;
 
 const isHostOnlyProp = (prop: string) => (HOST_ONLY_PROPS as readonly string[]).includes(prop);
 
@@ -117,6 +117,8 @@ function beyondGuestGrant(op: EditOperation): string | null {
     const fields = (['articleDate', 'newsHidden', 'draft'] as const).filter((k) => op[k] !== undefined);
     if (fields.length) return `Only the host can set a new page’s ${fields.join(', ')}.`;
   }
+  // A draft copy keeps a page out of the website, which is the host's call as much as drafting it.
+  if (op.type === 'page.duplicate' && op.draft !== undefined) return 'Only the host can set a copy’s draft.';
   return null;
 }
 

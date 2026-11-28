@@ -10,6 +10,9 @@
  * - `body`: the entry's text, as rich text.
  * - `categories`: the labels of the entry's categories, in the order they were assigned; `terms.<taxonomy>` reads
  *   any other grouping the same way.
+ * - `categories.links`, `tags.links`: the entry's categories or tags as rich text, each a link to its archive page
+ *   while it has one, the others as text: what the ready-made layout shows under a post. Empty for a collection
+ *   without that grouping.
  * - `readingTime`: how many minutes the text takes to read, shown as the site words it ("4 min read"); 0, and nothing
  *   shown, for an entry with no text. A condition compares the minutes, whatever the wording.
  * - `prevEntry`, `nextEntry`: links to the published entries listed just before and just after it, in the
@@ -20,6 +23,8 @@
  *   `publishedAt` is; a number is written as the site's language writes it and a choice shows its option's label,
  *   while a condition, a placed section's number or choice, and a sort read the value stored; a reference field shows
  *   the titles of the entries it names, separated by commas, and a condition reads their IDs.
+ *   A gallery field is its photos, a list of `{ id, image, caption }` (each picture as a picture field's is, and one the
+ *   library no longer has left out), which a placed Gallery's images or Carousel's slides take.
  * - `field.<name>.links`: a reference field's titles as rich text, each a link to the entry's page while it has one
  *   (a published entry of a collection with entry pages), the others as text: what the ready-made layout shows.
  *
@@ -32,6 +37,7 @@ import { formatArticleDate, isArticleDate } from './articles';
 import { siteLanguage } from './languages';
 import { richTextToPlain, isRichBlock } from './richtext';
 import { visitorTextFor } from './visitor-text';
+import { galleryListProp, galleryRows } from './gallery-field';
 
 /** The fields every entry has, in the order they are offered. */
 export const ENTRY_FIELD_NAMES = [
@@ -43,6 +49,8 @@ export const ENTRY_FIELD_NAMES = [
   'excerpt',
   'featuredImage',
   'categories',
+  'categories.links',
+  'tags.links',
   'body',
   'readingTime',
   'prevEntry',
@@ -83,6 +91,8 @@ const BUILT_IN: Record<(typeof ENTRY_FIELD_NAMES)[number], PropSchema> = {
   excerpt: text('Excerpt'),
   featuredImage: { type: 'image', label: 'Featured image', default: { assetId: null, alt: '' } },
   categories: text('Categories'),
+  'categories.links': { type: 'richtext', label: 'Categories (links)', default: [] },
+  'tags.links': { type: 'richtext', label: 'Tags (links)', default: [] },
   body: { type: 'richtext', label: 'Text', default: [] },
   readingTime: { type: 'number', label: 'Reading time', default: 0, min: 0, description: 'Minutes the text takes to read, shown as "4 min read".' },
   prevEntry: { type: 'link', label: 'Previous entry', default: { type: 'none', target: '' } },
@@ -98,10 +108,11 @@ const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined 
 
 /**
  * The property a custom field behaves as: a date or a reference as text (a date written out, the titles of the entries
- * named), every other kind as the property of its kind.
+ * named), a gallery as a list of photos, every other kind as the property of its kind.
  */
 function fieldAsProp(f: CollectionFieldSchema): PropSchema {
   if (f.type === 'date' || f.type === 'reference') return text(typeof f.label === 'string' ? f.label : '', f.description);
+  if (f.type === 'gallery') return galleryListProp(f);
   return f;
 }
 
@@ -121,8 +132,11 @@ export function customFieldName(field: string): string | undefined {
   return name.endsWith(LINKS) ? name.slice(0, -LINKS.length) : name;
 }
 
-/** Whether a binding reads a reference field's linked form: rich text to show, never a value to filter or sort by. */
-export const isLinkedForm = (field: string): boolean => typeof field === 'string' && field.startsWith('field.') && field.endsWith(LINKS);
+/** The built-in linked forms of an entry's terms, each with the grouping it reads. */
+const TERM_LINKS = { 'categories.links': 'categories', 'tags.links': 'tags' } as const;
+
+/** Whether a binding reads a linked form (a reference field's, or an entry's terms'): rich text to show, never a value to filter or sort by. */
+export const isLinkedForm = (field: string): boolean => typeof field === 'string' && ((field.startsWith('field.') && field.endsWith(LINKS)) || Object.hasOwn(TERM_LINKS, field));
 
 /** The reference field whose linked form a `field.<name>.links` binding reads, as the collection declares it. */
 function linkedReference(collection: Pick<Collection, 'settings'>, field: string): ReferenceFieldSchema | undefined {
@@ -184,6 +198,7 @@ export function isEntryDateField(collection: Pick<Collection, 'settings'>, field
  */
 export function entryComparisonProblem(collection: Pick<Collection, 'settings'>, field: string): string | null {
   const f = customField(collection, field);
+  if (f?.type === 'gallery') return `"${f.label}" is a list of photos, so it equals no single value: test whether it has any instead.`;
   return f?.type === 'reference' && f.multiple ? `"${f.label}" names several entries, so it equals no single value: test whether it names any instead.` : null;
 }
 
@@ -333,6 +348,9 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
       return featuredPicture(state, entry);
     case 'categories':
       return termLabels(collection, entry, CATEGORIES);
+    case 'categories.links':
+    case 'tags.links':
+      return linkedTermsValue(collection, entry, TERM_LINKS[field]);
     case 'body':
       if (!collectionHasBody(collection.settings)) return undefined;
       return Array.isArray(entry.body) ? entry.body : [];
@@ -370,6 +388,8 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
     const v = own(entry.values, name);
     const value = v === undefined ? schema.default : v;
     if (schema.type === 'image') return storedPicture(state, value);
+    // Each photo as a picture field shows its picture; one whose picture is gone, or a damaged one, shows nothing.
+    if (schema.type === 'gallery') return galleryPhotos(state, v);
     if (schema.type === 'date') return date(value);
     // A reference names no entry unless the entry chooses one, whatever a damaged default says.
     if (schema.type === 'reference') return referenceValue(state, schema, v, form);
@@ -383,10 +403,18 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
       return typeof option?.label === 'string' && option.label.trim() ? option.label : value;
     }
     // A rich text field's text is no article: a section heading or a picture a hand edit put there is left out.
-    if (schema.type === 'richtext') return Array.isArray(value) ? value.filter((b) => b && typeof b === 'object' && b.type !== 'h2' && b.type !== 'image') : [];
+    if (schema.type === 'richtext') return Array.isArray(value) ? (value as RichText).filter((b) => b && typeof b === 'object' && b.type !== 'h2' && b.type !== 'image') : [];
     return value;
   }
   return undefined;
+}
+
+/** A gallery's photos as an entry's layout shows them, in its order: each picture as storedPicture reads it, the ones the library no longer has left out. */
+function galleryPhotos(state: Pick<ProjectState, 'assets'>, value: unknown): Array<{ id: string; image: ImageValue; caption: string }> {
+  return galleryRows(value).flatMap((row) => {
+    const image = storedPicture(state, row.image);
+    return image.assetId ? [{ id: row.id, image, caption: row.caption.trim() }] : [];
+  });
 }
 
 /** A number as readers of `language` write it, every digit the author gave kept. */
@@ -397,6 +425,22 @@ function shownNumber(n: number, language: string): string {
   } catch {
     return String(n);
   }
+}
+
+/**
+ * An entry's terms in one grouping as one paragraph of rich text, separated by commas, in the order they were
+ * assigned: each one's link names its archive, which the site links to while it has one and shows as text otherwise.
+ */
+function linkedTermsValue(collection: Collection, entry: EntryDoc, taxonomy: 'categories' | 'tags'): RichText {
+  const t = own(collection.settings?.taxonomies, taxonomy);
+  const ids = own(entry.terms, taxonomy);
+  if (!t || !Array.isArray(ids)) return [];
+  const spans = [...new Set(ids)].flatMap((id) => {
+    const label = typeof id === 'string' ? own(t.terms, id)?.label : undefined;
+    return typeof label === 'string' && label.trim() ? [{ text: label, link: { type: 'collection', target: collection.settings.id, term: { taxonomy, id } } as LinkValue }] : [];
+  });
+  const out = spans.flatMap((s, i) => (i ? [{ text: ', ' }, s] : [s]));
+  return out.length ? [{ type: 'p', spans: out }] : [];
 }
 
 /** The labels of an entry's terms in one grouping, in the order they were assigned, separated by commas. */

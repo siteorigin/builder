@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { AssetRecord, ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
-import type { ChatImageRef, FieldLocation, InspectLayoutOptions } from '@shared/api';
+import { EDITOR_VIEWS, type ChatImageRef, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions } from '@shared/api';
+import { findEntryToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
 import { EditOperationSchema, LAYOUT_BINDING, legacyShellError, MODEL_BINDING, OPERATION_SCHEMAS, propertiesHash, type OperationType } from '@shared/ops';
 import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, type StylePropDef } from '@shared/styles';
@@ -12,8 +13,10 @@ import { sourceHash } from '@engine/apply';
 import type { Diagnostic } from '@engine/validate';
 import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode } from '@shared/color-scheme';
-import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutTree, pageDetail, pageIdFor, projectSummary, readField, selectionAbridged, tokensSummary } from './context';
+import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, selectionAbridged, tokensSummary } from './context';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
+import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
+import type { PerformanceStatus } from '@shared/performance';
 import { getTree, findParent, displayName, instancesOf, subtreeIds } from '@engine/tree';
 import { newMacroMemory, runUpsert, UPSERT_ARGS, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
 import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, brandToolSchema, runBrand } from './brand';
@@ -22,6 +25,7 @@ import { CONNECT_LIST_ARGS, CONNECT_LIST_BRIEF, CONNECT_LIST_DESCRIPTION, connec
 import { hasSources, INSPECT_SOURCE_ARGS, INSPECT_SOURCE_BRIEF, INSPECT_SOURCE_DESCRIPTION, runInspectSource, runWriteSource, WRITE_SOURCE_ARGS, WRITE_SOURCE_BRIEF, WRITE_SOURCE_DESCRIPTION, type SourceToolHost } from './source-tools';
 import { collectionToolSchemas, DEFINE_COLLECTION_ARGS, DEFINE_COLLECTION_BRIEF, DEFINE_COLLECTION_DESCRIPTION, defineCollectionSchema, runDefineCollection, UPSERT_PINNED_ENTRY_BRIEF, UPSERT_PINNED_ENTRY_DESCRIPTION, LIST_ENTRIES_ARGS, LIST_ENTRIES_BRIEF, LIST_ENTRIES_DESCRIPTION, READ_ENTRY_ARGS, READ_ENTRY_BRIEF, READ_ENTRY_DESCRIPTION, runListEntries, runReadEntry, runUpsertEntry, UPSERT_ENTRY_ARGS, UPSERT_ENTRY_BRIEF, UPSERT_ENTRY_DESCRIPTION } from './collection-tools';
 import { PROJECT_SECTIONS } from './budget';
+import { hasCode } from '@shared/site-code';
 import { hasCollections } from '@shared/entry-feed';
 import { MANAGED_COMPONENT_ARGS, MANAGED_COMPONENT_BRIEF, MANAGED_COMPONENT_DESCRIPTION, managedComponentSchema, runManagedComponent } from './managed-component';
 import { runSelectionTool, SELECTION_ARGS, SELECTION_BRIEFS, SELECTION_DESCRIPTIONS, selectionTakesBackground, selectionTools, type SelectionTarget } from './selection';
@@ -31,9 +35,12 @@ import { locateField } from '@engine/locate';
 import { CODE_OPERATIONS, developerModeReason } from '@engine/developer-mode';
 import { changedComponents, componentWarnings, introducedReusability } from './reusability';
 import { runValidateProject, VALIDATE_ARGS, VALIDATE_BRIEF, VALIDATE_DESCRIPTION, VALIDATE_FOCUSED_BRIEF } from './validation';
-import { OP_REACH, type AuthorityGrants, type RequestedScope } from './scope';
+import { runUpdateBrief, UPDATE_BRIEF_ARGS, UPDATE_BRIEF_BRIEF, UPDATE_BRIEF_DESCRIPTION, type BriefWriteAllowance } from './brief-tools';
+import { layoutLabel, OP_REACH, type AuthorityGrants, type RequestedScope } from './scope';
+import { collectionRouteOwner, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { digestComponentInspection, inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from './component-inspection';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
+import type { PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
 import type { LayoutOwner } from '@shared/collection-grant';
 import { LAYOUT_TARGET, MAX_LAYOUT_TARGETS, resolveLayoutTargets, targetRef } from './layout-targets';
 import { answered, applyFailure, MAX_RESULT_CHARS, stamp, toolError, type ResultOutcome, type ToolOutcome } from './result';
@@ -48,8 +55,19 @@ const REQUESTED_SCOPE = z.object({
 });
 const SCOPE_NOTE = 'What this call changes. Wider than the request may change is refused; narrower limits the call.';
 
+/** The preview widths the toolbar takes (renderer lib/layout VIEWPORT_LIMITS). */
+const VIEWPORT_WIDTHS = { min: 240, max: 2560 };
+/** The most History steps one step_history call takes. */
+const MAX_HISTORY_STEPS = 10;
+
 /** The most operations one apply_operations call takes. */
 export const MAX_BATCH_OPERATIONS = 30;
+
+/** A collection's own layout, as a whole-site run names it (#1408): its entry pages' layout or its index layout. */
+const LAYOUT_OWNER = z.object({
+  kind: z.enum(['template', 'archive']).describe('"template": the page every entry has. "archive": the collection\'s index at its address, with its later pages and category pages.'),
+  id: z.string().describe('The collection\'s ID.')
+});
 
 export const TOOL_ARGS = {
   read_project: z.object({ sections: z.array(z.enum(PROJECT_SECTIONS)).optional() }),
@@ -110,6 +128,7 @@ export const TOOL_ARGS = {
   }),
   validate_project: VALIDATE_ARGS,
   audit_seo: AUDIT_SEO_ARGS,
+  audit_performance: AUDIT_PERFORMANCE_ARGS,
   request_clarification: z.object({
     question: z.string().min(1).max(300),
     choices: z.array(z.string().max(80)).max(4).optional(),
@@ -127,6 +146,14 @@ export const TOOL_ARGS = {
     itemId: z.string().optional().describe('For a list property: the id of one item.'),
     field: z.string().optional().describe('For a list property: the field of that item, for example "value".')
   }),
+  open_page: z.object({ page: z.string().min(1).max(600).describe('The page to open: its ID, its route (such as /about/) or its title, as the author named it.') }),
+  open_in_editor: z.object({
+    view: z.enum(['entry', 'section', ...EDITOR_VIEWS]).describe('What to open: an entry of a collection in Content, a section on a page, or one of the editor views.'),
+    target: z.string().min(1).max(600).optional().describe('For entry: its ID, address, title or slug. For section: its node ID or its name. Nothing else takes it.'),
+    collection: z.string().min(1).max(200).optional().describe('For entry, optional: the collection it is in, by ID or name.'),
+    page: z.string().min(1).max(600).optional().describe('For section, optional: the page it is on (ID, route or title) when the author names one; otherwise the page they are on.')
+  }),
+  save_version: z.object({ name: z.string().min(1).max(200).describe('The name the author gave the version, as they wrote it.') }),
   upsert_page_with_sections: UPSERT_ARGS,
   update_site_brand: BRAND_ARGS,
   update_page_seo: PAGE_SEO_ARGS,
@@ -139,8 +166,30 @@ export const TOOL_ARGS = {
   connect_collection_list: CONNECT_LIST_ARGS,
   inspect_source_sample: INSPECT_SOURCE_ARGS,
   write_source_converter: WRITE_SOURCE_ARGS,
-  read_layout: z.object({ nodeId: z.string().optional().describe('Optional subtree to read.') }),
+  update_project_brief: UPDATE_BRIEF_ARGS,
+  read_layout: z.object({ owner: LAYOUT_OWNER.optional().describe('The collection layout to read, in a request that may change the whole site.'), nodeId: z.string().optional().describe('Optional subtree to read.') }),
+  edit_collection_layout: z.object({
+    owner: LAYOUT_OWNER,
+    expectedRevision: z.number().int().describe('The revision you last read. Mismatches are rejected; read again and retry.'),
+    action: z.enum(['start', 'edit']).describe('"start" begins the index\'s own layout in place of the ready-made cards and returns it; "edit" applies operations to the layout.'),
+    operations: z
+      .array(z.record(z.string(), z.unknown()))
+      .min(1)
+      .max(MAX_BATCH_OPERATIONS)
+      .optional()
+      .describe('edit only: the changes, applied atomically. Each names no owner: the call\'s owner is theirs.')
+  }),
   update_theme_component: UPDATE_THEME_COMPONENT_ARGS,
+  set_preview: z.object({
+    viewport: z.enum(['desktop', 'tablet', 'phone']).optional().describe('A width preset: desktop 1280px, tablet 834px, phone 390px.'),
+    width: z.number().int().min(VIEWPORT_WIDTHS.min).max(VIEWPORT_WIDTHS.max).optional().describe('Or a width in CSS px.'),
+    scheme: z.enum(['light', 'dark', 'system']).optional().describe("Preview colors: the site's light or dark palette, or this computer's setting."),
+    mode: z.enum(['edit', 'preview']).optional().describe('edit: click to select and change; preview: use the site as a visitor would.')
+  }),
+  step_history: z.object({
+    direction: z.enum(['undo', 'redo']),
+    steps: z.number().int().min(1).max(MAX_HISTORY_STEPS).optional().describe('How many History steps, 1 unless the user asks for more.')
+  }),
   ...SELECTION_ARGS,
   ...DEFINITION_ARGS
 } as const;
@@ -150,7 +199,7 @@ export type ToolName = keyof typeof TOOL_ARGS;
 const CONTRACT_READ = 'Read a component contract: property schema, parts, variants, slots and examples. Use before inserting or editing an unfamiliar component.';
 
 const DESCRIPTIONS: Record<ToolName, string> = {
-  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names) or the installed components.',
+  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names), the installed components, or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update).',
   read_page: 'Read a page: its sections and their component instances, props (with list item IDs), variants, style overrides and nested content.',
   inspect_element:
     'Inspect one node: full props, the component property schema, public parts with allowed style controls, variants, slots and its position in the tree. With prop, read one content field whole instead (long rich text as Markdown), a part at a time: call again with the offset each part returns until next is null.',
@@ -168,10 +217,18 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   validate_project: VALIDATE_DESCRIPTION,
   audit_seo:
     'Audit how well the website can be found, shared and understood by search engines, link previews and AI agents, from the saved project (it changes and measures nothing): its public URL, search settings, browser titles and descriptions (missing, repeated, too short or long), sharing image and icon, link wording, pages no other page links to, and the pictures and headings in collection entries. Returns findings most serious first, each with its code, pillar, whether an edit of yours can fix it (aiFixable) and where it is fixed (fix), why it matters (reason, an index into reasons), counts by severity and pillar, and the internal links: how many links lead into and out of each published page, with orphans that nothing else links to. pageId (an ID or route) narrows it to one page: its own findings, and which pages, shared header or footer, or entries link to it. pillar keeps one kind of finding. A long report comes in parts: call again with offset set to nextOffset, or linkOffset set to links.nextLinkOffset, and after a change to the site start again from the first part.',
+  audit_performance:
+    "How fast each published page loads, as the last website export measured a first visit (it measures nothing itself): bytes of HTML, scripts, styles, fonts and images against budgets, whether the largest picture on the first screen is preloaded, pictures whose sizes or file is wider or narrower than their space, and the host's caching of hashed files. Findings carry measured numbers, the file and its assetId. route (page ID or route) gives one page's files and findings. Only the user can export: when nothing is measured, or the site changed since, ask them to. More: offset=nextOffset.",
   request_clarification:
     'Ask the user one question and wait for the answer. Use it when the user asks you to interview them, ask them something or let them choose; whenever you would offer them a few options to pick from (instead of listing the options in your reply); and when a request is ambiguous enough that a wrong guess would change shared content. Put up to four concrete answers in choices, never “Other”; the user can type their own. To let the user choose between library images, pass their assetIds instead of naming them in choices: the user sees the pictures, which you cannot. One question per call: ask the next one after the answer comes back.',
   locate_field:
     'Find where the author changes one content field in the editor. Returns its current value and the exact labels the Inspector shows on the way to it (page, component, Content, then the field or the list, its item and the field), and gives the author an "Open in inspector" button for it.',
+  open_page:
+    'Open a page in the editor, as clicking it in Pages does: the canvas shows it and Pages selects it. Use it only when the author asks to go to, open, show or switch to a page, never to work on one; it changes nothing in the site. page is its ID, route or title. When no page is found, nothing opens: tell the author. When more than one page has the title, nothing opens: ask the author which one they meant. Say it was opened only after this succeeds.',
+  open_in_editor:
+    'Open something in the editor for the author, as its own control does, when they ask to go to, open, show or select it: an entry of a collection in Content (view "entry", target its ID, address or title, collection to narrow it), a section on a page, selected and scrolled into view (view "section", target its node ID or name, page when they name another page), or a view: site_styles, seo (the SEO view), content, pages, layers, assets, settings, project_health, history, versions, project_brief, export (the Export dialog) or share (the Share menu). It changes nothing in the site. Export and Share only open: the author chooses the folder, publishes or starts sharing there. When nothing is found, or several things fit, nothing opens: say so, or ask which one. Say it was opened only after this succeeds.',
+  save_version:
+    'Save the site as it is now as a named version (History, Versions), when the author asks to save a version or snapshot. name is the name they gave; ask for one if they gave none. It changes nothing in the site and adds no Undo step. Call it before any change this request makes: once the request has changed the site it is refused. Say it was saved only after this succeeds.',
   upsert_page_with_sections: UPSERT_DESCRIPTION,
   update_site_brand: BRAND_DESCRIPTION,
   update_page_seo: PAGE_SEO_DESCRIPTION,
@@ -184,8 +241,15 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   connect_collection_list: CONNECT_LIST_DESCRIPTION,
   inspect_source_sample: INSPECT_SOURCE_DESCRIPTION,
   write_source_converter: WRITE_SOURCE_DESCRIPTION,
+  update_project_brief: UPDATE_BRIEF_DESCRIPTION,
   read_layout: "Read the collection layout this request may change, as it is now: its sections with their props, styles, bindings and nested content, or one node's subtree. Its owner is the layout's, for every operation.",
+  edit_collection_layout:
+    'Change a collection\'s own layout, which every one of its pages shows: its entry pages (owner kind "template") or its index at the collection\'s address, with the index\'s later pages and category pages (kind "archive"). Read it first with read_layout. action "start" begins the index\'s own layout in place of the ready-made cards (a collection loop of linked titles and excerpts) and returns its sections with their IDs; "edit" applies operations to the layout atomically, each naming no owner, and node.insert without parentId adds a section. In the entry layout an element shows the entry its page is for with node.setBinding { "$entry": field }; inside a collection loop, { "$item": field } shows each row\'s entry. connect_collection_list connects a list or a loop in it. Call it at most once per step.',
   update_theme_component: UPDATE_THEME_COMPONENT_DESCRIPTION,
+  set_preview:
+    "Change the editor's own preview controls, as the toolbar does: the canvas width (viewport preset or width), the preview colors (scheme; dark needs a site with a dark palette) and Edit or Preview mode (mode). Name only the settings the user asks for. It changes nothing on the site and records nothing in History. Returns what the controls now show (now) and any setting the editor could not change, with why (refused). It is not a measurement: inspect_layout checks a page at a width.",
+  step_history:
+    "Undo or redo the author's recent changes in the editor's History, exactly as the toolbar's Undo and Redo do: undo takes back the latest change (the author's own or an AI request's), redo puts back the latest undone one; steps takes several at once. <editor_context> history says which change each would step now: when the user names a different change, do not call it, and say which change Undo would take back. Call it only when the user asks to undo, redo, revert or put back a change, and before changing anything else: it is the request's one change, and nothing more can be changed after it. Returns the step's label. To take back an older change with later ones left in place, do not use it: make that change again with the editing tools.",
   ...SELECTION_DESCRIPTIONS,
   ...DEFINITION_DESCRIPTIONS
 };
@@ -195,7 +259,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
  * the name and signature say it all. A tool missing here keeps its description.
  */
 const BRIEFS: Partial<Record<ToolName, string>> = {
-  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names) or installed components.',
+  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, or siteCode alone (the site\'s head code and custom CSS in full).',
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: 'Theme and project components by keywords, with their IDs.',
@@ -207,9 +271,13 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   inspect_component: 'Measure a component on its own at phone and desktop width, in every variant option and with long, empty and repeated content: overflow, cut-off text, contrast, overlaps and collapsed spacing, each with where it is in the design. Changes nothing.',
   validate_project: VALIDATE_BRIEF,
   audit_seo: 'SEO and AI-readiness findings, worst first, and each page’s links in and out. pageId (ID or route) or pillar narrows it. More: offset=nextOffset, linkOffset=nextLinkOffset.',
+  audit_performance: 'What the last website export measured of each page’s first visit: bytes by kind against budgets, hero preload, picture sizing, caching. route narrows it to one page. Only the user can export. More: offset=nextOffset.',
   request_clarification:
     'Ask the user one question and wait for the answer: when they ask you to interview them, ask them something or let them choose, when you would offer options (never list them in your reply instead), or when a wrong guess would change shared content. Up to four short, concrete choices; they can also type an answer. To choose between images, pass assetIds: they see the pictures. One question per call; then act on the answer.',
   locate_field: 'Where the author changes one content field: its value and the exact Inspector labels on the way to it, with an "Open in inspector" button.',
+  open_page: 'Show a page in the editor (canvas and Pages), only when the author asks to go to one; changes nothing. page: ID, route or title. Not found: say so. Several match: ask which.',
+  open_in_editor: 'Open an entry (view "entry", target, collection), a section (view "section", target, page) or an editor view (site_styles, seo, content, pages, layers, assets, settings, project_health, history, versions, project_brief, export, share) when the author asks; changes nothing. Not found or several fit: say so or ask.',
+  save_version: 'Save a named version of the site, when the author asks; before any change, and never an Undo step. name: theirs.',
   upsert_page_with_sections: UPSERT_BRIEF,
   update_site_brand: BRAND_BRIEF,
   update_page_seo: PAGE_SEO_BRIEF,
@@ -222,8 +290,12 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   connect_collection_list: CONNECT_LIST_BRIEF,
   inspect_source_sample: INSPECT_SOURCE_BRIEF,
   write_source_converter: WRITE_SOURCE_BRIEF,
+  update_project_brief: UPDATE_BRIEF_BRIEF,
   read_layout: 'The layout this request may change, as it is now, or one node of it.',
+  edit_collection_layout: 'Change a collection\'s entry layout (template) or index layout (archive), read first with read_layout. "start" begins the index\'s own layout in place of the ready-made cards; "edit" applies operations, each with no owner. { "$entry": field } binds the entry layout to its entry; { "$item": field } a loop\'s row. Once per step.',
   update_theme_component: UPDATE_THEME_COMPONENT_BRIEF,
+  set_preview: "The editor's preview controls: canvas width (viewport or width), preview colors (scheme) and Edit or Preview (mode). Changes nothing on the site.",
+  step_history: "The toolbar's Undo or Redo, when the user asks to undo or redo: the request's only change.",
   ...SELECTION_BRIEFS,
   ...DEFINITION_BRIEFS
 };
@@ -259,7 +331,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   // A list or loop is connected to a collection with connect_collection_list, whose query a small model can send.
   'instance.setListSource',
   'node.setRepeatSource',
-  // The project brief is the author's own (#518), and session.apply refuses it from a run.
+  // The project brief is the author's own (#518): a run changes it only with update_project_brief, offered when the
+  // author asks (#1407), and session.apply refuses any other brief change from a run.
   'brief.update',
   // So are external sources' settings (#676).
   'source.upsert',
@@ -267,6 +340,43 @@ const NEVER_OFFERED = new Set<OperationType>([
 ]);
 /** Operations that need Developer mode, shown only to runs that have it. */
 export { CODE_OPERATIONS };
+
+/**
+ * The most of each piece of the site's own code a run reads whole, and so may replace, measured as the result writes it
+ * (JSON, where a line break or quote takes two characters): both pieces then fit in one result (MAX_RESULT_CHARS).
+ */
+export const SITE_CODE_READ_MAX = 10000;
+/** Whether a piece of the site's code is short enough for a run to read whole. */
+const readsWhole = (code: string) => JSON.stringify(code).length <= SITE_CODE_READ_MAX;
+const SITE_CODE_FIELDS = [
+  ['headCode', 'head code'],
+  ['globalCss', 'custom CSS']
+] as const;
+
+/**
+ * The site's own code as read_project's siteCode section gives it: each piece whole, as stored (site.update replaces
+ * it whole, so an edit starts from this), or, past what a run may replace, its length and start alone.
+ */
+function siteCodeRead(state: ProjectState): Record<string, unknown> {
+  return Object.fromEntries(
+    SITE_CODE_FIELDS.map(([key]) => {
+      const v = hasCode(state.site[key]) ? state.site[key] : '';
+      return [key, readsWhole(v) ? v : { characters: v.length, start: v.slice(0, 2000), note: 'Too long to replace here: the author changes it in Site settings > Custom code.' }];
+    })
+  );
+}
+
+/** Why a batch may not replace the site's code: code too long for a run to have read whole. Null when it may. */
+function siteCodeUnread(state: ProjectState, ops: EditOperation[]): string | null {
+  for (const op of ops) {
+    if (op.type !== 'site.update') continue;
+    for (const [key, what] of SITE_CODE_FIELDS) {
+      const saved = state.site[key];
+      if (op[key] !== undefined && hasCode(saved) && !readsWhole(saved)) return `The site's ${what} is ${saved.length} characters, more than a run reads whole, so it is not replaced here. Ask the author to change it in Site settings > Custom code.`;
+    }
+  }
+  return null;
+}
 
 /** Whether an operation creates or copies code: a code operation, or a copy of a code component (as the editor checks). */
 export const copiesCode = (state: ProjectState, op: EditOperation): boolean => developerModeReason(state, op) !== null;
@@ -364,7 +474,7 @@ const MODEL_PAGE_STARTER = z
  * `layout`: a run limited to a collection's layout binds its elements there: to the entry its page is for (`entry`, the
  * entry layout) or to a loop's row alone (`row`, the index layout).
  */
-function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: ReadonlySet<OperationType>, layout?: 'entry' | 'row') {
+function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: ReadonlySet<OperationType>, layout?: 'entry' | 'row', ownerless = false) {
   const schemas = (Object.keys(OPERATION_SCHEMAS) as OperationType[])
     .filter((t) => !NEVER_OFFERED.has(t) && (codeEnabled || !CODE_OPERATIONS.has(t)) && (definitionOps || !DEFINITION_OPERATIONS.has(t) || (layout && t === 'node.setBinding')) && (!only || only.has(t)))
     .map((t) =>
@@ -390,7 +500,9 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
               : t === 'node.setBinding'
                 ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
                 : OPERATION_SCHEMAS[t]
-    );
+    )
+    // The layout tool names its layout once, for every operation it sends.
+    .map((o) => (ownerless && 'owner' in (o as z.ZodObject).shape ? (o as z.ZodObject).omit({ owner: true }) : o));
   return z.discriminatedUnion('type', schemas as unknown as [z.ZodObject<{ type: z.ZodLiteral<string> }>, ...z.ZodObject<{ type: z.ZodLiteral<string> }>[]]);
 }
 
@@ -412,7 +524,7 @@ export function toolDefinitions(opts: { codeEnabled?: boolean; definitionOps?: b
 }
 
 /** Tools that take a revision or hash the model read earlier: only one of these can run per turn. */
-export const REVISION_BOUND_TOOLS = new Set<ToolName>(['apply_operations', 'apply_source_patch']);
+export const REVISION_BOUND_TOOLS = new Set<ToolName>(['apply_operations', 'apply_source_patch', 'edit_collection_layout']);
 const MACRO_TOOLS: ToolName[] = ['upsert_page_with_sections', 'update_site_brand', 'update_page_seo', 'update_site_seo', 'upsert_managed_component', 'upsert_collection_entry', 'define_collection', 'connect_collection_list'];
 /** Reads of a collection's entries, offered with the tools of a run that has collections to read. */
 const ENTRY_READS: ToolName[] = ['list_collection_entries', 'read_collection_entry'];
@@ -421,29 +533,35 @@ const DEFINITION_TOOLS = Object.keys(DEFINITION_ARGS) as DefinitionToolName[];
 /** Reads and writes of the project's external sources (#680), offered while it has one and the run may change the site. */
 const SOURCE_TOOLS: ToolName[] = ['inspect_source_sample', 'write_source_converter'];
 /** Offered by task mode (see toolsForRun), never as part of the general set. */
-const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, 'locate_field', 'update_theme_component', 'read_layout']);
+/** The editor's own controls (#1405): offered by toolsForRun when the app can run them, never as part of the general set. */
+const EDITOR_TOOLS: ToolName[] = ['set_preview', 'step_history'];
+const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief']);
 /**
- * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, finding a
- * field, and a plain question to the author. Nothing that changes the site, measures the live preview or builds the
- * project.
+ * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
+ * health diagnostics and a build of its components in memory (validate_project), measurements of its pages in the
+ * preview the editor already runs (inspect_layout), finding a field, and a plain question to the author. Nothing that
+ * changes the site.
  */
-export const ASK_TOOLS: readonly ToolName[] = ['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'audit_seo', 'locate_field', 'request_clarification'];
-export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'write_source_converter', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS]);
+export const ASK_TOOLS: readonly ToolName[] = ['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification'];
+/** inspect_layout as a small model's question has it: the whole page at a width, never chosen elements. */
+const ASK_FOCUSED_INSPECT_BRIEF = 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots.';
+export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'write_source_converter', 'update_project_brief', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS]);
 
 /** Below this window a model only gets the focused tools: the general operation schema alone would crowd it out. */
 export { FOCUSED_WINDOW_TOKENS };
 
-export type ToolMode = 'selection' | 'page' | 'site' | 'definition' | 'general' | 'ask' | 'entry' | 'layout';
+export type ToolMode = 'selection' | 'page' | 'site' | 'definition' | 'source' | 'general' | 'ask' | 'entry' | 'layout';
 
 export interface RunTools {
   tools: ToolDefinition[];
-  /** selection: the selected element's tools. page: the page tool for one page. site: page and brand tools. definition: a component's own design, on a small model. general: a selection they cannot cover, or a design on a larger model. ask: reading only. entry: one post, open in the Posts workspace. layout: one collection layout, open on the canvas. */
+  /** selection: the selected element's tools. page: the page tool for one page. site: page and brand tools. definition: a component's own design, on a small model. source: a code component's own source, on any model. general: a selection they cannot cover, or a design on a larger model. ask: reading only. entry: one post, open in the Posts workspace. layout: one collection layout, open on the canvas. */
   mode: ToolMode;
   /** Only the small tool set is offered. */
   focused: boolean;
   /** The run builds a new component, asked for from the Create component dialog. */
   task?: 'component';
-  /** A page run only: Developer mode is on, so a new component it asks to widen for may be written in code. */
+  /** A page run: Developer mode is on, so a new component it asks to widen for may be written in code. A source run:
+   *  Developer mode is on, so the code component's source may change. */
   code?: boolean;
 }
 
@@ -451,22 +569,25 @@ const usesImage = (tools: ToolDefinition[]) => JSON.stringify(tools[0].parameter
 
 /** The tools of a read-only question: the same small set for every model, with or without a selection. A project with
  *  collections can also have its posts read. */
-function askTools(state: ProjectState, codeEnabled: boolean, entry?: { collectionId: string; entryId: string } | null, layout?: { owner: LayoutOwner } | null, sources = true): ToolDefinition[] {
+function askTools(state: ProjectState, codeEnabled: boolean, entry?: { collectionId: string; entryId: string } | null, layout?: { owner: LayoutOwner } | null, sources = true, focused = false): ToolDefinition[] {
   const names: ToolName[] = [...ASK_TOOLS, ...(codeEnabled ? (['read_source'] as const) : [])];
   const tools = names.map((name): ToolDefinition => {
-    // A question can never widen what may change: nothing may.
-    const args = name === 'request_clarification' ? TOOL_ARGS.request_clarification.omit({ widenScope: true }) : TOOL_ARGS[name];
+    // A question can never widen what may change: nothing may. A small model's question measures whole pages: the
+    // elements a check narrows to are what an edit fixes.
+    const args = name === 'request_clarification' ? TOOL_ARGS.request_clarification.omit({ widenScope: true }) : name === 'inspect_layout' && focused ? TOOL_ARGS.inspect_layout.omit({ refs: true }) : TOOL_ARGS[name];
     const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
     delete schema.$schema;
     // A question asks back only when it is ambiguous, which the question's own instructions say.
-    return { name, ...describe(name), ...(name === 'request_clarification' ? { brief: 'Ask the author one short question and wait for the answer, with up to four short, concrete choices; to choose between images, pass assetIds: they see the pictures.' } : {}), parameters: schema };
+    const brief = name === 'request_clarification' ? 'Ask the author one short question and wait for the answer, with up to four short, concrete choices; to choose between images, pass assetIds: they see the pictures.' : name === 'inspect_layout' && focused ? ASK_FOCUSED_INSPECT_BRIEF : undefined;
+    // A small native model reads the description rather than the brief: it says the same.
+    return { name, ...describe(name), ...(brief ? { brief } : {}), ...(name === 'inspect_layout' && focused ? { description: ASK_FOCUSED_INSPECT_BRIEF } : {}), parameters: schema };
   });
   // A question reads component contracts alone: a design is read to build a component, which a question never does.
   // A question about the post open in the Posts workspace reads that post, never another with a title like it.
   const posts = entry ? [{ name: 'read_collection_entry', ...describe('read_collection_entry'), parameters: collectionToolSchemas(state, entry).read }] : entryReads(state);
   // A question asked with a collection's layout open reads that layout as it is. One about the site may read what an
   // external source the author connected has, and change nothing.
-  return [...tools.map(contractRead), ...posts, ...(layout ? [plainTool('read_layout')] : []), ...(sources && !entry && !layout && hasSources(state) ? [plainTool('inspect_source_sample')] : [])];
+  return [...tools.map(contractRead), ...posts, ...(layout ? [pinnedReadLayout()] : []), ...(sources && !entry && !layout && hasSources(state) ? [plainTool('inspect_source_sample')] : [])];
 }
 
 /** The reads of a collection's entries, while the project has a collection to read. */
@@ -492,8 +613,8 @@ export function asksForSource(text: string, state?: ProjectState): boolean {
 /**
  * Whether a request typed into the chat asks for a collection or its entries, which a small site or page run is then
  * offered the tools for: in so many words, by asking for a blog or to write its posts (the ready-made "posts" collection,
- * #1423; a post office or fence posts are no blog), or by naming one of the project's collections (its ID, its name or
- * what one entry is called, "Add a Role field to Team").
+ * #1423; a post office or fence posts are no blog), by naming one of the project's collections (its ID, its name or
+ * what one entry is called, "Add a Role field to Team"), or by an address one of them holds ("/properties/", #1408).
  */
 export function asksForCollection(text: string, state?: ProjectState): boolean {
   if (/\b(?:collections?|entries|entry|team members?|staff|directory|records?|loop|blogs?|blogging)\b/i.test(text)) return true;
@@ -507,7 +628,15 @@ export function asksForCollection(text: string, state?: ProjectState): boolean {
     if (!/^[\p{Script=Latin}\p{N}\s\p{P}]+$/u.test(w)) return words.includes(w);
     return w.length > 1 && new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(s)?($|[^\\p{L}\\p{N}])`, 'u').test(words);
   };
-  return Object.entries(state?.collections ?? {}).some(([id, c]) => named(id) || named(id.replace(/-/g, ' ')) || named(c?.settings?.name) || named(c?.settings?.singularName));
+  if (Object.entries(state?.collections ?? {}).some(([id, c]) => named(id) || named(id.replace(/-/g, ' ')) || named(c?.settings?.name) || named(c?.settings?.singularName))) return true;
+  // An address one of them holds: its index, an entry's page or an archive page ("/properties/", #1408).
+  return !!state && [...text.matchAll(/(?:^|[\s"'(“‘`*[<])(\/[^\s"'()”’,;!?`*<>\]]+)/gu)].some((m) => {
+    // An address as written, without its #fragment or ?query; //host/... names another site.
+    const path = m[1].replace(/[#?].*$/, '').replace(/[.:]+$/, '');
+    if (path.startsWith('//')) return false;
+    const route = normalizeRoute(path);
+    return route !== '/' && !!collectionRouteOwner(state, route);
+  });
 }
 
 /**
@@ -527,7 +656,45 @@ function layoutTools(state: ProjectState, owner: LayoutOwner, focused: boolean):
   const general = toolDefinitions({ codeEnabled: false, definitionOps: false, operations: focused ? FOCUSED_LAYOUT_OPERATIONS : LAYOUT_OPERATIONS, layout: owner.kind === 'archive' ? 'row' : 'entry' }).filter((t) => LAYOUT_READS.has(t.name as ToolName) && (!focused || t.name !== 'validate_project'));
   const ask = z.toJSONSchema(TOOL_ARGS.request_clarification.omit({ widenScope: true }), { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
   delete ask.$schema;
-  return [plainTool('read_layout'), ...general, ...connectListTools(state, owner), { name: 'request_clarification', ...describe('request_clarification'), parameters: ask }];
+  return [pinnedReadLayout(), ...general, ...connectListTools(state, owner), { name: 'request_clarification', ...describe('request_clarification'), parameters: ask }];
+}
+
+/** read_layout in a run limited to one layout: it reads that layout, which it never names. */
+function pinnedReadLayout(): ToolDefinition {
+  const schema = z.toJSONSchema(TOOL_ARGS.read_layout.omit({ owner: true }), { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
+  delete schema.$schema;
+  return { name: 'read_layout', ...describe('read_layout'), parameters: schema };
+}
+
+/** The operations the layout tool sends to a collection's layout (#1408): a layout run's own, as the model is offered them. */
+const SITE_LAYOUT_TYPES = new Set<OperationType>([...LAYOUT_OPERATIONS].filter((t) => !NEVER_OFFERED.has(t)));
+
+/**
+ * A whole-site run's tools for its collections' own layouts (#1408): each layout read as it is now, the index's own
+ * layout started in place of the ready-made cards, and either changed with a layout run's operations. Offered while a
+ * collection has pages of its own to lay out; a small model gets the few operations a layout run's small set has.
+ */
+function siteLayoutTools(state: ProjectState, focused: boolean): ToolDefinition[] {
+  const ids = Object.keys(state.collections ?? {})
+    .filter((id) => hasDetailPages(state.collections[id]?.settings))
+    .sort();
+  if (!ids.length) return [];
+  const owner = LAYOUT_OWNER.extend({ id: z.enum(ids as [string, ...string[]]).describe("The collection's ID.") });
+  const operations = z.array(offeredOperations(false, false, focused ? FOCUSED_LAYOUT_OPERATIONS : LAYOUT_OPERATIONS, 'entry', true)).min(1).max(MAX_BATCH_OPERATIONS).optional().describe(TOOL_ARGS.edit_collection_layout.shape.operations.description ?? '');
+  const json = (args: z.ZodType) => {
+    const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
+    delete schema.$schema;
+    return schema;
+  };
+  return [
+    {
+      name: 'read_layout',
+      description: "Read a collection's own layout as it is now, which every one of its pages shows: its entry pages' (owner kind \"template\") or its index's (\"archive\"), with its sections' props, styles, bindings and nested content, or one node's subtree. An index still showing the ready-made cards says so.",
+      brief: "A collection's entry layout (template) or index layout (archive) as it is now, or one node of it.",
+      parameters: json(TOOL_ARGS.read_layout.extend({ owner }))
+    },
+    { name: 'edit_collection_layout', ...describe('edit_collection_layout'), parameters: json(TOOL_ARGS.edit_collection_layout.extend({ owner, operations })) }
+  ];
 }
 
 /** The tool that writes a post, while the project has a collection to write one in. */
@@ -546,12 +713,40 @@ function entryWrite(state: ProjectState): ToolDefinition[] {
  * narrowing and paging through long lists would cost a window that small more than they give it (a 12,288-token one
  * has no room left for them).
  */
-export function toolsForRun(opts: Parameters<typeof runTools>[0]): RunTools {
-  const run = runTools(opts);
+export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean }): RunTools {
+  const all = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask }), opts.editor, !!opts.ask);
+  // The export's measurements are the author's: never a collaborator's to read. A small window keeps its room for the
+  // edit itself unless the request is about speed (as Project health's Improve with AI is).
+  const dropped = opts.delegated || (all.focused && all.mode !== 'ask' && !opts.performanceRequest);
+  const run = dropped ? { ...all, tools: all.tools.filter((t) => t.name !== 'audit_performance') } : all;
   if (!run.focused || !run.tools.some((t) => t.name === 'validate_project')) return run;
   const schema = z.toJSONSchema(z.object({ profile: VALIDATE_ARGS.shape.profile.unwrap().extract(['schema', 'component']).optional() }), { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
   delete schema.$schema;
   return { ...run, tools: run.tools.map((t) => (t.name === 'validate_project' ? { ...t, description: VALIDATE_FOCUSED_BRIEF, brief: VALIDATE_FOCUSED_BRIEF, parameters: schema } : t)) };
+}
+
+/** Which of the editor's own controls a run may use (#1405): the app must be able to run them, for the author's own request. */
+export interface EditorTools {
+  /** The preview controls: every request, a question too, since they change nothing on the site. */
+  preview?: boolean;
+  /** Undo and Redo: a request that may change the site, never a question. */
+  history?: boolean;
+  /** What the request typed into the chat asks for (asksForPreview, asksForHistory): a small model is offered only that, keeping its window for the rest. */
+  asked?: { preview: boolean; history: boolean };
+}
+
+/** Whether a request asks to see the preview another way: at a device's width or a number of pixels, in light or dark colors, or in Edit or Preview. */
+export const asksForPreview = (text: string): boolean =>
+  /\b(?:phones?|mobiles?|smartphones?|iphones?|android|tablets?|ipads?|desktops?|laptops?|viewport|widths?|\d{3,4}\s?px|pixels?|dark|light|colou?r scheme|night mode|preview|edit mode|screen sizes?|small screens?|wide screens?)\b/i.test(text);
+/** Whether a request asks to undo or redo a change. */
+export const asksForHistory = (text: string): boolean =>
+  /\b(?:undo|undid|redo|redid|revert|roll\s?back|put (?:it |that |this )?back|take (?:it |that |this )?back|(?:go|step) back (?:a |one )?(?:step|change)|last (?:change|edit)s?|previous (?:change|edit|version))\b/i.test(text);
+
+/** The run's tools with the editor's controls after them, whatever task chose the rest. */
+function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: boolean): RunTools {
+  const wanted = (k: 'preview' | 'history') => !!editor?.[k] && (!run.focused || !!editor.asked?.[k]);
+  const extra = [...(wanted('preview') ? [plainTool('set_preview')] : []), ...(wanted('history') && !ask ? [plainTool('step_history')] : [])];
+  return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;
 }
 
 function runTools(opts: {
@@ -595,11 +790,15 @@ function runTools(opts: {
   collectionRequest?: boolean;
   /** The request asks about an external source (see asksForSource): a small site run is offered the source tools. */
   sourceRequest?: boolean;
+  /** The request asks about the website's speed (see asksForPerformance): a small run is offered audit_performance. */
+  performanceRequest?: boolean;
+  /** The run is a live-session collaborator's (#769): it reads nothing of the author's own exports. */
+  delegated?: boolean;
 }): RunTools {
   const { state, selection, capabilities, codeEnabled, definitionOps } = opts;
   const focused = !!opts.focused || capabilities.toolCalling === 'constrained-json' || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
   // A small model's question reads a source only when it asks about one.
-  if (opts.ask) return { tools: askTools(state, codeEnabled, opts.entry, opts.layout, !focused || !!opts.sourceRequest), mode: 'ask', focused };
+  if (opts.ask) return { tools: askTools(state, codeEnabled, opts.entry, opts.layout, !focused || !!opts.sourceRequest, focused), mode: 'ask', focused };
   // One collection layout, for every model: nothing else is in reach, and nothing widens it.
   if (opts.layout) return { tools: layoutTools(state, opts.layout.owner, focused), mode: 'layout', focused };
   // One post, for every model: its text read a part at a time and written back, and the author to ask for more. Nothing
@@ -623,6 +822,10 @@ function runTools(opts: {
     // The whole component in one call comes first: the operations stay for finer changes to what it built.
     return { tools: [managedComponentTool(), ...tools], mode: 'general', focused, task: 'component' };
   }
+  // A code component's design is its source (#1410): every model reads and patches that one component, and asks the
+  // author before anything else. Without Developer mode its source cannot change, so the run only asks.
+  const designed = opts.definitionTarget && !opts.definitionTarget.nodeId && Object.hasOwn(state.components, opts.definitionTarget.definitionId) ? state.components[opts.definitionTarget.definitionId] : undefined;
+  if (designed?.kind === 'code') return { tools: codeEnabled ? [...sourceTools(designed.id), plainTool('search_assets'), plainTool('request_clarification')] : [plainTool('request_clarification')], mode: 'source', focused, code: codeEnabled };
   // A component's own design on a small model: tools built from that design as it is now, beside its contract and
   // design to read and the author to ask, so the general operations never crowd out the request (#360).
   // A design or selected node that is gone (removed by the run itself, say) keeps the small set's reads and question: the
@@ -657,7 +860,7 @@ function runTools(opts: {
   // So is a collection loop in a component's design, or a list of a component placed in it.
   if (opts.definition) {
     const lists = connectListTools(state, opts.definitionTarget ? { kind: 'component', id: opts.definitionTarget.definitionId } : undefined);
-    return { tools: opts.definitionTarget ? [...general, ...lists] : [...update({ kind: 'site' }), ...general, ...lists], mode: 'general', focused: false };
+    return { tools: opts.definitionTarget ? [...general, ...lists] : [...update({ kind: 'site' }), ...general, ...lists, ...siteLayoutTools(state, false)], mode: 'general', focused: false };
   }
   if (opts.page) {
     // Operations only for the page's own sections and settings, and no code edits: a component's source shows on every
@@ -682,6 +885,8 @@ function runTools(opts: {
     // A new kind of content (a Team, Projects) is a collection, made and shown with these: a small model gets them when
     // the request asks for one or names one the project has, so its window stays for pages otherwise.
     ...(!focused || opts.collectionRequest ? [defineCollectionTool(), ...connectListTools(state)] : []),
+    // A collection's index and entry pages are its layouts', changed with their own tools (#1408).
+    ...(!focused || opts.collectionRequest ? siteLayoutTools(state, focused) : []),
     ...entryWrite(state),
     ...entryReads(state),
     // How a connected source's records become entries: a small model gets these when the request asks about a source.
@@ -700,9 +905,83 @@ function runTools(opts: {
 }
 
 /**
+ * The editor's navigation beside a run's own tools, each only when the request asks for it, in every mode a request
+ * can be typed in, as the editor's own controls can be clicked from any of them: open_page when it asks to go to a page
+ * (asksToOpenPage, #1357), open_in_editor when it asks to open an entry, a section or a view (asksToOpenInEditor), and
+ * save_version, from a request that may change the site, when it asks to save a version (asksToSaveVersion, #1406).
+ * None changes the site, so none widens a run; a request that never asks for them is never offered them, so no edit
+ * moves the editor. Create component keeps its own set. Ambiguity is asked about in the same run, which a set without
+ * the question tool could not do.
+ */
+function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; version: boolean }): RunTools {
+  if (run.task) return run;
+  const has = (name: ToolName) => run.tools.some((t) => t.name === name);
+  const extra = (
+    [
+      ['open_page', asked.page],
+      ['open_in_editor', asked.open],
+      ['save_version', asked.version]
+    ] as const
+  )
+    .filter(([name, wanted]) => wanted && !has(name))
+    .map(([name]) => plainTool(name));
+  if (!extra.length) return run;
+  return { ...run, tools: [...run.tools, ...extra, ...(has('request_clarification') ? [] : [narrowQuestion()])] };
+}
+
+/** request_clarification without widenScope: asking which page widens nothing. */
+function narrowQuestion(): ToolDefinition {
+  const schema = z.toJSONSchema(TOOL_ARGS.request_clarification.omit({ widenScope: true }), { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
+  delete schema.$schema;
+  return { name: 'request_clarification', ...describe('request_clarification'), parameters: schema };
+}
+
+const NAMES_A_PAGE = /\b(?:pages?|home\s?page|home)\b|(?:^|[\s"'“‘(])\/(?:[\p{L}\p{N}._~-]|\/|$|["'”’)])/iu;
+
+/**
+ * Whether a request typed into the chat asks to go to a page (#1357): a word for going there ("take me to", "open",
+ * "show me") with a page named, as a page, by its route (with or without its slashes), or by a title one of the
+ * project's pages has.
+ */
+export function asksToOpenPage(text: string, state?: ProjectState): boolean {
+  if (!GO_TO.test(text)) return false;
+  if (NAMES_A_PAGE.test(text)) return true;
+  const named = namedIn(text);
+  return Object.values(state?.pages ?? {}).some((p) => (typeof p?.title === 'string' && named(p.title)) || (typeof p?.route === 'string' && named(p.route.replace(/^\/+|\/+$/g, ''))));
+}
+
+/**
+ * The page the author named to open: by its ID, by its route when it is written as one, by its title (ignoring case),
+ * and last by a word that spells its route ("about" for /about/). A title more than one page has names none of them,
+ * even when one of those pages has it as its route.
+ */
+export function findPageToOpen(state: ProjectState, ref: string): { ok: true; pageId: string } | { ok: false; message: string } {
+  if (Object.hasOwn(state.pages, ref)) return { ok: true, pageId: ref };
+  const route = ref.includes('/') ? pageIdFor(state, ref) : null;
+  if (route) return { ok: true, pageId: route };
+  const fold = (v: string) => v.normalize('NFKC').trim().toLowerCase();
+  const wanted = fold(ref);
+  const pages = Object.values(state.pages).filter((p) => !!p);
+  const titled = pages.filter((p) => typeof p.title === 'string' && fold(p.title) === wanted);
+  if (titled.length === 1) return { ok: true, pageId: titled[0].id };
+  const slug = !titled.length && !ref.includes('/') ? pageIdFor(state, ref) : null;
+  if (slug) return { ok: true, pageId: slug };
+  const list = (ps: typeof pages) =>
+    ps
+      .slice(0, 20)
+      .map((p) => `"${p.title}" (${p.route})`)
+      .join(', ') + (ps.length > 20 ? `, and ${ps.length - 20} more` : '');
+  if (titled.length > 1) return { ok: false, message: `More than one page is titled "${ref.trim()}": ${list(titled)}. Nothing was opened. Ask the author which one they meant, then open it by its route.` };
+  return { ok: false, message: `No page has the ID, route or title "${ref.trim()}". Nothing was opened. Tell the author so${pages.length ? `; the site's pages are ${list(pages)}` : ''}.` };
+}
+
+/**
  * A whole managed component in one call (#359). It needs a run that may change the whole site (a rebuild moves every
  * placement), and no Developer mode: a managed design is not code.
  */
+/** Whether a request typed into the chat asks about how fast the website loads, which a small run then gets audit_performance for. */
+export const asksForPerformance = (text: string): boolean => /\b(?:speed|faster|slow(?:er)?|performance|load(?:s|ing)?|page weight|heavy|bundles?|preload(?:s|ed|ing)?|lcp|cach(?:e|es|ed|ing)|lighthouse|web vitals)\b/i.test(text);
+
 /** Whether a request typed into the chat asks for a component, which a small site run then builds whole. */
 export const asksForComponent = (text: string): boolean => /\b(?:components?|reusable|re-usable)\b/i.test(text);
 
@@ -770,6 +1049,17 @@ function definitionRead(definitionId: string): ToolDefinition {
   };
 }
 
+/** read_source and apply_source_patch for the one code component a run edits: no other definition can be named, and a
+ *  patch's scope is that component. */
+function sourceTools(definitionId: string): ToolDefinition[] {
+  const scope = { type: 'object', properties: { kind: { type: 'string', enum: ['component'] }, targetIds: { type: 'array', items: { type: 'string', enum: [definitionId] }, minItems: 1, maxItems: 1 } }, required: ['kind', 'targetIds'], additionalProperties: false };
+  return (['read_source', 'apply_source_patch'] as const).map((name) => {
+    const t = plainTool(name);
+    const schema = t.parameters as { properties: Record<string, unknown> };
+    return { ...t, parameters: { ...schema, properties: { ...schema.properties, definitionId: { type: 'string', enum: [definitionId] }, ...(name === 'apply_source_patch' ? { scope } : {}) } } };
+  });
+}
+
 /** An image in the project's library, or null for an unknown ID or a font. */
 export function libraryImage(state: ProjectState, assetId: unknown): AssetRecord | null {
   if (typeof assetId !== 'string' || !Object.hasOwn(state.assets.assets, assetId)) return null;
@@ -802,6 +1092,8 @@ export interface ToolHost {
    */
   apply(operations: EditOperation[], expectedRevision: number, label: string, idempotencyKey: string, grants?: AuthorityGrants, requested?: RequestedScope): Promise<{ ok: boolean; revision: number; results?: unknown[]; error?: ToolError }>;
   compileAll(): Promise<Diagnostic[]>;
+  /** What update_project_brief may do in this run: what the author's own message asked of the brief (#1407), or null. */
+  briefWrite?(): BriefWriteAllowance | null;
   /**
    * `targets`: measure only these elements and what is inside them (see layout-targets.ts); omitted, the whole page.
    * `focus`: list only the findings on these elements (validate_project narrowed to them).
@@ -836,17 +1128,96 @@ export interface ToolHost {
   /** The collection layout the run is limited to (sent while it was open), and how it is named: it reads and writes
    *  only that layout. */
   layoutLimit?(): { owner: LayoutOwner; label: string } | null;
+  /** Whether the run may change the whole site (#1408): its collections' layouts are then its to read and change. */
+  siteWide?(): boolean;
   /** The pages that show this run's changes, as the preview check before it finishes would measure them (validate_project's preview). */
   changedPageIds?(): string[];
   /** Problems with the project's files on disk, such as image files missing from the project folder, looked for again. */
   fileDiagnostics?(): Promise<Diagnostic[]>;
+  /** What the last website export measured of each page's first visit (#1488), and whether the project changed since. */
+  performance?(): PerformanceStatus | null;
   /** Aborted when the run is stopped. */
   signal?: AbortSignal;
   /** The project's external sources as the source tools read and test them (#680), ended with the run. */
   sources?: SourceToolHost;
+  /** Change the editor's preview controls (set_preview); without it the tool says it cannot run. */
+  controlPreview?(settings: PreviewControlSettings): Promise<PreviewControlResult>;
+  /** Step the project's History for this run (step_history); without it the tool says it cannot run. */
+  stepHistory?(direction: 'undo' | 'redo', steps: number): Promise<{ ok: boolean; revision: number; label?: string; error?: ToolError }>;
+  /** Save a named version of the site for this run (save_version, #1406); without it the tool says it cannot run. */
+  saveVersion?(name: string): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>;
+  /** The page the editor showed when the request was sent, for a section open_in_editor looks for (#1406). */
+  shownPageId?(): string;
+  /** Whether the request asks for a section on that page alone ("on this page"), never one elsewhere. */
+  onlyShownPage?(): boolean;
 }
 
 const WIDTHS = { phone: 390, tablet: 834, desktop: 1280 };
+
+/** What each editor view is called on screen, for open_in_editor's answer. */
+const VIEW_LABELS: Record<EditorView, string> = {
+  site_styles: 'Site styles',
+  seo: 'the SEO view',
+  content: 'the Content panel',
+  pages: 'the Pages panel',
+  layers: 'the Layers panel',
+  assets: 'the Assets panel',
+  settings: 'Settings',
+  project_health: 'Project health',
+  history: 'History',
+  versions: 'History, Versions',
+  project_brief: 'the Project brief',
+  export: 'the Export dialog',
+  share: 'the Share menu'
+};
+
+/**
+ * open_in_editor (#1406): what the author asked to open, found in the site the request reads. The editor is asked to
+ * show it once the call succeeds (the orchestrator's open-editor event); nothing in the site changes.
+ */
+function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state: ProjectState, host: ToolHost): ToolOutcome {
+  const stray = (['target', 'collection', 'page'] as const).filter((k) => a[k] !== undefined && !((k === 'target' && (a.view === 'entry' || a.view === 'section')) || (k === 'collection' && a.view === 'entry') || (k === 'page' && a.view === 'section')));
+  if (stray.length) return toolError('INVALID_ARGUMENT', `view "${a.view}" takes no ${stray.join(' or ')}. Only entry takes target and collection; only section takes target and page.`);
+  const opened = (opening: EditorOpening, shown: Record<string, unknown>, note: string): ToolOutcome => ({ ok: true, openEditor: opening, content: { revision: host.revision(), opened: shown, note: `${note} Nothing in the site changed.` } });
+  const asked = 'The editor has been asked to show it, as its own control does.';
+  if (a.view === 'entry' || a.view === 'section') {
+    if (!a.target?.trim()) return toolError('INVALID_ARGUMENT', `view "${a.view}" needs target: the ${a.view === 'entry' ? "entry's ID, address or title" : "section's node ID or name"}.`);
+    if (a.view === 'entry') {
+      const found = findEntryToOpen(state, a.target, a.collection);
+      if (!found.ok) return toolError('INVALID_ARGUMENT', found.message);
+      const c = state.collections[found.value.collectionId];
+      const entry = c.entries[found.value.entryId];
+      return opened({ kind: 'entry', ...found.value }, { collection: c.settings.name, entryId: entry.id, title: entry.title }, `${asked} It opens in Content's writer, unless the entry open there now has text the author has not saved: the editor tells them so.`);
+    }
+    const page = a.page ? findPageToOpen(state, a.page) : null;
+    if (page && !page.ok) return toolError('INVALID_ARGUMENT', page.message);
+    const shown = host.shownPageId?.() ?? state.site.homePageId;
+    // Asked for on the page the author is on, it is looked for there, whatever page the call names.
+    const onlyShown = !!host.onlyShownPage?.();
+    const found = findSectionToOpen(state, a.target, shown, page?.ok && !onlyShown ? { pageId: page.pageId } : undefined, onlyShown);
+    if (!found.ok) return toolError('INVALID_ARGUMENT', found.message);
+    const tree = found.value.ref.owner.kind === 'page' ? state.pages[found.value.ref.owner.id] : state.site.shell[found.value.ref.owner.id as 'header' | 'footer'];
+    const node = tree.nodes[found.value.ref.nodeId];
+    return opened({ kind: 'section', ...found.value }, { pageId: found.value.pageId, page: state.pages[found.value.pageId].title, nodeId: found.value.ref.nodeId, name: displayName(state, node) }, `${asked} It is selected on its page and scrolled into view.`);
+  }
+  const view = a.view;
+  const only = view === 'export' ? ' Nothing was exported: the author chooses where it goes and starts it there.' : view === 'share' ? ' Nothing was shared: the author starts sharing there.' : '';
+  return opened({ kind: 'view', view }, { view, label: VIEW_LABELS[view] }, `${asked}${only}`);
+}
+
+/** set_preview: what the editor shows after, and what it could not change. A call that changes nothing it asked fails. */
+async function runSetPreview(a: z.infer<(typeof TOOL_ARGS)['set_preview']>, host: ToolHost): Promise<ToolOutcome> {
+  if (!host.controlPreview) return toolError('SCOPE_MISMATCH', "The editor's preview controls cannot be changed from this request. The author can change them in the toolbar.", { recoverable: false });
+  if (a.viewport === undefined && a.width === undefined && a.scheme === undefined && a.mode === undefined) return toolError('INVALID_ARGUMENT', 'Name at least one of viewport, width, scheme or mode.');
+  if (a.viewport !== undefined && a.width !== undefined) return toolError('INVALID_ARGUMENT', 'Give viewport or width, not both.');
+  const r = await host.controlPreview({ ...(a.viewport ? { viewport: a.viewport } : {}), ...(a.width !== undefined ? { width: a.width } : {}), ...(a.scheme ? { scheme: a.scheme } : {}), ...(a.mode ? { mode: a.mode } : {}) });
+  if ('error' in r) return toolError('CONFLICT', `The preview controls could not be changed: ${r.error}`, { recoverable: false });
+  if (!r.now || typeof r.now.width !== 'number' || !Array.isArray(r.changed) || !Array.isArray(r.refused) || !r.refused.every((x) => typeof x?.reason === 'string')) return toolError('CONFLICT', 'The preview controls could not be changed: the editor gave no answer.', { recoverable: false });
+  const asked = (['viewport', 'width', 'scheme', 'mode'] as const).filter((k) => a[k] !== undefined);
+  // Every setting asked for refused: nothing the user wanted happened, which the reply must say.
+  if (r.refused.length && r.refused.length >= asked.length) return toolError('CONFLICT', r.refused.map((x) => x.reason).join(' '), { recoverable: false, details: { now: r.now } });
+  return { ok: true, content: { revision: host.revision(), now: r.now, changed: r.changed, ...(r.refused.length ? { refused: r.refused } : {}) } };
+}
 
 /**
  * Measure a page in the live preview at a width, for the model's inspect_layout and the application's own check
@@ -1041,6 +1412,11 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
   switch (name as ToolName) {
     case 'read_project': {
       const a = args as z.infer<(typeof TOOL_ARGS)['read_project']>;
+      // The site's own code is read alone, so no summary beside it can push it past what one result holds.
+      if (a.sections?.includes('siteCode')) {
+        if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read siteCode on its own: sections ["siteCode"]. Read the other sections in another call.');
+        return { ok: true, content: { revision: host.revision(), siteCode: siteCodeRead(state) } };
+      }
       const out: Record<string, unknown> = projectSummary(state, host.revision());
       if (a.sections?.includes('tokens')) {
         out.tokens = tokensSummary(state);
@@ -1183,6 +1559,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // A swap keeps every piece of content or is refused, naming what has no place: content goes only by an edit that says so.
       if (ops.some((o) => o.type === 'instance.swapComponent' && o.allowDrops !== undefined))
         return toolError('INVALID_ARGUMENT', 'instance.swapComponent does not take allowDrops. Pick a design with a place for the content, or, if the user asked for that content to go, clear it with instance.setProp first and then swap.');
+      // site.update replaces the site's code whole: a run replaces only code it can read whole (read_project siteCode).
+      const unread = siteCodeUnread(state, ops);
+      if (unread) return toolError('INVALID_ARGUMENT', unread);
       const before = host.diagnostics();
       const res = await host.apply(ops, a.expectedRevision, labelForOps(ops, state), callId, undefined, a.scope);
       if (!res.ok) {
@@ -1230,7 +1609,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       else for (const e of a.edits ?? []) {
         const count = src.split(e.find).length - 1;
         if (count !== 1) return toolError('INVALID_ARGUMENT', `"${e.find.slice(0, 60)}" matched ${count} times; it must match exactly once.`);
-        src = src.replace(e.find, e.replace);
+        // Inserted as written: a replacement holding $& or $1 is code, never a pattern.
+        src = src.replace(e.find, () => e.replace);
       }
       // The properties travel in the same operation, so the code is checked against the contract it lands with.
       const ops: EditOperation[] = [{ type: 'component.updateSource', definitionId: def.id, source: src, expectedHash: a.expectedHash, ...(a.properties ? { properties: a.properties, expectedPropertiesHash: a.expectedPropertiesHash } : {}), ...(a.renames?.length ? { renames: a.renames } : {}) }];
@@ -1307,6 +1687,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const report = seoReport(state, host.revision(), args as z.infer<typeof AUDIT_SEO_ARGS>, MAX_RESULT_CHARS - 200);
       return report.ok ? { ok: true, content: report.content } : toolError('INVALID_ARGUMENT', report.message);
     }
+    case 'audit_performance': {
+      const report = performanceReport(state, host.revision(), host.performance?.() ?? null, args as z.infer<typeof AUDIT_PERFORMANCE_ARGS>, MAX_RESULT_CHARS - 200);
+      return report.ok ? { ok: true, content: report.content } : toolError('INVALID_ARGUMENT', report.message);
+    }
     case 'locate_field': {
       const a = args as z.infer<(typeof TOOL_ARGS)['locate_field']>;
       const target = { owner: a.owner, nodeId: a.nodeId, prop: a.prop, ...(a.itemId !== undefined ? { itemId: a.itemId } : {}), ...(a.field !== undefined ? { field: a.field } : {}) };
@@ -1324,6 +1708,54 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
           ...(found.shown !== undefined ? { shownAs: found.shown } : {}),
           note: `Give the author this path exactly as written. The chat shows an "Open in inspector" button for it.`
         }
+      };
+    }
+    case 'set_preview':
+      return runSetPreview(args as z.infer<(typeof TOOL_ARGS)['set_preview']>, host);
+    case 'step_history': {
+      const a = args as z.infer<(typeof TOOL_ARGS)['step_history']>;
+      if (!host.stepHistory) return toolError('SCOPE_MISMATCH', 'Undo and Redo cannot be run from this request. The author can use Undo and Redo in the toolbar.', { recoverable: false });
+      const steps = a.steps ?? 1;
+      const r = await host.stepHistory(a.direction, steps);
+      if (!r.ok) return applyFailure({ revision: r.revision, error: r.error ?? { code: 'CONFLICT', message: `Could not ${a.direction}.`, recoverable: false } });
+      const did = a.direction === 'undo' ? 'Undid' : 'Redid';
+      // It changed the project, as the toolbar's step does, but no operation of the run's: History holds the step.
+      return {
+        ok: true,
+        mutated: true,
+        ops: [],
+        content: {
+          revision: r.revision,
+          direction: a.direction,
+          steps,
+          ...(r.label ? { label: r.label } : {}),
+          note: `${did} ${r.label ? `"${r.label}"` : `${steps} changes`}. This request can change nothing more: tell the user what was ${a.direction === 'undo' ? 'undone' : 'redone'}, and that ${a.direction === 'undo' ? 'Redo puts it back' : 'Undo takes it back again'}.`
+        }
+      };
+    }
+    case 'open_page': {
+      const a = args as z.infer<(typeof TOOL_ARGS)['open_page']>;
+      const found = findPageToOpen(state, a.page);
+      if (!found.ok) return toolError('INVALID_ARGUMENT', found.message);
+      const page = state.pages[found.pageId];
+      return {
+        ok: true,
+        openPage: found.pageId,
+        content: { revision: host.revision(), opened: { pageId: page.id, title: page.title, route: page.route }, note: 'The editor now shows this page. Nothing in the site changed.' }
+      };
+    }
+    case 'open_in_editor':
+      return runOpenInEditor(args as z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state, host);
+    case 'save_version': {
+      const a = args as z.infer<(typeof TOOL_ARGS)['save_version']>;
+      if (!host.saveVersion) return toolError('SCOPE_MISMATCH', 'A version cannot be saved from this request. The author can save one from History, Versions.', { recoverable: false });
+      if (!a.name.trim()) return toolError('INVALID_ARGUMENT', 'Give the version a name: ask the author what to call it.');
+      const r = await host.saveVersion(a.name);
+      if (!r.ok) return toolError('CONFLICT', `The version was not saved: ${r.message ?? 'it could not be saved.'}`, { recoverable: false });
+      const missing = r.missing?.length ? ` ${r.missing.length} image ${r.missing.length === 1 ? 'file it names is' : 'files it names are'} missing from the project folder, so the version records ${r.missing.length === 1 ? 'it' : 'them'} as missing: tell the author.` : '';
+      return {
+        ok: true,
+        content: { revision: host.revision(), saved: { name: r.name ?? a.name, id: r.id }, note: `Saved the version "${r.name ?? a.name}". It is listed in History, Versions; nothing in the site changed, and there is nothing to undo.${missing}` }
       };
     }
     case 'request_clarification': {
@@ -1359,14 +1791,22 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const a = args as z.infer<typeof CONNECT_LIST_ARGS>;
       const layout = host.layoutLimit?.() ?? null;
       if (layout && (a.owner.kind !== layout.owner.kind || a.owner.id !== layout.owner.id)) return toolError('SCOPE_MISMATCH', `This request may change only ${layout.label}. Nothing was applied.`);
-      return runConnectList(a, host, callId);
+      // A whole-site run connects a list in a collection's layout as its layout tool changes it: that one layout (#1408).
+      // A layout whose pages are turned off is kept for when they come back, and is not the run's to change meanwhile.
+      const inLayout = !layout && (a.owner.kind === 'template' || a.owner.kind === 'archive') && !!host.siteWide?.() ? siteLayout(state, { kind: a.owner.kind as LayoutOwner['kind'], id: a.owner.id }) : null;
+      if (inLayout && 'error' in inLayout) return toolError('INVALID_ARGUMENT', `${inLayout.error} Nothing was applied.`);
+      return runConnectList(a, host, callId, inLayout ? { collectionWrite: { kind: 'layout', owner: inLayout.owner } } : undefined);
     }
     case 'read_layout':
       return readLayout(args as z.infer<(typeof TOOL_ARGS)['read_layout']>, host);
+    case 'edit_collection_layout':
+      return runEditLayout(args as z.infer<(typeof TOOL_ARGS)['edit_collection_layout']>, host, callId);
     case 'inspect_source_sample':
       return runInspectSource(args as z.infer<typeof INSPECT_SOURCE_ARGS>, host);
     case 'write_source_converter':
       return runWriteSource(args as z.infer<typeof WRITE_SOURCE_ARGS>, host, callId);
+    case 'update_project_brief':
+      return runUpdateBrief(args as z.infer<typeof UPDATE_BRIEF_ARGS>, host, callId);
     case 'update_theme_component':
       return runUpdateThemeComponent(args as z.infer<typeof UPDATE_THEME_COMPONENT_ARGS>, host, callId);
     case 'update_selected_props':
@@ -1387,13 +1827,96 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
   }
 }
 
-/** read_layout: the collection layout a run limited to one reads, as it is now (#679). */
-function readLayout(args: { nodeId?: string }, host: ToolHost): ToolOutcome {
-  const layout = host.layoutLimit?.() ?? null;
-  if (!layout) return toolError('INVALID_ARGUMENT', 'read_layout reads the collection layout a request was sent from while it was open; this request was not.');
+/** Room a whole layout leaves in a result for what goes beside it (the revision, a note). */
+const LAYOUT_RESULT_ROOM = MAX_RESULT_CHARS - 1000;
+
+/**
+ * A collection layout read whole by a whole-site run (#1408): every section as read_page shows a page's while it fits a
+ * result, else each section by its ID, kind and name (a layout run's first look), each then read whole with nodeId.
+ */
+function wholeLayout(state: ProjectState, owner: LayoutOwner, label: string): Record<string, unknown> {
+  const detail = layoutDetail(state, owner);
+  if (detail && JSON.stringify(detail).length <= LAYOUT_RESULT_ROOM) return detail;
+  return layoutGlance(state, owner, label, LAYOUT_RESULT_ROOM);
+}
+
+/** Capitalised, as a sentence starts with it: "The Team index layout". */
+const sentence = (label: string) => `${label[0].toUpperCase()}${label.slice(1)}`;
+
+/**
+ * A collection layout a whole-site run names (#1408), and how it is named, or why it has none: the collection must be
+ * there, with the pages that layout makes (an index needs entry pages too).
+ */
+function siteLayout(state: ProjectState, owner: LayoutOwner): { owner: LayoutOwner; label: string } | { error: string } {
+  const c = Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id] : undefined;
+  if (!c) return { error: `There is no collection "${owner.id}": read_project lists the collections by ID.` };
+  const at: LayoutOwner = { kind: owner.kind, id: owner.id };
+  if (owner.kind === 'archive' ? !hasArchivePages(c.settings) : !hasDetailPages(c.settings))
+    return { error: `The ${c.settings.name} collection has no ${owner.kind === 'archive' ? 'index page' : 'entry pages'} of its own (read_project collections pages), so there is no such layout to change.` };
+  return { owner: at, label: layoutLabel(state, at) };
+}
+
+/** read_layout: the collection layout a run limited to one reads, as it is now (#679), or one a whole-site run names (#1408). */
+function readLayout(args: { owner?: LayoutOwner; nodeId?: string }, host: ToolHost): ToolOutcome {
+  const pinned = host.layoutLimit?.() ?? null;
+  if (pinned && args.owner && (args.owner.kind !== pinned.owner.kind || args.owner.id !== pinned.owner.id)) return toolError('SCOPE_MISMATCH', `This request may read and change only ${pinned.label}.`);
+  let layout = pinned;
+  if (!layout) {
+    if (!args.owner || !host.siteWide?.()) return toolError('INVALID_ARGUMENT', 'read_layout reads the collection layout a request was sent from while it was open, or one named by its owner in a request that may change the whole site; this request is neither.');
+    const found = siteLayout(host.state(), args.owner);
+    if ('error' in found) return toolError('INVALID_ARGUMENT', found.error);
+    layout = found;
+    // An index still shows the ready-made cards until it has a layout of its own, which the run may start.
+    if (!layoutTree(host.state(), found.owner)) {
+      if (args.nodeId !== undefined) return toolError('INVALID_ARGUMENT', `${sentence(found.label)} shows the ready-made cards, which have no node "${args.nodeId}": read it without nodeId.`);
+      return { ok: true, content: { revision: host.revision(), owner: found.owner, collectionId: found.owner.id, custom: false, note: `${sentence(found.label)} shows the ready-made cards, which have no sections to change. edit_collection_layout with action "start" begins its own layout in their place, which you can then change.` } };
+    }
+    if (args.nodeId === undefined) return { ok: true, content: { revision: host.revision(), ...wholeLayout(host.state(), found.owner, found.label) } };
+  }
   const detail = layoutDetail(host.state(), layout.owner, args.nodeId);
-  if (!detail) return toolError('INVALID_ARGUMENT', args.nodeId !== undefined && layoutTree(host.state(), layout.owner) ? `No node "${args.nodeId}" in ${layout.label}.` : `${layout.label[0].toUpperCase()}${layout.label.slice(1)} is no longer in the site.`);
+  if (!detail) return toolError('INVALID_ARGUMENT', args.nodeId !== undefined && layoutTree(host.state(), layout.owner) ? `No node "${args.nodeId}" in ${layout.label}.` : `${sentence(layout.label)} is no longer in the site.`);
   return { ok: true, content: { revision: host.revision(), ...detail } };
+}
+
+/**
+ * edit_collection_layout (#1408): a whole-site run starts a collection's index layout, or changes one of its layouts
+ * with a layout run's operations. The grant each batch carries is this call's, for the one layout it names, never the
+ * model's: the project holds the batch to it (see shared/collection-grant).
+ */
+async function runEditLayout(a: z.infer<(typeof TOOL_ARGS)['edit_collection_layout']>, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  if (host.layoutLimit?.() || !host.siteWide?.()) return toolError('SCOPE_MISMATCH', 'edit_collection_layout changes a collection layout in a request that may change the whole site; this request may not.');
+  const state = host.state();
+  const found = siteLayout(state, a.owner);
+  if ('error' in found) return toolError('INVALID_ARGUMENT', found.error);
+  const { owner, label } = found;
+  if (a.action === 'start') {
+    if (a.operations !== undefined) return toolError('INVALID_ARGUMENT', 'start takes no operations: change the layout it begins in your next step, with the IDs it returns.');
+    if (owner.kind === 'template') return toolError('INVALID_ARGUMENT', `${sentence(label)} is always there: change it with action "edit".`);
+    // Started already (by the author, or by a call before this one): never replaced with a new one.
+    if (layoutTree(state, owner)) return { ok: true, content: { revision: host.revision(), started: false, note: `${sentence(label)} is already its own: change it with action "edit".`, ...wholeLayout(state, owner, label) } };
+    const op = { type: 'collection.update', collectionId: owner.id, archiveTemplate: 'start' } as EditOperation;
+    const res = await host.apply([op], a.expectedRevision, `Start ${label}`.slice(0, 120), callId, { collectionWrite: { kind: 'indexLayout', collectionId: owner.id } });
+    if (!res.ok) return applyFailure(res);
+    return { ok: true, mutated: true, ops: [op], results: res.results, content: { ok: true, revision: res.revision, started: true, ...layoutDetail(host.state(), owner) } };
+  }
+  if (!a.operations?.length) return toolError('INVALID_ARGUMENT', 'edit needs operations: the changes to make to the layout.');
+  if (!layoutTree(state, owner)) return toolError('INVALID_ARGUMENT', `${sentence(label)} shows the ready-made cards: begin its own layout with action "start" first, then change it.`);
+  for (const [i, o] of a.operations.entries()) {
+    const named = o.owner as { kind?: unknown; id?: unknown } | undefined;
+    if (named !== undefined && (named?.kind !== owner.kind || named?.id !== owner.id)) return toolError('INVALID_ARGUMENT', `operations[${i}] names another owner: every operation changes ${label}, which the call names once.`);
+  }
+  const parsed = z.array(EditOperationSchema).safeParse(a.operations.map((o) => ({ ...o, owner })));
+  if (!parsed.success) return toolError('INVALID_ARGUMENT', parsed.error.issues.slice(0, 8).map((i) => `operations.${i.path.join('.')}: ${i.message}`).join('; '));
+  const ops = parsed.data as EditOperation[];
+  const outside = ops.find((o) => !SITE_LAYOUT_TYPES.has(o.type));
+  if (outside) return toolError('INVALID_ARGUMENT', `${outside.type} is not a change to a layout's sections and elements.${outside.type === 'instance.setListSource' || outside.type === 'node.setRepeatSource' ? ' Connect a list, or change a collection loop\'s entries, with connect_collection_list.' : ''}`);
+  // As apply_operations holds them: the app allocates node IDs, a copy goes right after its original, and a swap keeps every piece of content.
+  if (ops.some((o) => o.type === 'node.insert' && o.newNodeId !== undefined)) return toolError('INVALID_ARGUMENT', 'node.insert does not take a newNodeId.');
+  if (ops.some((o) => o.type === 'node.duplicate' && o.index !== undefined)) return toolError('INVALID_ARGUMENT', 'node.duplicate does not take an index.');
+  if (ops.some((o) => o.type === 'instance.swapComponent' && o.allowDrops !== undefined)) return toolError('INVALID_ARGUMENT', 'instance.swapComponent does not take allowDrops.');
+  const res = await host.apply(ops, a.expectedRevision, labelForOps(ops, state), callId, { collectionWrite: { kind: 'layout', owner } });
+  if (!res.ok) return applyFailure(res);
+  return { ok: true, mutated: true, ops, results: res.results, content: { ok: true, revision: res.revision, owner, results: res.results } };
 }
 
 /** Whether a rejected batch failed on a page it was creating itself, named by its route or title. */

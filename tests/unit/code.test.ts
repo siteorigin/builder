@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkSvelteSource, type CheckOptions } from '../../src/main/codecheck';
+import { checkSvelteSource, declaredPackages, importedPackages, packagesUsed, type CheckOptions } from '../../src/main/codecheck';
 import { fixComponentSource } from '@agent/fixer';
 import type { AgentModelAdapter, ModelEvent } from '@agent/types';
 
@@ -78,16 +78,128 @@ describe('syntax-tree code checks', () => {
     expect((await errors(star)).some((p) => p.message.includes('node:child_process'))).toBe(true);
   });
 
-  it('allows relative imports inside src/lib and $lib, but not traversal out of it', async () => {
+  it('allows relative imports inside src/lib and #lib, but not traversal out of it', async () => {
     const imp = (spec: string) => `<script>\n\timport X from '${spec}';\n</script>\n<X />\n`;
     expect(await errors(imp('./Card.svelte'))).toEqual([]);
     expect(await errors(imp('../runtime/Link.svelte'))).toEqual([]);
-    expect(await errors(imp('$lib/siteorigin/runtime/Image.svelte'))).toEqual([]);
+    expect(await errors(imp('#lib/siteorigin/runtime/Image.svelte'))).toEqual([]);
     expect((await errors(imp('../../../../../../etc/passwd'))).length).toBeGreaterThan(0);
     expect((await errors(imp('../../../routes/+page.svelte'))).length).toBeGreaterThan(0);
-    expect((await errors(imp('$lib/../../vite.config.js'))).length).toBeGreaterThan(0);
+    expect((await errors(imp('#lib/../../vite.config.js'))).length).toBeGreaterThan(0);
+    expect((await errors(imp('#libfoo/x.js'))).length).toBeGreaterThan(0);
     expect((await errors(imp('$app/server'))).length).toBeGreaterThan(0);
     expect((await errors(imp('$env/static/private'))).length).toBeGreaterThan(0);
+  });
+
+  it('refuses the $lib alias SvelteKit 3 removed, pointing to #lib (#1479)', async () => {
+    const src = `<script>\n\timport { estimateCluster } from '$lib/vektor-calc.js';\n</script>\n<p>{estimateCluster()}</p>\n`;
+    const found = await errors(src);
+    expect(found).toEqual([{ severity: 'error', line: 2, message: expect.stringContaining('"#lib/vektor-calc.js"') }]);
+    expect(found[0].message).toMatch(/\$lib.*removed/);
+    // The guidance for an unknown import names the alias that works, never the removed one.
+    const unknown = await errors(`<script>\n\timport env from '$env/static/public';\n</script>\n<p>x</p>\n`);
+    expect(unknown[0].message).toContain('#lib');
+    expect(unknown[0].message).not.toContain('$lib');
+    const pkg = await errors(`<script>\n\timport confetti from 'canvas-confetti';\n</script>\n<p>x</p>\n`);
+    expect(pkg[0].message).not.toContain('$lib');
+  });
+
+  it('lets a developer import the npm packages the project declares, and the assistant none (#1480)', async () => {
+    const packages = declaredPackages(
+      JSON.stringify({ dependencies: { searchsocket: '1.2.0', zod: '4.1.0', '@scope/charts': '2.0.0' }, devDependencies: { svelte: '5.59.1', vite: '8.3.8', '@sveltejs/kit': '3.4.0' } })
+    );
+    const imp = (spec: string) => `<script>\n\timport * as X from '${spec}';\n</script>\n<p>{String(X)}</p>\n`;
+    const check = async (spec: string, opts: CheckOptions = {}) => (await checkSvelteSource(imp(spec), { packages, ...opts })).filter((p) => p.severity === 'error');
+    // Declared packages, their subpath exports and scoped names, as Vite resolves them, with whatever query Vite is given.
+    for (const spec of ['zod', 'searchsocket/svelte', '@scope/charts', '@scope/charts/dist/style.css', 'svelte/transition', 'zod?raw', '@scope/charts?url', 'searchsocket/svelte?raw']) expect(await check(spec)).toEqual([]);
+    // As the editor and a save check them, with the project's files: a package is no project file to look for.
+    expect(await check('searchsocket/svelte', { modules: () => false })).toEqual([]);
+    // Without the project's packages (or with them, for one it does not declare), the import is refused and says where to add it.
+    expect((await checkSvelteSource(imp('zod'))).filter((p) => p.severity === 'error')[0].message).toBe('"zod" is not a package this project has. Add it under Packages in Project health, then import it.');
+    expect((await check('canvas-confetti'))[0]).toMatchObject({ line: 2, message: '"canvas-confetti" is not a package this project has. Add it under Packages in Project health, then import it.' });
+    expect((await check('chart.js/auto'))[0].message).toBe('"chart.js/auto" is part of "chart.js", which is not a package this project has. Add it under Packages in Project health, then import it.');
+    // A path that climbs out of a declared package, a builtin and a URL are no packages at all.
+    for (const spec of ['zod/../vite', 'zod//x', 'node:fs', 'https://esm.sh/zod', '@scope']) expect((await check(spec))[0].message).toMatch(/is not available in this project/);
+    // Any package it declares counts, the website's own tools among them: Vite decides what each one exports.
+    expect(await check('@sveltejs/kit')).toEqual([]);
+    // Only the packages it declares itself: one there because another needs it is not the project's to rely on.
+    expect((await check('@sveltejs/vite-plugin-svelte'))[0].message).toMatch(/not a package this project has/);
+    // The assistant (and any code held to its policy) may use no package, installed or not.
+    expect((await check('zod', { strict: true }))[0].message).toBe('Code written by the assistant may not use npm packages ("zod").');
+    expect((await check('canvas-confetti', { strict: true }))[0].message).toBe('Code written by the assistant may not use npm packages ("canvas-confetti").');
+    expect(await check('svelte/transition', { strict: true })).toEqual([]);
+    // Nor may it import a developer's component that uses one.
+    const DIR = 'src/lib/siteorigin/custom';
+    const card = `<script>\n\timport C from './Card.svelte';\n</script>\n<C />\n`;
+    const files: Record<string, string> = { [`${DIR}/Card.svelte`]: imp('zod') };
+    const strict = (await checkSvelteSource(card, { strict: true, packages, resolve: (p) => files[p] })).filter((p) => p.severity === 'error');
+    expect(strict[0].message).toBe('Code written by the assistant may not import "./Card.svelte", which uses npm packages ("zod") (line 2).');
+  });
+
+  it('reads the packages a package.json declares (#1480)', () => {
+    const declared = declaredPackages(JSON.stringify({ dependencies: { a: '1' }, devDependencies: { b: '1', '@s/v': '7' }, optionalDependencies: { c: '1' }, peerDependencies: { d: '1' }, bundleDependencies: ['e'], overrides: { f: '1' } }));
+    expect([...declared].sort()).toEqual(['@s/v', 'a', 'b', 'c', 'd']);
+    // A name npm would never install is no package to import; one with dots, dashes and underscores is.
+    expect([...declaredPackages(JSON.stringify({ dependencies: { '../x': '1', '@s': '1', '@s/.x': '1', _x: '1', 'ok.js': '1', JSONStream: '1', lodash_es: '1', '@s/_widget': '1' } }))]).toEqual(['ok.js', 'JSONStream', 'lodash_es', '@s/_widget']);
+    for (const text of [null, '', 'not json', '[]', '{"dependencies": ["a"]}', '{"dependencies": null}']) expect(declaredPackages(text).size).toBe(0);
+  });
+
+  it('finds every npm package a component imports, however it imports it (#1480)', async () => {
+    const src = `<script>\n\timport 'leaflet/dist/leaflet.css';\n\timport { z } from 'zod';\n\timport { fade } from 'svelte/transition';\n\timport Card from './Card.svelte';\n\texport { thing } from '@scope/kit/sub';\n\texport * from 'three';\n\tconst lazy = () => import('chart.js/auto');\n</script>\n<p>{import('not-code')}</p>\n<style>\n\t@import 'maplibre-gl/dist/maplibre-gl.css';\n\t@import url("@fontsource/inter");\n</style>\n`;
+    expect((await importedPackages(src)).sort()).toEqual(['@fontsource/inter', '@scope/kit', 'chart.js', 'leaflet', 'maplibre-gl', 'not-code', 'three', 'zod']);
+    // A stylesheet's imports, however written, and none it has commented out or only names in a declaration.
+    expect(await importedPackages(`<p>x</p>\n<style>\n\t@import url(swiper/swiper.css);\n\t/* @import 'unused-theme/a.css'; */\n\t@import/**/"maplibre-gl/dist/maplibre-gl.css";\n\tp::before { content: "@import 'quoted-only/a.css'"; }\n</style>\n`)).toEqual(['swiper', 'maplibre-gl']);
+    // Prose and dynamic names are no imports.
+    expect(await importedPackages(`<script>\n\tconst name = 'zod';\n\tconst m = () => import(name);\n</script>\n<p>We import from 'everywhere'.</p>\n`)).toEqual([]);
+    // A draft the compiler can't read still says which packages it uses, so the assistant never "fixes" one away.
+    expect(await importedPackages(`<script>\n\timport { z } from 'zod';\n\timport /* setup */ 'leaflet';\n\tlet x = ;\n</script>\n<p>{x</p>\n<style>@import 'swiper/swiper.css';</style>\n`)).toEqual(['zod', 'leaflet', 'swiper']);
+    // Read once through, however its comments run on.
+    const started = performance.now();
+    expect(await importedPackages(`<script>\n\timport ${'/* a */ ( '.repeat(20000)}/* never closed\n</script>\n<p>{x</p>`)).toEqual([]);
+    expect(await importedPackages(`<script>\n\timport ${'// '.repeat(5000)}x\n</script>\n<p>{x</p>`)).toEqual([]);
+    expect(await importedPackages(`<script>\n\timport // a note\n\t\t'leaflet';\n\tlet x = ;\n</script>\n<style>/* note */ @import url(swiper/swiper.css);</style>\n`)).toEqual(['leaflet', 'swiper']);
+    expect(performance.now() - started).toBeLessThan(2000);
+    // Through the project components it imports, and theirs, it uses theirs too.
+    const DIR = 'src/lib/siteorigin/custom';
+    const sources: Record<string, string> = {
+      [`${DIR}/Chart.svelte`]: `<script>\n\timport Axis from '#lib/siteorigin/custom/Axis.svelte';\n</script>\n<Axis />\n`,
+      [`${DIR}/Axis.svelte`]: `<script>\n\timport * as d3 from 'd3';\n\timport Chart from './Chart.svelte';\n</script>\n<p>{String(d3)}</p>\n`
+    };
+    expect(await packagesUsed(`<script>\n\timport Chart from './Chart.svelte';\n</script>\n<Chart />\n`, (p) => sources[p])).toEqual(['d3']);
+    expect(await packagesUsed(`<script>\n\timport Chart from './Chart.svelte';\n</script>\n<Chart />\n`)).toEqual([]);
+  });
+
+  it('refuses a relative or #lib import of a file the project does not have (#1479)', async () => {
+    const files = new Set(['src/lib/vektor-calc.js', 'src/lib/siteorigin/runtime/Image.svelte']);
+    const check = async (spec: string) => (await checkSvelteSource(`<script>\n\timport X from '${spec}';\n</script>\n<X />\n`, { modules: (p) => files.has(p) })).filter((p) => p.severity === 'error');
+    expect(await check('#lib/vektor-calc.js')).toEqual([]);
+    expect(await check('#lib/vektor-calc')).toEqual([]);
+    expect(await check('../runtime/Image.svelte')).toEqual([]);
+    expect((await check('../runtime/SoImage.svelte'))[0].message).toMatch(/"\.\.\/runtime\/SoImage\.svelte", which is not a file in this project/);
+    expect((await check('#lib/vektor-calcs.js'))[0].message).toMatch(/"#lib\/vektor-calcs\.js", which is not a file in this project/);
+    // A query after the alias is still a query on the file it names: `#lib` itself is no fragment.
+    expect(await check('#lib/vektor-calc.js?raw')).toEqual([]);
+    expect((await check('#lib/missing.js?raw'))[0].message).toMatch(/"#lib\/missing\.js\?raw", which is not a file in this project/);
+    // What Vite finds for a path is there too: TypeScript behind a `.js` name, a folder's index, JSON without its extension.
+    const vite = new Set(['src/lib/siteorigin/custom/calc.ts', 'src/lib/util/index.ts', 'src/lib/data.json', 'src/lib/index.ts']);
+    const viteCheck = async (spec: string) => (await checkSvelteSource(`<script>\n\timport X from '${spec}';\n</script>\n<X />\n`, { modules: (p) => vite.has(p) })).filter((p) => p.severity === 'error');
+    for (const spec of ['./calc.js', './calc', '#lib/util', '#lib/data', '#lib']) expect(await viteCheck(spec)).toEqual([]);
+    expect((await viteCheck('./calc.mjs')).length).toBe(1);
+    // A folder's index.svelte is no module the build finds.
+    const widgets = (await checkSvelteSource(`<script>\n\timport W from '#lib/widgets';\n</script>\n<W />\n`, { modules: (p) => p === 'src/lib/widgets/index.svelte' })).filter((p) => p.severity === 'error');
+    expect(widgets.length).toBe(1);
+    // The removed spelling is refused whether or not the file is there.
+    expect((await check('$lib/vektor-calc.js'))[0].message).toBe('"$lib" was removed in SvelteKit 3. Use "#lib/vektor-calc.js" instead.');
+    expect((await check('$lib?raw'))[0].message).toBe('"$lib" was removed in SvelteKit 3. Use "#lib?raw" instead.');
+    expect((await check('$lib'))[0].message).toBe('"$lib" was removed in SvelteKit 3. Use "#lib" instead.');
+  });
+
+  it('holds strict code importing a component through #lib to the policy of that component (#1479)', async () => {
+    const DIR = 'src/lib/siteorigin/custom';
+    const card = `<script>\n\timport C from '#lib/siteorigin/custom/Card.svelte';\n</script>\n<C />\n`;
+    const strict = async (files: Record<string, string>) => (await checkSvelteSource(card, { strict: true, resolve: (p) => files[p] })).filter((p) => p.severity === 'error');
+    expect(await strict({ [`${DIR}/Card.svelte`]: '<p>card</p>\n' })).toEqual([]);
+    expect((await strict({ [`${DIR}/Card.svelte`]: `<script>\n\timport { onMount } from 'svelte';\n\tonMount(() => { fetch('/x'); });\n</script>\n<p>x</p>\n` }))[0].message).toMatch(/uses network requests/);
   });
 
   it('rejects Function and constructor tricks in every mode', async () => {
@@ -303,9 +415,9 @@ describe('strict policy follows values and imports', () => {
   it('refuses importing a project component that breaks the policy, however far away', async () => {
     const direct = await strictErrors(importing('./Map.svelte'), { resolve: project({ [`${DIR}/Map.svelte`]: FETCHES }) });
     expect(direct.map((p) => p.message)).toEqual(['Code written by the assistant may not import "./Map.svelte", which uses network requests (line 3).']);
-    // Through another component, and through $lib.
+    // Through another component, and through #lib.
     const files = { [`${DIR}/Card.svelte`]: importing('./Map.svelte'), [`${DIR}/Map.svelte`]: FETCHES };
-    expect((await strictErrors(importing('$lib/siteorigin/custom/Card.svelte'), { resolve: project(files) })).length).toBe(1);
+    expect((await strictErrors(importing('#lib/siteorigin/custom/Card.svelte'), { resolve: project(files) })).length).toBe(1);
     // A component that does not exist, or any project component when nothing can be checked.
     expect((await strictErrors(importing('./Gone.svelte'), { resolve: project({}) }))[0].message).toMatch(/not a component in this project/);
     expect((await strictErrors(importing('./Card.svelte')))[0].message).toMatch(/cannot be checked/);

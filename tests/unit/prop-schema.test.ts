@@ -16,8 +16,15 @@ import {
   setItemField,
   itemFieldNote,
   typeOptions,
+  codePropsSync,
+  declareFromCode,
+  labelFromCodeName,
+  removeProperties,
+  starterUntouched,
   type SchemaRow
 } from '../../src/renderer/src/lib/prop-schema';
+import type { CodePropsTaken } from '@shared/api';
+import { CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 
 const cards = {
   type: 'list',
@@ -214,5 +221,170 @@ describe('schema problems', () => {
     expect(typeOptions('choices', false)[0]).toEqual(['choices', 'Multiple choice']);
     expect(typeOptions('string', true).map(([t]) => t)).not.toContain('list');
     expect(typeOptions('list', false).map(([t]) => t)).toContain('table');
+  });
+});
+
+describe('properties from the props the code takes (#1527)', () => {
+  const taken = (props: CodePropsTaken['props'], handed = false, axes: string[] = []): CodePropsTaken => ({ props, handed, axes });
+  const none = { add: [], defaults: [], manual: [], invalid: [], unread: [], ambiguous: false };
+
+  it('types each new property from the default the code writes, falsy ones included, and text for none', () => {
+    const sync = codePropsSync([], taken([{ name: 'count', default: { value: 0 } }, { name: 'open', default: { value: false } }, { name: 'shown', default: { value: true } }, { name: 'note', default: { value: '' } }, { name: 'lead', default: { value: 'Hi there' } }, { name: 'ctaURL' }]));
+    expect(sync.add).toEqual([
+      { name: 'count', schema: { type: 'number', label: 'Count', default: 0 } },
+      { name: 'open', schema: { type: 'boolean', label: 'Open', default: false } },
+      { name: 'shown', schema: { type: 'boolean', label: 'Shown', default: true } },
+      { name: 'note', schema: { type: 'string', label: 'Note', default: '' } },
+      { name: 'lead', schema: { type: 'string', label: 'Lead', default: 'Hi there' } },
+      { name: 'ctaURL', schema: { type: 'string', label: 'Cta url', default: '' } }
+    ]);
+    expect(sync.manual).toEqual([]);
+  });
+
+  it('makes text with a line break multiline, so the code is handed it as written', () => {
+    expect(codePropsSync([], taken([{ name: 'body', default: { value: 'One\nTwo' } }])).add).toEqual([{ name: 'body', schema: { type: 'string', label: 'Body', default: 'One\nTwo', multiline: true } }]);
+  });
+
+  it('leaves to declare by hand a default no property would hand the code as written, and names a code name none can have', () => {
+    const sync = codePropsSync(
+      [],
+      taken([
+        { name: 'tiers', default: { value: [] } },
+        { name: 'meta', default: { value: { a: 1 } } },
+        { name: 'image', default: { value: null } },
+        { name: 'total', computed: true },
+        { name: 'essay', default: { value: 'x'.repeat(2001) } },
+        { name: 'snake_case', default: { value: 'x' } },
+        { name: 'hero-title' }
+      ])
+    );
+    expect(sync.add).toEqual([]);
+    expect(sync.manual).toEqual(['tiers', 'meta', 'image', 'total', 'essay']);
+    expect(sync.invalid).toEqual(['snake_case', 'hero-title']);
+  });
+
+  it('takes the code’s default only where the property takes it as it is', () => {
+    const rows = rowsFromProperties({
+      title: { type: 'string', label: 'Title', default: 'Hi' },
+      price: { type: 'number', label: 'Price', default: 5, min: 2, max: 10 },
+      low: { type: 'number', label: 'Low', default: 5, min: 2, max: 10 },
+      fine: { type: 'number', label: 'Fine', default: 5, min: 2, max: 10 },
+      body: { type: 'richtext', label: 'Body', default: '' },
+      shown: { type: 'boolean', label: 'Shown', default: true },
+      short: { type: 'string', label: 'Short', default: 'a', maxLength: 3 },
+      needed: { type: 'string', label: 'Needed', default: 'a', required: true },
+      line: { type: 'string', label: 'Line', default: 'a' }
+    });
+    const sync = codePropsSync(
+      rows,
+      taken([
+        { name: 'title', default: { value: 'Hello' } },
+        { name: 'price', default: { value: 50 } },
+        { name: 'low', default: { value: 1 } },
+        { name: 'fine', default: { value: 7 } },
+        { name: 'body', default: { value: 'x' } },
+        { name: 'shown', default: { value: false } },
+        { name: 'short', default: { value: 'abcd' } },
+        { name: 'needed', default: { value: '' } },
+        { name: 'line', default: { value: 'a\nb' } }
+      ])
+    );
+    expect(sync.defaults).toEqual([
+      { name: 'title', was: 'Hi', value: 'Hello' },
+      { name: 'fine', was: 5, value: 7 },
+      { name: 'shown', was: true, value: false }
+    ]);
+    const next = declareFromCode(rows, sync);
+    expect(next.map((r) => r.key)).toEqual(rows.map((r) => r.key));
+    const props = propertiesFromRows(next) as Record<string, { default: unknown }>;
+    expect([props.title.default, props.fine.default, props.shown.default, props.low.default]).toEqual(['Hello', 7, false, 5]);
+  });
+
+  it('matches a renamed row by its code name now, keeping it a rename with the default it takes', () => {
+    const rows = rowsFromProperties({ title: { type: 'string', label: 'Title', default: 'Hi' } }).map((r) => ({ ...r, name: 'heading' }));
+    const sync = codePropsSync(rows, taken([{ name: 'heading', default: { value: 'Hello' } }]));
+    expect(sync).toEqual({ ...none, defaults: [{ name: 'heading', was: 'Hi', value: 'Hello' }] });
+    const next = declareFromCode(rows, sync);
+    expect(renamesFromRows(next)).toEqual([{ from: 'title', to: 'heading' }]);
+    expect((propertiesFromRows(next).heading as { default: unknown }).default).toBe('Hello');
+  });
+
+  it('lists the properties the code never reads, by trimmed name, but not its axes’ or any while it hands its props on', () => {
+    const rows = rowsFromProperties({ a: { type: 'string', label: 'A', default: '' }, tone: { type: 'string', label: 'Tone', default: '' } });
+    expect(codePropsSync(rows, taken([])).unread).toEqual(['a', 'tone']);
+    expect(codePropsSync(rows, taken([], false, ['tone'])).unread).toEqual(['a']);
+    expect(codePropsSync(rows, taken([], true)).unread).toEqual([]);
+    const padded = [{ ...rows[0], name: ' a ' }, { ...rows[1], name: '' }];
+    expect(codePropsSync(padded, taken([{ name: 'a' }])).unread).toEqual([]);
+    expect(removeProperties(rows, ['a']).map((r) => r.name)).toEqual(['tone']);
+  });
+
+  it('works nothing out while two rows share a code name', () => {
+    const rows = rowsFromProperties({ a: { type: 'string', label: 'A', default: '' }, b: { type: 'string', label: 'B', default: '' } }).map((r) => ({ ...r, name: 'a' }));
+    expect(codePropsSync(rows, taken([{ name: 'a', default: { value: 'x' } }, { name: 'c' }]))).toEqual({ ...none, ambiguous: true });
+  });
+
+  it('drops only the rows it is given the keys of', () => {
+    const rows = rowsFromProperties({ a: { type: 'string', label: 'A', default: '' }, b: { type: 'string', label: 'B', default: '' } });
+    expect(declareFromCode(rows, none, [rows[0].key]).map((r) => r.name)).toEqual(['b']);
+  });
+
+  it('tells an untouched starter property from one that was edited or saved', () => {
+    const starter = rowsFromProperties(structuredClone(CODE_STARTER_PROPERTIES) as Record<string, unknown>, false);
+    expect(starter.map(starterUntouched)).toEqual([true, true]);
+    expect(starterUntouched({ ...starter[0], schema: { ...starter[0].schema, label: 'Title' } })).toBe(false);
+    expect(starterUntouched({ ...starter[0], name: 'text' })).toBe(false);
+    expect(rowsFromProperties(structuredClone(CODE_STARTER_PROPERTIES) as Record<string, unknown>).map(starterUntouched)).toEqual([false, false]);
+  });
+
+  it('labels a code name in words', () => {
+    expect(labelFromCodeName('monthlyPrice')).toBe('Monthly price');
+    expect(labelFromCodeName('heroCTALabel')).toBe('Hero cta label');
+  });
+});
+
+describe('theme token properties', () => {
+  const tokens = [
+    { id: 'color.brand', group: 'color' as const },
+    { id: 'color.accent', group: 'color' as const },
+    { id: 'space.md', group: 'space' as const }
+  ];
+  const groups = new Set(tokens.map((t) => t.group));
+
+  it('offers a type for each token group the site has, in a list’s items too, and keeps a row’s own', () => {
+    for (const inList of [false, true]) {
+      const options = typeOptions('string', inList, groups);
+      expect(options).toContainEqual(['token:color', 'Theme color']);
+      expect(options).toContainEqual(['token:space', 'Spacing']);
+      expect(options.map(([t]) => t).filter((t) => t.startsWith('token:'))).toEqual(['token:color', 'token:space']);
+    }
+    expect(typeOptions('string', false, new Set(['radius', 'font'] as const)).slice(-2).map(([t]) => t)).toEqual(['token:font', 'token:radius']);
+    // A group with no tokens left is still named on the row that takes it.
+    expect(typeOptions('token:shadow', false, groups)).toContainEqual(['token:shadow', 'Shadow']);
+  });
+
+  it('retypes to a token of the group, starting on its first, which the engine accepts as it is', () => {
+    const s = createStarterState('business', 'Test Studio', false);
+    // The group's first token: not the first of all, and not the group's last.
+    const row = retype(rowsFromProperties({ p: stored.heading })[0], 'token:color', [tokens[2], tokens[0], tokens[1]]);
+    expect(row.schema).toEqual({ type: 'token', label: 'Heading', tokenGroup: 'color', default: { token: 'color.brand' } });
+    expect(normalizeProperties(propertiesFromRows([row]), s).p).toEqual(row.schema);
+    expect(retype(row, 'string').schema).toEqual({ type: 'string', label: 'Heading' });
+  });
+
+  it('drops the default items’ values of an item field that takes another token group', () => {
+    const list = {
+      type: 'list',
+      label: 'Cards',
+      itemLabel: 'Card',
+      fields: { tone: { type: 'token', label: 'Tone', tokenGroup: 'color', default: { token: 'color.brand' } } },
+      default: [{ id: 'i_one', tone: { token: 'color.accent' } }]
+    };
+    const row = rowsFromProperties({ cards: list })[0];
+    const saved = (r: SchemaRow) => propertiesFromRows([r]).cards as { default: unknown };
+    expect(saved(row).default).toEqual(list.default);
+    const regrouped = setItemField(row, 0, retype(row.fields![0], 'token:space', tokens));
+    expect(regrouped.fields![0].schema).toMatchObject({ type: 'token', tokenGroup: 'space' });
+    expect(saved(regrouped).default).toEqual([{ id: 'i_one' }]);
   });
 });

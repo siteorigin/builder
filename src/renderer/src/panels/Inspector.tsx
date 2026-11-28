@@ -42,6 +42,7 @@ import {
   Repeat,
   SearchCheck
 } from 'lucide-react';
+import type { CopyOnlyGrant } from '@shared/api';
 import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveScope, ResponsiveStyles, ScalarPropSchema, StyleState, StyleValue, TextNode } from '@shared/types';
 import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { followNote } from '@shared/site-name';
@@ -66,6 +67,7 @@ import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../components/RichTextField';
 import type { EditOperation } from '@shared/ops';
 import { effectiveTokens, isDraftPage } from '@generator/index';
+import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import type { UnlinkedButton } from '@generator/checks';
 import { catalogueComponent } from '@catalogue/index';
 import { formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
@@ -78,7 +80,8 @@ import { listEditLabel } from '../lib/list-editor';
 import { contentLabel, editLabel, fieldLabel, forLabel, refTo, styleLabel, styleWords, subjectWords } from '../lib/edit-label';
 import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, setState, toast, undoAction, useStore, type InspectorFocus, type PendingEdit } from '../store';
 import { isRequiredRefusal } from '@shared/required';
-import { DraftInput, Field, FieldHome, InfoTip, openSection, Section, Segmented, SwitchRow, useMenu, type MenuItem } from '../components/ui';
+import { DraftInput, Field, FieldHome, InfoTip, LockedFields, openSection, Section, Segmented, SwitchRow, useMenu, type MenuItem } from '../components/ui';
+import { copyEditablePropsOf, copyEditableText, copyGrant } from '../lib/copy-only';
 import { StructuredDataFields, structuredSummary } from '../components/StructuredDataFields';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
@@ -117,6 +120,7 @@ import { defaultReach, designContent, designContentOp, forwardedBinding, propDef
 import { pickImagesField, pickOperations, planChoice } from '../lib/gallery-picks';
 import { footerCopyPlan } from '../lib/page-navigation';
 import { followsPageOrder } from '@engine/header-order';
+import { detailPlaces, placeNote } from '@engine/business-details';
 import { FOLLOWING_MOVE_NOTE } from '../lib/header-menu-order';
 import { HeaderMenuOrderSelect } from '../components/HeaderMenuOrder';
 import { appliesLanded } from '../lib/pending';
@@ -578,6 +582,9 @@ function InspectorBody() {
   if (workspace === 'seo') return <SeoOverview state={st} />;
   // The post writer, or a post previewed: the post is what is in front, never the page under it (#578).
   if (workspace) return <PostOverview state={st} workspace={workspace} />;
+  // A live session's copy editor (#1318) is shown only what it can change: the words and pictures of what is selected.
+  const grant = copyGrant(snap);
+  if (grant) return <CopyInspector key={`${snap.workspaceKey}:${selection ? JSON.stringify(selection) : `page:${pageId}`}`} state={st} grant={grant} selection={selection} reason={snap.readOnly!.reason} />;
   const editingDef = definitionMode ? st.components[definitionMode.definitionId] : undefined;
   // While editing a component everywhere, every route (canvas, Layers, nothing selected) shows that component.
   const throughPlacement = !!selection && selection.instancePath.length > 0 && (() => {
@@ -651,6 +658,95 @@ function InspectorBody() {
         <PrimitiveInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
       )}
     </div>
+  );
+}
+
+/**
+ * The Inspector of a live session's copy editor (#1318): the words of a page's own text element, or the copy and
+ * pictures of a component placed on a page that the host lets a copy editor change, and nothing else. A part picked
+ * inside a placement shows its placement's. While editing is paused the fields stay, locked, with why.
+ */
+function CopyInspector({ state, grant, selection, reason }: { state: ProjectState; grant: CopyOnlyGrant; selection: ElementRef | null; reason: string }) {
+  // Inside a component placed on a page, what a copy editor can change is its placement's own.
+  const ref = selection && selection.owner.kind === 'page' && selection.instancePath.length ? { owner: selection.owner, instancePath: [], nodeId: selection.instancePath[0] } : selection;
+  const node = ref && !ref.slot ? resolveRef(state, ref).node : undefined;
+  const props = ref && node?.kind === 'instance' ? copyEditablePropsOf(state, grant, ref) : [];
+  const text = !!ref && node?.kind === 'text' && copyEditableText(state, ref);
+  const note = grant.paused ? <p className="insp-note">{reason}</p> : null;
+  if (!ref || !node)
+    return (
+      <div className="panel-body insp">
+        <div className="empty-insp">
+          <MousePointerClick />
+          <span>Select text or a section on the page to change its words and pictures. Everything else is the host’s to change.</span>
+        </div>
+        {note}
+      </div>
+    );
+  const title = refLabel(state, ref);
+  const def = node.kind === 'instance' ? state.components[node.definitionId] : undefined;
+  return (
+    <div className="panel-body insp">
+      <Header title={title} kind={def ? `${def.name} · copy editing` : `${elementKind(node).name} · copy editing`} icon={def ? <Component /> : elementKind(node).icon} />
+      {note}
+      <LockedFields value={grant.paused}>
+        <Section title="Content" id="copy-content" level={LEVEL}>
+          {text && node.kind === 'text' ? <CopyTextField state={state} owner={ref.owner} node={node} /> : null}
+          {node.kind === 'instance' && def && props.length ? <CopyPropFields state={state} owner={ref.owner} node={node} def={def} props={props} /> : null}
+          {!text && !props.length && <p className="faint insp-note">Only the host can change this. As a copy editor, you change the words of the text on the site’s pages, and the copy and pictures of the sections the host lets you.</p>}
+        </Section>
+      </LockedFields>
+    </div>
+  );
+}
+
+/** A page's own text element's words, as a copy editor types them in the Inspector. */
+function CopyTextField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: TextNode }) {
+  const content = (value: unknown, edit?: PendingEdit) => void applyWith(edit, [{ type: 'node.setContent', owner, nodeId: node.id, field: 'text', value }], contentLabel(state, 'text', refTo(owner, node.id)), `${node.id}:text`);
+  return (
+    <div data-field="text">
+      <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
+        {node.rich ? (
+          <Field label="Text" hint="Or double-click the text on the page to edit it there." controlId={`${node.id}-copy-text`}>
+            <RichTextField id={`${node.id}-copy-text`} value={richTextToMarkdown(toRichText(node.text), state.pages)} onCommit={(v, edit) => content(v, edit)} pages={state.pages} copyOnly />
+          </Field>
+        ) : (
+          <Field label="Text" hint="Or double-click the text on the page to edit it there.">
+            <DraftInput multiline rows={2} value={String(node.text)} onCommit={(v) => content(v)} />
+          </Field>
+        )}
+      </FieldHome>
+    </div>
+  );
+}
+
+/** The copy and pictures of a placement that the host lets a copy editor change, each a whole property. */
+function CopyPropFields({ state, owner, node, def, props }: { state: ProjectState; owner: OwnerRef; node: InstanceNode; def: ComponentDefinition; props: string[] }) {
+  const here = refTo(owner, node.id);
+  const { claim, refused } = useFieldRefusals(`${owner.kind}:${owner.id}:${node.id}`);
+  const set = (prop: string, value: unknown, edit?: PendingEdit) => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop, value }], fieldLabel(state, def.properties[prop]?.label ?? prop, here), `${node.id}:${prop}`);
+  return (
+    <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
+      {props.map((key) => {
+        const schema = def.properties[key];
+        return (
+          <PropField
+            key={key}
+            name={key}
+            schema={schema}
+            value={node.props[key] ?? schema.default}
+            onChange={(v, edit) => claim(key, {}, () => set(key, v, edit))}
+            onList={() => undefined}
+            onTable={async () => false}
+            read={() => readProp(owner, node.id, key)}
+            alive={propAlive(owner, node.id, key)}
+            refused={refused(key)}
+            state={state}
+            copyOnly
+          />
+        );
+      })}
+    </FieldHome>
   );
 }
 
@@ -917,7 +1013,7 @@ function OwnerScope({ owner, state, aside }: { owner: OwnerRef; state: ProjectSt
   if (owner.kind === 'archive')
     return (
       <Scope tone="shared" icon={<Users />} aside={aside}>
-        <strong>{state.collections[owner.id]?.settings.name ?? 'Collection'} index layout.</strong> Changes show on its index and category pages.
+        <strong>{state.collections[owner.id]?.settings.name ?? 'Collection'} index layout.</strong> Changes show on its index and its category and tag pages.
       </Scope>
     );
   return (
@@ -1197,13 +1293,25 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const unlinked = unlinkedAt(state, owner, node.id);
   const hideAction = (b: UnlinkedButton | undefined) => (b?.hide ? { label: 'Hide button', run: () => void applyOps([hideButtonOp(owner, node.id, b.hide!)], `Hide ${b.label ? `“${b.label}” ` : ''}button in ${subjectWords(state, here)}`) } : undefined);
   const formNotes = (key: string) => (key === 'fields' && namesFormFields(def) ? formKeyNotes(def, node.props.fields) : undefined);
+  // Where this placement shows the site's business details, or their samples, which Site details changes (#1368).
+  const detailShown = detailPlaces(state, { owner, node });
+  const detailHint = (key: string) => {
+    const place = detailShown.find((d) => d.prop === key && d.itemId === undefined && d.field === undefined);
+    return place ? placeNote(place) : undefined;
+  };
   const notes = (key: string) => {
     const form = formNotes(key);
-    if (!unlinked.some((b) => b.link?.prop === key && b.link.itemId)) return form;
+    const details = detailShown.filter((d) => d.prop === key && d.itemId !== undefined && d.field !== undefined);
+    const linked = unlinked.some((b) => b.link?.prop === key && b.link.itemId);
+    if (!linked && !details.length) return form;
     return (item: ListItem, i: number): ListItemNote | undefined => {
-      const b = unlinked.find((x) => x.link?.prop === key && x.link.itemId === item.id);
+      const b = linked ? unlinked.find((x) => x.link?.prop === key && x.link.itemId === item.id) : undefined;
       const own = hideAt(b, item.id);
-      return form?.(item, i) ?? (b?.link?.field ? { field: b.link.field, error: unlinkedNote({ hide: own?.hide }), action: hideAction(own) } : undefined);
+      const note = form?.(item, i) ?? (b?.link?.field ? { field: b.link.field, error: unlinkedNote({ hide: own?.hide }), action: hideAction(own) } : undefined);
+      if (note) return note;
+      // A row's text that shows a detail says so; a row whose words are a label of its own, its link.
+      const place = details.find((d) => d.itemId === item.id && d.kind === 'text') ?? details.find((d) => d.itemId === item.id);
+      return place?.field ? { field: place.field, hint: placeNote(place) } : undefined;
     };
   };
   // Buttons whose link this placement cannot set (it comes from the design or a component inside it).
@@ -1302,7 +1410,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   name={key}
                   schema={isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema}
                   label={label}
-                  hint={service && key === service.prop ? formServiceHint(service, !!String(node.props[key] ?? '').trim()) : (videoHint(videoNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)))}
+                  hint={service && key === service.prop ? formServiceHint(service, !!String(node.props[key] ?? '').trim()) : (videoHint(videoNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
                   onChange={(v, edit) => claim(key, {}, () => set(key, v, edit))}
                   onField={(field, v, edit) => claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, here), `${node.id}:${key}:${field}`))}
@@ -3373,6 +3481,39 @@ function addressNote(published: boolean, inside: number): string | undefined {
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
+/**
+ * Whether the website serves a page as plain HTML, without SvelteKit's scripts (generator/static-pages.ts): the author's
+ * preference, and while it is on, whether the page gets it or the first thing that keeps its scripts. The preference
+ * stays as the author set it when something that needs scripts is added, and takes effect again once that is gone.
+ */
+function PageStaticHtml({ page, state, upd }: { page: PageDoc; state: ProjectState; upd: PageUpd }) {
+  const on = page.preferStaticHtml === true;
+  const verdict = useMemo(() => (on ? staticHtmlVerdict(state, page.id) : null), [on, state, page.id]);
+  // What the project's files on disk decide, which the documents cannot say: its own route files win.
+  const kept = useStore((s) => !!s.snapshot?.keptPageModules?.includes(staticPageModule(page)));
+  const hint = !verdict ? undefined : verdict.static ? (
+    kept ? (
+      'Still loads SvelteKit’s scripts: the project’s own route files, client hooks or edited generated code decide how this page runs.'
+    ) : (
+      'Served as plain HTML, without SvelteKit’s scripts'
+    )
+  ) : (
+    <>
+      Still loads JavaScript. {staticHtmlReason(verdict)}
+      {verdict.part && ` Hide the shared ${verdict.part} here to leave it out.`}
+    </>
+  );
+  return (
+    <SwitchRow
+      checked={on}
+      onChange={(v) => upd({ preferStaticHtml: v }, v ? 'Prefer static HTML for page' : 'Load scripts on page')}
+      label="Prefer static HTML"
+      hint={hint}
+      info="The website serves the page as plain HTML, without SvelteKit’s scripts, while nothing on it needs them: no form, search, tabs, carousel, entrance or menu that opens. The site’s own head code and integrations still load. The editor’s preview always runs the scripts."
+    />
+  );
+}
+
 /** Which shared parts a page shows, for its closed section's heading. */
 const shellSummary = (header: boolean, footer: boolean) => (header && footer ? 'Both shown' : header ? 'Header only' : footer ? 'Footer only' : 'Both hidden');
 
@@ -3495,6 +3636,7 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
           <SwitchRow checked={showsPart(page, 'header')} onChange={(v) => upd({ showHeader: v }, v ? 'Show shared header on page' : 'Hide shared header on page')} label="Show shared header" />
           <SwitchRow checked={showsPart(page, 'footer')} onChange={(v) => upd({ showFooter: v }, v ? 'Show shared footer on page' : 'Hide shared footer on page')} label="Show shared footer" />
         </div>
+        <PageStaticHtml page={page} state={state} upd={upd} />
       </Section>
       <Section title="Search & sharing" id="page-seo" level={LEVEL} scope={searchSummary(page)}>
         <PageSearchSettings page={page} state={state} draft={draft} upd={upd} />
@@ -3647,7 +3789,7 @@ function LayoutOverview({ state, collectionId, entryId, archive }: { state: Proj
         </Header>
         <div className="insp-empty">
           <MousePointerClick aria-hidden="true" />
-          <p>The {c.settings.name} index and its category pages are shown with this layout, below their heading and above their page links. Its list repeats once for each entry a page lists. Click part of it on the page, or in Layers, to change it.</p>
+          <p>The {c.settings.name} index and its category and tag pages are shown with this layout, below their heading and above their page links. Its list repeats once for each entry a page lists. Click part of it on the page, or in Layers, to change it.</p>
         </div>
       </>
     );

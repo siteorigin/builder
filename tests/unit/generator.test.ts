@@ -10,7 +10,7 @@ import { GEN_ROOT, RUNTIME_DIR, STYLES_DIR, defFile, generateManagedComponent, g
 import { catalogueEntries, getTheme } from '@catalogue/index';
 import { externalLink } from '@shared/links';
 import { GenerationCache } from '@generator/cache';
-import { DRAFT_NOTE_CSS, DRAFTS_JS, usedIcons } from '@generator/runtime-files';
+import { DRAFT_NOTE_CSS, DRAFTS_JS, SEARCH_HISTORY_JS, usedIcons } from '@generator/runtime-files';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { pageIds, pageSections, placeholderImageCount, planSectionPick, sharedPageIds } from '@generator/checks';
 import { withPublished } from '@shared/published';
@@ -234,13 +234,33 @@ describe('unsent form drafts (issue #274)', () => {
     expect([...DRAFTS_JS.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1])).toEqual(['svelte', '$app/navigation', '$app/state']);
   });
 
+  it('ships the search keeper with every site and hands it to SvelteKit snapshot() once from the root layout (#1436)', () => {
+    for (const files of [generateProject(fresh()), generateProject(fresh(), { instrument: true }), generateProject(createStarterState('blank', 'Blank', false))]) {
+      expect(files.get(`${RUNTIME_DIR}/search-history.js`)).toBe(SEARCH_HISTORY_JS);
+      const body = (parse(files.get('src/routes/+layout.svelte')!, { modern: true }).instance?.content.body ?? []) as unknown as Array<{
+        type: string;
+        source?: { value: string };
+        specifiers?: Array<{ imported?: { name: string }; local: { name: string } }>;
+        expression?: { type: string; callee?: { type: string; name?: string }; arguments?: Array<{ type: string; name?: string }> };
+      }>;
+      const imported = (from: string) => body.filter((n) => n.type === 'ImportDeclaration' && n.source?.value === from).flatMap((n) => n.specifiers?.map((sp) => sp.imported?.name) ?? []);
+      expect(imported('../lib/siteorigin/runtime/search-history.js')).toEqual(['keptSearches']);
+      expect(imported('$app/navigation')).toContain('snapshot');
+      const calls = body.filter((n) => n.type === 'ExpressionStatement' && n.expression?.type === 'CallExpression' && n.expression.callee?.name === 'snapshot');
+      expect(calls.map((n) => n.expression?.arguments?.map((a) => a.name))).toEqual([['keptSearches']]);
+    }
+    // Plain JavaScript with no imports, so a search shows wherever its component does, SvelteKit or not.
+    expect(SEARCH_HISTORY_JS).not.toMatch(/data-so-|__so|siteorigin-bridge|^import /m);
+  });
+
   it('marks the theme contact form and each answer for it, and keeps the form a component a customised copy can save', async () => {
     const source = getTheme('foundation').components.find((d) => d.componentId === 'contact.form')!.source!;
     const all = elements(source);
     expect(all.filter((e) => e.attributes.includes('data-keep-draft')).map((e) => e.name)).toEqual(['form']);
     // Every visible answer, and nothing else: not the provider's hidden fields or the spam trap. In the order the code
-    // writes them: long text, the other text fields, a single-choice question's radio buttons and a checkbox (issue #238).
-    expect(all.filter((e) => e.attributes.includes('data-draft-field')).map((e) => e.name)).toEqual(['textarea', 'input', 'input', 'input']);
+    // writes them: long text, a dropdown (issue #1337), the other text fields, a single-choice question's radio buttons
+    // and a checkbox (issue #238). A hidden field is the page's, never the visitor's, so it has no draft.
+    expect(all.filter((e) => e.attributes.includes('data-draft-field')).map((e) => e.name)).toEqual(['textarea', 'select', 'input', 'input', 'input']);
     expect(all.filter((e) => e.attributes.includes('data-draft-field')).every((e) => e.attributes.includes('required') && e.attributes.includes('oninput'))).toBe(true);
     // Forking or duplicating the form makes it a project component, whose code must pass the ordinary check.
     expect((await checkSvelteSource(source)).filter((p) => p.severity === 'error')).toEqual([]);

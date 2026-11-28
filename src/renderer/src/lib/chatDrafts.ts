@@ -65,6 +65,17 @@ export function cleanDrafts(raw: unknown): ChatDrafts {
 }
 
 /**
+ * The conversations a project's last opening allowed to change the whole site (#1412), as its workspace state kept
+ * them: anything else in the file is left out.
+ */
+export function cleanGrants(raw: unknown): Record<string, true> {
+  const out: Record<string, true> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [id, on] of Object.entries(raw)) if (/^c_[a-z0-9]+$/.test(id) && on === true) out[id] = true;
+  return out;
+}
+
+/**
  * Which conversation to show when a project opens: the one that was open when it was last used, so its draft comes
  * back with it. A conversation that was never sent to is not saved, so one holding a draft comes back as a new
  * conversation carrying that draft ('fresh'): both are empty, so no other thread's context is involved.
@@ -85,6 +96,8 @@ export interface ChatPersistState {
   /** The images attached to those drafts. */
   images?: ChatImages;
   conversationId: string | null;
+  /** The conversations allowed to change the whole site (#1412). */
+  grants?: Record<string, true>;
 }
 
 /**
@@ -97,6 +110,7 @@ export function chatStatePatch(prev: ChatPersistState, next: ChatPersistState): 
   if (next.drafts !== prev.drafts) patch.chatDrafts = next.drafts;
   if (next.images && next.images !== prev.images) patch.chatImages = next.images;
   if (next.conversationId && next.conversationId !== prev.conversationId) patch.chatConversation = next.conversationId;
+  if (next.grants && next.grants !== prev.grants) patch.chatSiteGrants = next.grants;
   return Object.keys(patch).length ? { key: next.key, patch } : null;
 }
 
@@ -155,8 +169,43 @@ export function attachImages(images: ChatImages, conversationId: string, assetId
   return { images: next, added, already, full };
 }
 
+/**
+ * What ArrowUp in an empty composer brings back (#1410): the text of the last message the author sent in this
+ * conversation, to edit and send again. A live-session guest's request is theirs, never brought back as the author's.
+ * Null when nothing has been sent in it yet.
+ */
+export function lastSentText(messages: readonly { role: string; text: string; guest?: unknown }[] | undefined): string | null {
+  for (let i = (messages?.length ?? 0) - 1; i >= 0; i--) {
+    const m = messages![i];
+    if (m.role === 'user' && !m.guest && typeof m.text === 'string' && m.text.trim()) return m.text;
+  }
+  return null;
+}
+
 /** Whether a drag carries files from the desktop (not text, or an image dragged out of Assets). */
 export const isFileDrag = (types: readonly string[]): boolean => types.includes('Files');
+
+/**
+ * The pictures a paste into the composer carries (#1410): a screenshot or a copied image. A paste with text keeps to
+ * its text, so words copied from a document that also puts a picture of them on the clipboard paste as words.
+ */
+export function pastedImageFiles<F extends { type: string }>(data: PastedData<F> | null): F[] {
+  if (!data || data.getData('text/plain')) return [];
+  const files = Array.from(data.files).filter((f) => f.type.startsWith('image/'));
+  if (files.length) return files;
+  // Some pictures come only as clipboard items, never in the file list.
+  return Array.from(data.items).flatMap((i) => {
+    const f = i.kind === 'file' && i.type.startsWith('image/') ? i.getAsFile() : null;
+    return f ? [f] : [];
+  });
+}
+
+/** As much of a paste's clipboard data (a DataTransfer) as pastedImageFiles reads. */
+export interface PastedData<F> {
+  files: ArrayLike<F>;
+  items: ArrayLike<{ kind: string; type: string; getAsFile(): F | null }>;
+  getData(format: string): string;
+}
 
 /** What to say once the dropped images are in Assets: how many were attached, and why any were not. */
 export function droppedImagesNote(r: { added: number; already: number; full: number }): string {

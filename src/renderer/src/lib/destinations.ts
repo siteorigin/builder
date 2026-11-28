@@ -3,9 +3,13 @@ import type { ComponentDefinition, ListItem, OwnerRef, ProjectState } from '@sha
 import { publicUrl } from '@shared/public-url';
 import { formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { websiteTrees } from '@engine/validate';
+import { findEntry } from '@shared/collections';
 import { publishedState } from '@generator/index';
 import { treeFor } from './model';
 import { requiredSite } from '@engine/required';
+import { CONTRAST_CODE, contrastPlaceOf } from '@engine/accessibility';
+import { getTheme } from '@catalogue/index';
+import { samplePlace, type SamplePlace } from '@engine/sample-content';
 
 type FormDestination = Extract<EditorDestination, { kind: 'form' }>;
 
@@ -21,18 +25,41 @@ const FORM_SETTINGS: Record<string, FormDestination['setting']> = {
 const isContactForm = (def: ComponentDefinition | undefined) => !!def && def.kind === 'code' && (isFormContract(def.componentId) || isFormContract(def.provenance?.componentId));
 
 /**
- * Where a Project health finding is fixed, when that is a contact form's settings or a field of Site details: the
+ * Where a Project health finding is fixed, when that is a contact form's settings, a field of Site details or Colors: the
  * same places an export's notes lead to. Null for any other finding, which keeps its own action (Show on page).
  */
 export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): EditorDestination | null {
+  // Sample content: the field or element that holds it, or the site's or page's setting.
+  const sample = samplePlace(d);
+  if (sample) return sampleDestination(d, sample);
   // The site's icon and sharing image are set in Site details, not on any page.
   if (!d.owner && (d.site === 'favicon' || d.site === 'socialImage' || d.site === 'logo')) return { kind: 'site', field: d.site };
+  // A theme colour pair too faint to read is fixed in Colors, in its palette, at the text colour a fix changes.
+  const contrast = d.code === CONTRAST_CODE && !d.owner ? contrastPlaceOf(d.site) : null;
+  if (contrast) {
+    const pair = getTheme(state.site.themeId).contrastPairs?.find((p) => p.id === contrast.pairId);
+    return { kind: 'colors', scheme: contrast.scheme, ...(pair ? { token: pair.fg } : {}) };
+  }
   // An old address that sends visitors nowhere, or not straight there, is fixed in its row of Redirects.
   if (!d.owner && d.site?.startsWith('redirect:')) return { kind: 'site', field: 'redirects' };
   // A placement missing a value its component requires: its field, in the Inspector.
   if (d.code === 'PROP_REQUIRED_EMPTY' && d.owner && d.nodeId && d.site && ['page', 'shell', 'template', 'component'].includes(d.owner.kind)) {
     const at = requiredSite(d.site, d.owner as OwnerRef, d.nodeId);
     return at ? { kind: 'prop', owner: d.owner as OwnerRef, nodeId: d.nodeId, ...at } : null;
+  }
+  // A link to a draft, or an image with no picture, in a collection's layout or a published entry's text: the layout
+  // (on the entry whose page shows the link), the index, or the entry in the writer. On a page or a shared part, the
+  // row shows the element itself.
+  if ((d.code === 'LINK_TO_DRAFT' || d.code === 'IMAGE_UNFILLED') && d.owner) {
+    const { kind, id } = d.owner;
+    if (kind === 'entry') {
+      const found = d.code === 'LINK_TO_DRAFT' ? findEntry(state, id) : undefined;
+      return found ? { kind: 'entry', collectionId: found.collection.settings.id, entryId: id, field: 'body' } : null;
+    }
+    if ((kind === 'template' || kind === 'archive') && d.nodeId) {
+      return { kind: 'element', owner: { kind, id }, nodeId: d.nodeId, ...(kind === 'template' && d.entryId ? { entryId: d.entryId } : {}) };
+    }
+    return null;
   }
   const setting = Object.hasOwn(FORM_SETTINGS, d.code) ? FORM_SETTINGS[d.code] : null;
   if (!setting || !d.owner || !d.nodeId || !['page', 'shell', 'template', 'archive', 'component'].includes(d.owner.kind)) return null;
@@ -41,6 +68,16 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
   const dest: EditorDestination = { kind: 'form', owner: d.owner as OwnerRef, nodeId: d.nodeId, setting, ...(row ? { itemId: row } : {}) };
   // A clash found at a placement whose design holds the form has no form settings there: it is shown on the page.
   return formDestinationField(state, dest) ? dest : null;
+}
+
+/** Where a sample finding (engine/sample-content.ts) is fixed. */
+function sampleDestination(d: Diagnostic, at: SamplePlace): EditorDestination | null {
+  if (at.kind === 'site') return { kind: 'site', field: at.field };
+  if (at.kind === 'pageSeo') return { kind: 'pageSeo', pageId: at.pageId, field: at.field };
+  const owner = d.owner && ['page', 'shell', 'template', 'archive'].includes(d.owner.kind) ? (d.owner as OwnerRef) : null;
+  if (!owner) return null;
+  if (at.kind === 'element') return { kind: 'element', owner, nodeId: at.nodeId };
+  return { kind: 'prop', owner, nodeId: at.nodeId, prop: at.prop, ...(at.itemId !== undefined ? { itemId: at.itemId } : {}), ...(at.field !== undefined ? { field: at.field } : {}) };
 }
 
 /** Where a form destination lands, found in the project as it is now (see formDestinationField). */
@@ -87,11 +124,13 @@ export function destinationLabel(dest: EditorDestination): string {
     case 'form':
       return 'Go to form';
     case 'site':
-      return { name: 'Go to Site name', description: 'Go to Default description', baseUrl: 'Go to Public URL', favicon: 'Go to site icon', socialImage: 'Go to sharing image', identity: 'Go to Published by', logo: 'Go to logo', sameAs: 'Go to profiles', llmsTxt: 'Go to AI agents', webmcp: 'Go to WebMCP', crawlerPolicy: 'Go to Crawlers', redirects: 'Go to Redirects' }[dest.field];
+      return { name: 'Go to Site name', description: 'Go to Default description', baseUrl: 'Go to Public URL', favicon: 'Go to site icon', socialImage: 'Go to sharing image', identity: 'Go to Published by', publisherUrl: 'Go to publisher’s web address', logo: 'Go to logo', sameAs: 'Go to profiles', llmsTxt: 'Go to AI agents', webmcp: 'Go to WebMCP', crawlerPolicy: 'Go to Crawlers', redirects: 'Go to Redirects' }[dest.field];
     case 'pageSeo':
-      return dest.field === 'structuredData' ? 'Go to Structured data' : dest.field === 'pageTitle' ? 'Go to page title' : 'Go to Search & sharing';
+      return dest.field === 'structuredData' ? 'Go to Structured data' : dest.field === 'pageTitle' ? 'Go to page title' : dest.field === 'canonical' ? 'Go to canonical URL' : 'Go to Search & sharing';
     case 'entry':
-      return dest.field === 'body' && dest.picture ? 'Go to picture' : 'Open post';
+      return dest.field === 'body' && dest.picture ? 'Go to picture' : dest.field === 'canonical' ? 'Go to canonical URL' : 'Open post';
+    case 'colors':
+      return 'Go to Colors';
     case 'element':
       return 'Show on page';
     case 'prop':

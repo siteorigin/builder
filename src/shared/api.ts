@@ -1,11 +1,16 @@
+import type { EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
+import type { EndpointEnvironment, EnvChange } from './endpoint-env';
+import type { PerformanceStatus } from './performance';
 import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
+import type { CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
 import type { ShortcutSettings } from './shortcuts';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
+import type { PreviewControlRequest, PreviewControlResult } from './preview-control';
 import type { ComponentThumb } from './component-thumbs';
 import type { ProjectChange } from './project-feed';
 import type { ThemePack } from '@catalogue/pack';
@@ -56,12 +61,26 @@ export interface RecentProject {
    * PNG data URL, read from the folder when the list is asked for. Absent when the folder is missing or has none.
    */
   icon?: string;
+  /**
+   * Where the project's editor draws its panels and page, from its workspace file (.siteorigin/workspace.json), read
+   * when the list is asked for: the outline shown from a click on the card is drawn at these sizes, so the project's
+   * arrival moves nothing (#1758). Absent when the folder is missing or has no workspace file that can be read.
+   */
+  layout?: SavedLayout;
 }
+
+/** The parts of a project's saved workspace state that set the editor's panels and page (LocalWorkspaceState). */
+export type SavedLayout = Pick<LocalWorkspaceState, 'leftTab' | 'leftWidth' | 'rightWidth' | 'viewport' | 'zoom'>;
 
 export interface AppSettings {
   appearance: Appearance;
   /** Shows code components and source editing. Off by default: most users never need code. */
   developerMode: boolean;
+  /**
+   * The code editor the code workspace opens files and the project's folder in (#1483): the system's default app for
+   * each, or an application chosen with BuilderApi.app.chooseExternalEditor (a patch can only set it back to the default).
+   */
+  externalEditor: ExternalEditor;
   /**
    * Saved versions are stored as snapshots of the whole site in a Git repository of the project's own
    * (`.siteorigin/versions.git/`), written by the bundled Git. Off by default: versions then use the plain store, and no
@@ -129,6 +148,8 @@ export interface Diagnostic {
   nodeId?: string;
   /** Where in its owner the problem is (see the engine's Diagnostic): for a site setting, its field, as `favicon`. */
   site?: string;
+  /** For a finding in a collection's layout: the published entry whose page shows it (see the engine's Diagnostic). */
+  entryId?: string;
 }
 
 /**
@@ -375,6 +396,18 @@ export type FileText = { state: 'text'; text: string } | { state: 'missing' } | 
 /** How a file conflict is settled: the file on disk kept, Builder's version restored, or a design's file made code. */
 export type ConflictChoice = 'keep' | 'restore' | 'convert' | 'remove';
 
+/**
+ * A live session's copy editor's way into the host's project (#1318): the project stays read-only to it but for the
+ * words of the text on its pages and the copy and pictures of the components placed there that the host lets a copy
+ * editor change. The host checks every edit again (engine/copy-editor.ts).
+ */
+export interface CopyOnlyGrant {
+  /** By design, the properties of a placed component a copy editor may change (engine/copy-editor.ts copyEditableProps). */
+  props: Record<string, string[]>;
+  /** Editing is paused for now (the host reconnecting, its AI making changes): the read-only reason says why. */
+  paused: boolean;
+}
+
 export interface ProjectSnapshot {
   dir: string;
   state: ProjectState;
@@ -396,8 +429,16 @@ export interface ProjectSnapshot {
   conflicts: Array<{ path: string; reason: string; kind: 'canonical' | 'generated'; builderMissing?: boolean; aiRun?: boolean; convert?: { definitionId: string }; deletedCode?: { definitionId: string } }>;
   /** Copies of the versions the author chose against when settling conflicts, newest first. */
   savedCopies?: SavedCopy[];
-  /** Set when the project is open for inspection only (a newer format, or another app is editing it). */
-  readOnly?: { reason: string; canUnlock: boolean } | null;
+  /**
+   * Route modules of pages served as plain HTML that the project's files on disk keep out (its own route files, or
+   * generated code edited outside the app), so those pages load their scripts (see generator/static-pages.ts).
+   */
+  keptPageModules?: string[];
+  /**
+   * Set when the project is open for inspection only (a newer format, or another app is editing it), or open to a live
+   * session's copy editor, who changes only its words and pictures (`copyOnly`).
+   */
+  readOnly?: { reason: string; canUnlock: boolean; copyOnly?: CopyOnlyGrant } | null;
   /** Installed theme components with a newer version in the theme. */
   themeUpdates?: ThemeUpdates;
   localState: LocalWorkspaceState;
@@ -405,6 +446,8 @@ export interface ProjectSnapshot {
   workspaceKey: string;
   /** What this opening of the project exported, newest first. */
   recentExports: RecentExport[];
+  /** What the last website export measured of each page's first visit (#1488), and whether the project changed since. */
+  performance?: PerformanceStatus | null;
   /** Named versions of the site saved in this project. */
   versions?: VersionsInfo;
   /** A save that failed, until a later one succeeds (or, when unfinished, until the project is reopened). */
@@ -437,12 +480,21 @@ export interface LocalWorkspaceState {
   chatDrafts?: Record<string, string>;
   /** Library images attached to those unsent messages, by asset ID, keyed the same way. */
   chatImages?: Record<string, string[]>;
+  /** The AI conversations in which the author allowed the whole site, by ID (#1412): they keep it when reopened. */
+  chatSiteGrants?: Record<string, true>;
   /** The AI conversation that was open, shown again (with its draft) when the project reopens. */
   chatConversation?: string;
   /** Whether the next AI message was set to be a read-only question, so an unsent question stays one. */
   chatMode?: 'edit' | 'ask';
   /** The starter's sample contact details the author chose to keep, which the export no longer reviews. */
   keptSamples?: string[];
+  /**
+   * The sample content Project health names that the author chose to keep as it is, each at its own place with its own
+   * value (engine/sample-content.ts, keptSampleKey).
+   */
+  keptSampleContent?: string[];
+  /** What the Component showcase placed to show its designs' defaults and photos, which Project health never names. */
+  sampleFixtures?: string[];
   /** The element last selected on each page, by page ID, so a page opened again resumes there (lib/page-place). */
   pagePlaces?: Record<string, ElementRef>;
   /** A new Business site's Get started list (shared/first-steps): what the starter made, and how far the author is. */
@@ -497,6 +549,27 @@ export type Unpacking = { name: string; dir: string; folder: string; done: numbe
  * some of them, or (without a lock to check) possibly download some.
  */
 export type WebsiteTools = 'local' | 'download' | 'unknown';
+
+/** One npm package a project's package.json declares (#1480). */
+export interface ProjectPackage {
+  name: string;
+  /** What package.json asks for: a version (`4.1.0`), a range or a tag. */
+  wanted: string;
+  section: 'dependencies' | 'devDependencies' | 'optionalDependencies' | 'peerDependencies';
+  /** The version set up in the project's website tools, or null when it is not set up there. */
+  installed: string | null;
+  /** One of the website's own tools (Svelte, SvelteKit, Vite), which Packages never changes or removes. */
+  tool: boolean;
+}
+
+/** The open project's npm packages, and why they can't be changed now (null when they can). */
+export interface ProjectPackages {
+  packages: ProjectPackage[];
+  locked: string | null;
+}
+
+/** A change to a project's npm packages: add or update one (`name` or `name@version`), or remove one by name. */
+export type PackageChange = { add: string } | { remove: string };
 
 export interface ProgressEvent {
   step: 'files' | 'dependencies' | 'preview' | 'done' | 'error';
@@ -562,10 +635,12 @@ export type ExportFormat = 'folder' | 'zip';
  */
 export type EditorDestination =
   | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
-  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' }
-  | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'socialImage' | 'structuredData' | 'pageTitle' }
-  | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'body'; picture?: number }
+  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' }
+  | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' }
+  | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'body'; picture?: number }
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
+  /** Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one. */
+  | { kind: 'colors'; scheme: 'light' | 'dark'; token?: string }
   /** One field of a placement's content: a property, one field of an object (`field`), or of a list item (`itemId` and `field`). */
   | { kind: 'prop'; owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string };
 
@@ -600,6 +675,8 @@ export interface ExportResult {
   basePath?: string;
   /** A review build's pages, with their titles, from the snapshot it was built from: what a review edition can capture. */
   pages?: ReviewPage[];
+  /** A review build of a website built as a Node.js server (shared/deploy-target.ts): served by starting it. */
+  nodeServer?: boolean;
 }
 
 /** An export the open project made since it was opened, so the author can find and compare what they handed off. */
@@ -633,6 +710,9 @@ export type ChatEditScope = 'selection' | 'page' | 'site';
 
 export const CHAT_EDIT_SCOPES: readonly ChatEditScope[] = ['selection', 'page', 'site'];
 
+/** Why an edit of a code component is not sent: its source changes only with Developer mode (#1410). */
+export const codeModeOff = (name: string): string => `The AI can change ${name}’s code only with Developer mode on. Turn it on in Settings, or edit its code yourself.`;
+
 export interface ChatContext {
   pageId: string;
   pageTitle: string;
@@ -664,6 +744,12 @@ export interface ChatContext {
    * collection's name then, for the transcript.
    */
   template?: { collectionId: string; archive?: true; entryId?: string; name: string };
+  /**
+   * The page the editor showed when the request was sent, when that is not `pageId` (the page's context was left out
+   * of the request, so `pageId` names the home page). Only for finding a section the author asks to go to (#1406):
+   * the model is never told it.
+   */
+  shownPageId?: string;
   viewport: number;
   /** Library images the author attached to the request, by asset ID. The AI is told their names and IDs alone, never the pictures or their files (search_assets reads what the library says about them). */
   assetIds?: string[];
@@ -753,6 +839,8 @@ export interface ChatMessage {
     /** The same checks with their status; `validation` is their text. */
     checks?: ChatCheck[];
     canUndo: boolean;
+    /** Versions of the site the request saved when the author asked (#1406), by name: kept however it ended, and no change to Undo. */
+    versionsSaved?: string[];
     error?: string;
     /** The run's tokens in all, and each answered model turn's in order: null where the provider did not report them. */
     usage?: TokenUsage & { turns?: Array<TokenUsage | null> };
@@ -847,6 +935,14 @@ export interface FormRoutingPrompt {
   }>;
 }
 
+/** Plain affirmative answers that grant a scope-widening question (or the app's own) when typed instead of clicked. */
+export const TYPED_YES = /^\s*(y|yes|yeah|yep|ok|okay|sure|allow( it)?|go ahead|please do)[\s.!]*$/i;
+
+/** Whether an answer to a scope-widening question allows it: its first choice, or a plain typed yes. */
+export function grantsWider(q: Pick<ChatQuestion, 'widen' | 'choices'> | null | undefined, answer: unknown): boolean {
+  return !!q?.widen && typeof answer === 'string' && (answer === q.choices?.[0] || TYPED_YES.test(answer));
+}
+
 /** A turn's questions in order, including one stored by an earlier version as `question`. */
 export function turnQuestions(m: Pick<ChatMessage, 'questions' | 'question'>): ChatQuestion[] {
   if (Array.isArray(m.questions)) return m.questions;
@@ -893,7 +989,7 @@ export interface ConversationSummary {
 export interface AiEvent {
   runId: string;
   conversationId: string;
-  kind: 'status' | 'text' | 'activity' | 'result' | 'question' | 'message';
+  kind: 'status' | 'text' | 'activity' | 'result' | 'question' | 'message' | 'open-page' | 'open-editor';
   status?: RunStatus;
   /** With a status: what kind of request is running. A question never holds the project, so editing goes on. */
   mode?: ChatMode;
@@ -910,7 +1006,21 @@ export interface AiEvent {
   at?: number;
   activity?: ChatActivity;
   message?: ChatMessage;
+  /** With `open-page`: the page the author asked the request to go to, for the editor to show (#1357). */
+  pageId?: string;
+  /** With `open-editor`: the entry, section or editor view the author asked the request to open (#1406). */
+  opening?: EditorOpening;
 }
+
+/** The editor's views the assistant can open when the author asks it to (open_in_editor, #1406). */
+export const EDITOR_VIEWS = ['site_styles', 'seo', 'content', 'pages', 'layers', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'share'] as const;
+export type EditorView = (typeof EDITOR_VIEWS)[number];
+
+/**
+ * What the assistant opens in the editor for the author (#1406): an entry in Content's writer, a placed section on a
+ * page (selected and brought into view), or one of the editor's views. Opening one changes nothing in the site.
+ */
+export type EditorOpening = { kind: 'entry'; collectionId: string; entryId: string } | { kind: 'section'; pageId: string; ref: ElementRef } | { kind: 'view'; view: EditorView };
 
 /** One file in an import review: what it is, and what importing it would add to Assets. */
 export interface ImportReviewRow {
@@ -1065,24 +1175,38 @@ export interface PostImportPreview {
   /** Pictures the posts show that are not in the chosen folder, with why. */
   missing: Array<{ post: string; ref: string; problem: string }>;
   newTerms: { categories: string[]; tags: string[] };
-  /** Old addresses kept working. */
+  /** Old addresses of the posts kept working. */
   redirects: number;
   /** Of those, the ones kept for a post that arrives as a draft: they start working once it is published. */
   redirectsPending: number;
-  /** Old addresses that can't keep working (each post's note says why). */
+  /** Old addresses of the posts that can't keep working (each post's note says why). */
   redirectsLost?: number;
+  /** New posts that bring search settings of their own from the site's SEO plugin (a search title, description, canonical address or noindex). */
+  searchSettings: number;
+  /**
+   * The old site's category and tag archive addresses (`/category/<slug>/`, `/tag/<slug>/`): how many are kept
+   * working, of those how many start working once a post filed under their term is published, and each that can't, with why.
+   */
+  archiveRedirects: PostImportArchiveRedirects;
   /** What is not imported at all. */
   skipped: string[];
   /**
    * The old site's addresses the posts still link to, each with how many posts link to it, most linked first. `to` is
-   * the new address an old category archive's sends visitors to, when the import keeps it working; `pending` while no
-   * published post is filed under that category, so the archive is not there yet.
+   * the new address an old category's or tag's archive sends visitors to, when the import keeps it working; `pending`
+   * while no published post is filed under it, so the archive is not there yet.
    */
   oldSiteLinks: Array<{ url: string; posts: number; to?: string; pending?: true }>;
   /** What stops the import: nothing can be imported while there is one. */
   problems: string[];
   /** With posts already in the project: what updating them as well brings (`posts` of them), and what stops that. */
-  update?: { posts: number; pictures: number; missing: Array<{ post: string; ref: string; problem: string }>; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; problems: string[] };
+  update?: { posts: number; pictures: number; missing: Array<{ post: string; ref: string; problem: string }>; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
+}
+
+/** The old site's category and tag archive addresses an import keeps working (see PostImportPreview.archiveRedirects). */
+export interface PostImportArchiveRedirects {
+  kept: number;
+  pending: number;
+  lost: Array<{ from: string; reason: string }>;
 }
 
 /** What importing does with posts already in the project: leaves them as they are, or updates each from the source. */
@@ -1335,6 +1459,19 @@ export type SourceSyncResult =
   | { ok: true; revision: number; created: number; updated: number; unchanged: number; unpublished: number; removed: number; kept: number; images: number; droppedLinks?: SourceDroppedLinks }
   | { ok: false; message: string; code?: string };
 
+/**
+ * The props a code component's code takes from $props() that a property could set, in the order the code takes them,
+ * with the default it writes for each as a literal value (main/codecheck.ts codePropsTaken). `handed` says the code
+ * hands the props object on, where a property may be read without the check seeing it.
+ */
+export interface CodePropsTaken {
+  /** `computed` says the code writes a default that is not a literal value (`= format(price)`). */
+  props: Array<{ name: string; default?: { value: unknown }; computed?: boolean }>;
+  handed: boolean;
+  /** The props the component's variant axes arrive in: never properties, whether the code takes them or not. */
+  axes: string[];
+}
+
 /** The manifest a code component's source is checked against in the code editor (see BuilderApi.project.validateSource). */
 export interface SourceManifest {
   /** The component being edited, for its variant axes and, without `properties`, its stored properties. */
@@ -1365,6 +1502,11 @@ export interface BuilderApi {
     quit(): Promise<void>;
     /** While on, the app's menus take no keys, so Settings can record any key press as a shortcut (#750). */
     recordShortcut(on: boolean): Promise<void>;
+    /**
+     * Choose the code editor the code workspace hands files to (#1483), from the system's chooser: the settings with it
+     * chosen, null when the chooser was closed, or why the application chosen cannot be used.
+     */
+    chooseExternalEditor(): Promise<{ ok: true; settings: AppSettings } | { ok: false; message: string } | null>;
   };
   /** The focused text field's own history (the browser's Undo and Redo), never the project's. */
   edit: {
@@ -1463,6 +1605,13 @@ export interface BuilderApi {
      */
     importAssets(paths?: string[], only?: 'image' | 'font' | 'document', choices?: ImportChoices): Promise<{ ok: boolean; assetIds: string[]; /** Fonts already in the library whose missing file the import put back (#1425). */ restoredAssetIds?: string[]; message?: string; note?: string }>;
     /**
+     * Write images pasted with no file of their own (a screenshot on the clipboard) where importAssets can read them
+     * (#1410): PNG, JPEG, GIF, WebP or AVIF, at most four. Release the batch once the import is done with its paths.
+     */
+    stagePastedImages(files: Array<{ type: string; bytes: Uint8Array }>): Promise<{ ok: true; batch: string; paths: string[] } | { ok: false; message: string }>;
+    /** Remove what stagePastedImages wrote for one paste. */
+    releasePastedImages(batch: string): Promise<void>;
+    /**
      * Save a project component as a package file another project can import, where the author chooses. `notes` says
      * what the package leaves out. Neither `ok` nor a message: the chooser was closed.
      */
@@ -1527,6 +1676,24 @@ export interface BuilderApi {
     locateAsset(assetId: string, path?: string): Promise<{ ok: boolean; message?: string; entryId?: string; revision?: number; altReview?: AltReview[] }>;
     /** Make again the smaller copies a library image is missing. */
     regenerateAssetCopies(assetId: string): Promise<{ ok: boolean; message?: string }>;
+    /** The project's own API endpoints (src/routes/**\/+server.js or .ts), by route; Developer mode only (#1481). */
+    listEndpoints(opening: string): Promise<{ ok: true; endpoints: EndpointFile[] } | { ok: false; message: string }>;
+    /** One endpoint's text, with the hash saving it names. */
+    readEndpoint(file: string, opening: string): Promise<{ ok: true; text: string; hash: string } | { ok: false; message: string }>;
+    /** Save an endpoint's text while it still holds what was read (`hash`); a change made meanwhile is a conflict. */
+    saveEndpoint(file: string, text: string, hash: string, opening: string): Promise<EndpointWrite>;
+    /** Make a new endpoint at an address under /api/, with a starter GET and POST. */
+    createEndpoint(route: string, language: EndpointLanguage, opening: string): Promise<EndpointWrite>;
+    /** Send one test request to the project's preview server, calling off any still under way. */
+    sendEndpointRequest(req: EndpointRequest, opening: string): Promise<EndpointResponse>;
+    /** Call off the test request under way. */
+    stopEndpointRequest(): Promise<void>;
+    /** The endpoints' environment variables: their names and whether each has a local value in .env, never a value. */
+    endpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
+    /** Declare a variable or take it away, and set or remove its local value; the preview starts again after a change. */
+    changeEndpointVariable(change: EnvChange, opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
+    /** Start the preview again so endpoints read .env as it is now, after it was changed outside the app. */
+    reloadEndpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** What the project of the opening `workspaceKey` takes on disk; null once another opening is current. */
     storage(workspaceKey: string): Promise<StorageInfo | null>;
     /** Carry out the reclaim `planKey` (from `storage`) in the opening `workspaceKey`, dropping the undo steps it named. */
@@ -1577,6 +1744,14 @@ export interface BuilderApi {
      */
     componentThumb(definitionId: string, workspaceKey: string, have?: string): Promise<ComponentThumb>;
     repairDependencies(): Promise<void>;
+    /** The open project's npm packages (#1480), as Project health lists them. */
+    packages(): Promise<ProjectPackages>;
+    /**
+     * Add or update (`{ add: 'zod@4.1.0' }`) or remove (`{ remove: 'zod' }`) one npm package of the project open as
+     * `opening` (its `workspaceKey`, #1480). Settles once the package files are changed and the preview has set the
+     * website tools up again for them, or with why nothing was changed.
+     */
+    changePackage(change: PackageChange, opening: string): Promise<{ ok: boolean; message?: string }>;
     readSource(definitionId: string): Promise<{ source: string; hash: string; path: string; editable: boolean }>;
     generatedSource(kind: 'component' | 'page', id: string): Promise<string>;
     restoreGenerated(path: string): Promise<void>;
@@ -1604,10 +1779,32 @@ export interface BuilderApi {
      * Checks a code component's source as saving it would. With `manifest`, the props the code takes are held to the
      * properties given (the editor's draft), or else those of the component `definitionId` names, and to its axes.
      */
-    validateSource(source: string, manifest?: SourceManifest): Promise<{ ok: boolean; errors: string[]; diagnostics: Array<{ message: string; line?: number; column?: number; severity: 'error' | 'warning' }> }>;
+    validateSource(source: string, manifest?: SourceManifest): Promise<{ ok: boolean; errors: string[]; diagnostics: Array<{ message: string; line?: number; column?: number; severity: 'error' | 'warning' }>; props: CodePropsTaken | null }>;
     /** Resolves once the writes queued for the project have finished: whether they all reached the disk, in the
      *  opening given (its snapshot's workspaceKey). */
     flush(opening?: string): Promise<boolean>;
+    /**
+     * The code workspace (#1483), in Developer mode, in the opening `opening` (its snapshot's workspaceKey): the project's
+     * own code files (see @shared/code-workspace), read and saved as an outside code editor would, never through the
+     * project's documents, History or the AI.
+     */
+    codeFiles(opening: string): Promise<CodeFileList>;
+    readCodeFile(opening: string, path: string): Promise<CodeFileRead>;
+    /** Save over a file only while it still holds what was read (`expectedHash`, CodeFileRead.hash). */
+    saveCodeFile(opening: string, path: string, text: string, expectedHash: string): Promise<CodeFileSave>;
+    /** Hand a file, a code component's file or the project's folder to the code editor chosen in Settings. */
+    openInEditor(opening: string, target: EditorTarget): Promise<EditorOpenResult>;
+    /**
+     * Start a check of the project: compile its Svelte files, or run its own `npm test`. Its progress comes as
+     * `project-check:update` events; a check of the same kind already running is given back rather than started again.
+     */
+    runCheck(opening: string, task: ProjectCheckTask): Promise<{ ok: true; run: ProjectCheckRun } | { ok: false; message: string }>;
+    /** Stop a check still running. */
+    stopCheck(opening: string, runId: string): Promise<void>;
+    /** The checks of this opening, as they last stood, newest first: what a workspace opened again shows. */
+    checks(opening: string): Promise<ProjectCheckRun[]>;
+    /** What the preview's server logged after line `since` (PreviewLogLine.seq; 0 for all it keeps), secrets masked. */
+    previewLog(opening: string, since: number): Promise<PreviewLogLine[]>;
   };
   ai: {
     providers(): Promise<ProviderStatus[]>;
@@ -1652,7 +1849,8 @@ export interface BuilderApi {
      */
     answer(runId: string, questionId: string, answer: string | { assetId: string }): Promise<boolean>;
     undoTurn(runId: string): Promise<{ ok: boolean; message?: string }>;
-    fixCode(source: string): Promise<{ ok: boolean; source?: string; explanation?: string; message?: string; cancelled?: boolean }>;
+    /** `definitionId`: the component being edited, whose code the repair replaces (absent for a new one). */
+    fixCode(source: string, definitionId?: string): Promise<{ ok: boolean; source?: string; explanation?: string; message?: string; cancelled?: boolean }>;
     /** Cancel an in-flight fixCode request. */
     cancelFix(): Promise<void>;
   };
@@ -1746,7 +1944,10 @@ export interface BuilderApi {
   /** A project ZIP file is being unpacked, sent as it starts and as its files are written (null: it finished, failed or was called off). */
   on(channel: 'projects:unpacking', cb: (u: Unpacking | null) => void): () => void;
   on(channel: 'runtime:status', cb: (s: RuntimeState) => void): () => void;
-  on(channel: 'preview:load-failed', cb: (failure: { url: string }) => void): () => void;
+  /** A preview frame failed to load. `frame` is the frame's name, when the main process could tell which frame it was; a frame acts only on its own. */
+  on(channel: 'preview:load-failed', cb: (failure: { url: string; frame?: string }) => void): () => void;
+  /** A code workspace check moved on or ended (BuilderApi.project.runCheck). */
+  on(channel: 'project-check:update', cb: (run: ProjectCheckRun) => void): () => void;
   on(channel: 'ai:event', cb: (e: AiEvent) => void): () => void;
   /** The editor's Appearance, when Settings saves a new one. */
   on(channel: 'appearance', cb: (appearance: Appearance) => void): () => void;
@@ -1755,6 +1956,8 @@ export interface BuilderApi {
   on(channel: 'inspect:request', cb: (req: { requestId: string; pageId: string; width: number; revision?: number } & InspectLayoutOptions) => void): () => void;
   /** Show components in isolated preview frames, step by step, and answer with componentPreviewResult. */
   on(channel: 'component-preview:request', cb: (req: { requestId: string; steps: ComponentPreviewStep[]; measure?: ComponentPreviewMeasure }) => void): () => void;
+  /** The assistant's set_preview (#1405): change the preview controls, and answer with previewControlResult. */
+  on(channel: 'preview-control:request', cb: (req: PreviewControlRequest) => void): () => void;
   /** The main process no longer waits for this batch: start no more of its steps. */
   on(channel: 'component-preview:cancel', cb: (req: { requestId: string }) => void): () => void;
   /** A File menu command: confirm it with menuReceived(id); the same id may be offered again until then. */
@@ -1763,6 +1966,8 @@ export interface BuilderApi {
   on(channel: 'lifecycle:request', cb: (req: { requestId: string }) => void): () => void;
   /** Edit → Undo or Redo, chosen from the menu or reached by its key (`fromKey`) when nothing on the page took the key. */
   on(channel: 'menu:history', cb: (e: { action: 'undo' | 'redo'; fromKey: boolean }) => void): () => void;
+  /** F10, off macOS: open the application menu as the menu button does (#1355). */
+  on(channel: 'menu:open', cb: () => void): () => void;
   on(channel: 'input:key', cb: (k: { key: string; code?: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }) => void): () => void;
   /** The host's live session changed: started, a guest joined or left, it dropped or came back, or it ended. */
   on(channel: 'live:state', cb: (state: LiveHostState) => void): () => void;
@@ -1789,10 +1994,18 @@ export interface BuilderApi {
   on(channel: 'notes:changed', cb: (notes: LiveNotes) => void): () => void;
   inspectResult(requestId: string, report: unknown): void;
   componentPreviewResult(requestId: string, results: ComponentPreviewResult[]): void;
+  previewControlResult(requestId: string, result: PreviewControlResult): void;
+  /** One step of the editor's, for the app's trace on this computer (src/main/trace.ts): short text, never sent anywhere. */
+  trace(area: string, message: string): void;
   /** The screen shown now listens for File menu commands (menu:command): one waiting for the editor is sent. */
   menuReady(): void;
   /** The File menu command `id` arrived, so the main process stops offering it. */
   menuReceived(id: number): void;
+  /**
+   * Open the application menu under a point of the page, in CSS pixels (the menu button's bottom-left corner), on the
+   * platforms that show the menu button rather than a menu bar (#1355). Resolves once the menu has closed.
+   */
+  popupMenu(at: { x: number; y: number }): Promise<void>;
   /** 'asking' while the author decides about a change that cannot be saved; then 'leave' or 'stay'. */
   leaveResult(requestId: string, answer: 'leave' | 'stay' | 'asking'): void;
   pathForFile(file: File): string;

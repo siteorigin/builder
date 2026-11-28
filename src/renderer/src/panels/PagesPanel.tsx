@@ -2,9 +2,11 @@ import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronRight, Copy, CornerDownRight, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Trash2, ArrowUp, ArrowDown, Code, X } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
-import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasCategoryArchives, hasDetailPages } from '@shared/collections';
+import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
-import type { ElementRef, ProjectState } from '@shared/types';
+import type { CollectionDoc, ElementRef, ProjectState } from '@shared/types';
+import { archiveLoopIds } from '@generator/collection-browse';
+import { CollectionBrowsing } from './CollectionBrowsing';
 import { redirectRecords } from '@shared/redirects';
 import { aiActivity, api, applyOps, commitDraft, commitOps, confirmDialog, getState, markDraft, renamePage, setState, toast, undoAction, useStore } from '../store';
 import { PAGE_ADD_DRAFT } from '../lib/pending';
@@ -676,6 +678,16 @@ export function PagesPanel() {
     const home = sectionFor(st, order, id);
     const underMove = home && home !== within ? underOrder(id, home) : null;
     setMenuFor(id);
+    const duplicate = async (asDraft: boolean) => {
+      const r = await applyOps([{ type: 'page.duplicate', pageId: id, ...(asDraft ? { draft: true } : {}) }], `Duplicate page ${st.pages[id].title}${asDraft ? ' as a draft' : ''}`);
+      const copy = r?.[0]?.pageId as string | undefined;
+      if (!copy) return;
+      // The copy is the page now open, shown in its place, with focus on it so F2 renames the copy.
+      setQuery('');
+      selectPage(copy);
+      setJustAdded(copy);
+      requestAnimationFrame(() => (rowEl(copy)?.scrollIntoView({ block: 'nearest' }), rowEl(copy)?.focus({ preventScroll: true })));
+    };
     const openAt = (items: Parameters<typeof menu.openAt>[1], label: string) => (el instanceof HTMLElement ? menu.openAt(el, items, label) : menu.open(el.x, el.y, items, label, el.row));
     openAt([
       { heading: st.pages[id].title },
@@ -683,16 +695,9 @@ export function PagesPanel() {
       { label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: () => setRenaming(id) },
       // Home is the top level itself, and an address four levels down has no room for another.
       ...(isHome || levels(st.pages[id].route) >= MAX_DEPTH ? [] : [{ label: 'Add page inside', icon: <FilePlus />, onSelect: () => ((addFrom.current = id), setQuery(''), openForm(id)) }]),
-      { label: 'Duplicate', icon: <Copy />, onSelect: async () => {
-        const r = await applyOps([{ type: 'page.duplicate', pageId: id }], `Duplicate page ${st.pages[id].title}`);
-        const copy = r?.[0]?.pageId as string | undefined;
-        if (!copy) return;
-        // The copy is the page now open, shown in its place, with focus on it so F2 renames the copy.
-        setQuery('');
-        selectPage(copy);
-        setJustAdded(copy);
-        requestAnimationFrame(() => (rowEl(copy)?.scrollIntoView({ block: 'nearest' }), rowEl(copy)?.focus({ preventScroll: true })));
-      } },
+      { label: 'Duplicate', icon: <Copy />, onSelect: () => void duplicate(false) },
+      // A working copy of a published page stays out of the website until it is published.
+      ...(draft ? [] : [{ label: 'Duplicate as draft', icon: <FilePen />, hint: 'Leave out of website', onSelect: () => void duplicate(true) }]),
       // The Home page is always published, so a draft is published before it can be Home.
       ...(isHome
         ? []
@@ -1230,13 +1235,13 @@ function saveIndexOpen(dir: string, collectionId: string, open: boolean) {
  * to a page, whether each category has an archive of its own, and what the index tells search engines and link
  * previews (`fallback` while the collection says nothing of its own). Going back to the ready-made cards asks first.
  */
-function CollectionArchive(props: { id: string; collectionId: string; name: string; route: string; pageSize: number; categories: boolean; designed: boolean; description: string; fallback: string }) {
-  const { id, collectionId, name, route, pageSize, categories, designed, description, fallback } = props;
+function CollectionArchive(props: { id: string; collectionId: string; name: string; route: string; pageSize: number; categories: boolean; designed: boolean; description: string; fallback: string; settings: CollectionDoc }) {
+  const { id, collectionId, name, route, pageSize, categories, designed, description, fallback, settings } = props;
   const designRef = useRef<HTMLButtonElement>(null);
   // The text the field shows, so the fallback is named as soon as the description is cleared, before it is saved.
   const [shown, setShown] = useState(description);
   useEffect(() => setShown(description), [description]);
-  const update = (patch: { pageSize?: number; categoryArchives?: boolean; archiveTemplate?: null; description?: string }, label: string) => commitOps([{ type: 'collection.update', collectionId, ...patch }], label);
+  const update = (patch: { pageSize?: number; termArchives?: boolean; archiveTemplate?: null; description?: string }, label: string) => commitOps([{ type: 'collection.update', collectionId, ...patch }], label);
   const viewIndex = () => {
     // The index is a page of the website: a layout being edited closes first, as opening a page closes it.
     if (getState().templateMode) setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
@@ -1313,7 +1318,19 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
           </select>
         </Field>
       </div>
-      <SwitchRow checked={categories} label="Category pages" hint="Each category gets a page listing its entries." onChange={(on) => void update({ categoryArchives: on }, on ? 'Give categories their own pages' : 'Stop giving categories their own pages')} />
+      <SwitchRow checked={categories} label="Category and tag pages" hint="Each category and tag gets a page listing its entries." onChange={(on) => void update({ termArchives: on }, on ? 'Give categories and tags their own pages' : 'Stop giving categories and tags their own pages')} />
+      <CollectionBrowsing
+        collectionId={collectionId}
+        name={name}
+        settings={settings}
+        note={
+          !designed
+            ? 'On the first page of the index, working on every published entry, and in each list of it that browses.'
+            : archiveLoopIds(settings.archiveTemplate).length
+              ? 'On the first page of the index, in its design’s lists of the page’s entries, working on every published entry; and in each list of it that browses.'
+              : 'The index’s own design has no list of the page’s entries, so the index has none of it. Each list of it that browses still does.'
+        }
+      />
       <Field label="Index description" hint={shown.trim() ? 'For search results and link previews.' : <>For search results and link previews. While it is empty, this index uses: <q>{fallback}</q></>}>
         <DraftInput
           multiline
@@ -1414,10 +1431,11 @@ function CollectionRow({ state, id, open }: { state: ProjectState; id: string; o
             name={name}
             route={c.settings.route ?? ''}
             pageSize={archivePageSize(c.settings)}
-            categories={hasCategoryArchives(c.settings)}
+            categories={hasTermArchives(c.settings)}
             designed={!!c.settings.archiveTemplate}
             description={c.settings.description ?? ''}
             fallback={defaultArchiveDescription(state, id)}
+            settings={c.settings}
           />
         )}
       </div>

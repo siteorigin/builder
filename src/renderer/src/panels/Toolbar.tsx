@@ -8,12 +8,13 @@ import { api, editRunStatus, openRunThread, projectHistory, setState, setViewpor
 import { Segmented, TOOLBAR_MOVED, useMenu, sendCommand, useWindowWidth, type MenuItem } from '../components/ui';
 import { AppMark } from '../components/AppMark';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
-import { selectPage, setMode } from '../lib/actions';
+import { chooseMode, selectPage, toolbarMode } from '../lib/actions';
 import { pageMenuItems } from '../lib/page-switch';
 import { templateOwner } from '../lib/template-view';
 import { ownerLabel } from '../lib/model';
 import { toolbarAnnouncement, useTransitionAnnouncement, type SaveStatus } from '../lib/announce';
 import { VIEWPORT_LIMITS, ZOOM_LEVELS, toolbarTier } from '../lib/layout';
+import { useToolbarChrome } from '../lib/window-chrome';
 import { closeProject } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
 import { listedCollection, postShown } from '../lib/posts';
@@ -39,8 +40,8 @@ export function Toolbar() {
   const mode = useStore((s) => s.mode);
   const leftTab = useStore((s) => s.leftTab);
   // The Posts workspace in front: the toolbar names the post (or where its preview's visitor went), not the page under
-  // the writer, and the canvas's width and zoom wait while the writer covers it (#578). The SEO view names itself, and
-  // the canvas's width, zoom and mode wait while it covers the canvas (#700).
+  // the writer, and the canvas's width and zoom wait while the writer covers it (#578). The SEO view names itself, the
+  // canvas's width and zoom wait while it covers the canvas (#700), and the Mode toggle has it chosen (#1583).
   const workspace = useStore(activeWorkspace);
   const seo = workspace === 'seo';
   const covered = canvasCovered(workspace);
@@ -103,7 +104,8 @@ export function Toolbar() {
   // fit. A live session's wider controls take the labels sooner (#1342). Any session at all counts, starting and
   // ending too, so the toolbar keeps one tier through a session rather than changing as its pill does.
   const hosting = useStore((s) => shownLive(s).phase !== 'idle');
-  const tier = toolbarTier(useWindowWidth(), isMac, remoteShell ? 'guest' : hosting ? 'hosting' : 'local');
+  // The window's own chrome (the traffic lights, or the menu button and caption buttons) takes its room first (#1355).
+  const tier = toolbarTier(useWindowWidth(), useToolbarChrome(), remoteShell ? 'guest' : hosting ? 'hosting' : 'local');
   // A tier change swaps Zoom and Settings for More (or back). A menu open from one of them closes, and a
   // keyboard user on the control that left (or in its menu) lands on the one that took its place: at once,
   // or as soon as that menu has closed, before the menu's own focus return looks for somewhere to go.
@@ -144,6 +146,19 @@ export function Toolbar() {
       root.style.removeProperty('--toolbar-bottom');
     };
   }, []);
+  // The start column takes what the identity needs but never more than the centre and end groups leave (Toolbar.css),
+  // so their widths are measured as they change: a tier's labels, a live session's pill, the Notes count.
+  const hasSnapshot = !!snap;
+  useLayoutEffect(() => {
+    const el = header.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const parts = [...el.querySelectorAll<HTMLElement>(':scope > .toolbar-center, :scope > .toolbar-end')];
+    const measure = () => el.style.setProperty('--toolbar-rest', `${Math.ceil(parts.reduce((sum, p) => sum + p.getBoundingClientRect().width, 0))}px`);
+    const observer = new ResizeObserver(measure);
+    for (const p of parts) observer.observe(p);
+    measure();
+    return () => observer.disconnect();
+  }, [hasSnapshot]);
   const replacement = () => header.current?.querySelector<HTMLElement>(tier === 'overflow' ? '.toolbar-more' : '.toolbar-settings');
   useLayoutEffect(() => {
     const was = focused.current;
@@ -259,7 +274,6 @@ export function Toolbar() {
   ];
   const openSettings = () => setState({ modal: { kind: 'settings' } });
   const widthCovered = seo ? 'The SEO view covers the canvas. Close the SEO view (Esc) to see the page at another width or zoom.' : 'The post writer covers the canvas. Preview in site shows the post at this width and zoom.';
-  const modeCovered = 'The SEO view covers the canvas. Close the SEO view (Esc) to edit or preview the page.';
   const commitWidth = (fromEnter: boolean, el: HTMLInputElement) => {
     const v = validWidth(widthDraft);
     if (v !== null) {
@@ -297,15 +311,16 @@ export function Toolbar() {
     ...(remoteShell
       ? [{ label: 'Leave live session…', icon: <LogOut />, onSelect: () => void confirmLeaveLive() }]
       : [
-          { label: 'New project…', icon: <Plus />, onSelect: () => sendCommand('new-project') },
-          { label: 'Open project…', icon: <FolderOpen />, onSelect: () => sendCommand('open-project') },
-          { separator: true },
+          // This project's own actions under its full name, which the trigger may have had to shorten.
+          { heading: projectName },
           { label: 'Show project folder', icon: <FolderSearch />, onSelect: () => void api.projects.reveal() },
           { label: 'Duplicate project…', icon: <Copy />, onSelect: () => sendCommand('duplicate-project') },
           { label: 'History…', icon: <History />, onSelect: () => setState({ modal: { kind: 'history' } }) },
           { label: 'Save version…', icon: <BookmarkPlus />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
+          { label: 'Close project', icon: <LogOut />, shortcut: keys('⇧⌘W'), onSelect: () => void closeProject() },
           { separator: true },
-          { label: 'Close project', icon: <LogOut />, shortcut: keys('⇧⌘W'), onSelect: () => void closeProject() }
+          { label: 'New project…', icon: <Plus />, onSelect: () => sendCommand('new-project') },
+          { label: 'Open project…', icon: <FolderOpen />, onSelect: () => sendCommand('open-project') }
         ])
   ];
 
@@ -322,7 +337,8 @@ export function Toolbar() {
           onMouseDown={(e) => e.button === 0 && e.preventDefault()}
           onClick={() => void (remoteShell ? confirmLeaveLive() : closeProject())}
         >
-          <AppMark size={22} />
+          {/* Addo on the button's own face, 2px clear of its edge. */}
+          <AppMark size={24} tile={false} />
         </button>
         <div className="toolbar-group">
           <button className="icon-btn" aria-pressed={!!leftTab} title={`Show or hide the sidebar (${keys('⌘\\')})`} aria-label="Sidebar" onClick={() => setState({ leftTab: leftTab ? null : 'pages' })}>
@@ -375,13 +391,13 @@ export function Toolbar() {
             {save.kind !== 'saved' && save.kind !== 'pending' ? (
               <button className={`save-state ${save.kind}`} title={save.title} onClick={act}>
                 {save.icon}
-                {save.text}
+                <span className="save-text">{save.text}</span>
                 <ChevronRight className="go" aria-hidden="true" />
               </button>
             ) : (
               <span className={`save-state ${save.kind}`} title={save.title}>
                 {save.icon}
-                {save.text}
+                <span className="save-text">{save.text}</span>
               </span>
             )}
           </span>
@@ -476,17 +492,19 @@ export function Toolbar() {
         <Segmented
           radio
           label="Mode"
-          value={mode}
-          onChange={setMode}
+          value={toolbarMode({ leftTab, mode })}
+          onChange={chooseMode}
           options={[
-            { value: 'edit', icon: <MousePointer2 aria-hidden="true" />, label: tier === 'full' ? 'Edit' : undefined, name: 'Edit', title: seo ? modeCovered : 'Edit: click things on the page to select and change them', disabled: seo },
-            { value: 'preview', icon: <Eye aria-hidden="true" />, label: tier === 'full' ? 'Preview' : undefined, name: 'Preview', title: seo ? modeCovered : 'Preview: use the site as a visitor would', disabled: seo }
+            { value: 'edit', icon: <MousePointer2 aria-hidden="true" />, label: tier === 'full' ? 'Edit' : undefined, name: 'Edit', title: 'Edit: click things on the page to select and change them' },
+            { value: 'preview', icon: <Eye aria-hidden="true" />, label: tier === 'full' ? 'Preview' : undefined, name: 'Preview', title: 'Preview: use the site as a visitor would' },
+            // The SEO view (#700) is the third way of working on the site (#1583), in the canvas's place. A guest in a live
+            // session has no SEO view: it is the host's.
+            ...(remoteShell ? [] : [{ value: 'seo' as const, icon: <SearchCheck aria-hidden="true" />, label: tier === 'full' ? 'SEO' : undefined, name: 'SEO', title: 'SEO: how each page and post shows in search results and when shared' }])
           ]}
         />
       </div>
 
       <div className="toolbar-end">
-        {tier !== 'full' && <div className="toolbar-divider" role="presentation" />}
         <button className="icon-btn" disabled={!snap.history.canUndo} title={`${snap.history.undoLabel ? `Undo ${snap.history.undoLabel}` : 'Undo'} (${keys('⌘Z')})`} aria-label={snap.history.undoLabel ? `Undo ${snap.history.undoLabel}` : 'Undo'} onClick={() => projectHistory('undo')}>
           <Undo2 />
         </button>

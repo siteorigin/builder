@@ -2,6 +2,7 @@
  * Export helpers: copying a clean snapshot of a project, checking it, and making the exported source ready
  * to hand over. Nothing here depends on Electron, so it is unit tested directly.
  */
+import { galleryAssetIds } from '@shared/gallery-field';
 import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdirSync, statSync, type Dirent } from 'node:fs';
@@ -11,7 +12,7 @@ import { documentFormat } from '@shared/document-files';
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage } from '@shared/languages';
 import { checkPublicUrl } from '@shared/public-url';
 import { STARTER_ASSETS } from '@catalogue/starters';
-import { getTheme, listThemes } from '@catalogue/index';
+import { getTheme, installedThemeRequirement, listThemes } from '@catalogue/index';
 import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, validateState, pixelLimitMessage } from '@engine/validate';
 import { overPixelLimit } from '@shared/picture-formats';
 import { assetUsages } from '@engine/apply';
@@ -21,10 +22,13 @@ import { describeDraftLink, draftTarget, emptySections, netlifyFormClashes, publ
 import { archivePages } from '@shared/archives';
 import { declaresFormTool } from '@generator/webmcp';
 import { webMcpOn } from '@shared/webmcp';
-import { RUNTIME_DIR, SERVER_HOOK_FILE, defFile, webMcpFormFile, draftOnlyComponents, generateProject, generateServerHook, liveRedirects, pageAlternates, publishedState, redirectFile, routeLanguages, siteEntries, isDraftEntry } from '@generator/index';
+import { NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
+import { searchProvider } from '@shared/site-search';
+import { BROWSE_DATA_PREFIX, GENERATED_DIR, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, SITE_HANDLE_USAGE, defFile, webMcpFormFile, draftOnlyComponents, generateProject, generateServerHook, liveRedirects, pageAlternates, publishedState, redirectFile, siteEntries, isDraftEntry } from '@generator/index';
 import { SEARCH_INDEX_FILE } from '@generator/search';
+import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
 import { hasFeedEntries } from '@generator/rss';
-import { redirectHost, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, sourceDocPath, storedSourceDoc } from './project/documents';
@@ -92,6 +96,8 @@ import { addCredits, cleanPhoto, hasCredits, photoMetadata, sniffImageType, type
 import { fileTrouble, findMissingAssetFiles, IMPORTED_DOCUMENT_FILE, IMPORTED_MEDIA_FILE, libraryName } from './project/asset-files';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
+import { isPageModule, ownRouteFiles } from './project/page-module';
+import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { BUILD_FAILED_UNPLACED, type ExportNote, type MissingAssetFiles } from '@shared/api';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
 import { NOT_FOUND_FILE, notFoundPath } from '@shared/not-found';
@@ -259,6 +265,12 @@ export function inProjectSource(root: string, p: string): boolean {
   }
 }
 
+/** Whether a path's parts are SvelteKit's generated environment modules with values in them (`…/generated/dev/env/config.js`). */
+function inGeneratedEnv(parts: string[]): boolean {
+  // Only what holds values: env/config.js and env/private/, never anything else a project keeps in such a folder.
+  return parts.some((part, i) => part.toLowerCase() === 'generated' && /^(dev|build)$/i.test(parts[i + 1] ?? '') && parts[i + 2]?.toLowerCase() === 'env' && ((parts[i + 3]?.toLowerCase() === 'config.js' && parts.length === i + 4) || (parts[i + 3]?.toLowerCase() === 'private' && parts.length > i + 4)));
+}
+
 /** Whether a path in `root` is part of its source by its name alone (inProjectSource, without looking at what it is). */
 function sourcePathKept(root: string, p: string): boolean {
   const rel = relative(root, p);
@@ -270,6 +282,9 @@ function sourcePathKept(root: string, p: string): boolean {
   // Wrangler's local state (#1126), beside any Worker or Pages Function in the project: its local databases and
   // bundles hold what `.dev.vars` gave them.
   if (rel.split(sep).some((part) => part.toLowerCase() === '.wrangler')) return false;
+  // The modules SvelteKit writes the endpoints' environment into as it reads .env (#1481), in its output folder however
+  // a project names it: `<outDir>/generated/<dev|build>/env/`, which it writes again whenever it runs.
+  if (inGeneratedEnv(rel.split(sep))) return false;
   return !isPrivateFileName(basename(p));
 }
 
@@ -280,6 +295,47 @@ export function libraryAssetFiles(state: ProjectState): Set<string> {
     out.add(a.file);
     for (const v of a.variants ?? []) out.add(v.file);
   }
+  return out;
+}
+
+/**
+ * The files of the photos published entries' gallery fields hold (#1320), each original and its responsive copies:
+ * the website keeps them even where no page shows them (a layout that leaves the gallery out), as the entry's own
+ * photos, and the library it publishes names every copy. Drafts' photos are not the website's. Each is spelled as the
+ * record has it: keptFiles finds them among a staged copy's files.
+ */
+export function publishedGalleryFiles(state: ProjectState): Set<string> {
+  const live = publishedState(state);
+  const out = new Set<string>();
+  for (const c of Object.values(live.collections ?? {})) {
+    const galleries = Object.entries(c?.settings?.fields ?? {}).filter(([, f]) => f?.type === 'gallery');
+    if (!galleries.length) continue;
+    for (const e of Object.values(c.entries ?? {}))
+      for (const [name] of galleries)
+        for (const id of galleryAssetIds(e?.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined)) {
+          const a = Object.hasOwn(live.assets.assets, id) ? live.assets.assets[id] : undefined;
+          if (a?.kind !== 'image') continue;
+          for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file)]) if (typeof f === 'string') out.add(f);
+        }
+  }
+  return out;
+}
+
+/**
+ * The staged files that are `kept` (publishedGalleryFiles): each by its very path, or, where the copy has no file of
+ * that spelling, the ones a disk that ignores case reads as it (`Photo-…` for the record's `photo-…`) that no other
+ * record of `library` (libraryAssetFiles) spells so.
+ */
+function keptFiles(kept: ReadonlySet<string>, files: readonly string[], library: ReadonlySet<string>): Set<string> {
+  const exact = new Set(files);
+  const out = new Set<string>();
+  const wanted = new Set<string>();
+  for (const f of kept) {
+    if (exact.has(f)) out.add(f);
+    else wanted.add(f.toLowerCase());
+  }
+  // Never a file that is another library record's own by its very spelling.
+  for (const rel of files) if (wanted.has(rel.toLowerCase()) && !library.has(rel)) out.add(rel);
   return out;
 }
 
@@ -427,14 +483,79 @@ export function namesFile(text: string, file: string): boolean {
  * the files of components only drafts place: the published pages never import those, so a picture only they name
  * stays out of the website with the drafts.
  */
-async function websiteFiles(project: string, state: ProjectState): Promise<{ files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string> }> {
+async function websiteFiles(project: string, state: ProjectState): Promise<{ files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string>; browse: ReadonlySet<string>; code: ReadonlySet<string> }> {
   const library = libraryAssetFiles(state);
   const files = (await listFiles(project)).map((f) => f.split(sep).join('/'));
-  return { files, draftOnly: new Set(draftOnlyComponents(state).map(defFile)), candidate: (rel: string) => rel.startsWith('static/assets/') && (library.has(rel) || IMPORTED_ASSET.test(rel.slice('static/assets/'.length))) };
+  return { files, browse: browseIndexes(state), code: codeFiles(state), draftOnly: new Set(draftOnlyComponents(state).map(defFile)), candidate: (rel: string) => rel.startsWith('static/assets/') && (library.has(rel) || IMPORTED_ASSET.test(rel.slice('static/assets/'.length))) };
 }
 
 /** The generated index of the pages Site search finds: the words pages show, which never load a file. */
 const SEARCH_INDEX = `${RUNTIME_DIR}/${SEARCH_INDEX_FILE}`;
+
+/** The browse index of each collection whose index the website browses (generator/collection-browse.ts). */
+const browseIndexes = (state: ProjectState): ReadonlySet<string> => new Set(browsingCollections(state).map((id) => `${RUNTIME_DIR}/${browseIndexFile(id)}`));
+
+/**
+ * A generated file without the declarations of what its browsed listings' controls read (generator/index.ts
+ * browsedRows): the words and values of entries, which name no file and import nothing. The rows the listings show
+ * stay, as the rest of the file does, and so does a declaration of that name whose value is anything else (code of
+ * the author's).
+ */
+const BROWSE_DATA_LINE = new RegExp(`^\\t${BROWSE_DATA_PREFIX}\\d+ = (.*);$`, 'gm');
+/** Whether a declaration's value reads as the generator writes what a listing's controls read: rows of words and values. */
+const isBrowseData = (json: string): boolean => {
+  try {
+    const rows: unknown = JSON.parse(json);
+    const fits = (r: unknown) => {
+      const row = r as { id?: unknown; i?: unknown; text?: unknown; values?: unknown } | null;
+      return !!row && typeof row === 'object' && typeof row.id === 'string' && typeof row.i === 'number' && (row.text === undefined || typeof row.text === 'string') && !!row.values && typeof row.values === 'object' && !Array.isArray(row.values) && Object.keys(row).every((k) => k === 'id' || k === 'i' || k === 'text' || k === 'values');
+    };
+    return Array.isArray(rows) && rows.every(fits);
+  } catch {
+    return false;
+  }
+};
+/**
+ * Only in a file the generator writes (a page, the layout, an entry's or archive page with its note; a design's file
+ * in the generated folder), never in a code component's: code of the author's keeps every line.
+ */
+const GENERATED_NOTE = '<!-- Generated by SiteOrigin Builder';
+const withoutBrowseData = (rel: string, text: string, code: ReadonlySet<string>): string =>
+  !code.has(rel) && (text.startsWith(GENERATED_NOTE) || rel.startsWith(`${GENERATED_DIR}/`)) && text.includes(BROWSE_DATA_PREFIX) ? text.replace(BROWSE_DATA_LINE, (line, json: string) => (isBrowseData(json) ? '' : line)) : text;
+
+/** The files of the project's code components, read whole whatever they hold (a design's file converted to code keeps its note). */
+const codeFiles = (state: ProjectState): ReadonlySet<string> => new Set(Object.values(state.components).flatMap((d) => (d.kind === 'code' ? [defFile(d)] : [])));
+
+/**
+ * What of a generated file names the files it loads, for finding the library files the website uses: all of it
+ * (but what its browsed listings' controls read), nothing of the search index, and of a collection's browse index
+ * only what its entries show (the pictures of its cards, or every row of an index's own design), never the words and
+ * values of its entries (a sorted text field may hold any file's name). A browse index that does not read as the
+ * generator writes it (edited by hand) counts whole, so nothing it may name is left out.
+ */
+function namingText(rel: string, text: string, browse: ReadonlySet<string>, code: ReadonlySet<string>): string {
+  if (rel === SEARCH_INDEX) return '';
+  if (!browse.has(rel)) return withoutBrowseData(rel, text, code);
+  try {
+    const rows: unknown = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1));
+    if (!Array.isArray(rows)) return text;
+    const out: string[] = [];
+    const take = (v: unknown) => typeof v === 'string' && out.push(v);
+    for (const row of rows) {
+      // An index's own design lists each entry as its loops' rows, which name what the page would.
+      const loops = (row as { loops?: unknown } | null)?.loops;
+      if (loops !== undefined) out.push(JSON.stringify(loops));
+      const image = (row as { image?: { src?: unknown; srcset?: unknown; sources?: unknown } } | null)?.image;
+      if (!image || typeof image !== 'object') continue;
+      take(image.src);
+      take(image.srcset);
+      if (Array.isArray(image.sources)) for (const s of image.sources) take((s as { srcset?: unknown } | null)?.srcset);
+    }
+    return out.join('\n');
+  } catch {
+    return text;
+  }
+}
 
 /**
  * Which of `names` everything the website build reads as text names, apart from library files: `file` as namesFile
@@ -446,12 +567,12 @@ const SEARCH_INDEX = `${RUNTIME_DIR}/${SEARCH_INDEX_FILE}`;
  * start of the next, as a search of them all joined by line breaks would; any other is found exactly as that would.
  * With `unreached`, the texts of the draft-only components' files nothing the website reads names are put there.
  */
-async function websiteNames(project: string, { files, candidate, draftOnly }: { files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string> }, names: Iterable<string>, unreached?: string[]): Promise<NameMatcher> {
+async function websiteNames(project: string, { files, candidate, draftOnly, browse, code }: { files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string>; browse: ReadonlySet<string>; code: ReadonlySet<string> }, names: Iterable<string>, unreached?: string[]): Promise<NameMatcher> {
   const matcher = new NameMatcher([...names, ...[...draftOnly].map((rel) => basename(rel))]);
   const held = new Map<string, string>();
   for (const rel of files) {
     if (!/^(src|static)\//.test(rel) || candidate(rel) || !TEXT_FILE.test(rel) || rel === SEARCH_INDEX) continue;
-    const text = await readExportFile(join(project, rel), 'utf8');
+    const text = namingText(rel, await readExportFile(join(project, rel), 'utf8'), browse, code);
     if (draftOnly.has(rel)) held.set(rel, text);
     else matcher.scan(text);
   }
@@ -475,13 +596,13 @@ const COMMENT = /<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|^[ \t]*\/\/.*$/gm;
 
 /**
  * The paths a module's source imports, static or dynamic, each without the query or hash Vite reads (`./x.svelte?raw`
- * is `./x.svelte`). An import in a comment is none.
+ * is `./x.svelte`; the `#` that starts `#lib/x.svelte` is part of its name). An import in a comment is none.
  */
 export function importSpecifiers(text: string, opts: { runtime?: boolean } = {}): string[] {
   const code = text.replace(COMMENT, '');
   // With `runtime`, a type-only import (erased once compiled) loads nothing.
   const loaded = opts.runtime ? code.replace(/\b(?:import|export)\s+type\b[^;'"]*?\bfrom\s*(['"])[^'"\n]+\1/g, '') : code;
-  return [...loaded.matchAll(IMPORT_SPECIFIER)].map((m) => m[2].replace(/[?#].*$/, ''));
+  return [...loaded.matchAll(IMPORT_SPECIFIER)].map((m) => m[2].replace(/(?!^)[?#].*$/, ''));
 }
 
 /**
@@ -513,9 +634,12 @@ export async function unusedComponents(project: string, state: ProjectState): Pr
     for (const dep of def.kind === 'code' ? [...(def.dependencies ?? []), ...(def.generatedFrom ? [def.generatedFrom] : [])] : []) take(dep);
   };
   const seeds: string[] = [];
+  // The search and browse indexes import nothing: their entries' words may read like an import, and are none.
+  const browse = browseIndexes(state);
+  const code = codeFiles(state);
   for (const rel of (await listFiles(join(project, 'src'))).map((f) => `src/${f.split(sep).join('/')}`)) {
-    if (!TEXT_FILE.test(rel) || rel === SEARCH_INDEX) continue;
-    const text = await readExportFile(join(project, rel), 'utf8');
+    if (!TEXT_FILE.test(rel) || rel === SEARCH_INDEX || browse.has(rel)) continue;
+    const text = withoutBrowseData(rel, await readExportFile(join(project, rel), 'utf8'), code);
     if (owner.has(rel)) texts.set(rel, text);
     else seeds.push(text);
   }
@@ -537,10 +661,11 @@ export async function pruneWebsiteAssets(project: string, state: ProjectState): 
   const candidates = site.files.filter(site.candidate);
   if (!candidates.length) return [];
   const named = await websiteNames(project, site, candidates.map((rel) => basename(rel)));
+  const photos = keptFiles(publishedGalleryFiles(state), candidates, libraryAssetFiles(state));
   const shipped = new Set<string>();
   const removed = new Set<string>();
   for (const rel of candidates) {
-    if (namesAsset(named, rel)) shipped.add(rel);
+    if (namesAsset(named, rel) || photos.has(rel)) shipped.add(rel);
     else {
       await fs.rm(join(project, rel));
       removed.add(rel);
@@ -571,10 +696,12 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
   if (!candidates.length) return [];
   const unreached: string[] = [];
   const shipped = await websiteNames(project, site, candidates.map((rel) => basename(rel)), unreached);
-  const unshipped = new Set(candidates.filter((rel) => !namesAsset(shipped, rel)));
+  // A published entry's gallery photo is the website's whether or not a page shows it (pruneWebsiteAssets).
+  const photos = keptFiles(publishedGalleryFiles(state), candidates, libraryAssetFiles(state));
+  const unshipped = new Set(candidates.filter((rel) => !namesAsset(shipped, rel) && !photos.has(rel)));
   if (!unshipped.size) return [];
   const used = new NameMatcher([...unshipped].map((rel) => basename(rel)));
-  for (const [path, text] of drafts) if (/^(src|static)\//.test(path) && TEXT_FILE.test(path) && path !== SEARCH_INDEX) used.scan(text);
+  for (const [path, text] of drafts) if (/^(src|static)\//.test(path) && TEXT_FILE.test(path) && path !== SEARCH_INDEX) used.scan(namingText(path, text, site.browse, site.code));
   for (const text of unreached) used.scan(text);
   const held = new Set([...unshipped].filter((rel) => namesAsset(used, rel)));
   // And a record the drafts use by its ID where the published site does not, whether or not they show it (a document
@@ -629,10 +756,13 @@ export async function missingWebsiteAssets(project: string, state: ProjectState)
   };
   // Searched for exactly the names the answers below ask about, so a damaged record elsewhere in the library is no name.
   const found = await websiteNames(project, await websiteFiles(project, state), missing.flatMap((m) => Object.values(asked(m)).flat().map((f) => basename(f))));
+  // A published entry's gallery photo ships whether or not a page shows it, so its original being gone matters too; a
+  // copy no page names does not.
+  const photos = publishedGalleryFiles(state);
   return missing.map((m) => {
     const { direct, copies } = asked(m);
     const named = (f: string) => found.whole(basename(f));
-    return { asset: state.assets.assets[m.assetId], missing: m, used: direct.some(named) || copies.some(named) };
+    return { asset: state.assets.assets[m.assetId], missing: m, used: direct.some(named) || copies.some(named) || (m.original && photos.has(state.assets.assets[m.assetId].file)) };
   });
 }
 
@@ -924,10 +1054,17 @@ function inlineBytes(params: string, payload: string): Buffer {
  * not be read or cleaned (those that could not be read as images first); the export must stop if there are any.
  *
  * Each file is read once. `inspect` is given every file read whole (every HTML file and script among them), as the
- * build wrote it, before it is cleaned.
+ * build wrote it, before it is cleaned. With `unrewritten`, nothing is written: the files that would have been cleaned
+ * are listed there instead.
  */
-export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes: Buffer) => void): Promise<string[]> {
+export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes: Buffer) => void, opts: { unrewritten?: string[] } = {}): Promise<string[]> {
   const failed: string[] = [];
+  // A Node.js server's build records each file's size and hash as it is built (adapter-node), so nothing is rewritten
+  // in it: a file that would be is listed instead, and the export stops on it.
+  const rewrite = async (rel: string, path: string, bytes: Buffer) => {
+    if (opts.unrewritten) opts.unrewritten.push(rel);
+    else await rewriteBuilt(path, bytes);
+  };
   const inlineFailed: string[] = [];
   for (const rel of (await listFiles(dir)).map((f) => f.split(sep).join('/'))) {
     const path = join(dir, rel);
@@ -953,7 +1090,7 @@ export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes:
       if (!r) failed.push(rel);
       // Renamed into place, so a file the build linked from elsewhere is replaced rather than written through.
       else if (r.changed) {
-        await rewriteBuilt(path, r.data);
+        await rewrite(rel, path, r.data);
         bytes = r.data;
       }
     }
@@ -970,7 +1107,7 @@ export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes:
       return r.changed ? `data:image/${type.toLowerCase()};base64,${r.data.toString('base64')}` : match;
     });
     if (bad) inlineFailed.push(rel);
-    else if (cleaned !== text) await rewriteBuilt(path, Buffer.from(cleaned, 'latin1'));
+    else if (cleaned !== text) await rewrite(rel, path, Buffer.from(cleaned, 'latin1'));
   }
   return [...failed, ...inlineFailed];
 }
@@ -1111,9 +1248,28 @@ export async function editedGeneratedFile(dir: string, known?: ReadonlyMap<strin
     }
     // Read as bytes: a theme's font files are generated output too.
     const disk = await readExportFile(join(dir, path)).catch(() => null);
+    // The generated server hook deleted for one of the project's own, as README.md says to: the staged copy is settled
+    // (settleServerHook) as the next regeneration would.
+    if (disk === null && path === SERVER_HOOK_FILE && replacedServerHook(dir)) continue;
     if (disk === null || sha(disk) !== hash) return path;
   }
   return null;
+}
+
+/**
+ * Whether the generated server hook is gone and a hook of the project's own is in its place: a file of its own, not a
+ * link, which a copy of the project leaves out.
+ */
+function replacedServerHook(dir: string): boolean {
+  const lstat = (rel: string) => {
+    try {
+      return lstatSync(join(dir, ...rel.split('/')));
+    } catch {
+      return null;
+    }
+  };
+  const own = ownServerHook(dir, true);
+  return !lstat(SERVER_HOOK_FILE) && !!own && !!lstat(own)?.isFile();
 }
 
 /**
@@ -1162,7 +1318,8 @@ export async function leaveOutDrafts(dir: string, state: ProjectState, live: Pro
 }
 
 /**
- * Take the editor's markers (see shared/code-markers.ts) out of a staged copy's code components, for both exports:
+ * Take the editor's markers (see shared/code-markers.ts), and the text hook they were written through (see
+ * withoutCodeMarkers), out of a staged copy's code components, for both exports:
  * the preview finds what it edits in a code component by its markers, and the published site carries none, whoever
  * owns the component. That is every file a code component's code reaches the website through: a project component's
  * own source, the generated file a theme's code is written to, and the copy of a contact form's code that declares
@@ -1430,7 +1587,7 @@ export async function projectInventory(dir: string, opts: { cache?: ExportHashes
 }
 
 /**
- * Puts the staged project's vercel.json (its redirect rules for Vercel, already without the drafts) at the root of the
+ * Puts the staged project's vercel.json (its redirect and caching rules for Vercel, the redirects already without the drafts) at the root of the
  * built website, where Vercel reads it when that folder is deployed: while the site is published on Vercel, and only
  * the one SiteOrigin Builder generated (a vercel.json of the author's own beside package.json configures their
  * project, not the website). A file of the author's own already in the website (from static/) is never replaced:
@@ -1448,7 +1605,9 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
   if (!Object.hasOwn(manifest.files ?? {}, VERCEL_CONFIG_FILE) || !isPlainFile(join(project, VERCEL_CONFIG_FILE))) return null;
   const config = await readExportFile(join(project, VERCEL_CONFIG_FILE));
   const there = join(out, VERCEL_CONFIG_FILE);
-  if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect rules SiteOrigin Builder writes for Vercel. Delete or rename it, or choose another host in Site settings under Redirects, then export again.`;
+  // One of the author's own (from static/) takes the place of a vercel.json that only tunes caching.
+  if (existsSync(there) && yieldsToOwnFile(VERCEL_CONFIG_FILE, config.toString('utf8'))) return null;
+  if (existsSync(there)) return `static/${VERCEL_CONFIG_FILE} takes the place of the redirect and caching rules SiteOrigin Builder writes for Vercel. Delete or rename it, or choose another host in Site settings under Redirects, then export again.`;
   await fs.writeFile(there, config);
   return null;
 }
@@ -1509,10 +1668,47 @@ export async function finishExportedSource(dest: string, state: ProjectState, no
   const syncs = await writeSyncScript(dest, state, syncCli);
   const readmePath = join(dest, 'README.md');
   const readme = await readIfExists(readmePath);
-  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs));
+  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site)));
   const usesSamples = STARTER_ASSETS.some((a) => state.assets.assets[a.id]);
   if (usesSamples && !existsSync(join(dest, 'NOTICE.md')) && existsSync(noticePath)) await fs.copyFile(noticePath, join(dest, 'NOTICE.md'));
+  // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.
+  if (searchProvider(state.site) === 'searchsocket' && !existsSync(join(dest, SEARCHSOCKET_CONFIG_FILE))) await fs.writeFile(join(dest, SEARCHSOCKET_CONFIG_FILE), SEARCHSOCKET_CONFIG);
 }
+
+/** SearchSocket's configuration file, at the root of the project beside package.json. */
+export const SEARCHSOCKET_CONFIG_FILE = 'searchsocket.config.ts';
+
+/**
+ * The SearchSocket configuration a Source export starts with while Site search asks SearchSocket: index the built
+ * website's pages, as `npm run build` writes them. It holds no secret: the keys indexing needs come from the
+ * environment it runs in, and the website only ever asks the service's public search address.
+ */
+export const SEARCHSOCKET_CONFIG = `// Written by SiteOrigin Builder because Site settings choose SearchSocket for Site search. It is yours to change:
+// an export never writes it again while it is here.
+//
+// SearchSocket (https://github.com/gregpriday/searchsocket) indexes this website once it is built:
+//
+//   npm run build
+//   npx searchsocket index
+//
+// The index is kept in Upstash Vector, so indexing reads UPSTASH_VECTOR_REST_URL and UPSTASH_VECTOR_REST_TOKEN from
+// the environment it runs in. Keep them out of this file and out of the website: visitors' browsers only ever ask the
+// public search address set in Site settings, served by the SearchSocket deployment that holds the keys. That
+// deployment must let this website's address ask it (api.cors.allowOrigins in its own configuration), and index into
+// the same project and scope it searches: give project.id (and scope) here as that deployment has them.
+//
+// Pages left out of site search in SiteOrigin Builder say so themselves (searchsocket:noindex). Whether search engines
+// may list a page is a separate setting, so robots noindex is not read as one.
+export default {
+\tsource: {
+\t\tmode: 'static-output',
+\t\tstaticOutputDir: 'build'
+\t},
+\textract: {
+\t\trespectRobotsNoindex: false
+\t}
+};
+`;
 
 export async function listFiles(dir: string, base = ''): Promise<string[]> {
   const out: string[] = [];
@@ -1526,6 +1722,22 @@ export async function listFiles(dir: string, base = ''): Promise<string[]> {
 
 const README_INTRO = 'This website was created with [SiteOrigin Builder](https://siteorigin.com).';
 
+/** How a README says the static website is published. */
+const STATIC_DEPLOYING = `The static website is written to \`build/\`. Upload the contents of that folder to any static host. If the site lives in a sub-folder (for example on GitHub Pages), publish them there: the build takes that path from \`src/lib/siteorigin/paths.json\`.
+
+`;
+
+/** How it says a website built as a Node.js server is (shared/deploy-target.ts). */
+const NODE_DEPLOYING = `The website is built as a Node.js server with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node), chosen under Deployment in SiteOrigin Builder's Site settings and read from \`src/lib/siteorigin/paths.json\`. Its pages are prerendered; the server also answers the site's own API endpoints (\`src/routes/**/+server.js\` or \`.ts\`). Start it on any host with Node.js 22.17 or newer:
+
+\`\`\`sh
+node build/index.js
+\`\`\`
+
+It listens on port 3000 unless \`PORT\` names another. Set \`ORIGIN\` to the address it is published at, and set the environment variables its endpoints read (declared in \`src/env.js\`) on the host. The \`.env\` file SiteOrigin Builder keeps their local values in is never exported.
+
+`;
+
 /** Whether a README is one this app wrote rather than the owner's own. */
 export function isGeneratedReadme(text: string): boolean {
   // A checkout may have converted the line endings of an otherwise untouched file.
@@ -1535,9 +1747,22 @@ export function isGeneratedReadme(text: string): boolean {
   // The notices name the site's theme: one written for any installed theme, word for word, is still the app's. An
   // owner's change to them (another licence, say) makes the README theirs.
   const notices = [...new Set([NOTICE, ...listThemes().map(themeNotice)])];
+  // The installed theme it names is whatever the project used when it was written, installed here or not: read back
+  // from the section, which is the app's only when it says exactly what the app would for that theme.
+  const named = normalized.match(/\n## Editing in SiteOrigin Builder\n\nThis project uses the installed theme (.+) \(`([^`\n]+)`\) ([^\s,]+), /);
+  const theme = named ? { name: named[1], id: named[2], version: named[3] } : null;
   return notices
-    .flatMap((n) => (Object.keys(README_HOSTS) as RedirectHost[]).flatMap((h) => [false, true].flatMap((drafts) => [false, true].flatMap((entries) => [false, true].map((sources) => projectReadme(title, drafts, n, entries, h, sources))))))
+    .flatMap((n) => (Object.keys(README_HOSTS) as RedirectHost[]).flatMap((h) => [false, true].flatMap((drafts) => [false, true].flatMap((entries) => [false, true].flatMap((sources) => [false, true].map((node) => projectReadme(title, drafts, n, entries, h, sources, theme, node)))))))
     .includes(normalized);
+}
+
+/** What a README says about the installed theme its project needs to be edited in SiteOrigin Builder (#1477). */
+function installedThemeSection(theme: { id: string; name: string; version: string }): string {
+  return `## Editing in SiteOrigin Builder
+
+This project uses the installed theme ${theme.name} (\`${theme.id}\`) ${theme.version}, which does not come with SiteOrigin Builder. To edit the project in SiteOrigin Builder, install that theme first: the same copy of ${theme.version} the project was made with, or a newer release, and restart SiteOrigin Builder. Ask whoever sent you the project for the theme pack. Without it, SiteOrigin Builder opens the project read-only. Running and building the project with the commands above does not need the theme.
+
+`;
 }
 
 /** Why a README's build leaves pages out, and what opening the project in SiteOrigin Builder changes about that. */
@@ -1570,21 +1795,24 @@ export function themeNotice(theme: { name: string; license: string }): string {
 /** The notices of a site on Foundation, the theme every new project starts with. */
 const NOTICE = themeNotice({ name: 'Foundation', license: 'MIT-0' });
 /** What the README says about each host a site's redirect rules can be written for (see redirectHost). */
-const README_HOSTS: Record<RedirectHost, { notFound: string; redirects: string }> = {
+const README_HOSTS: Record<RedirectHost, { notFound: string; redirects: string; caching: string }> = {
   cloudflare: {
     notFound: 'Cloudflare Pages, Netlify and Vercel use it automatically',
     redirects:
-      'The rules are in `static/_redirects`, written for Cloudflare Pages. The build copies the file to `build/_redirects`. Cloudflare Pages reads it only at the root of the folder you publish: if the contents of `build/` go into a sub-folder of that, move the file up to the root (its addresses already include the sub-folder). On another host, set up the redirects in its own settings. For rules written for Netlify or Vercel, choose that host in SiteOrigin Builder (Site settings, under Redirects) and export again.'
+      'The rules are in `static/_redirects`, written for Cloudflare Pages. The build copies the file to `build/_redirects`. Cloudflare Pages reads it only at the root of the folder you publish: if the contents of `build/` go into a sub-folder of that, move the file up to the root (its addresses already include the sub-folder). On another host, set up the redirects in its own settings. For rules written for Netlify or Vercel, choose that host in SiteOrigin Builder (Site settings, under Redirects) and export again.',
+    caching: 'Cloudflare Pages reads `_headers` only at the root of the folder you publish: if the contents of `build/` go into a sub-folder of that, move the file up to the root (its paths already include the sub-folder).'
   },
   netlify: {
     notFound: 'Netlify uses it automatically',
     redirects:
-      'The rules are in `static/_redirects`, written for Netlify, each forced (`301!`) so that it applies ahead of the old address’s own page. The build copies the file to `build/_redirects`. Netlify reads it only at the root of the folder you publish: if the contents of `build/` go into a sub-folder of that, move the file up to the root (its addresses already include the sub-folder). On another host, set up the redirects in its own settings. For rules written for Cloudflare Pages or Vercel, choose that host in SiteOrigin Builder (Site settings, under Redirects) and export again.'
+      'The rules are in `static/_redirects`, written for Netlify, each forced (`301!`) so that it applies ahead of the old address’s own page. The build copies the file to `build/_redirects`. Netlify reads it only at the root of the folder you publish: if the contents of `build/` go into a sub-folder of that, move the file up to the root (its addresses already include the sub-folder). On another host, set up the redirects in its own settings. For rules written for Cloudflare Pages or Vercel, choose that host in SiteOrigin Builder (Site settings, under Redirects) and export again.',
+    caching: 'Netlify reads `_headers` only at the root of the folder you publish: if the contents of `build/` go into a sub-folder of that, move the file up to the root (its paths already include the sub-folder).'
   },
   vercel: {
     notFound: 'Vercel uses it automatically',
     redirects:
-      'The rules for Vercel are in `vercel.json`, beside `package.json`. Vercel reads that file from the root of what you deploy. When Vercel builds this project, it is already there; set the Vercel project’s Output Directory to `build`. When you deploy `build/` by itself, copy `vercel.json` into `build/` after each build: `npm run build` does not. If the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its addresses already include the sub-folder). `static/_redirects` holds the same redirects for Cloudflare Pages.'
+      'The rules for Vercel are in `vercel.json`, beside `package.json`. Vercel reads that file from the root of what you deploy. When Vercel builds this project, it is already there; set the Vercel project’s Output Directory to `build`. When you deploy `build/` by itself, copy `vercel.json` into `build/` after each build: `npm run build` does not. If the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its addresses already include the sub-folder). `static/_redirects` holds the same redirects for Cloudflare Pages.',
+    caching: 'For Vercel, the same rule is in the `headers` of `vercel.json`, beside `package.json`, whether or not the site keeps old addresses. Vercel reads that file from the root of what you deploy: when Vercel builds this project, it is already there; when you deploy `build/` by itself, copy `vercel.json` into `build/` after each build (`npm run build` does not); if the contents of `build/` go into a sub-folder of what you deploy, put `vercel.json` at the root instead (its paths already include the sub-folder).'
   }
 };
 
@@ -1592,7 +1820,7 @@ const README_HOSTS: Record<RedirectHost, { notFound: string; redirects: string }
  * The README an exported project gets, for the host its redirect rules are written for. One exported with drafts
  * says how its build treats them.
  */
-export function projectReadme(name: string, drafts = false, notice = NOTICE, draftEntries = false, host: RedirectHost = 'cloudflare', sources = false): string {
+export function projectReadme(name: string, drafts = false, notice = NOTICE, draftEntries = false, host: RedirectHost = 'cloudflare', sources = false, theme: { id: string; name: string; version: string } | null = null, node = false): string {
   return `# ${name}
 
 ${README_INTRO} It is a normal [SvelteKit](https://svelte.dev/docs/kit) project and does not need SiteOrigin Builder to run or build.
@@ -1606,34 +1834,44 @@ ${README_INTRO} It is a normal [SvelteKit](https://svelte.dev/docs/kit) project 
 \`\`\`sh
 npm ci          # install the locked dependencies
 npm run dev     # start a local development server
-npm run build   # build the static website into build/
+npm run build   # build the ${node ? 'Node.js server' : 'static website'} into build/
 npm run preview # preview the production build
 \`\`\`
 
 ## Deploying
 
-The static website is written to \`build/\`. Upload the contents of that folder to any static host. If the site lives in a sub-folder (for example on GitHub Pages), publish them there: the build takes that path from \`src/lib/siteorigin/paths.json\`.
-
-### Not-found page
+${node ? NODE_DEPLOYING : STATIC_DEPLOYING}${node ? '' : `### Not-found page
 
 Addresses the site does not have should show its not-found page, \`build/404.html\`. ${README_HOSTS[host].notFound} when the contents of \`build/\` are the root of what you publish. Otherwise, if the host has a 404 error document setting, set it to \`/404.html\`, with the sub-folder in front when the site is in one (\`/my-site/404.html\`). On Apache, that is \`ErrorDocument 404 /404.html\`.
 
 ### Redirects
 
-When the site keeps old addresses (of pages that have moved, say), each gets a page of its own that sends visitors on. Those pages work on any static host, but answer as pages that are there (HTTP 200). Rules for the host give a permanent redirect (HTTP 301) instead. A site with no old addresses has no rules file, so there is nothing more to set up.
+When the site keeps old addresses (of pages that have moved, say), each gets a page of its own that sends visitors on. Those pages work on any static host, but answer as pages that are there (HTTP 200). Rules for the host give a permanent redirect (HTTP 301) instead. A site with no old addresses has no redirect rules, so there is nothing more to set up.
 
 ${README_HOSTS[host].redirects}
 
-## Project layout
+### Caching
+
+The build names each file in \`build/_app/immutable/\` (the site's scripts, styles and fonts) by its contents, so a file that changes gets a new address. \`static/_headers\` (\`build/_headers\` after a build) tells Cloudflare Pages and Netlify that browsers may use those files for a year without asking for them again (\`Cache-Control: ${IMMUTABLE_CACHE_CONTROL}\`). ${README_HOSTS[host].caching} Other hosts read neither file: give \`_app/immutable/\` (with the sub-folder in front when the site is in one) that header in the host's own settings. Every other file keeps the host's own caching, since its address stays the same when it changes.
+
+`}## Project layout
 
 - \`src/\`: the website's source. \`src/routes/\` and \`src/lib/siteorigin/\` hold the generated SvelteKit pages, components and styles.
 - \`src/lib/siteorigin/custom/\`: code components you wrote. These are yours to edit.
-- \`static/\`: files the build copies into the website as they are, such as images (in \`static/assets/\`), icons, the web app manifest and \`robots.txt\`. Depending on the site and its settings, it also holds \`sitemap.xml\`, \`rss.xml\`, \`llms.txt\`, \`llms-full.txt\`, Markdown copies of pages and \`_redirects\`.
+- \`static/\`: files the build copies into the website as they are, such as images (in \`static/assets/\`), icons, the web app manifest and \`robots.txt\`. Depending on the site and its settings, it also holds \`sitemap.xml\`, \`rss.xml\`, \`llms.txt\`, \`llms-full.txt\`, Markdown copies of pages and \`_redirects\`. It always holds \`_headers\`, the caching rules Cloudflare Pages and Netlify read${node ? '' : ' (see Caching above)'}.
 - \`siteorigin/\` and \`siteorigin.project.json\`: SiteOrigin Builder's editable documents. Keep them if you want to keep editing visually.
 
 Files generated by SiteOrigin Builder start with a comment. If you edit them by hand, SiteOrigin Builder keeps your version and asks before regenerating them.
 
-${drafts ? DRAFTS_SECTION : ''}${draftEntries ? DRAFT_ENTRIES_SECTION : ''}${sources ? SOURCES_SECTION : ''}## Notices
+## Server hook
+
+\`${SERVER_HOOK_FILE}\` is generated. It runs the site's own server hook, \`${SITE_HANDLE}\` in \`${RUNTIME_DIR}/${SITE_HANDLE_FILE}\`, which makes the not-found page work at any address and gives each page written in another language its own \`<html lang>\`. To run a server hook of your own as well (sign-in, security headers, search), create \`src/hooks.server.ts\` in its place and run the site's first, with SvelteKit's \`sequence()\`. SiteOrigin Builder then stops writing \`${SERVER_HOOK_FILE}\`; delete it if it is still there, since SvelteKit runs only one server hook.
+
+\`\`\`ts
+${SITE_HANDLE_USAGE}
+\`\`\`
+
+${drafts ? DRAFTS_SECTION : ''}${draftEntries ? DRAFT_ENTRIES_SECTION : ''}${sources ? SOURCES_SECTION : ''}${theme ? installedThemeSection(theme) : ''}## Notices
 
 ${notice}
 `;
@@ -1651,19 +1889,6 @@ export function brokenSectionLinks(state: ProjectState): string[] {
   return validateState(state)
     .filter((d) => d.code === 'LINK_SECTION_MISSING')
     .map((d) => d.message);
-}
-
-/**
- * Why the website cannot be exported when it needs the language part of the generated server hook (it has pages in
- * another language) and the project has a hook of its own: SvelteKit would run one of them and skip the other. Null
- * otherwise. A generated hook not written yet is no reason: the staged copy is settled (settleServerHook).
- */
-export async function rivalHookStop(dir: string, state: ProjectState): Promise<string | null> {
-  if (!routeLanguages(state).length) return null;
-  const manifest = JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as { files?: Record<string, string>; pending?: Record<string, string> };
-  const claimed = Object.hasOwn(manifest.files ?? {}, SERVER_HOOK_FILE) || Object.hasOwn(manifest.pending ?? {}, SERVER_HOOK_FILE);
-  const own = ownServerHook(dir, claimed);
-  return own ? `Pages written in another language need SiteOrigin Builder's ${SERVER_HOOK_FILE}, and this project has a server hook of its own (${own}): SvelteKit runs only one of them. Rename or remove yours, then export again.` : null;
 }
 
 /**
@@ -1700,17 +1925,20 @@ export function publicUrlNote(state: ProjectState): ExportNote | null {
  * A built page that does not declare the language it is written in: the project's own server hook or page template
  * took over from the generated ones. Null when it declares its own.
  */
+/** Why a built page can say another language or direction than its own: the project's src/app.html or server hook. */
+const LANGUAGE_CAUSE = `the project’s own src/app.html or server hook may be setting it. A server hook of the project’s own needs to run ${SITE_HANDLE} (see README.md).`;
+
 export function pageLanguageWarning(state: ProjectState, page: PageDoc, html: string): string | null {
   const expected = pageLanguage(state.site, page);
   const found = declaredLanguage(html);
   if (!found || !sameLanguage(found, expected))
-    return `“${page.title}” (${page.route}) was built ${found ? `as “${found}”` : 'without a language'}, not “${expected}”: the project’s own src/app.html or server hook may be setting it.`;
+    return `“${page.title}” (${page.route}) was built ${found ? `as “${found}”` : 'without a language'}, not “${expected}”: ${LANGUAGE_CAUSE}`;
   // The way its text runs, which browsers otherwise take as left to right.
   const dir = pageDirection(state.site, page);
   const foundDir = declaredDirection(html)?.toLowerCase() ?? null;
   if (foundDir === dir) return null;
   const as = (d: string | null) => (d === 'rtl' ? 'right to left' : d === 'ltr' ? 'left to right' : d ? `“${d}”` : 'without a direction');
-  return `“${page.title}” (${page.route}) was built ${foundDir ? `to run ${as(foundDir)}` : 'without a direction'}, not ${as(dir)}: the project’s own src/app.html or server hook may be setting it.`;
+  return `“${page.title}” (${page.route}) was built ${foundDir ? `to run ${as(foundDir)}` : 'without a direction'}, not ${as(dir)}: ${LANGUAGE_CAUSE}`;
 }
 
 /** Warnings for a source export whose links would stop the exported project from building. */
@@ -1814,6 +2042,8 @@ const MISSING_ID = /no element with id|handleMissingId|prerender_missing_id/i;
 export function explainBuildFailure(state: ProjectState, build: BuildReport, ctx: BuildFailureContext = {}): { message: string; warnings: string[]; details: string } {
   const read = readBuildFailure(state, build, ctx);
   const all = read.entries;
+  const dynamic = dynamicRoutesFailure(state, read);
+  if (dynamic) return dynamic;
   if (!MISSING_ID.test(all.join('\n'))) return generalFailure(read);
   const done = (message: string, warnings: string[]) => ({ message, warnings, details: read.report(message) });
   // The lines that name the page and the missing ID come first, so a long build log cannot push them out.
@@ -1828,6 +2058,26 @@ export function explainBuildFailure(state: ProjectState, build: BuildReport, ctx
     `The production build failed because ${broken.length === 1 ? 'a link goes to a section its page does not have' : 'links go to sections their pages do not have'}. Choose a section for ${broken.length === 1 ? 'the link' : 'each link'} in Project health, then export again.`,
     [...new Set([...broken.slice(0, 8 - kept.length), ...kept, ...details])].slice(0, 8)
   );
+}
+
+/** adapter-static's refusal of a route it cannot prerender, and the routes it listed beneath it. */
+const DYNAMIC_ROUTES = /Encountered dynamic routes/;
+const DYNAMIC_ROUTE_LINE = /^\s*-\s+(src\/routes(?:\/[^\s]*)?)\s*$/;
+
+/**
+ * A static website's build that stopped at a route needing a server (adapter-static's "Encountered dynamic routes"),
+ * most often an API endpoint of the project's own (`+server.js` or `.ts`): said with the routes it named and the two
+ * ways on, a Node.js server (SiteDoc.deployTarget) or an endpoint that prerenders. Null for any other failure, and for
+ * a Node.js server's, which builds such routes.
+ */
+function dynamicRoutesFailure(state: ProjectState, read: ExplainedBuild): { message: string; warnings: string[]; details: string } | null {
+  if (runsOnNode(state.site) || !DYNAMIC_ROUTES.test(read.entries.join('\n'))) return null;
+  const routes = [...new Set(read.lines.map((l) => DYNAMIC_ROUTE_LINE.exec(l)?.[1]).filter((r): r is string => !!r))];
+  const shown = routes.slice(0, 5);
+  const named = !routes.length ? '' : routes.length > shown.length ? `${shown.join(', ')} and ${routes.length - shown.length} more` : listNames(shown);
+  const message = `The website is built as a static website, which cannot answer ${routes.length === 1 ? 'an API endpoint' : 'API endpoints'} that need${routes.length === 1 ? 's' : ''} a server${named ? `: ${named}` : ''}. Choose Node.js server under Deployment in Site settings (with Developer mode on) to export ${routes.length === 1 ? 'it' : 'them'}, then export again.`;
+  const warnings = ['An endpoint whose answer never changes can stay on a static website: add `export const prerender = true` to its +server.js or +server.ts file.', 'A page whose own +page.js or +page.server.js reads the request (its query, cookies or headers) needs a server too.'];
+  return { message, warnings, details: read.report(message) };
 }
 
 /** Any other failure: the headline names where the build was, and the first details say what went wrong. */
@@ -2045,11 +2295,23 @@ export function ownNotFoundFileNote(project: string): string | null {
     : null;
 }
 
+/**
+ * The note for an editable project whose server hook of its own does not name the site's (SITE_HANDLE), or null. A
+ * build of it then runs theirs alone: the not-found page keeps the addresses it was built with, and pages in another
+ * language say the site's. A hook that runs it from another file of its own is told to check, never stopped.
+ */
+export async function ownServerHookNote(dir: string): Promise<string | null> {
+  const manifest = JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as { files?: Record<string, string> };
+  const own = ownServerHook(dir, Object.hasOwn(manifest.files ?? {}, SERVER_HOOK_FILE));
+  if (!own || ((await readExportText(join(dir, own))) ?? '').includes(SITE_HANDLE)) return null;
+  return `The project's own server hook, ${own}, takes the place of the generated one and does not name ${SITE_HANDLE}. Unless it runs it, a build of the exported project leaves ${NOT_FOUND_FILE} with addresses that break at deeper missing addresses, and pages written in another language without their own language. Run it beside yours with sequence(), as Server hook in README.md shows.`;
+}
+
 /** The export note for a not-found page that keeps addresses relative to where it was built, or null. */
 export function notFoundAddressWarning(html: string): string | null {
   const left = pageRelativeAddresses(html);
   return left.length
-    ? `${NOT_FOUND_FILE}, the not-found page, still uses addresses relative to where it was built (${left[0]}), so at deeper missing addresses it may show without the site's styles and links. This happens when the project has a server hook of its own (src/hooks.server) in place of the generated one.`
+    ? `${NOT_FOUND_FILE}, the not-found page, still uses addresses relative to where it was built (${left[0]}), so at deeper missing addresses it may show without the site's styles and links. This happens when the project has a server hook of its own (src/hooks.server) that does not run ${SITE_HANDLE} from ${RUNTIME_DIR}/${SITE_HANDLE_FILE} (see README.md).`
     : null;
 }
 
@@ -2072,13 +2334,128 @@ export function notFoundHostNote(base: string, host: RedirectHost): string {
   return `${page} Cloudflare Pages, Netlify and Vercel use it automatically when they publish the exported website as it is. On another host, ${errorDocument}.`;
 }
 
+/** The Node.js version a website built as a Node.js server needs, as the project's own package.json names it. */
+const NODE_ENGINES = { node: '>=22.17.0' };
+
+/**
+ * What a website built as a Node.js server says about itself, beside its server (writeNodeServerFiles): how to start
+ * it, where it listens, and what it reads from its environment. `dependencies`: it lists packages to install first.
+ */
+export function nodeServerReadme(name: string, dependencies: false | 'locked' | 'unlocked' = false): string {
+  return `# ${name}
+
+This folder is the website built as a Node.js server by [SiteOrigin Builder](https://siteorigin.com/) with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node). Its pages are prerendered; the server sends them, the site's files, and the answers of its own API endpoints.
+
+## Starting it
+
+Run it on any host with Node.js 22.17 or newer:
+
+\`\`\`sh
+${dependencies === 'locked' ? 'npm ci --omit=dev   # the packages its server code imports, as the build used them\n' : dependencies ? 'npm install --omit=dev   # the packages its server code imports\n' : ''}${NODE_START_COMMAND}
+\`\`\`
+
+It listens on port 3000 unless \`PORT\` names another, and on every address unless \`HOST\` names one (\`HOST=127.0.0.1\`).
+
+## Environment
+
+- \`ORIGIN\`: the public address it is reached at, such as \`https://example.com\`. Without it, forms sent to the site's endpoints may be refused as coming from another site.
+- The site's own variables, such as API keys its endpoints read: set them on the host. Values kept for local testing in SiteOrigin Builder (the project's \`.env\`) are never exported.
+
+See [adapter-node's documentation](https://svelte.dev/docs/kit/adapter-node#Environment-variables) for the rest, such as \`BODY_SIZE_LIMIT\` and running behind a proxy.
+`;
+}
+
+/**
+ * Make a website built as a Node.js server in `out` (adapter-node's folder) ready to start where it is published: a
+ * package.json that runs it as the ES modules it is (`npm start`), with the Node.js it needs, and a README that says
+ * how. A project whose server code imports packages at run time (its own `dependencies`, which adapter-node leaves out
+ * of its bundle) gives them with its lockfile, the manifest listing what the lockfile does, so `npm ci --omit=dev`
+ * installs exactly the versions the build used. `project` is the staged project it was built from.
+ */
+export async function writeNodeServerFiles(out: string, live: ProjectState, project: string): Promise<void> {
+  let own: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse((await readExportText(join(project, 'package.json'))) ?? '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) own = parsed as Record<string, unknown>;
+  } catch {
+    // A package.json that cannot be read built nothing: the build would have failed first.
+  }
+  const record = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+  const deps = record(own.dependencies) && Object.keys(record(own.dependencies)!).length ? record(own.dependencies) : null;
+  const lock = deps ? await readExportText(join(project, 'package-lock.json')) : null;
+  const manifest = {
+    name: typeof own.name === 'string' ? own.name : 'siteorigin-site',
+    version: typeof own.version === 'string' ? own.version : '0.0.1',
+    private: true,
+    type: 'module',
+    scripts: { start: NODE_START_COMMAND },
+    engines: record(own.engines) ?? NODE_ENGINES,
+    // With a lockfile, what it lists, so npm ci installs from it: the build's tools too, which --omit=dev leaves out.
+    // Without one, only what the server imports: npm install would fetch the build's tools all the same.
+    ...(deps ? { dependencies: deps, ...(lock !== null && record(own.devDependencies) ? { devDependencies: own.devDependencies } : {}), ...(record(own.optionalDependencies) ? { optionalDependencies: own.optionalDependencies } : {}), ...(record(own.overrides) ? { overrides: own.overrides } : {}) } : {})
+  };
+  await fs.writeFile(join(out, 'package.json'), JSON.stringify(manifest, null, '\t') + '\n');
+  if (lock !== null) await fs.writeFile(join(out, 'package-lock.json'), lock);
+  await fs.writeFile(join(out, 'README.md'), nodeServerReadme(live.site.name, deps ? (lock !== null ? 'locked' : 'unlocked') : false));
+}
+
+/**
+ * The stop when a Node.js server's build holds files the export would have to clean (photo metadata in an image the
+ * build brought in from a package or generated code, or inlined into a page or script): the server records each file's
+ * size and hash as it is built, so none can be rewritten after.
+ */
+export function nodeUncleanedMessage(files: string[]): string {
+  const shown = files.slice(0, 3).map((f) => f.split('/').slice(1).join('/') || f);
+  const named = files.length > shown.length ? `${shown.join(', ')} and ${files.length - shown.length} more` : listNames(shown);
+  return `The Node.js server’s build has ${files.length === 1 ? 'an image' : 'images'} with photo details (such as where it was taken) that the export cannot remove from it: ${named}. ${files.length === 1 ? 'It comes' : 'They come'} from a package or code rather than the Assets library. Remove the details from the file, or add it to Assets, then export again.`;
+}
+
+/** How a website built as a Node.js server is started where it is published, for the export's success screen. */
+export function nodeServerHostNote(): string {
+  return `This is a Node.js server: start it with ${NODE_START_COMMAND} in its folder, on a host with Node.js 22.17 or newer. Set ORIGIN to the address it is published at, and set the environment variables its API endpoints read on the host: your .env stays on this computer.`;
+}
+
+/**
+ * A page served as plain HTML says so in a route module SiteOrigin Builder writes beside its file
+ * (generator/static-pages.ts). The project's own route files can be a step ahead of it, added since SiteOrigin Builder
+ * last wrote the module: a staged copy settles it as the next regeneration would, leaving the module out where the page
+ * has route files of its own (see ownRouteFiles), so the copy never holds two modules for one page or serves a page
+ * without the scripts its own files may need. generated-manifest.json then lists what the copy has.
+ */
+export async function settlePageModules(dir: string): Promise<void> {
+  const manifest = JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as { files?: Record<string, string> };
+  const files = manifest.files ?? {};
+  const generated = sha(STATIC_PAGE_JS);
+  const claimed = (path: string) => Object.hasOwn(files, path);
+  // Only a module under the copy's own routes, still the bytes SiteOrigin Builder wrote, is ever taken out.
+  const inside = (path: string) => {
+    try {
+      return safeJoin(dir, path);
+    } catch {
+      return null;
+    }
+  };
+  const theirs = Object.keys(files).filter((path) => files[path] === generated && isPageModule(path) && inside(path) && ownRouteFiles(dir, path, claimed));
+  let changed = false;
+  for (const path of theirs) {
+    const abs = inside(path)!;
+    if ((await readExportText(abs)) !== STATIC_PAGE_JS) continue;
+    await fs.rm(abs, { force: true });
+    delete files[path];
+    changed = true;
+  }
+  if (!changed) return;
+  await fs.writeFile(join(dir, MANIFEST_PATH), toJson(manifest));
+}
+
 /**
  * SvelteKit runs one server hook. The project's files can be a step behind a hook of its own (src/hooks.server.ts, or
  * a file or folder named src/hooks.server) added or removed since SiteOrigin Builder last wrote them: a staged copy
  * settles it as the next regeneration would, leaving the generated src/hooks.server.js out beside the project's own,
- * and writing it when there is no hook at all. generated-manifest.json then lists what the copy has.
+ * and writing it when there is no hook at all. generated-manifest.json then lists what the copy has. The site's own
+ * server hook, which either runs, is a library file the copy always has.
  */
-export async function settleServerHook(dir: string, state: ProjectState): Promise<void> {
+export async function settleServerHook(dir: string): Promise<void> {
   const manifest = JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as { files?: Record<string, string> };
   const files = (manifest.files ??= {});
   const own = ownServerHook(dir, Object.hasOwn(files, SERVER_HOOK_FILE));
@@ -2086,7 +2463,7 @@ export async function settleServerHook(dir: string, state: ProjectState): Promis
     await fs.rm(join(dir, SERVER_HOOK_FILE), { force: true });
     delete files[SERVER_HOOK_FILE];
   } else if (!own && !existsSync(join(dir, SERVER_HOOK_FILE))) {
-    const hook = generateServerHook(state);
+    const hook = generateServerHook();
     await fs.writeFile(join(dir, SERVER_HOOK_FILE), hook);
     files[SERVER_HOOK_FILE] = sha(hook);
   } else return;

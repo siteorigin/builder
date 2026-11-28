@@ -27,7 +27,7 @@ import type {
   RichText,
   VariantAxis
 } from '@shared/types';
-import type { BackgroundImageValue, Binding, EntryDoc, SiteRedirect } from '@shared/types';
+import type { BackgroundImageValue, Binding, EntryDoc, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
 import { withAuthoredRel } from '@shared/link-rel';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
@@ -39,6 +39,7 @@ import { planRouteMove, routeFolder, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { LANGUAGE_CODE_ERROR, isLanguageCode, linkedGroup, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
 import { newId } from '@shared/ids';
+import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
 import { checkPublicUrl } from '@shared/public-url';
 import { patchIdentity } from '@shared/site-identity';
@@ -47,15 +48,18 @@ import { patchCrawlerPolicy } from '@shared/crawler-policy';
 import { isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
 import { checkCanonicalUrl } from '@shared/seo';
 import { isWebMcpForm, toolOverrides, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX, webMcpToolName } from '@shared/webmcp';
+import { checkSearchEndpoint, checkSearchPathPrefix } from '@shared/site-search';
+import { codeProblemText, globalCssProblem, hasCode, headCodeProblem } from '@shared/site-code';
+import { fathomIdText, fathomSiteIdProblem } from '@shared/integrations';
 import { feedRowFields } from '@shared/entry-feed';
 import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRouteOwner, findEntry, hasArchivePages, keptPublishedAddresses, siteEntries } from '@shared/collections';
-import { defaultLayout, isDefaultLayout } from './collection-layouts';
+import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 import { collectionIndexRoutes } from '@shared/archives';
 import { loopText, redirectSourceProblem, redirectTargetProblem, resolveRedirects } from '@shared/redirects';
 import { publishedPageAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { planPageAddress } from '@shared/page-address';
 import { finishSourceSync, sourceRemove, sourceUpsert, type SourceSyncGrant } from './sources';
-import { POSTS_PRESET_NAME, archivesAtStartOf, collectionCreate, collectionRemove, collectionUpdate, entryAddressesInUse, entryCreate, entryRemove, entryReorder, entryUpdate, refuseSyncedHolders, syncedEntryChange, type ArchivesAtStart, type EntryAddress } from './collections';
+import { POSTS_PRESET_NAME, archivesAtStartOf, collectionCreate, isArchiveAddressOf, collectionRemove, collectionUpdate, entryAddressesInUse, entryCreate, entryRemove, entryReorder, entryUpdate, refuseSyncedHolders, syncedEntryChange, type ArchivesAtStart, type EntryAddress } from './collections';
 import { termCreate, termRemove, termRename } from './terms';
 import { isListBlock } from '@shared/richtext';
 import { axesOf, findVariant, variantOptions } from '@shared/variants';
@@ -79,6 +83,7 @@ import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
 import { carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
+import { BUSINESS_DETAILS, carryBusinessDetails, detailTexts, fillBusinessDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
 import { briefFilled, briefText } from '@shared/brief';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
 import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, itemPath, requireValue, storedAlt } from './values';
@@ -582,7 +587,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         else if (alt !== was && alt !== now) altReview.push({ ...u.place, reason: 'custom', alt: v.alt });
       }
       // Collections' uses have no place a replacement can name yet, so they change only with every other use: each
-      // entry's featured image and the pictures in its text, and their picture fields' defaults and each entry's value.
+      // entry's featured image and the pictures in its text, their picture fields' defaults, each entry's value and
+      // each photo of its galleries.
       // A description that was the old image's suggestion follows the new one, as above; entries have no place in the
       // review list yet.
       if (!op.uses) {
@@ -734,9 +740,9 @@ function walkValues(state: ProjectState, fn: (v: unknown) => void) {
   for (const v of variantBackgrounds(state)) fn(v.value);
   for (const p of Object.values(state.pages)) walk(p.seo);
   for (const c of Object.values(state.collections ?? {})) {
-    // A custom field's default, and each entry's value of a picture, link or rich text field: only those hold a
-    // picture or a link to a document.
-    const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'link' || f?.type === 'richtext');
+    // A custom field's default, and each entry's value of a picture, gallery, link or rich text field: only those hold
+    // a picture or a link to a document.
+    const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'gallery' || f?.type === 'link' || f?.type === 'richtext');
     for (const [, f] of holding) walk(f.default);
     for (const e of Object.values(c.entries)) {
       for (const [name] of holding) if (Object.hasOwn(e.values ?? {}, name)) walk(e.values[name]);
@@ -787,11 +793,11 @@ function componentUses(state: ProjectState): Map<string, number> {
   return out;
 }
 
-/** The assets the collections' fields use: each picture, link or rich text field's default, and each entry's value and text. */
+/** The assets the collections' fields use: each picture, gallery, link or rich text field's default, and each entry's value and text. */
 function collectionUses(state: ProjectState): Map<string, number> {
   const out = new Map<string, number>();
   for (const c of Object.values(state.collections ?? {})) {
-    const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'link' || f?.type === 'richtext');
+    const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'gallery' || f?.type === 'link' || f?.type === 'richtext');
     for (const [, f] of holding) valueUses(f.default, out);
     for (const e of Object.values(c.entries)) {
       for (const [name] of holding) if (Object.hasOwn(e.values ?? {}, name)) valueUses(e.values[name], out);
@@ -815,7 +821,10 @@ function entryBodyImages(state: ProjectState, assetId: string): Array<{ assetId:
   return collectionEntries(state).flatMap((e) => (Array.isArray(e.body) ? e.body.filter((b) => b && typeof b === 'object' && b.type === 'image' && b.assetId === assetId) : [])) as Array<{ assetId: string; alt: string; decorative?: boolean }>;
 }
 
-/** The picture values of collections' image fields showing `assetId`: each field's default and each entry's value. */
+/**
+ * The picture values of collections' image and gallery fields showing `assetId`: each picture field's default and each
+ * entry's value, and the picture of each photo of each entry's gallery.
+ */
 function collectionImageValues(state: ProjectState, assetId: string): ImageValue[] {
   const out: ImageValue[] = [];
   const pick = (v: unknown) => {
@@ -823,6 +832,11 @@ function collectionImageValues(state: ProjectState, assetId: string): ImageValue
   };
   for (const c of Object.values(state.collections ?? {}))
     for (const [name, f] of Object.entries(c.settings.fields ?? {})) {
+      if (f?.type === 'gallery') {
+        // The photo's own picture value, so its ID, place, caption and description stay as they are.
+        for (const e of Object.values(c.entries)) if (Object.hasOwn(e.values ?? {}, name) && Array.isArray(e.values[name])) for (const row of e.values[name] as unknown[]) pick((row as { image?: unknown } | null)?.image);
+        continue;
+      }
       if (f?.type !== 'image') continue;
       pick(f.default);
       for (const e of Object.values(c.entries)) if (Object.hasOwn(e.values ?? {}, name)) pick(e.values[name]);
@@ -1035,8 +1049,17 @@ function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResult {
   if (owner) fail(`${from} is the address of ${owner.label}. Choose another address.`);
   if (redirectIndex(state, from) >= 0 || keptPublishedAt(state, from)) fail(`${from} already sends visitors on. Change where it goes instead.`);
   const target = redirectTarget(state, op, from);
-  state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), { from, custom: true, ...target } as SiteRedirect];
-  refuseRedirectLoop(state, from);
+  // One leading to a collection's archive page can be the collection's (an import's old category and tag addresses),
+  // which follows it when it moves (see SiteRedirect.archiveOf). An archive page's address is never an old address, so
+  // it ends a chain there and is no loop.
+  let archiveOf: { archiveOf: string } | undefined;
+  if (op.archiveOf !== undefined) {
+    const c = own(state.collections, op.archiveOf) ?? fail('The collection whose archive the old address leads to does not exist.');
+    if (target.to === undefined || !isArchiveAddressOf(c, target.to)) fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
+    archiveOf = { archiveOf: c.settings.id };
+  }
+  state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), { from, custom: true, ...target, ...archiveOf } as SiteRedirect];
+  if (!archiveOf) refuseRedirectLoop(state, from);
   return { from, ...target };
 }
 
@@ -1210,6 +1233,10 @@ function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: ApplyContex
   if (op.searchHidden !== undefined) page.seo.searchHidden = op.searchHidden || undefined;
   if (op.showHeader !== undefined) page.showHeader = op.showHeader;
   if (op.showFooter !== undefined) page.showFooter = op.showFooter;
+  if (op.preferStaticHtml !== undefined) {
+    if (op.preferStaticHtml) page.preferStaticHtml = true;
+    else delete page.preferStaticHtml;
+  }
   if (op.language !== undefined) {
     const language = op.language.trim();
     if (language && !isLanguageCode(language)) fail(LANGUAGE_CODE_ERROR);
@@ -1351,6 +1378,7 @@ function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: Projec
         const before = n.props;
         n.props = freshListIds(def.properties, n.props);
         remapItemStyles(n, before);
+        remapDetailKeeps(n, before);
       }
     }
     to.nodes[nid] = n;
@@ -1401,6 +1429,8 @@ function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult 
   const page: PageDoc = { ...clone(src), id, title, route: autoRoute(state, title, 'page', undefined, routeFolder(src.route) ?? '/'), rootIds: [], nodes: {} };
   // A copy is in the same language until it is translated: it is nobody's translation yet.
   delete page.translationGroup;
+  // The copy keeps the original's publication unless the caller asks for a working draft copy.
+  if (op.draft) page.draft = true;
   const groups = new Map<string, string>();
   for (const rid of src.rootIds) page.rootIds.push(copySubtree(src, page, rid, state, groups));
   state.pages[id] = page;
@@ -1632,18 +1662,18 @@ function primitiveNode(state: ProjectState, kind: NonNullable<Op<'node.insert'>[
     case 'grid':
       return [{ id, kind: 'element', tag: 'div', children: [], styles: { base: { layout: 'grid', columns: 1, gap: space('space.lg') }, desktop: { columns: 3 } } }];
     case 'heading':
-      return [{ id, kind: 'text', tag: 'h2', text: text ?? 'New heading', styles: { base: { textStyle: space('text.h2') } } }];
+      return [{ id, kind: 'text', tag: 'h2', text: text ?? ELEMENT_STUBS.heading, styles: { base: { textStyle: space('text.h2') } } }];
     case 'paragraph':
-      return [{ id, kind: 'text', tag: 'p', text: text ?? 'Write something here.', styles: { base: { textStyle: space('text.body') } } }];
+      return [{ id, kind: 'text', tag: 'p', text: text ?? ELEMENT_STUBS.paragraph, styles: { base: { textStyle: space('text.body') } } }];
     case 'richtext':
-      return [{ id, kind: 'text', tag: 'div', rich: true, text: normalizeRichText(text ?? 'Write something here.', state, 'Rich text'), styles: { base: { textStyle: space('text.body') } } }];
+      return [{ id, kind: 'text', tag: 'div', rich: true, text: normalizeRichText(text ?? ELEMENT_STUBS.paragraph, state, 'Rich text'), styles: { base: { textStyle: space('text.body') } } }];
     case 'slot':
     case 'repeat':
       fail(`A ${kind} needs a component definition and "bind".`);
     case 'image':
       return [{ id, kind: 'image', image: { assetId: null, alt: '' }, styles: { base: { radius: space('radius.md') } } }];
     case 'button':
-      return [{ id, kind: 'link', link: { type: 'none', target: '' }, label: text ?? 'Button', appearance: 'primary' }];
+      return [{ id, kind: 'link', link: { type: 'none', target: '' }, label: text ?? ELEMENT_STUBS.button, appearance: 'primary' }];
     case 'icon':
       return [{ id, kind: 'icon', icon: 'sparkles', styles: { base: { color: space('color.brand'), fontSize: '1.5rem' } } }];
     case 'divider': {
@@ -1657,7 +1687,7 @@ function primitiveNode(state: ProjectState, kind: NonNullable<Op<'node.insert'>[
     case 'badge': {
       // A pill that sits in a line of text as well as above a heading: inline, as wide as its label.
       const icon = startIcon(start.icon);
-      const label: GraphNode = { id: newId('n'), kind: 'text', tag: 'span', text: text ?? 'New', name: 'Label', styles: { base: declared({ textStyle: space('text.eyebrow') }) } };
+      const label: GraphNode = { id: newId('n'), kind: 'text', tag: 'span', text: text ?? ELEMENT_STUBS.badge, name: 'Label', styles: { base: declared({ textStyle: space('text.eyebrow') }) } };
       const lead: GraphNode[] = icon ? [{ id: newId('n'), kind: 'icon', icon, styles: { base: { fontSize: '1em' } } }] : [];
       const styles = {
         base: declared({
@@ -1680,7 +1710,7 @@ function primitiveNode(state: ProjectState, kind: NonNullable<Op<'node.insert'>[
       const image: GraphNode = { id: newId('n'), kind: 'image', image: { assetId: null, alt: '' }, styles: { base: declared({ radius: space('radius.md') }) } };
       // An empty caption leaves it out; one can be added (or removed) later like any text.
       const caption: GraphNode[] =
-        text === '' ? [] : [{ id: newId('n'), kind: 'text', tag: 'figcaption', name: 'Caption', text: text ?? 'Add a caption.', styles: { base: declared({ textStyle: space('text.small'), color: space('color.muted') }) } }];
+        text === '' ? [] : [{ id: newId('n'), kind: 'text', tag: 'figcaption', name: 'Caption', text: text ?? ELEMENT_STUBS.caption, styles: { base: declared({ textStyle: space('text.small'), color: space('color.muted') }) } }];
       const children = [image.id, ...caption.map((n) => n.id)];
       return [{ id, kind: 'element', tag: 'figure', name: 'Figure', children, styles: { base: declared({ layout: 'stack', gap: space('space.xs') }) } }, image, ...caption];
     }
@@ -1790,6 +1820,9 @@ function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult {
       // Every field of a new form is new, so each gets a key of its own unless its name already decides one.
       if (Array.isArray(inst.props.fields) && 'fields' in op.props && namesFormFields(def)) inst.props.fields = settleFormKeys([], inst.props.fields as ListItem[], new Set(), formDefaults(def));
     }
+    // A section placed once Site details has the business's details shows them where its design shows the samples;
+    // the values the insert gives are the placement's own.
+    if (op.owner.kind !== 'component') fillBusinessDetails(state, op.owner, inst, op.props);
     nodes = [inst];
   }
   // The editor names the node it inserts when the same batch goes on to fill it (an image and its picture).
@@ -1837,7 +1870,7 @@ function instanceSwap(state: ProjectState, op: Op<'instance.swapComponent'>): Op
   if (!plan.keepAppear) delete node.appear;
   // A form's tool name and description stay with it when it becomes another form, and go when it becomes something else.
   if (!isWebMcpForm(target)) delete node.webmcp;
-  // Brand text kept through a site rename belongs to the shared header and footer, which are never swapped.
+  // Text kept through a site rename or a change of its details names the old design's fields: the new one follows.
   delete node.keepsText;
   return { nodeId: node.id, from: node.name ?? def.name, definitionId: target.id, kept: plan.kept.map((k) => k.to), dropped: plan.dropped.map((d) => d.label), restyled: plan.restyled };
 }
@@ -2932,6 +2965,8 @@ function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: A
   const schema = def.properties[op.prop];
   if (!schema) fail(`"${def.name}" has no property "${op.prop}". Properties: ${Object.keys(def.properties).join(', ')}.`);
   refuseBound(state, op.owner, node.props[op.prop], schema.label);
+  // What the edit changes of a value kept through changes of the site's details is the author's again (#1368).
+  const settleKeeps = watchDetailKeeps(node, op.prop, Object.hasOwn(node.props, op.prop) ? node.props[op.prop] : schema.default, schema);
   if (op.itemId) {
     if (schema.type !== 'list') fail(`"${op.prop}" is not a list.`);
     refuseFeed(schema);
@@ -2956,6 +2991,7 @@ function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: A
     const followed = followItemLinks(state, def, op, before, next, sent, ctx);
     list[idx] = next;
     node.props[op.prop] = [...list];
+    settleKeeps(node.props[op.prop]);
     return followed.length ? { followed } : {};
   }
   if (op.field !== undefined) {
@@ -2966,10 +3002,12 @@ function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: A
     if (isBinding(own)) fail(`${schema.label} comes from the enclosing component's own property; edit it there.`);
     const current = own && typeof own === 'object' && !Array.isArray(own) ? own : schema.default;
     node.props[op.prop] = normalizeProp(schema, { [op.field]: op.value }, state, `${def.name} → ${schema.label}`, current);
+    settleKeeps(node.props[op.prop]);
     return {};
   }
   node.props[op.prop] = normalizeProp(schema, op.value, state, `${def.name} → ${schema.label}`, node.props[op.prop]);
   releaseKept(node, op.prop);
+  settleKeeps(node.props[op.prop]);
   return {};
 }
 
@@ -3323,8 +3361,44 @@ function briefUpdate(state: ProjectState, op: Op<'brief.update'>): OpResult {
   return {};
 }
 
+/**
+ * Change the site's search settings (shared/site-search.ts): only the fields given, each checked as the website will
+ * use it. The site's own index is no setting, so it is stored as none; the SearchSocket fields stay for a switch back.
+ */
+function setSiteSearch(s: ProjectState['site'], patch: NonNullable<Op<'site.update'>['search']> | null): void {
+  if (patch === null) {
+    delete s.search;
+    return;
+  }
+  const next: SiteSearchSettings = s.search && typeof s.search === 'object' && !Array.isArray(s.search) ? { ...s.search } : {};
+  if (patch.provider !== undefined) {
+    if (patch.provider === 'searchsocket') next.provider = 'searchsocket';
+    else delete next.provider;
+  }
+  if (patch.endpoint !== undefined) {
+    const check = checkSearchEndpoint(patch.endpoint);
+    if (!check.ok) fail(check.message);
+    if (check.value) next.endpoint = check.value;
+    else delete next.endpoint;
+  }
+  if (patch.pathPrefix !== undefined) {
+    const check = checkSearchPathPrefix(patch.pathPrefix);
+    if (!check.ok) fail(check.message);
+    if (check.value) next.pathPrefix = check.value;
+    else delete next.pathPrefix;
+  }
+  if (patch.scrollToText !== undefined) {
+    if (patch.scrollToText) delete next.scrollToText;
+    else next.scrollToText = false;
+  }
+  if (Object.keys(next).length) s.search = next;
+  else delete s.search;
+}
+
 function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   const s = state.site;
+  // The site's business details as its sections show them before the change (the hours are written in its language).
+  const details = detailTexts(s);
   if (op.name !== undefined) {
     // One line, as the header, the footer and the browser title show it.
     const name = siteNameText(op.name);
@@ -3386,6 +3460,25 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.webmcp) s.webmcp = true;
     else delete s.webmcp;
   }
+  if (op.search !== undefined) setSiteSearch(s, op.search);
+  // The site's own code (shared/site-code.ts), kept exactly as typed once it passes its check; nothing but space is none.
+  if (op.headCode !== undefined) {
+    if (!hasCode(op.headCode)) delete s.headCode;
+    else {
+      const problem = headCodeProblem(op.headCode);
+      if (problem) fail(codeProblemText('Head code', problem));
+      s.headCode = op.headCode;
+    }
+  }
+  if (op.globalCss !== undefined) {
+    if (!hasCode(op.globalCss)) delete s.globalCss;
+    else {
+      const problem = globalCssProblem(op.globalCss);
+      if (problem) fail(codeProblemText('Custom CSS', problem));
+      s.globalCss = op.globalCss;
+    }
+  }
+  if (op.integrations !== undefined) setIntegrations(s, op.integrations);
   // The header menu keeps its own order unless it follows the pages (engine/header-order.ts): stored only then.
   if (op.headerMenuOrder !== undefined) {
     if (op.headerMenuOrder === 'follow') s.headerMenuOrder = 'follow';
@@ -3395,6 +3488,11 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   if (op.redirectHost !== undefined) {
     if (op.redirectHost === 'cloudflare') delete s.redirectHost;
     else s.redirectHost = op.redirectHost;
+  }
+  // How the website is built (shared/deploy-target.ts), stored only while it is not the default static website.
+  if (op.deployTarget !== undefined) {
+    if (op.deployTarget === 'node') s.deployTarget = 'node';
+    else delete s.deployTarget;
   }
   if (op.visitorText) setVisitorText(s, op.visitorText.language, op.visitorText.text);
   // The crawler policy (shared/crawler-policy.ts) is kept only while it differs from the default.
@@ -3410,7 +3508,28 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (next.value) s.identity = next.value;
     else delete s.identity;
   }
+  // The sections, links and footer that showed a detail (or its sample) show its new value (#1368); their own stay.
+  // An edit of a detail also replaces a sample still shown of it when it leaves its value as it was (a section pasted in).
+  const named = op.identity ? BUSINESS_DETAILS.filter((d) => Object.hasOwn(op.identity!, d) && op.identity![d] !== undefined) : [];
+  const problem = carryBusinessDetails(state, details, named);
+  if (problem) fail(problem);
   return {};
+}
+
+/**
+ * Adds, changes or removes the integrations given (shared/integrations.ts), leaving the others as they are. The
+ * integrations are stored only while one is added.
+ */
+function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site.update'>['integrations']>): void {
+  const next: SiteIntegrations = site.integrations && typeof site.integrations === 'object' ? { ...site.integrations } : {};
+  if (patch.fathom === null) delete next.fathom;
+  else if (patch.fathom !== undefined) {
+    const problem = fathomSiteIdProblem(patch.fathom.siteId);
+    if (problem) fail(`Fathom Analytics: ${problem}`);
+    next.fathom = { siteId: fathomIdText(patch.fathom.siteId) };
+  }
+  if (Object.keys(next).length) site.integrations = next;
+  else delete site.integrations;
 }
 
 /**
@@ -4344,6 +4463,9 @@ function themeApply(state: ProjectState, themeId: string, ctx: ApplyContext): Op
     }
   };
   for (const next of mapping.values()) install(next);
+  // A records layout nobody has edited is the new theme's record layout, as a collection made now would start with:
+  // judged before its sections move to the new theme's, against the layout the old theme would give it.
+  const untouched = Object.values(state.collections).filter((c) => collectionKind(c.settings) === 'structured' && isDefaultLayout(state, c.settings));
   // Only pages and the shared shell move to the new theme. Project components keep their pinned theme
   // dependencies, and theme definitions retained for them stay exactly as they were.
   for (const t of allTrees(state)) {
@@ -4372,11 +4494,12 @@ function themeApply(state: ProjectState, themeId: string, ctx: ApplyContext): Op
       dropped = true;
     }
   }
-  // A records layout nobody has edited is the new theme's record layout, as a collection made now would start with.
-  const untouched = Object.values(state.collections).filter((c) => collectionKind(c.settings) === 'structured' && isDefaultLayout(state, c.settings));
   state.site.themeId = theme.id;
   state.themeLock.theme = themeLockEntry(theme);
-  for (const c of untouched) c.settings.template = defaultLayout(state, c.settings);
+  for (const c of untouched) {
+    c.settings.template = defaultLayout(state, c.settings);
+    installLayoutComponents(state, c.settings.template);
+  }
   return { rebound: mapping.size };
 }
 

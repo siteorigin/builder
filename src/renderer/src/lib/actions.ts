@@ -7,12 +7,12 @@ import { DEFAULT_TEXT_MAX, MAX_RICH_CHARS } from '@engine/values';
 import { tooLongMessage } from '@shared/text-limits';
 import { isBinding, refKey, sameRef } from '@shared/types';
 import { childLists, findParent } from '@engine/tree';
-import { copiesWrong, type ProjectSnapshot } from '@shared/api';
+import { copiesWrong, type EditorOpening, type ProjectSnapshot } from '@shared/api';
 import { pageShowing } from '@shared/page-shell';
 import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
-import { api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, setPageOpener, getState, inspectorFocusRequest, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type State } from '../store';
+import { api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type State } from '../store';
 import { activeWorkspace, canvasCovered, panelAfterSeo } from './workspace';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument } from './seo-view';
@@ -20,7 +20,7 @@ import { postAt, postWorkspace } from './posts';
 import { withTypedSeo, type TypedSeo } from './seo-preview';
 import type { SeoSubject } from '@shared/seo';
 import { imageDropOps, imageInsertOps, type ImageTarget } from './image-drop';
-import { flushOpenPost, savePostIfOpen } from './post-draft';
+import { flushOpenPost, saveOpenPost, savePostIfOpen } from './post-draft';
 import { appliesLanded, trackApply, type ApplyOutcome } from './pending';
 import { storedEdit } from './richtext';
 import { COPYRIGHT_PROP, keptCopyrightYear, shownCopyright } from '@shared/site-name';
@@ -44,6 +44,7 @@ import { draftFor, imagesFor, withDraft } from './chatDrafts';
 import { previewHandoff, type SeoHandoff } from './seoHandoff';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
+import { copyEditableText, copyEditing, copyGrant } from './copy-only';
 
 export type { InsertSpec, Primitive } from './insert-search';
 
@@ -963,13 +964,15 @@ function inlineField(node: GraphNode | undefined): { field: 'text' | 'label'; va
 
 /**
  * Apply a text edit typed on the canvas. The page puts its old text back when the edit is refused, so a refusal of the
- * text itself (longer than its field takes, say) is said with the text offered back to copy, never only dropped (#1447).
+ * text itself (longer than its field takes, say), or of the edit by a live session's host (a copy editor's edit that
+ * changes more than its words, or one made just as editing paused: #1318), is said with the text offered back to
+ * copy, never only dropped (#1447). One whose ending has been said elsewhere already keeps what was typed there.
  */
 function applyTyped(operations: EditOperation[], label: string, text: string | RichText, state: ProjectState) {
   // `text` is what the author typed, before it is put in its stored form (a copyright line's `{year}`).
   const typed = typeof text === 'string' ? text : richTextToMarkdown(text, state.pages);
   return claimRefusals((e) => {
-    if (e.code !== 'INVALID_ARGUMENT' || !typed.trim()) return false;
+    if ((e.code !== 'INVALID_ARGUMENT' && e.code !== 'CANCELLED') || (e.details as { said?: string } | undefined)?.said === SAID_ELSEWHERE.said || !typed.trim()) return false;
     toast(e.message, 'error', copyTextAction(typed, label));
     return true;
   }, () => applyOps(operations, label));
@@ -1155,13 +1158,19 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
 /** Whether a code placement's marked text can be typed over on the canvas now. */
 export function canInlineEditCode(t: CodeTextTarget | null | undefined): t is CodeTextTarget {
   const s = getState();
-  return !!t && !!s.snapshot && !!codeTextIn(s.snapshot, t);
+  // A live session's copy editor types on the page only into a page's own text (#1318); the rest is in the Inspector.
+  return !!t && !!s.snapshot && !copyGrant(s.snapshot) && !!codeTextIn(s.snapshot, t);
 }
 
-/** Text and button labels can be edited on the canvas when they are the page's own, or a placement's content. */
+/**
+ * Text and button labels can be edited on the canvas when they are the page's own, or a placement's content. A live
+ * session's copy editor edits only the words of a page's own text elements there (#1318), and none while editing is
+ * paused.
+ */
 export function canInlineEdit(ref: ElementRef): boolean {
   const s = getState();
   if (!s.snapshot) return false;
+  if (copyGrant(s.snapshot)) return !!copyEditing(s.snapshot) && copyEditableText(s.snapshot.state, ref);
   const target = inlineField(resolveRef(s.snapshot.state, ref).node);
   if (!target) return false;
   if (computedAt(s.snapshot.state, ref, target.value)) return false;
@@ -1576,6 +1585,27 @@ export function openSeoView(subject?: SeoSubject | null): boolean {
   return true;
 }
 
+/** The toolbar's Mode choices (#1583): the canvas's two modes, and the SEO view in the canvas's place. */
+export type ToolbarMode = 'edit' | 'preview' | 'seo';
+
+/** What the toolbar's Mode toggle shows as chosen: SEO while the view is open, else the canvas's mode. */
+export const toolbarMode = (s: { leftTab: string | null; mode: 'edit' | 'preview' }): ToolbarMode => (s.leftTab === 'seo' ? 'seo' : s.mode);
+
+/**
+ * Choose one of the toolbar's Mode options. SEO opens the SEO view on the document it last chose. Edit or Preview, from
+ * the view, leaves it as every other way out does (the sidebar back on the panel it replaced), then sets the mode: the
+ * view first, so a post writer it gives back previews its post as Preview chosen there does.
+ */
+export function chooseMode(choice: ToolbarMode) {
+  if (choice === 'seo') return void openSeoView();
+  leaveSeoView();
+  // The writer back in front with the mode already Preview (chosen on another panel) shows no preview yet: Preview is
+  // asked of it again from Edit, as the writer's own Preview asks it (Editor's post-preview subscriber).
+  const s = getState();
+  if (choice === 'preview' && s.mode === 'preview' && activeWorkspace(s) === 'write') setMode('edit');
+  setMode(choice);
+}
+
 /**
  * The Search & sharing settings beside a document (the Inspector's for a page, the post writer's for a post), as Open
  * in SEO view sees them: `leave` leaves the field being typed in, so its own control saves what it holds or keeps it as
@@ -1614,4 +1644,96 @@ export async function openPost(collectionId: string, entryId: string, picture?: 
   }
   setState({ modal: null, leftTab: 'posts', post: { collectionId, entryId }, postView: 'write', postReveal: picture ? { entryId, picture, seq: (getState().postReveal?.seq ?? 0) + 1 } : null });
   return true;
+}
+
+/**
+ * Bring a placed section into view on its page, selected, as the command menu's "On the site" results do: the page
+ * opens first when it is out of sight, and the section is scrolled to even when it is selected already (#902).
+ */
+export function revealSection(pageId: string, ref: ElementRef) {
+  if (pageOutOfSight(getState(), pageId)) selectPage(pageId);
+  setState({ mode: 'edit', selection: ref, rightTab: 'inspect', dockOpen: true, showSelection: getState().showSelection + 1 });
+}
+
+/**
+ * Open what the author asked Chat to open (#1406), as the editor's own control for it does. `still` says whether the
+ * request is still the one to follow; an entry checks it again once the entry open now has saved what it holds. A
+ * dialog the author has open (a draft in it, a choice half made) is never closed or replaced: Chat says what it could
+ * not open instead.
+ */
+export function openFromChat(opening: EditorOpening, still: () => boolean) {
+  if (dialogInTheWay()) return toast(`Close the open dialog to see ${chatOpeningName(opening)}.`, 'info');
+  // A dialog Chat opened that holds nothing typed gives way to what Chat opens next, which it would otherwise cover.
+  if (getState().modal) setState({ modal: null });
+  if (opening.kind === 'entry') return void openEntryFromChat(opening, still);
+  if (opening.kind === 'section') return revealSection(opening.pageId, opening.ref);
+  switch (opening.view) {
+    case 'site_styles':
+      return openSiteStyles();
+    case 'seo':
+      return void openSeoView();
+    case 'content':
+      return setState({ leftTab: 'posts' });
+    case 'pages':
+      return setState({ leftTab: 'pages' });
+    case 'layers':
+      return setState({ leftTab: 'layers' });
+    case 'assets':
+      return setState({ leftTab: 'assets' });
+    case 'settings':
+      return chatDialog({ kind: 'settings' });
+    case 'project_health':
+      return chatDialog({ kind: 'health' });
+    case 'history':
+      return chatDialog({ kind: 'history' });
+    case 'versions':
+      return chatDialog({ kind: 'history', tab: 'versions' });
+    case 'project_brief':
+      return setState({ rightTab: 'project', dockOpen: true });
+    case 'export':
+      return chatDialog({ kind: 'export' });
+    case 'share':
+      return setState({ shareOpen: true });
+  }
+}
+setEditorOpener(openFromChat);
+
+/**
+ * The dialog Chat itself opened last, when it holds nothing the author could type (Project health, the History list):
+ * what Chat is asked for after it ("open History, then Versions") may take its place. Settings, Export and Versions
+ * take typing (a key, a folder, a version's name), so once open they stay until the author closes them.
+ */
+let chatModal: Modal = null;
+function chatDialog(modal: Modal) {
+  chatModal = modal?.kind === 'health' || (modal?.kind === 'history' && !modal.tab) ? modal : null;
+  setState({ modal });
+}
+
+/**
+ * Whether a dialog the author has open is in the way: the editor's own (`modal`), or one a panel keeps of its own (the
+ * writer's picture dialog), which may hold a draft that closing it would lose. Only the dialog Chat opened is not.
+ */
+function dialogInTheWay(): boolean {
+  const modal = getState().modal;
+  if (modal) return modal !== chatModal;
+  return typeof document !== 'undefined' && !!document.querySelector('[role="dialog"][aria-modal="true"]');
+}
+
+/** What Chat was opening, for a notice that it could not. */
+function chatOpeningName(o: EditorOpening): string {
+  if (o.kind === 'entry') return 'the entry Chat opened';
+  if (o.kind === 'section') return 'the section Chat found';
+  return o.view === 'export' ? 'Export' : o.view === 'share' ? 'Share' : 'what Chat opened';
+}
+
+/**
+ * An entry Chat opens in Content's writer: as the Content panel opens one, everything the entry open now holds is
+ * saved first (its fields as well as its text, #675), and it stays when something could not be. Asked for again once
+ * that save is done, the request may have moved on, or a dialog been opened meanwhile.
+ */
+async function openEntryFromChat(o: Extract<EditorOpening, { kind: 'entry' }>, still: () => boolean) {
+  const saved = getState().post?.entryId === o.entryId || (await saveOpenPost());
+  if (!still() || dialogInTheWay()) return;
+  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open another. See the note beside it.', 'error');
+  setState({ leftTab: 'posts', post: { collectionId: o.collectionId, entryId: o.entryId }, postView: 'write', postReveal: null });
 }

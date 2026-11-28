@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { api, applyAiEvent, detachedRun, getState, persistChatState, persistPlaces, projectHistory, restoreRightTab, saveLocal, setState, showConversation, claimNavigation, toast, transport, useStore, whenThemesReady } from './store';
-import { cleanDrafts, cleanImages, moveDraft, moveImages, restorePlan } from './lib/chatDrafts';
+import { api, applyAiEvent, detachedRun, getState, persistChatState, persistPlaces, projectHistory, restoreLayout, restoreRightTab, saveLocal, setState, showConversation, claimNavigation, toast, transport, useStore, whenThemesReady } from './store';
+import { cleanDrafts, cleanGrants, cleanImages, moveDraft, moveImages, restorePlan } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
 import { Welcome } from './Welcome';
 import { UnpackingModal } from './components/ProjectDialogs';
@@ -9,7 +9,6 @@ import { Toasts, openDialogs, openMenus } from './components/ui';
 import { ConfirmHost } from './components/ConfirmDialog';
 import { FormRoutingHost } from './components/FormRoutingHost';
 import { forgetComponentThumbs } from './components/ComponentThumb';
-import { restorePanelWidth, restoreViewport, restoreZoom } from './lib/layout';
 import { focusedSurface, forwardedKeyRuns, forwardedVisitorStep, menuHistoryOwner, type HistoryContext } from './lib/history';
 import { runWriterHistory } from './lib/post-draft';
 import { closeProject, endEditingHold, forgetKeptDrafts, prepareToLeave, projectClosed } from './lib/leave';
@@ -28,6 +27,7 @@ import { projectDisplayName, windowTitle } from '@shared/project-name';
 import { perfMarkAtCommit, perfOn, perfWork } from './lib/perf';
 import { editorModule, loadEditor } from './lib/editor-module';
 import { askRecentsEarly, takeEarlyRecents } from './lib/early-recents';
+import { followForTrace, reasonOf, traceEditor } from './lib/trace';
 
 /** What Undo and Redo, and keys forwarded from the preview frame, act on right now. */
 function historyContext(): HistoryContext {
@@ -55,9 +55,10 @@ export function App() {
     // Already here (an open on Welcome loaded it): shown as it is, with no render more.
     if (loadedEditor || editorModule()) return;
     let live = true;
+    traceEditor('screen', 'loading the editor code');
     loadEditor().then(
-      (m) => live && setLoadedEditor(m),
-      (e: unknown) => live && setEditorFailed(e instanceof Error ? e : new Error(String(e)))
+      (m) => (traceEditor('screen', 'editor code loaded'), live && setLoadedEditor(m)),
+      (e: unknown) => (traceEditor('error', () => `the editor code could not be loaded: ${reasonOf(e)}`), live && setEditorFailed(e instanceof Error ? e : new Error(String(e))))
     );
     return () => {
       live = false;
@@ -85,6 +86,10 @@ export function App() {
     setSaidFor(openingSince);
     setOpeningSaid(openingName ? `Opening ${openingName}…` : 'Opening a project…');
   }, [opening, openingName, openingSince, saidFor]);
+  // Which screen shows, and why, for the app's trace (lib/trace.ts).
+  useEffect(() => {
+    if (booted) traceEditor('screen', `${shown}${shown === 'opening' ? ` (editor code ${editor ? 'loaded' : editorFailed ? 'failed' : 'loading'}, themes ${packsReady ? 'ready' : 'waiting'})` : ''}`);
+  }, [booted, shown, !!editor, packsReady, !!editorFailed]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     presented = shown;
     // A command held back while Welcome stood in for the editor is offered again now that the screen on show is the
@@ -139,7 +144,7 @@ export function App() {
         // Notices (an error stays until dismissed) belong to the project that closed.
         // A request still ending holds the app until it ends, but is filed in no thread of the project opened next.
         // An open from Welcome still on its way ends here too: its project closed before it could show.
-        setState({ toasts: [], screen: 'welcome', openingProject: null, openingSince: null, openingPage: false, frameReady: false, previewIssue: null, snapshot: null, selection: null, pagePlaces: {}, previewReturn: null, seoSubject: null, conversation: null, chatDrafts: {}, chatImages: {}, chatAnswer: { key: '', text: '' }, chatRequest: null, definitionMode: null, templateMode: null, heldEdits: [], aiOutcome: null, ...detachedRun(), inspectorFocus: null, styleCopy: null, renameOffer: null, shareOpen: false, ...openingModalsClosed() });
+        setState({ toasts: [], screen: 'welcome', openingProject: null, openingSince: null, openingPage: false, frameReady: false, previewIssue: null, snapshot: null, selection: null, pagePlaces: {}, previewReturn: null, seoSubject: null, conversation: null, chatDrafts: {}, chatImages: {}, chatAnswer: { key: '', text: '' }, chatSiteGrants: {}, chatRequest: null, definitionMode: null, templateMode: null, heldEdits: [], aiOutcome: null, ...detachedRun(), inspectorFocus: null, styleCopy: null, renameOffer: null, shareOpen: false, ...openingModalsClosed() });
       }),
       // Before the project is closed, switched or the app quits: save what is being typed, or ask the author.
       api.on('lifecycle:request', ({ requestId }) => {
@@ -176,6 +181,13 @@ export function App() {
         void loadEditor().then(
           (m) => m.runComponentPreviews(req),
           () => api.componentPreviewResult(req.requestId, [])
+        )
+      ),
+      // The assistant's set_preview (#1405), answered whatever happens, as an inspection is.
+      api.on('preview-control:request', (req) =>
+        void loadEditor().then(
+          (m) => m.runPreviewControl(req),
+          () => api.previewControlResult(req.requestId, { error: 'The editor could not be loaded, so the preview controls could not be changed.' })
         )
       ),
       api.on('component-preview:cancel', (req) => void loadEditor().then((m) => m.cancelComponentPreviews(req.requestId), () => undefined)),
@@ -230,7 +242,9 @@ export function App() {
       ...followRemote(),
       syncRemotePresence(),
       // The shown project's pinned notes (#770).
-      followNotes()
+      followNotes(),
+      // The editor's steps in the app's trace (lib/trace.ts).
+      followForTrace()
     ];
     // A project already open (the editor reloaded, or a window opened again over it) shows the editor at once, once
     // its code and the catalogue are here: Welcome never shows in between. The changes that follow are made against
@@ -342,16 +356,12 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     snapshot: snap,
     runtime: snap.runtime,
     pageId,
-    viewport: restoreViewport(local.viewport),
+    // Its sidebar, panel widths and page, as the outline from a click on its card already drew them (Welcome).
+    ...restoreLayout(local),
     previewScheme: 'system',
-    zoom: restoreZoom(local.zoom),
-    leftTab: (local.leftTab as never) ?? 'pages',
     // No saved view, or one this version does not have (a newer one's, a hand-edited file), opens the AI. The host's
     // project in a live session opens on the Inspector: its AI is the host's (#766).
     rightTab: isRemoteOpening(snap.workspaceKey) ? 'inspect' : restoreRightTab(local.rightTab),
-    // Every project opens with its own panel widths (or the defaults), never the last project's.
-    leftWidth: restorePanelWidth('left', local.leftWidth),
-    rightWidth: restorePanelWidth('right', local.rightWidth),
     // Drafts and the open conversation are this project's own; the conversation follows once it is loaded.
     chatDrafts: cleanDrafts(local.chatDrafts),
     chatImages: cleanImages(local.chatImages),
@@ -359,7 +369,10 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     chatMode: local.chatMode === 'ask' ? 'ask' : 'edit',
     // A choice to change the whole site was made for the last project, never for this one.
     chatContextEnabled: { page: true, scope: 'selection' },
+    // The conversations that allowed the whole site are this project's own too (#1412).
+    chatSiteGrants: cleanGrants(local.chatSiteGrants),
     keptSamples: Array.isArray(local.keptSamples) ? local.keptSamples.filter((v): v is string => typeof v === 'string') : [],
+    keptSampleContent: Array.isArray(local.keptSampleContent) ? local.keptSampleContent.filter((v): v is string => typeof v === 'string') : [],
     firstSteps: readFirstSteps(local.firstSteps),
     conversation: null,
     pagePlaces,

@@ -48,7 +48,7 @@ const PREVIEW_ENTRY = 'virtual:siteorigin-component-preview/';
 
 /** The page a component preview is shown on: nothing but the module that mounts it. */
 export function previewDocument(key: string, lang: string, dir: 'ltr' | 'rtl' = 'ltr'): string {
-  // Marked as running scripts, as a page's app.html marks itself, so a state's hidden content stays hidden.
+  // Marked as running scripts, as the site's layout marks a page that runs them, so a state's hidden content stays hidden.
   return `<!doctype html>
 <html lang="${lang}" dir="${dir}" class="so-js">
 	<head>
@@ -276,8 +276,8 @@ export function devPlugin(dir: string) {
         const key = id.slice(PREVIEW_ENTRY.length).replace(/\.js$/, '');
         return PREVIEW_KEY.test(key) ? '\0' + PREVIEW_ENTRY + key + '.js' : null;
       }
-      // An import made by a preview's own files (relative, or through $lib, which Vite has made a project path by
-      // now): a file the preview has its own copy of comes from that copy, so its pieces fit each other. Anything
+      // An import made by a preview's own files (relative, or through #lib, which Vite resolves to a project path):
+      // a file the preview has its own copy of comes from that copy, so its pieces fit each other. Anything
       // else (a helper a code component imports) is resolved by Vite as the project's own copy of the importing file
       // would import it, as on a page.
       const from = importer ? isolatedPreviewPath(names, importer, ISOLATED_DIR, PREVIEW_KEY) : null;

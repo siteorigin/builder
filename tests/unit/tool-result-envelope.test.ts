@@ -12,6 +12,7 @@ import type { AiEvent, ChatContext } from '@shared/api';
 import type { AssetRecord, ElementRef, InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { TOOL_ERROR_CODES, type EditOperation } from '@shared/ops';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
+import type { PreviewControlResult } from '@shared/preview-control';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
 import { P, prop } from '@catalogue/dsl';
@@ -23,6 +24,7 @@ import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { executeTool, MUTATING_TOOLS, serializeResult, TOOL_ARGS, type ToolHost, type ToolName } from '@agent/tools';
 import { newMacroMemory } from '@agent/macros';
+import { BRIEF_ACTIONS } from '@agent/brief-tools';
 import { applyFailure, MAX_RESULT_CHARS, stamp, toolError, type ToolResult } from '@agent/result';
 import { applyContextBudget } from '@agent/budget';
 import { ProjectSession } from '../../src/main/project/session';
@@ -128,7 +130,17 @@ interface Case {
    * tool the success takes out of the next step's offer (the only update done, the scope widened) is still offered.
    */
   sameStep?: { fail?: (s: ProjectState, revision: number, ids: { note: string; design: string }) => unknown };
+  /** What the project needs first, done as the author would: a change in History for an Undo to take. */
+  seed?: (session: ProjectSession) => Promise<unknown>;
+  /** What the author asks, for a tool offered only to a request that asks for it (open_page, the brief tool #1407). */
+  request?: string;
 }
+
+/** The author's own change, for step_history to undo. */
+const authorEdit = (session: ProjectSession) => session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] }, { label: 'Rename Home', source: 'user' });
+
+/** The editor's answer to set_preview, as its toolbar would give it at phone width. */
+const previewAnswer = async (): Promise<PreviewControlResult> => ({ now: { width: 390, preset: 'phone', scheme: 'system', mode: 'edit', darkPalette: false }, changed: ['viewport'], refused: [] });
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const rootAt = (s: ProjectState, i: number) => home(s).rootIds.at(i)!;
@@ -159,7 +171,9 @@ const CASES = {
   inspect_component: { where: 'site', ok: () => ({ componentId: 'features.grid' }), fail: () => ({ componentId: 'features.grid', offset: 999 }), code: 'INVALID_ARGUMENT' },
   validate_project: { where: 'site', ok: () => ({}), fail: () => ({ profile: 'everything' }), code: 'INVALID_ARGUMENT' },
   audit_seo: { where: 'site', ok: () => ({}), fail: () => ({ pageId: 'pg_missing' }), code: 'INVALID_ARGUMENT' },
+  audit_performance: { where: 'site', ok: () => ({}), fail: () => ({ offset: -1 }), code: 'INVALID_ARGUMENT' },
   request_clarification: { where: 'site', ok: () => ({ question: 'Which one?', choices: ['This', 'That'] }), fail: () => ({ question: 'Which picture, and may I change more?', widenScope: true, assetIds: [PHOTO.id] }), code: 'INVALID_ARGUMENT' },
+  open_page: { where: 'ask', request: 'Take me to the Home page', ok: (s) => ({ page: s.site.homePageId }), fail: () => ({ page: 'Nowhere' }), code: 'INVALID_ARGUMENT' },
   locate_field: { where: 'ask', ok: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'heading' }), fail: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'nothing' }), code: 'INVALID_ARGUMENT' },
   upsert_page_with_sections: {
     where: 'site',
@@ -198,7 +212,14 @@ const CASES = {
     fail: () => ({ sourceId: 'team-api', mapping: { title: 'headline' }, converter: 'export function convert(items) { return items; }' }),
     code: 'INVALID_ARGUMENT'
   },
+  update_project_brief: { where: 'site', request: 'Add to my project brief notes that we specialise in historic limestone estates.', ok: () => ({ action: 'add_note', text: 'We specialise in historic limestone estates.' }), fail: () => ({ action: 'add_note', text: ' ' }), code: 'INVALID_ARGUMENT' },
   read_layout: { where: 'layout', ok: () => ({}), fail: () => ({ nodeId: 'n_missing' }), code: 'INVALID_ARGUMENT' },
+  edit_collection_layout: {
+    where: 'site',
+    ok: (_s, revision) => ({ owner: { kind: 'template', id: 'posts' }, expectedRevision: revision, action: 'edit', operations: [{ type: 'node.insert', primitive: 'paragraph', text: 'Written by the studio' }] }),
+    fail: (_s, revision) => ({ owner: { kind: 'template', id: 'posts' }, expectedRevision: revision + 5, action: 'edit', operations: [{ type: 'node.insert', primitive: 'paragraph', text: 'Too late' }] }),
+    code: 'STALE_REVISION'
+  },
   update_theme_component: { where: 'site', ok: () => ({ definitionId: HEADER }), fail: () => ({ definitionId: 'proj.nothing-abcde' }), code: 'INVALID_ARGUMENT', sameStep: { fail: () => ({ definitionId: HEADER }) } },
   update_selected_props: { where: 'hero', ok: () => ({ props: { heading: 'Thoughtful spaces' } }), fail: () => ({ props: { nothing: 'here' } }), code: 'VALIDATION_FAILED' },
   edit_selected_list: { where: 'grid', ok: (s) => ({ prop: 'items', action: 'update', itemId: firstItem(s), fields: { title: 'Renamed' } }), fail: () => ({ prop: 'items', action: 'update', itemId: 'item_gone', fields: { title: 'Nowhere' } }), code: 'VALIDATION_FAILED' },
@@ -212,7 +233,11 @@ const CASES = {
   style_definition_element: { where: 'design', ok: () => ({ partId: 'root', scope: 'phone', styles: [{ property: 'paddingBlock', value: { token: 'space.lg' } }] }), fail: () => ({ partId: 'nothing', scope: 'base', styles: [{ property: 'gap', value: { token: 'space.lg' } }] }), code: 'VALIDATION_FAILED' },
   add_definition_variant: { where: 'design', ok: () => ({ axis: 'tone', option: 'bold', label: 'Bold' }), fail: () => ({ axis: 'tone', option: 'muted', label: 'Muted again' }), code: 'VALIDATION_FAILED' },
   insert_definition_node: { where: 'design', ok: () => ({ parentId: 'content', primitive: 'paragraph', text: 'Made by hand' }), fail: () => ({ parentId: 'heading', primitive: 'icon' }), code: 'VALIDATION_FAILED' },
-  remove_definition_node: { where: 'design', ok: () => ({ nodeId: 'secondary' }), fail: () => ({ nodeId: 'node_gone' }), code: 'VALIDATION_FAILED' }
+  remove_definition_node: { where: 'design', ok: () => ({ nodeId: 'secondary' }), fail: () => ({ nodeId: 'node_gone' }), code: 'VALIDATION_FAILED' },
+  set_preview: { where: 'ask', ok: () => ({ viewport: 'phone' }), fail: () => ({}), code: 'INVALID_ARGUMENT' },
+  step_history: { where: 'site', seed: authorEdit, ok: () => ({ direction: 'undo' }), fail: () => ({ direction: 'sideways' }), code: 'INVALID_ARGUMENT' },
+  open_in_editor: { where: 'ask', request: 'Open Site Styles', ok: () => ({ view: 'site_styles' }), fail: () => ({ view: 'entry', target: 'Nowhere at all' }), code: 'INVALID_ARGUMENT' },
+  save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch' }), fail: () => ({ name: '   ' }), code: 'INVALID_ARGUMENT' }
 } satisfies Record<ToolName, Case>;
 
 /** A measured case, as the component preview reports one with nothing wrong. */
@@ -249,19 +274,32 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     state: () => session.state,
     revision: () => session.revision,
     diagnostics: () => session.diagnostics(),
-    apply: (operations, expectedRevision, label, key, grants) => session.apply({ operations, expectedRevision }, { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}) }),
+    apply: (operations, expectedRevision, label, key, grants) => session.apply({ operations, expectedRevision }, { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}) }),
+    briefWrite: () => ({ actions: BRIEF_ACTIONS }),
     sources: sourcesOf(session),
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [], images: { total: 0, loaded: 0, failed: 0, unverified: 0 } }),
     inspectComponent: async (steps) => steps.map(measured),
     ask: async (_q, choices) => choices[0] ?? 'Yes',
+    controlPreview: previewAnswer,
+    // As a run that has changed nothing steps History (the orchestrator's host holds the run it began).
+    stepHistory: async (direction, steps) => {
+      if (session.activeRun?.id !== 'run_envelope') await session.beginRun('run_envelope');
+      return session.stepHistoryForRun('run_envelope', direction, steps);
+    },
+    // As a run that has changed nothing saves a version (#1406).
+    saveVersion: async (name) => {
+      if (session.activeRun?.id !== 'run_envelope') await session.beginRun('run_envelope');
+      return session.saveVersionForRun('run_envelope', name);
+    },
     macros: newMacroMemory(),
     selection: () => (sel ? { owner: sel.owner, nodeId: sel.nodeId } : null),
     definitionTarget: () => (where === 'design' ? { definitionId: design } : null),
     selectionLimited: () => !!sel,
     pageLimit: () => null,
     entryLimit: () => null,
-    layoutLimit: () => (where === 'layout' ? { owner: { kind: 'template', id: 'posts' }, label: 'the Posts layout' } : null)
+    layoutLimit: () => (where === 'layout' ? { owner: { kind: 'template', id: 'posts' }, label: 'the Posts layout' } : null),
+    siteWide: () => where === 'site'
   };
 }
 
@@ -291,6 +329,7 @@ describe('one result envelope for every tool (#744)', () => {
   it.each(Object.keys(CASES) as ToolName[])('%s: a direct call succeeds and fails in the envelope', async (name) => {
     const c: Case = CASES[name];
     const { session, ids } = await sessionFor();
+    await c.seed?.(session);
     const host = hostFor(session, c.where, ids.design);
     const before = session.revision;
     const ok = await executeTool(name, JSON.stringify(c.ok(session.state, session.revision, ids)), host, 'call_ok');
@@ -316,6 +355,7 @@ describe('one result envelope for every tool (#744)', () => {
   it.each(Object.keys(CASES) as ToolName[])('%s: a run sends its success and its failure to the model in the envelope', async (name) => {
     const c: Case = CASES[name];
     const { session, ids } = await sessionFor();
+    await c.seed?.(session);
     const results = new Map<string, Extract<CanonicalItem, { kind: 'tool_result' }>>();
     const seen = (req: CanonicalModelRequest) => req.items.forEach((i) => i.kind === 'tool_result' && results.set(i.callId, i));
     const offered: string[][] = [];
@@ -339,7 +379,7 @@ describe('one result envelope for every tool (#744)', () => {
     const caps: Partial<ModelCapabilities> = c.where === 'design' ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 } : {};
     const { run } = runner(session, turns, caps);
     const sel = selectionAt(session.state, c.where);
-    await run('Go on', { selection: sel, selectionLabel: sel ? 'the selection' : null, ...(c.where === 'design' ? { component: { id: ids.design, name: 'Split hero' } } : {}), ...(c.where === 'ask' ? { mode: 'ask' as const } : {}), ...(c.where === 'layout' ? { template: { collectionId: 'posts', name: 'Posts' } } : {}) });
+    await run(c.request ?? 'Go on', { selection: sel, selectionLabel: sel ? 'the selection' : null, ...(c.where === 'design' ? { component: { id: ids.design, name: 'Split hero' } } : {}), ...(c.where === 'ask' ? { mode: 'ask' as const } : {}), ...(c.where === 'layout' ? { template: { collectionId: 'posts', name: 'Posts' } } : {}) });
     // Offered at each call, so each result is the tool's own, never a refusal of a tool the step did not offer.
     for (const tools of offered) expect(tools, `${name} is offered ${c.where === 'site' ? 'to a site run' : `with ${c.where}`}`).toContain(name);
     const ok = results.get('call_ok')!;
@@ -405,6 +445,7 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
     codeEnabled: async () => true,
     onBusyChange: () => undefined,
     sources: () => sourcesOf(session),
+    controlPreview: previewAnswer,
     ...extra
   });
   const run = async (text: string, ctx: Partial<ChatContext> = {}) => {

@@ -93,7 +93,7 @@ describe('collections', () => {
     expect(() => apply(site(), [{ type: 'collection.create', collectionId: 'news', route: '/' }])).toThrow(/Home page/);
     expect(() => apply(site(), [{ type: 'collection.create', collectionId: 'news', route: '/a/b/c/d/' }])).toThrow(/at most 3 levels/);
     expect(() => apply(site(), [{ type: 'collection.create', collectionId: 'news', route: '/api/' }])).toThrow(/kept for the website’s own files/);
-    expect(() => apply(site(), [{ type: 'collection.create', collectionId: 'news', fields: { mood: { type: 'icon', label: 'Mood' } } }])).toThrow(/type of string, number, boolean, enum, image, link, richtext, date, reference\.$/);
+    expect(() => apply(site(), [{ type: 'collection.create', collectionId: 'news', fields: { mood: { type: 'icon', label: 'Mood' } } }])).toThrow(/type of string, number, boolean, enum, image, link, richtext, date, reference, gallery\.$/);
   });
 
   it('creates entries as drafts dated today with a slug of the title, and returns the new ID and address', () => {
@@ -217,7 +217,8 @@ describe('collections', () => {
     const linked = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: ['[Hours](/blog/winter-hours/)'] }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Opening hours', slug: 'opening-hours' });
     expect(linked.collections.posts.entries.en_winter).toMatchObject({ id: 'en_winter', slug: 'opening-hours' });
     expect(JSON.stringify(linked.collections.posts.entries.en_spring.body)).toContain('{"type":"entry","target":"en_winter"}');
-    expect(validateState(linked).filter((d) => d.severity === 'error')).toEqual([]);
+    // The entry it now names is a draft: the only problem is the one the website export stops on.
+    expect(validateState(linked).filter((d) => d.severity === 'error').map((d) => [d.code, d.owner])).toEqual([['LINK_TO_DRAFT', { kind: 'entry', id: 'en_spring' }]]);
     expect(() => apply(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_nope', title: 'X' }])).toThrow(/no entry "en_nope"/);
   });
 
