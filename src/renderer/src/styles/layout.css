@@ -128,7 +128,9 @@
   .list-item { position: relative; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px 0 8px; border-radius: var(--r-sm); border: 0; background: transparent; text-align: left; color: var(--text); width: 100%; outline-offset: -2px; }
   .list-item:hover { background: var(--hover); }
   .list-item.selected { background: var(--accent-soft); color: var(--accent-text); font-weight: 500; box-shadow: inset 0 0 0 1px var(--accent); }
-  .list-item.menu-open:not(.selected) { background: var(--hover); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  /* The row a menu was opened from: the hover fill and a ring at the control edge's 3:1, so it holds against the hover
+     tint of the rows around it. */
+  .list-item.menu-open:not(.selected) { background: var(--hover); box-shadow: inset 0 0 0 1px var(--border-control); }
   .list-item.contains-sel .grow { font-weight: 600; }
   .list-item.contains-sel .layer-kind { color: var(--accent-text); }
   .list-item.selected .faint, .list-item.selected .muted { color: inherit; }

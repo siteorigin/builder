@@ -239,8 +239,10 @@
   .post-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; line-height: 18px; }
   .posts-list .post-row.selected .post-title { font-weight: 600; }
   /* Draft and the date on one line, with room kept at its end for the row's …, which never takes the title's width. */
-  .post-meta { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; min-width: 0; padding-right: 22px; font-size: 12px; line-height: 16px; color: var(--text-3); white-space: nowrap; }
-  .post-meta > .actions { position: absolute; top: 50%; right: -2px; transform: translateY(-50%); }
+  .post-meta { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; min-width: 0; padding-right: 26px; font-size: 12px; line-height: 16px; color: var(--text-3); white-space: nowrap; }
+  /* Raised 2px off the line's centre, so its 24px box clears the row's bottom edge and ring as it clears the right
+     (as in Pages). */
+  .post-meta > .actions { position: absolute; top: 50%; right: -2px; transform: translateY(calc(-50% - 2px)); }
   .post-meta time { font-variant-numeric: tabular-nums; }
   /* The badge size (11px, 600) on the meta line's 16px, on an opaque ground so a hovered row's tint cannot thin it. */
   .post-status.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; border-radius: var(--r-sm); background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel); }

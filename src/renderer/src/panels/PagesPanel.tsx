@@ -51,7 +51,8 @@ function newPageRoute(st: ProjectState, title: string, parent = '/'): { route: s
 
 const levels = (route: string) => route.split('/').filter(Boolean).length;
 /** Whether a row cuts its title or its address short. */
-const rowClipped = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>('.page-title, .page-route-dir, .page-route-leaf, .page-route-text')].some((el) => el.scrollWidth > el.clientWidth + 1);
+const rowClipped = (row: HTMLElement) =>
+  [...row.querySelectorAll<HTMLElement>('.page-title, .page-route-dir, .page-route-leaf')].some((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
 
 /** What Add page can start a page with, in the order it offers them. */
 const PAGE_STARTERS: Array<[PageStarter, string]> = [
@@ -156,30 +157,9 @@ function sectionFor(st: ProjectState, order: string[], id: string): string | und
 }
 
 /**
- * Marks the page's own segment `cut` while it is wider than its room, so it gives way from its start behind a "…" of
- * its own: the end is what tells a page from its neighbours, and the text keeps to the column (a browser's start-side
- * ellipsis drops whole glyphs and leaves the slack on the column side).
- */
-function useCutStart(deps: unknown[]) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const text = el?.firstElementChild as HTMLElement | null;
-    if (!el || !text) return;
-    // Inline while it fits (its box is its width), clipped by itself once cut (its scroll width is its width).
-    const check = () => el.classList.toggle('cut', Math.max(text.scrollWidth, text.getBoundingClientRect().width) > el.clientWidth + 1);
-    check();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, deps);
-  return ref;
-}
-
-/**
  * A page's address. A long one shortens its parent folders from their start and keeps the page's own segment with
- * its slash ("…tfolio/kowhai-street-apartment/"). A page drawn under its section shows the address from there on
+ * its slash ("…tfolio/kowhai-street-apartment/"); a segment too long even then ends in an ellipsis, keeping its start
+ * (the words it was made from) whole. A page drawn under its section shows the address from there on
  * ("…/kowhai-street-apartment/"): the section's own row, just above, says the rest. While finding, matches are
  * worked out on the whole address, and an address matched only in its folders keeps its start in view instead.
  */
@@ -189,18 +169,14 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
   const hit = found(shown, words);
   const cut = chars.length > 1 ? chars.lastIndexOf('/', chars.length - 2) : 0;
   const folderOnly = hit.some(Boolean) && !hit.slice(cut).some(Boolean);
-  // Re-measured when the text or its split changes; the observer covers the room it is given.
-  const leaf = useCutStart([shown, cut, folderOnly]);
   // A relative address ("…/team/") has no folders of its own to shorten.
   if (cut <= (shown.startsWith('…') ? 1 : 0) || folderOnly)
     return (
       <span className="page-route">
-        <span className="page-route-leaf" ref={leaf}>
-          <span className="page-route-text">
-            <bdi dir="ltr">
-              <Runs chars={chars} hit={hit} />
-            </bdi>
-          </span>
+        <span className="page-route-leaf">
+          <bdi dir="ltr">
+            <Runs chars={chars} hit={hit} />
+          </bdi>
         </span>
       </span>
     );
@@ -213,12 +189,10 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
         <Runs chars={chars} hit={hit} to={cut} />
         {'\u200e'}
       </span>
-      <span className="page-route-leaf" ref={leaf}>
-        <span className="page-route-text">
-          <bdi dir="ltr">
-            <Runs chars={chars} hit={hit} from={cut} />
-          </bdi>
-        </span>
+      <span className="page-route-leaf">
+        <bdi dir="ltr">
+          <Runs chars={chars} hit={hit} from={cut} />
+        </bdi>
       </span>
     </span>
   );
@@ -302,6 +276,8 @@ export function PagesPanel() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  // Whether the list is scrolled from its top, for the hairline under Find.
+  const [scrolled, setScrolled] = useState(false);
   const formRef = useRef<HTMLDivElement>(null);
   const addInput = useRef<HTMLInputElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
@@ -371,7 +347,7 @@ export function PagesPanel() {
     const t = row?.querySelector('.page-title')?.getBoundingClientRect();
     const r = row?.getBoundingClientRect();
     if (!wrap || !t || !r) return;
-    const box = { top: t.top - wrap.top - 2, left: t.left - wrap.left - 5, width: r.right - 6 - t.left + 5 };
+    const box = { top: t.top - wrap.top - 2, left: t.left - wrap.left - 4, width: r.right - 6 - t.left + 4 };
     setRenameBox((was) => (was && was.top === box.top && was.left === box.left && was.width === box.width ? was : box));
   };
   // A page that leaves the list while it is being renamed: removed (by the AI, an Undo), the rename ends; no longer
@@ -786,9 +762,9 @@ export function PagesPanel() {
       <div className="panel-head">
         <h3>Pages</h3>
         {headerMenu && (
-          <button className="btn btn-sm btn-ghost pages-head-menu" onClick={editMenu} aria-label="Edit menu (shared header)" title="Edit the links in the shared header’s menu">
+          <button className="btn btn-sm btn-ghost pages-head-menu" onClick={editMenu} aria-label="Menu (shared header)" title="Edit the links in the shared header’s menu">
             <Menu aria-hidden="true" />
-            <span className="pages-head-label">Edit menu</span>
+            <span className="pages-head-label">Menu</span>
           </button>
         )}
         <button
@@ -823,13 +799,18 @@ export function PagesPanel() {
           )}
         </div>
       )}
+      {finding && shown.length > 0 && (
+        <p className="pages-find-count" aria-hidden="true">
+          {shown.length} of {order.length} pages
+        </p>
+      )}
       <span className="sr-only" aria-live="polite">
         {finding ? (shown.length ? `${shown.length} of ${order.length} pages` : 'No page matches') : ''}
       </span>
       <span className="sr-only" aria-live="polite">
         {announce}
       </span>
-      <div className="panel-body" ref={bodyRef}>
+      <div className={`panel-body${scrolled ? ' scrolled' : ''}`} ref={bodyRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
         {adding && (
           <div
             ref={formRef}
@@ -1002,6 +983,7 @@ export function PagesPanel() {
               // Always with its year: the row's date has a line to itself here (the Content list leaves this year's off).
               const date = article ? shortDate(article.date, p.language ?? language, { withYear: true }) : null;
               const d = finding ? 0 : depthOf(id);
+              const prevId = order[order.indexOf(id) - 1];
               const cls = [
                 'list-item',
                 'page-row',
@@ -1011,6 +993,8 @@ export function PagesPanel() {
                 dragBlock.includes(id) && 'dragging',
                 renaming === id && 'renaming',
                 justAdded === id && 'just-added',
+                // A top-level page after a section's last page opens a new group in the outline.
+                !finding && d === 0 && prevId && depthOf(prevId) > 0 && 'after-section',
                 dropAt?.id === id && (dropAt.after ? 'drop-after' : 'drop-before')
               ]
                 .filter(Boolean)
@@ -1031,7 +1015,7 @@ export function PagesPanel() {
                   data-page={id}
                   aria-selected={selected}
                   aria-label={status ? `${p.title}, ${status}` : p.title}
-                  aria-description={section ? `${p.route}, in ${st.pages[section].title}` : p.route}
+                  aria-description={[section ? `${p.route}, in ${st.pages[section].title}` : p.route, away && `listed apart from ${st.pages[away].title}`].filter(Boolean).join(', ')}
                   aria-keyshortcuts={`F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`}
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
                   // The list's one tab stop is the open page (else the first); arrows move focus between rows.
@@ -1103,33 +1087,34 @@ export function PagesPanel() {
                     {isHome ? <House /> : draft ? <FilePen /> : article ? <Newspaper /> : <FileText />}
                   </span>
                   <span className="page-text">
-                    <span className="page-title ellipsis">
+                    <span className="page-title">
                       <Marked text={p.title} words={words} />
                     </span>
                     <span className="page-meta">
                       {draft && <span className="badge amber page-draft">Draft</span>}
                       <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
                       {isHome && <span className="page-note">Home page</span>}
+                      {/* At the end of the address line, so the title keeps the row's whole width. */}
+                      <span className="actions">
+                        <button
+                          className="icon-btn sm hover-only"
+                          tabIndex={-1}
+                          aria-haspopup="menu"
+                          aria-expanded={menu.isOpen && menuFor === id}
+                          aria-label={`${p.title} options`}
+                          title="Page options (Shift+F10)"
+                          // The button is for the pointer; anything that hands it focus (a menu or dialog closing)
+                          // hands it on to the row, where the row's keys work.
+                          onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="option"]')?.focus()}
+                          onClick={(e) => (e.stopPropagation(), pageMenu(e.currentTarget, id))}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                        >
+                          <MoreHorizontal />
+                        </button>
+                      </span>
                     </span>
                     {date && <span className="page-date">{date}</span>}
                     {away && <span className="page-aside">Listed apart from {st.pages[away].title}</span>}
-                  </span>
-                  <span className="actions">
-                    <button
-                      className="icon-btn sm hover-only"
-                      tabIndex={-1}
-                      aria-haspopup="menu"
-                      aria-expanded={menu.isOpen && menuFor === id}
-                      aria-label={`${p.title} options`}
-                      title="Page options (Shift+F10)"
-                      // The button is for the pointer; anything that hands it focus (a menu or dialog closing)
-                      // hands it on to the row, where the row's keys work.
-                      onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="option"]')?.focus()}
-                      onClick={(e) => (e.stopPropagation(), pageMenu(e.currentTarget, id))}
-                      onDoubleClick={(e) => e.stopPropagation()}
-                    >
-                      <MoreHorizontal />
-                    </button>
                   </span>
                 </div>
               );
