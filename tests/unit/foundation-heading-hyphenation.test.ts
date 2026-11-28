@@ -54,7 +54,8 @@ describe.skipIf(!browserInstalled)('a long German heading word in a narrow colum
    * Lays `word` (followed by more words) out in a German `h1` with `css` and then `extra` applied. `index` is the
    * first letter of `word` that starts a new line, or -1 when the word stays on one line.
    */
-  async function lay(css: string, word: string, width: number, extra = '') {
+  type Layout = { index: number; hyphens: string; right: number; edge: number };
+  async function lay(css: string, word: string, width: number, extra = ''): Promise<Layout> {
     await page.setContent(
       `<!doctype html><html lang="de"><head><style>${css}</style><style>
         body { margin: 0; font-family: Arial, sans-serif; }
@@ -62,12 +63,13 @@ describe.skipIf(!browserInstalled)('a long German heading word in a narrow colum
         ${extra}
       </style></head><body><h1>${word} für das Mündungsgebiet.</h1></body></html>`,
     );
-    return page.evaluate((word) => {
-      const h1 = document.querySelector('h1')!;
-      const text = h1.firstChild as Text;
+    // A script string: the test files are type-checked without the DOM library.
+    return page.evaluate<Layout>(`((word) => {
+      const h1 = document.querySelector('h1');
+      const text = h1.firstChild;
       // The lines the text up to and including letter i covers. A single letter's own box is no guide: next to a
       // hyphenated break it can report the other line's position.
-      const lines = (i: number) => {
+      const lines = (i) => {
         const range = document.createRange();
         range.setStart(text, 0);
         range.setEnd(text, i + 1);
@@ -84,7 +86,7 @@ describe.skipIf(!browserInstalled)('a long German heading word in a narrow colum
       range.selectNodeContents(h1);
       const right = Math.max(...[...range.getClientRects()].map((r) => r.right));
       return { index, hyphens: getComputedStyle(h1).hyphens, right, edge: h1.getBoundingClientRect().right };
-    }, word);
+    })(${JSON.stringify(word)})`);
   }
 
   /** Whether this browser hyphenates German: with no emergency wrapping, the long word breaks only at a hyphen. */
