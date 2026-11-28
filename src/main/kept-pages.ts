@@ -149,13 +149,17 @@ export class KeptPages {
     this.stop();
   }
 
-  /** Let go of every picture asked for or under way (the project closed, its preview stopped). */
+  /**
+   * Let go of every picture asked for or under way, and of every check not taken (the project closed): one begun while
+   * it was open answers for files it may have changed since, so the next opening checks again.
+   */
   stop() {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.wanted = null;
     this.job?.abort.abort();
     this.job = null;
+    this.checks.clear();
   }
 
   /**

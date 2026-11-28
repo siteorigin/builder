@@ -213,6 +213,16 @@ describe('the picture an opening may show', () => {
     expect(await k.taken(dir, new Map())).toBeNull();
   });
 
+  it('is checked afresh once the project has closed: a check begun while it was open answers for nothing after', async () => {
+    const { kept: k, dir } = await kept();
+    await k.check(dir, 0);
+    writeFileSync(join(dir, 'src/routes/+page.svelte'), '<h1>Edited before closing</h1>');
+    k.stop();
+    expect(await k.taken(dir, new Map())).toBeNull();
+    await k.check(dir, 0);
+    expect(await k.taken(dir, new Map())).toBeNull();
+  });
+
   it('hands the editor the picture’s bytes to decode while the project opens, checked or not', async () => {
     const { kept: k, dir } = await kept();
     const peeked = await k.peek(dir, 3000);
