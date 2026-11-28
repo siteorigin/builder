@@ -3508,6 +3508,24 @@ function atWidth(width, deadline) {
  * Waits for the page's images, then its web fonts, then a frame (and, with `animations`, any finite animation under
  * way); says how long each took (ms: `frame` is the last), for the editor's timing marks.
  */
+/**
+ * The first screen as it shows once it is drawn (#1766): each image in view loaded (or failed) and decoded, the fonts
+ * settled, and two frames painted, or `deadline` passed. The editor waits for it before this page takes the place of
+ * the picture kept of it, so nothing on the picture goes missing for a moment as the page takes over. Unlike
+ * `settled`, it changes nothing about how the page loads: an image waiting below the screen is left waiting.
+ */
+async function firstScreenShown(deadline) {
+  const inView = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  };
+  const fonts = document.fonts ? document.fonts.ready : Promise.resolve();
+  const shown = [...document.images].filter(inView);
+  await until(deadline, Promise.all(shown.filter((i) => !i.complete).map(imageDone)));
+  await until(deadline, Promise.all(shown.map((i) => (i.currentSrc ? i.decode().catch(() => undefined) : undefined))));
+  await until(deadline, fonts);
+  await until(deadline, new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
 async function settled(deadline, animations = false) {
   const t0 = performance.now();
   // Asked for first: the browser can hold this until the page has loaded, which waits for its images.
@@ -5500,6 +5518,13 @@ window.addEventListener('message', async (e) => {
   const m = e.data;
   if (!m || m.sessionId !== sessionId || m.protocolVersion !== PROTOCOL) return;
   switch (m.type) {
+    case 'firstScreen': {
+      // Answered once, for the document asked about: one the frame has since left answers nothing.
+      if (leftBehind(m)) break;
+      await firstScreenShown(Date.now() + 1500);
+      send('firstScreen', {});
+      break;
+    }
     case 'mode':
       mode = m.payload.mode === 'preview' ? 'preview' : 'edit';
       formEpoch++;

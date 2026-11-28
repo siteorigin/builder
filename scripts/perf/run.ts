@@ -8,7 +8,7 @@
  * iterations and, when all of them passed, the median and spread of every metric; and it exits 1 when any case failed.
  * A chain with a memory scenario (`--scenario memory`) gets a memory probe (memory.ts); no other launch reads memory.
  */
-import { constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { arch, cpus, platform, release, totalmem } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -74,6 +74,49 @@ function restore(from: string, to: string, keep: string[] = []) {
   mkdirSync(to, { recursive: true });
   for (const name of readdirSync(to)) if (!keep.includes(name)) rmSync(join(to, name), { recursive: true, force: true });
   for (const name of readdirSync(from)) if (!keep.includes(name)) copy(join(from, name), join(to, name));
+}
+
+/**
+ * As restore, but a file already as it should be (the same bytes) is left in place, with its stat: the page kept from
+ * the project's last opening (#1766) is checked against its files by their stats, and a project copied afresh each
+ * iteration would never show it. Only what the last iteration changed is copied back.
+ */
+function restoreChanged(from: string, to: string, keep: string[] = []) {
+  mkdirSync(to, { recursive: true });
+  const names = new Set(readdirSync(from).filter((n) => !keep.includes(n)));
+  for (const name of readdirSync(to)) if (!keep.includes(name) && !names.has(name)) rmSync(join(to, name), { recursive: true, force: true });
+  for (const name of names) {
+    const [a, b] = [join(from, name), join(to, name)];
+    const [sa, sb] = [lstatSync(a), lstatSync(b, { throwIfNoEntry: false })];
+    if (sa.isDirectory() && sb?.isDirectory()) {
+      restoreChanged(a, b);
+      continue;
+    }
+    if (sa.isFile() && sb?.isFile() && sa.size === sb.size && sa.mode === sb.mode && readFileSync(a).equals(readFileSync(b))) continue;
+    rmSync(b, { recursive: true, force: true });
+    copy(a, b);
+  }
+}
+
+/** How long a warm-up open waits for the app to keep the page it shows for the project's next opening (#1766). */
+const KEPT_WAIT_MS = 30_000;
+
+/**
+ * When the app last kept (or found still current) the page of the project at `dir` for its next opening, in the
+ * profile at `profile` (src/main/kept-page-store.ts): the time of its record, or 0 when it has none.
+ */
+function keptAt(profile: string, dir: string): number {
+  const root = join(profile, 'kept-pages');
+  const want = realpathSync(dir);
+  for (const name of existsSync(root) ? readdirSync(root) : []) {
+    if (!name.endsWith('.json') || name.startsWith('.')) continue;
+    try {
+      if ((JSON.parse(readFileSync(join(root, name), 'utf8')) as { dir?: unknown }).dir === want) return statSync(join(root, name)).mtimeMs;
+    } catch {
+      // Being replaced as it was read: looked at again.
+    }
+  }
+  return 0;
 }
 
 /** The preview tools' caches of `project` saved to (or, with `back`, put back from) `saved`. */
@@ -149,7 +192,7 @@ async function stop(app: ElectronApplication, pid: number, root: ProcessEntry[])
  * Open `dir` in a launch with no marks, trusting it as the trust prompt would, and wait for its canvas. With `cache`,
  * stay a moment before quitting: Chromium keeps a script's compiled code once it has run, not as it starts.
  */
-async function openUntimed(appDir: string, scratch: string, profile: string, dir: string, { cache = false }: { cache?: boolean } = {}) {
+async function openUntimed(appDir: string, scratch: string, profile: string, dir: string, { cache = false, keep = false }: { cache?: boolean; keep?: boolean } = {}) {
   const { app, win, pid, root } = await start(appDir, scratch, profile, null);
   try {
     await withDeadline(
@@ -161,6 +204,11 @@ async function openUntimed(appDir: string, scratch: string, profile: string, dir
       WARMUP_MS,
       'the warm-up open'
     );
+    // The page it shows is kept for the next opening once it has settled (#1766): a moment after the page arrives,
+    // the app pictures it, or finds the picture it has still current, and says so by the time of its record.
+    const shown = Date.now();
+    for (const end = shown + KEPT_WAIT_MS; keep && keptAt(profile, dir) <= shown + 500 && Date.now() < end; ) await new Promise((r) => setTimeout(r, 250));
+    if (keep && keptAt(profile, dir) <= shown + 500) console.log(`perf: the app kept no page of ${relative(ROOT, dir)} in ${KEPT_WAIT_MS / 1000}s`);
     if (cache) await new Promise((r) => setTimeout(r, CODE_CACHE_WAIT_MS));
   } finally {
     await stop(app, pid, root);
@@ -307,8 +355,8 @@ async function main() {
         toolCaches(other, join(dir, 'other-tools-start'), false);
       }
       restore(fx.dir, project);
-      await openUntimed(opts.app, join(dir, 'launch'), profile, project);
-      await openUntimed(opts.app, join(dir, 'launch'), profile, project, { cache: true });
+      await openUntimed(opts.app, join(dir, 'launch'), profile, project, { keep: true });
+      await openUntimed(opts.app, join(dir, 'launch'), profile, project, { cache: true, keep: true });
       restore(project, join(dir, 'project-start'), ['node_modules']);
       toolCaches(project, join(dir, 'tools-start'), false);
       restore(profile, join(dir, 'profile-start'));
@@ -327,7 +375,7 @@ async function main() {
       continue;
     }
     for (let i = 1; i <= opts.iterations && !stopped; i++) {
-      restore(join(dir, 'project-start'), project, ['node_modules']);
+      restoreChanged(join(dir, 'project-start'), project, ['node_modules']);
       toolCaches(project, join(dir, 'tools-start'), true);
       if (other) {
         restore(join(dir, 'other-start'), other, ['node_modules']);
@@ -340,7 +388,7 @@ async function main() {
         // of the code it ran stays in the profile. Its project and tools are put back, so the measured launch, the second,
         // starts from the same files as every other iteration.
         try {
-          await openUntimed(opts.app, join(dir, 'launch'), profile, project, { cache: true });
+          await openUntimed(opts.app, join(dir, 'launch'), profile, project, { cache: true, keep: true });
         } catch (e) {
           // A first launch that failed fails the iteration; one that would not start or end stops the run.
           if (e instanceof StopRun) stopped = e.message;
@@ -349,7 +397,7 @@ async function main() {
           console.log(`perf: ${name} #${i}: FAILED before the second launch (${error.message})${stopped ? ', stopping the run' : ''}`);
           continue;
         }
-        restore(join(dir, 'project-start'), project, ['node_modules']);
+        restoreChanged(join(dir, 'project-start'), project, ['node_modules']);
         toolCaches(project, join(dir, 'tools-start'), true);
       }
       const trace = join(dir, `trace-${i}.ndjson`);

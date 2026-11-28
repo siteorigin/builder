@@ -121,8 +121,8 @@ export class KeptPages {
     const before = await this.host.inputs(dir, cur.hashes, cur.settleMs);
     if (signal.aborted) return;
     const kept = await this.store.record(dir);
-    // Nothing changed since the picture kept was taken: it is the page still.
-    if (kept && kept.build === build && kept.fingerprint === before.fingerprint && sameKeptFrame(kept.page, frame)) return;
+    // Nothing changed since the picture kept was taken: it is the page still, and the last used.
+    if (kept && kept.build === build && kept.fingerprint === before.fingerprint && sameKeptFrame(kept.page, frame)) return this.store.touch(dir);
     const shot = await this.host.shoot(server, frame.route, frame, signal);
     if (!shot.ok) return this.host.trace?.(`not kept: ${shot.why}`);
     const now = this.host.current();
