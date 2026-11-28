@@ -1130,7 +1130,12 @@ export class ProjectSession extends EventEmitter {
     if (await there(join(dir, LOCAL_DIR, 'journal.json'))) return 'an interrupted save is to be finished';
     if (await there(join(dir, LOCAL_DIR, 'sessions', 'active-run.json'))) return 'an interrupted assistant run is to be finished';
     if (await there(join(dir, DRAFT_ASSETS_DIR))) return 'library files kept aside for drafts are to be put back';
-    const doc = (rel: string) => fs.readFile(join(dir, rel), 'utf8').then((t) => JSON.parse(t) as unknown, () => undefined);
+    // Only a document that is a file of its own: never read through a link (a pipe at its end would hold this forever).
+    const doc = async (rel: string): Promise<unknown> => {
+      const path = join(dir, rel);
+      if (!(await fs.lstat(path).then((st) => st.isFile(), () => false))) return undefined;
+      return fs.readFile(path, 'utf8').then((t) => JSON.parse(t) as unknown, () => undefined);
+    };
     const [manifest, site, tokens, assets] = await Promise.all([MANIFEST_FILE, `${DOC_DIR}/site.json`, `${DOC_DIR}/tokens.json`, `${DOC_DIR}/assets.json`].map(doc));
     const themeId = (site as { themeId?: unknown } | undefined)?.themeId;
     if (![manifest, site, tokens, assets].every((d) => d && typeof d === 'object') || typeof themeId !== 'string') return 'a document its open needs cannot be read';

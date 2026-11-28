@@ -400,6 +400,40 @@ describe('what the warm start guards against', () => {
     await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
   });
 
+  it('keeps an open waiting for a lock still being written when the same card is pointed at again meanwhile', async () => {
+    const c = controller();
+    const a = await recentProject(c, 'again');
+    const b = await recentProject(c, 'between');
+    let write!: () => void;
+    const gate = new Promise<void>((r) => (write = r));
+    let held = false;
+    const open = fsp.open.bind(fsp);
+    vi.spyOn(fsp, 'open').mockImplementation(async (...args: Parameters<typeof fsp.open>) => {
+      const handle = await open(...args);
+      if (!held && args[1] === 'wx' && String(args[0]) === lockPath(a)) {
+        held = true;
+        const writeFile = handle.writeFile.bind(handle);
+        handle.writeFile = (async (data: string) => {
+          await gate;
+          return writeFile(data);
+        }) as typeof handle.writeFile;
+      }
+      return handle;
+    });
+    c.warm(a);
+    await until(() => held, 'the warm start to make its lock');
+    c.warm(b);
+    await new Promise((r) => setTimeout(r, 20));
+    c.warm(a);
+    await new Promise((r) => setTimeout(r, 20));
+    const opening = c.open(a);
+    await new Promise((r) => setTimeout(r, 50));
+    write();
+    expect((await opening).ok).toBe(true);
+    expect(c.session?.dir).toBe(a);
+    expect(c.session?.readOnly).toBeFalsy();
+  });
+
   it('never runs a configuration changed while its checks were running', async () => {
     const c = controller();
     const dir = await recentProject(c, 'edited');
@@ -484,6 +518,12 @@ describe('a project whose open would not start its preview without asking', () =
     }],
     ['its manifest cannot be read', (dir) => writeFileSync(join(dir, 'siteorigin.project.json'), '{"schemaVersion": 1, "name": "Half')],
     ['a document its open needs is missing', (dir) => rmSync(join(dir, 'siteorigin/tokens.json'))],
+    ['a document its open needs is a link out of the project', (dir) => {
+      const outside = join(dir, '..', `${relative(join(dir, '..'), dir)}-tokens.json`);
+      dirs.push(outside);
+      renameSync(join(dir, 'siteorigin/tokens.json'), outside);
+      symlinkSync(outside, join(dir, 'siteorigin/tokens.json'));
+    }],
     ['its theme is not installed', (dir) => {
       const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')) as Record<string, unknown>;
       writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, themeId: 'no-such-theme' }));

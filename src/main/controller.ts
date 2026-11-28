@@ -2211,6 +2211,8 @@ export class Controller {
       if (!live()) return;
     }
     await this.earlyExits.get(dir);
+    // A lock still being taken here by one called off (pointed at again since) is taken or let go first: one at a time.
+    await this.leasings.get(dir);
     if (!live()) return;
     // Called off while the lock is taken, it lets it go again before anything else looks: an open of the folder waits
     // for this (leasings), so it never finds a lock still being written.
