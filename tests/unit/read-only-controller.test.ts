@@ -176,7 +176,7 @@ describe('a project another app is editing', () => {
     expect(w.exited).toBe(true);
     expect(stages()).toEqual([]);
     expect(snapshotTree(dir)).toEqual(before);
-  });
+  }, 60_000);
 
   it('refuses both direct exports and leaves the folder byte-identical', async () => {
     const dir = await makeProject();

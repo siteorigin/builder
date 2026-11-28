@@ -1168,23 +1168,38 @@ step('#817, #884: a site exports with nothing to fix only once the dialog lists 
   writeFileSync(cardPath, Buffer.from(card, 'base64'));
   const cardImport = await win.evaluate((p) => window.builder.project.importAssets([p]), cardPath);
   assert.equal(cardImport.ok, true, `the sharing image imports: ${cardImport.message}`);
+  const iconPath = join(WORK, 'quiet-shelf-icon.png');
+  const icon = await win.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = '#2a6f4f';
+    g.fillRect(0, 0, 64, 64);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  writeFileSync(iconPath, Buffer.from(icon, 'base64'));
+  const iconImport = await win.evaluate((p) => window.builder.project.importAssets([p]), iconPath);
+  assert.equal(iconImport.ok, true, `the site icon imports: ${iconImport.message}`);
   const quiet = (await win.evaluate(() => window.builder.project.snapshot())).state;
   const quietHome = Object.values(quiet.pages).find((p) => p.route === '/').id;
+  const introduction = quiet.pages[quietHome].rootIds[0];
   const fixed = await win.evaluate(
-    ({ image, home }) =>
+    ({ image, icon, home, introduction }) =>
       window.builder.project.apply(
         {
           operations: [
-            { type: 'site.update', socialImage: image, identity: { kind: 'Organization', name: 'Quiet Shelf', sameAs: ['https://www.wikidata.org/wiki/Q123456'] } },
-            { type: 'page.update', pageId: home, description: 'Quiet Shelf keeps a small, carefully chosen stock of second-hand books, open every day but Monday.' }
+            { type: 'site.update', socialImage: image, favicon: icon, identity: { kind: 'Organization', name: 'Quiet Shelf', sameAs: ['https://www.wikidata.org/wiki/Q123456'] } },
+            { type: 'page.update', pageId: home, seoTitle: 'Quiet Shelf | Second-hand books', description: 'Quiet Shelf keeps a small, carefully chosen stock of second-hand books, open every day but Monday.' },
+            { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: introduction, prop: 'heading', value: 'Books for curious readers' },
+            { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: introduction, prop: 'lead', value: 'Second-hand books chosen with care for readers in Cape Town.' }
           ]
         },
         { label: 'Fix what keeps the site from being found' }
       ),
-    { image: cardImport.assetIds[0], home: quietHome }
+    { image: cardImport.assetIds[0], icon: iconImport.assetIds[0], home: quietHome, introduction }
   );
   assert.equal(fixed.ok, true, `the findings are fixed: ${fixed.error?.message}`);
-  await dialog.getByTestId('export-health-summary').filter({ hasText: 'search and sharing' }).waitFor({ state: 'detached', timeout: 30000 });
+  await dialog.getByTestId('export-health-summary').waitFor({ state: 'detached', timeout: 30000 });
   await intoFolder();
   await dialog.getByRole('button', { name: /Website files, ready to upload/ }).click();
   await outcome.waitFor({ timeout: 300000 });
