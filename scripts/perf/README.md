@@ -88,8 +88,10 @@ call), `session` and its phases `session.formatCheck` (the scan for a newer form
 claim, the ownership check and the local folders made and flushed), `.recover`, `.read`, `.localState`, `.validate`;
 `publish` (the open's publication, generated files checked and written, inside `session` or after it, before the canvas
 is ready), `generate` (its two generator runs), `sweep` (the open's sweep of history blobs and unused assets, wherever
-it runs until the scenario ends), `attach`, `assetCheck`, `startRuntime` (spans); `firstSnapshotSent`, `editorShown`, `runtimeForked`,
-`runtimeReady` and `canvasReady` (the headline). The preview's start, from the marks of the preview process that served
+it runs until the scenario ends), `attach`, `assetCheck`, `startRuntime` (spans); `firstSnapshotSent`, `editorShown`,
+`keptPageShown` (the page as it last rendered, kept from the fixture's last opening, drawn in the canvas while the
+preview starts: the warm-up's opens keep it, and each iteration's copy of the project leaves the files it was made from
+as they were), `runtimeForked`, `runtimeReady` and `canvasReady` (the headline). The preview's start, from the marks of the preview process that served
 the page the canvas reported ready: `runtimeStarted` (the worker given its start), `runtimeViteLoaded`,
 `runtimeServerCreated`, `runtimeReady` (listening), `runtimeFirstRequest` and `runtimeFirstResponse` (the first page a
 browser asked for that was answered, when it was asked for and when the answer had gone), with the stretches

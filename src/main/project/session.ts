@@ -957,6 +957,18 @@ export class ProjectSession extends EventEmitter {
   private routingGrants = new FormRoutingGrants();
   /** The documents were read in an older format and the update has not been stored yet. */
   private migrationDue = false;
+  /**
+   * Whether the project as the app holds it is the project as its files are on disk: no document held in a conflict
+   * with its file, no format update still to store, nothing an interrupted write or restore left to tell of. A picture
+   * of its page taken now says what files it was made from, and one kept from its last opening may stand for it (#1766).
+   */
+  get heldAsOnDisk(): boolean {
+    return this.pending.size === 0 && !this.migrationDue && !this.migrationFailed && this.recoveryNotes.length === 0;
+  }
+  /** The project's documents as the app holds them, by project path, each as the app writes its file (#1766). */
+  get heldDocs(): ReadonlyMap<string, string> {
+    return this.docs;
+  }
   /** Publishing an update failed and may have left its journal, which only reopening the project can finish. */
   private migrationFailed = false;
   /** What the editor copied most recently, newest last. Held only while this project is open; never saved. A

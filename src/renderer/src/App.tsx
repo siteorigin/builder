@@ -16,6 +16,7 @@ import { RenderFailure, renderFailed } from './components/RenderFailure';
 import { keepViewValid } from './lib/model';
 import { keepSeoSubject } from './lib/seo-view';
 import { placeOn, readPlaces } from './lib/page-place';
+import { prefetchKeptPage } from './lib/kept-page';
 import { startEditorFonts } from './lib/editor-fonts';
 import { isAskAiKey } from './lib/ask-ai-key';
 import { followLive, syncPresence } from './lib/live-host';
@@ -133,6 +134,8 @@ export function App() {
           setState({ snapshot: snap, runtime: snap.runtime, ...keepViewValid(snap.state, s), ...keepSeoSubject(snap.state, s.seoSubject) });
         }
       }),
+      // A project opening, however it was asked for: its page as it last rendered is decoded meanwhile (#1766).
+      api.on('projects:opening', (dir) => prefetchKeptPage(dir)),
       api.on('project:closed', () => {
         superseded = true;
         // A copy is made in the editor: none before its code has loaded.

@@ -49,6 +49,9 @@ import { canvasPreviewUrl, playerFrameAllowed, previewNavigationAllowed as navig
 import { stopPhotoDecoders } from './project/photo-convert';
 import { createThumbCapturer } from './thumb-capture';
 import { createReviewShooter } from './review-capture';
+import { createKeptPageCamera } from './kept-page-capture';
+import { KeptPageStore } from './kept-page-store';
+import { buildIdentity } from './kept-page-inputs';
 import { createPageChecker } from './page-check-window';
 import { desktopForLaunch, headlessSwitches, launchMode } from './headless-desktop';
 import { setEditorHandOff } from './external-editor';
@@ -139,8 +142,16 @@ controller.reviewShoot = (url, width, signal) =>
 /** Opens each page of a website export as a visitor's browser does (#1534), each in a hidden window of its own, while the editor is open. */
 const pageChecker = createPageChecker();
 controller.pageCheck = (url, signal, measureUntil) => (win && !win.isDestroyed() ? pageChecker.check(url, signal, measureUntil) : Promise.resolve({ status: 'unchecked' as const, detail: 'The editor is closed.' }));
+/** Pictures each project's page for its next opening (#1766), in a hidden window of its own, kept in the app's data folder. */
+const keptCamera = createKeptPageCamera();
+controller.keepPages({
+  store: new KeptPageStore(join(app.getPath('userData'), 'kept-pages')),
+  shoot: (server, route, frame, signal) => (win && !win.isDestroyed() ? keptCamera.shoot(server, route, frame, signal) : Promise.resolve({ ok: false as const, why: 'The editor is closed.' })),
+  build: () => buildIdentity(app.getVersion(), BUILD.commit, BUILD.builtAt, installedCatalogue().packs.map((p) => ({ id: p.id, version: p.version, digest: p.digest ?? '-' })))
+});
 // The hidden windows belong to the project's previews: they close with the project, not only with the editor.
 controller.onSessionClosed = () => {
+  keptCamera.dispose();
   thumbCapturer.dispose();
   reviewShooter.dispose();
   pageChecker.dispose();
@@ -810,6 +821,8 @@ function registerIpc() {
     if (dir != null && typeof dir !== 'string') return { ok: false, message: 'Could not open the project: no folder or file was named.' };
     return controller.open(dir ?? undefined, { folder: (opts as { folder?: unknown } | null | undefined)?.folder === true, replaces: replacing(opts) });
   });
+  // The picture kept of a project's first page, decoded while it opens (#1766): asked for with the click on its card.
+  handle('projects:keptPicture', (dir: unknown) => controller.keptPicture(dir));
   handle('projects:cancelOpen', () => controller.cancelUnpacking());
   // A recent project's card pointed at or focused on Welcome, or none any more (#1767): a folder path, or null.
   handle('projects:warm', (dir?: unknown) => controller.warm(typeof dir === 'string' && dir ? dir : null));
@@ -871,6 +884,8 @@ function registerIpc() {
   handle('project:reloadFromDisk', () => controller.reloadFromDisk());
   handle('project:apply', (batch, opts) => controller.apply(batch, opts));
   handle('project:saveWhileAsking', (batch, opts) => controller.saveWhileAsking(batch, opts));
+  handle('project:keepPage', (opening: unknown, frame: unknown) => controller.keepPage(opening, frame));
+  handle('project:keepPlace', (opening: unknown, frame: unknown, place: unknown) => controller.keepPlace(opening, frame, place));
   handle('project:previewRouteReady', (route, revision) => typeof route === 'string' && typeof revision === 'number' ? controller.previewRouteReady(route, revision) : false);
   // One node, or several siblings copied together (the session checks they are siblings on that page).
   const nodeIds = (v: unknown): v is string | string[] => typeof v === 'string' || (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string'));

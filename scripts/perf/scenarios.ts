@@ -242,7 +242,7 @@ export const launch: Scenario = {
 export const open: Scenario = {
   name: 'open',
   after: 'launch',
-  description: 'Open the fixture from its recent-project card on Welcome, to the canvas bridge reporting the home page ready to edit.',
+  description: 'Open the fixture from its recent-project card on Welcome, through the page kept from its last opening shown in the canvas, to the canvas bridge reporting the home page ready to edit.',
   async run(ctx) {
     const { fixture } = ctx;
     // A person's project has been left alone a while: freshly copied files are read in full, so they settle first.
@@ -301,6 +301,9 @@ export const open: Scenario = {
     m.count('open.sweepsBeforeSnapshot', before('session.sweep'));
     m.count('open.assetChecksBeforeSnapshot', before('controller.assetCheck'));
     m.since('open.editorShown', req, m.need('renderer.commit (editor)', trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', at)));
+    // The page as it last rendered, kept from the fixture's last opening, drawn in the canvas while its preview starts
+    // (#1766): no later than the editor, on a fixture opened before.
+    m.since('open.keptPageShown', req, m.need('canvas.keptPageShown', trace.first('canvas.keptPageShown', inProc('renderer'), at)));
     const forked = previewStart(m, trace, 'open', req, pointed?.t ?? at, ready);
     if (pointed) m.since('open.lead', pointed, req);
     // Whether the server the canvas loaded the page from was forked before the click: one started when it was pointed at.

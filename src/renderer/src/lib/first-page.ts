@@ -1,4 +1,5 @@
 import type { RuntimeState } from '@shared/api';
+import { keptPageFits, keptPlaceFits, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
 
 /** What the canvas knows about a project's first page while it waits for it (Canvas). */
 export interface FirstPageWait {
@@ -24,4 +25,17 @@ export function outlinesFirstPage(w: FirstPageWait): boolean {
   if (!w.pending || !w.onPage) return false;
   if (w.runtime === 'idle' || w.runtime === 'starting') return !w.slow;
   return w.runtime === 'ready' && w.frameShown && !w.frameReady;
+}
+
+/**
+ * Whether the canvas draws the picture kept of the first page from the project's last opening in the outline's place
+ * (#1766): for exactly the wait the outline is drawn for, while the picture is decoded and the opening's snapshot names
+ * it (made from the files the project holds now), while it fits the frame as the canvas draws it now, and while the
+ * element the opening selects (`place`, its key, '' for none) is the one the page had when the project closed, shown
+ * on its first screen: bringing it into view then moves nothing. Anything else (a first opening, nothing kept, a
+ * guest's view, a frame of another size, zoom or scheme, a place below the first screen) keeps the outline, and any
+ * wait with something to say keeps its card.
+ */
+export function showsKeptPage(w: FirstPageWait, kept: KeptPageInfo | null | undefined, now: KeptFrame | null, decoded: boolean, place: string): boolean {
+  return !!kept && !!now && decoded && outlinesFirstPage(w) && keptPageFits(kept, now) && keptPlaceFits(kept, place);
 }

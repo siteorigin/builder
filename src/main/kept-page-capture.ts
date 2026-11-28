@@ -1,0 +1,92 @@
+/**
+ * Pictures of a project's page for the next time it opens (#1766), taken in a window of its own that is never shown or
+ * focused (main/hidden-page), destroyed after each picture. Its page reaches nothing but the preview it is a page of:
+ * a request anywhere else is refused, and the picture with it, since the page would not be pictured as the canvas
+ * shows it. The steps of the picture are main/kept-page-shot's.
+ */
+import type { BrowserWindow } from 'electron';
+import { guardedSession, inHiddenPage } from './hidden-page';
+import { shootKeptPage, type KeptShot } from './kept-page-shot';
+import type { KeptFrame } from '@shared/kept-page';
+import { LIVE_GUEST_HEADER } from '../runtime/policy';
+
+/** The windows' own session: in memory, shared with nothing else. */
+const PARTITION = 'siteorigin-kept-page';
+/** The name its page is opened under: a measuring frame's (MEASURING_SESSION_PREFIX in the editor). */
+const NAME = 'so-measure-kept-page';
+
+export interface KeptPageCamera {
+  /** Photograph the page at `route` of the preview at `server` as `frame` shows it. */
+  shoot(server: string, route: string, frame: KeptFrame, signal?: AbortSignal): Promise<KeptShot>;
+  /** Destroy the window of a picture under way. */
+  dispose(): void;
+}
+
+export function createKeptPageCamera(): KeptPageCamera {
+  const open = new Set<BrowserWindow>();
+  /** The preview the picture under way may reach: its address's host, over HTTP or its WebSocket. */
+  let allowed: string | null = null;
+  let blocked = false;
+  let filtered = false;
+  const session = () => {
+    const ses = guardedSession(PARTITION);
+    if (filtered) return ses;
+    filtered = true;
+    // In place of guardedSession's own filter: the analytics it refuses are on another host, refused here too.
+    ses.webRequest.onBeforeRequest((details, done) => {
+      let ok = false;
+      try {
+        const u = new URL(details.url);
+        ok = u.protocol === 'data:' || u.protocol === 'blob:' || u.href === 'about:blank' || (allowed !== null && (u.protocol === 'http:' || u.protocol === 'ws:') && u.host === allowed);
+      } catch {
+        ok = false;
+      }
+      if (!ok) blocked = true;
+      done({ cancel: !ok });
+    });
+    // Asked as a live session guest asks (runtime/policy): the project's own proxy rules send none of the page's
+    // requests on to another server, so the picture is made of the project's files alone.
+    ses.webRequest.onBeforeSendHeaders((details, done) => done({ requestHeaders: { ...details.requestHeaders, [LIVE_GUEST_HEADER]: '1' } }));
+    return ses;
+  };
+  let busy: Promise<unknown> = Promise.resolve();
+
+  const shoot = (server: string, route: string, frame: KeptFrame, signal?: AbortSignal): Promise<KeptShot> => {
+    // One picture at a time: each has the preview it may reach to itself.
+    const run = busy.then(async (): Promise<KeptShot> => {
+      if (signal?.aborted) return { ok: false, why: 'The picture was called off.' };
+      let url: string;
+      try {
+        const base = new URL(server);
+        url = new URL(route, base).href;
+        if (new URL(url).origin !== base.origin || base.protocol !== 'http:') return { ok: false, why: 'The page is not on the preview.' };
+        allowed = base.host;
+      } catch {
+        return { ok: false, why: 'The page is not on the preview.' };
+      }
+      blocked = false;
+      const ses = session();
+      try {
+        // Each picture starts as a first visit, as the canvas's page did: nothing an earlier one stored.
+        await ses.clearStorageData().catch(() => undefined);
+        const done = await inHiddenPage({ session: ses, width: frame.width, height: frame.height, signal, open }, (page, gone) => shootKeptPage(page, url, frame, { name: NAME, signal: gone }));
+        if (!done.ok) return { ok: false, why: done.why === 'not-opened' ? 'The picture’s window did not open.' : `The page could not be pictured: ${done.error instanceof Error ? done.error.message : String(done.error)}` };
+        if (done.value.ok && blocked) return { ok: false, why: 'The page asks for something from elsewhere than the preview.' };
+        if (done.value.ok && done.lost) return { ok: false, why: 'The page stopped responding.' };
+        return done.value;
+      } finally {
+        allowed = null;
+      }
+    });
+    busy = run.catch(() => undefined);
+    return run;
+  };
+
+  return {
+    shoot,
+    dispose() {
+      for (const w of open) if (!w.isDestroyed()) w.destroy();
+      open.clear();
+    }
+  };
+}

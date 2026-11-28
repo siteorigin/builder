@@ -167,8 +167,9 @@ describe('open metrics', () => {
   const trace = (drop: (x: PerfRecord) => boolean = () => false) =>
     new Trace(
       [
-        // An earlier open, before this scenario: never its request.
+        // An earlier open, before this scenario: never its request, nor the page it kept.
         r('open.requested', 100),
+        r('canvas.keptPageShown', 150, { attrs: { path: '/' } }),
         r('scenario.start', 900, { attrs: { scenario: 'open' } }),
         m('scenario.start', 900, { attrs: { scenario: 'open' }, c: { 'files.read': 40, 'docs.read': 0, 'files.hashed': 38, 'fs.durableWrites': 0, 'fs.fsyncs': 1 } }),
         r('open.requested', 1000, { c: { 'react.commits': 6 } }),
@@ -190,6 +191,10 @@ describe('open metrics', () => {
         span('controller.attach', 1705, 15, { dc: { 'files.read': 3, 'fs.durableWrites': 1, 'fs.fsyncs': 2 } }),
         r('renderer.commit', 1720, { attrs: { revision: null, screen: 'welcome' } }),
         r('renderer.commit', 1730, { attrs: { revision: 0, screen: 'editor' } }),
+        // The page kept from the fixture's last opening, drawn in the editor's first commit (#1766); never one the main
+        // process names.
+        m('canvas.keptPageShown', 1725, { attrs: { path: '/' } }),
+        r('canvas.keptPageShown', 1731, { attrs: { path: '/' } }),
         m('runtime.forked', 1740, { attrs: { worker: 1 } }),
         m('runtime.started', 1790, { attrs: { worker: 1 } }),
         m('runtime.viteLoaded', 1850, { attrs: { worker: 1 } }),
@@ -225,6 +230,8 @@ describe('open metrics', () => {
     expect([v('open.generationsBeforeSnapshot'), v('open.sweepsBeforeSnapshot'), v('open.assetChecksBeforeSnapshot')]).toEqual([2, 1, 0]);
     expect([v('open.generate'), v('open.docsRead')]).toEqual([55, 12]);
     expect([v('open.firstSnapshotSent'), v('open.editorShown'), v('open.runtimeForked'), v('open.runtimeReady')]).toEqual([700, 730, 740, 1000]);
+    // The kept page, shown no later than the editor (#1766).
+    expect(v('open.keptPageShown')).toBe(731);
     expect([v('open.runtimeStarted'), v('open.runtimeViteLoaded'), v('open.runtimeServerCreated'), v('open.runtimeFirstRequest'), v('open.runtimeFirstResponse')]).toEqual([790, 850, 950, 1030, 1250]);
     // Fork to listening, listening to the first page answered, that answer to the canvas ready; the editor shown to it.
     expect([v('open.forkToListen'), v('open.listenToFirstResponse'), v('open.firstResponseToCanvasReady'), v('open.editorToCanvasReady')]).toEqual([260, 250, 250, 770]);
@@ -260,6 +267,10 @@ describe('open metrics', () => {
 
   it('name what is missing instead of timing another event', () => {
     expect(open.measure(trace((x) => x.name === 'canvas.ready' && x.t === 2500), facts).missing).toEqual(['canvas.ready']);
+    // A fixture opened before that showed no kept page while its preview started (#1766): never the earlier open's.
+    const unkept = open.measure(trace((x) => x.name === 'canvas.keptPageShown' && x.t === 1731), facts);
+    expect(unkept.missing).toEqual(['canvas.keptPageShown']);
+    expect(unkept.metrics['open.keptPageShown']).toBeUndefined();
     expect(open.measure(trace((x) => x.name === 'canvas.ready' && x.t === 2500), facts).metrics['open.canvasReady']).toBeUndefined();
     expect(open.measure(trace((x) => x.name === 'scenario.end'), facts).missing).toEqual(['scenario.end (main)']);
     expect(open.measure(trace((x) => x.name === 'session.publish'), facts).missing).toEqual(['session.publish']);

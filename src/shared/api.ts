@@ -1,5 +1,6 @@
 import type { EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
 import type { EndpointEnvironment, EnvChange } from './endpoint-env';
+import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
 import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
@@ -452,6 +453,12 @@ export interface ProjectSnapshot {
   versions?: VersionsInfo;
   /** A save that failed, until a later one succeeds (or, when unfinished, until the project is reopened). */
   saveFailure?: SaveFailure | null;
+  /**
+   * The picture of the first page kept from the project's last opening, which this opening may show while its preview
+   * starts (#1766): only when it was made from the files the project holds now. The editor has its bytes from
+   * `projects.keptPicture`, by this token.
+   */
+  keptPage?: KeptPageInfo;
 }
 
 /**
@@ -1534,6 +1541,11 @@ export interface BuilderApi {
      * that is not a project comes back with `nearby` when a project beside it is the one most likely meant (#1433).
      */
     open(dir?: string, opts?: { folder?: boolean; replaces?: string }): Promise<{ ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject }>;
+    /**
+     * The picture kept of the first page of the project at `dir` (#1766), as it is on disk, to have ready while it
+     * opens: shown only once the opening's snapshot names it (`keptPage`). Asking also begins the check of it.
+     */
+    keptPicture(dir: string): Promise<{ token: string; type: string; bytes: Uint8Array } | null>;
     /** Call off a project ZIP file being unpacked: the open then answers { ok: false } and nothing is left behind. */
     cancelOpen(): Promise<void>;
     /**
@@ -1566,6 +1578,10 @@ export interface BuilderApi {
     apply(batch: EditBatch, opts?: { label?: string; coalesceKey?: string; opening?: string }): Promise<ApplyResult>;
     /** Wait for a generated page to be served by the current preview before opening it. Null while the preview starts. */
     previewRouteReady(route: string, revision: number): Promise<boolean | null>;
+    /** The canvas's frame shows `frame`, settled, in `opening`: pictured for the project's next opening (#1766). */
+    keepPage(opening: string, frame: KeptFrame): Promise<void>;
+    /** The page `frame` shows (as it is pictured) has `place` as its remembered element now, as the next opening selects it again (#1766). */
+    keepPlace(opening: string, frame: KeptFrame, place: KeptPlace): Promise<void>;
     /**
      * Save a held edit while AI request `runId` waits for the author's answer, without stopping it (#1281). `base` is what
      * each field the edit writes held when the author made it: the edit lands only while every one still holds that, in
@@ -1948,6 +1964,8 @@ export interface BuilderApi {
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;
   /** A project ZIP file is being unpacked, sent as it starts and as its files are written (null: it finished, failed or was called off). */
   on(channel: 'projects:unpacking', cb: (u: Unpacking | null) => void): () => void;
+  /** A project of this computer's is opening from the folder named, however it was asked for (#1766). */
+  on(channel: 'projects:opening', cb: (dir: string) => void): () => void;
   on(channel: 'runtime:status', cb: (s: RuntimeState) => void): () => void;
   /** A preview frame failed to load. `frame` is the frame's name, when the main process could tell which frame it was; a frame acts only on its own. */
   on(channel: 'preview:load-failed', cb: (failure: { url: string; frame?: string }) => void): () => void;

@@ -16,6 +16,7 @@ import { RecentPreviewIntent } from './lib/recent-preview-intent';
 // A crop of the Business starter's own hero picture (resources/starter-assets/hero.jpg), for the first-run sketch.
 import starterRoom from './assets/starter-room.webp';
 import './Welcome.css';
+import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
 
 export function BrandMark() {
   return (
@@ -271,6 +272,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     // Drawn at the project's own panels and page, as its saved workspace has them (or the defaults, never the last
     // project's), so its arrival moves nothing (#1758).
     if (recent && direct) setState({ openingProject: direct, openingSince: performance.now(), ...restoreLayout(recent.layout ?? {}) });
+    // Its page as it last rendered is fetched and decoded while it opens, to be shown in the editor's first frame if the
+    // project is still as it was (#1766).
+    if (recent) prefetchKeptPage(recent.dir);
     // Opened: the outline stays until the project's snapshot takes its place (App), whichever of the two arrives first.
     let opened = false;
     try {
@@ -290,6 +294,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       // Refused, waiting on trust, or failed: Welcome comes back in the same frame as the prompt or the notice. Only
       // this open's own outline: one that has since been taken over by the project, or closed, is left alone.
       if (direct && !opened && getState().openingProject?.id === direct.id) setState({ openingProject: null, openingSince: null });
+      if (recent && !opened) releaseKeptPage();
       openingRef.current = false;
       setOpening(null);
       intent.current?.resume();

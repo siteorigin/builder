@@ -228,6 +228,8 @@ export interface State {
   /** The canvas is outlining this opening's first page while its preview starts and the page loads (Canvas): the
    *  opening's one loading sign, which the status bar and the announcements leave to it. */
   openingPage: boolean;
+  /** The canvas shows the project's first page as it last rendered, kept from its last opening, in the outline's place (#1766). */
+  keptPageShown: boolean;
   /** Whether the theme catalogue has arrived and is registered; theme packs found at startup but refused, and where a
    *  person installs packs. */
   packs: { ready: boolean; refused: PackRefusal[]; userDir: string };
@@ -506,6 +508,7 @@ const live = create<State>((set) => ({
   openingProject: null,
   openingSince: null,
   openingPage: false,
+  keptPageShown: false,
   packs: { ready: false, refused: [], userDir: '' },
   snapshot: null,
   runtime: { state: 'idle' },

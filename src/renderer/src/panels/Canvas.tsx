@@ -52,7 +52,11 @@ import { PreviewStatus, StatusCard, openLayers, stoppedAnnouncement, useSlowWait
 import { CanvasSkeleton } from '../components/EditorSkeleton';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { isRemoteOpening } from '../lib/remote-snapshot';
-import { outlinesFirstPage } from '../lib/first-page';
+import { outlinesFirstPage, showsKeptPage } from '../lib/first-page';
+import { releaseKeptPage, useKeptPicture } from '../lib/kept-page';
+import { placeOn } from '../lib/page-place';
+import { KeptPage } from './KeptPage';
+import type { KeptFrame } from '@shared/kept-page';
 import { projectDisplayName } from '@shared/project-name';
 import { newPostOps } from '../lib/posts';
 import { entryNounLower } from '../lib/content';
@@ -187,6 +191,20 @@ export function Canvas() {
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [session, setSession] = useState(() => newSessionId());
   const [ready, setReady] = useState(false);
+  /** Whether the picture kept of the first page stands in for it now (#1766), for the frame's messages to read. */
+  const keptShownRef = useRef(false);
+  /**
+   * The frame whose page said it is ready under the kept picture, while the picture waits for its first screen to be
+   * drawn (images, fonts), so nothing on it goes missing as the page takes over (#1766): the page is not taken as
+   * ready until then, nor scrolled to the place it opens at.
+   */
+  const keptHold = useRef<{ session: string; path: string; navigationId: string | undefined; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const [keptHolding, setKeptHolding] = useState(false);
+  /** The frame's session as the latest render has it, for timers and handlers set up by an earlier one. */
+  const sessionNow = useRef(session);
+  sessionNow.current = session;
+  /** The element the page was asked about for the next opening (`placeAtTop`), and the page and opening it is of. */
+  const placeAsked = useRef<{ opening: string; frame: KeptFrame; key: string } | null>(null);
   /** Forms in Preview (issue #193): the page's forms, the reply practice sends get, the last send, the live test on its way. */
   const [forms, setForms] = useState<PreviewForm[]>([]);
   const [practice, setPractice] = useState<PracticeResult>('success');
@@ -509,11 +527,15 @@ export function Canvas() {
   useEffect(() => {
     setState({ frameReady: false });
     setReady(false);
+    endKeptHold(false);
   }, [url, session]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    // Measured before the first paint too: the frame is drawn at its own size from the start, and a page kept from the
+    // last opening is shown at once when it fits it (#1766).
+    setSize({ w: el.clientWidth, h: el.clientHeight });
     const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
     ro.observe(el);
     return () => ro.disconnect();
@@ -686,6 +708,39 @@ export function Canvas() {
   /** What the frame of the current session shows, as it last reported (null before it reported a page). */
   const viewNow = () => (frameView.current.session === session ? frameView.current.view : null);
   const post = (type: string, payload: unknown = {}) => postToFrame(frameRef.current, origin, session, type, payload, viewNow());
+
+  /**
+   * The page said it is ready under the picture kept of it (#1766): it takes the picture's place once its first screen
+   * is drawn, as the bridge says (`firstScreen`), or after KEPT_HOLD_MS whatever it says.
+   */
+  function holdForFirstScreen(path: string) {
+    endKeptHold(false);
+    keptHold.current = { session, path, navigationId: frameView.current.view?.navigationId, timer: setTimeout(() => endKeptHold(true), KEPT_HOLD_MS) };
+    setKeptHolding(true);
+    // Asked once the page has been told everything the frame's arrival tells it (Edit, the selection, the revealed
+    // item), so its first screen is the one it shows from here.
+    queueMicrotask(() => post('firstScreen'));
+  }
+  /**
+   * The wait under the kept picture is over; with `ready`, the page that said it was ready takes the picture's place
+   * now, if it is still the one the frame shows and the editor wants there (the author may have opened another page,
+   * or the frame another load, meanwhile): any other is left to its own arrival.
+   */
+  function endKeptHold(ready: boolean) {
+    const held = keptHold.current;
+    if (!held) return;
+    keptHold.current = null;
+    clearTimeout(held.timer);
+    setKeptHolding(false);
+    if (!ready) return;
+    const s = getState();
+    const intended = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
+    const same = held.session === sessionNow.current && frameView.current.session === held.session && frameView.current.view?.navigationId === held.navigationId;
+    // Never while Component Studio prepares a preview of its own. A page with a problem reported after it said it was
+    // ready is ready as it would be without the picture, under its problem's card, so its recovery has a page to show.
+    const wanted = !frameLoadFailed.current && !s.definitionMode?.studio && frameAt.current === held.path && !!intended?.route && samePath(intended.route, held.path);
+    if (same && wanted) setState({ frameReady: true });
+  }
   const recoverRoute = (route: string, revision: number, openingSession: string) => {
     const seq = ++recoverySeq.current;
     void (async () => {
@@ -982,6 +1037,18 @@ export function Canvas() {
         return;
       }
       switch (m.type) {
+        // Its first screen is drawn under the picture kept of it: the page takes the picture's place (#1766).
+        case 'firstScreen':
+          endKeptHold(true);
+          break;
+        // Whether the element the next opening selects again shows on the page's first screen (#1766).
+        case 'placeAtTop': {
+          const asked = placeAsked.current;
+          if (!asked || asked.key !== p.key || typeof p.fits !== 'boolean') break;
+          placeAsked.current = null;
+          void api.project.keepPlace(asked.opening, asked.frame, { key: asked.key, fits: p.fits }).catch(() => undefined);
+          break;
+        }
         case 'ready': {
           const path = String(p.path);
           const intended = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
@@ -1032,8 +1099,11 @@ export function Canvas() {
           if (reloaded && s.previewReturn) setState({ previewReturn: null });
           setReady(true);
           frameLoadFailed.current = false;
-          // A page that arrives after Component Studio was opened, before its first preview, takes no picks either.
-          setState({ frameReady: !elsewhere && (studio || !studioPending.current) });
+          // A page that arrives after Component Studio was opened, before its first preview, takes no picks either. One
+          // arriving under the picture kept of it takes its place once its first screen is drawn (#1766).
+          const takesPicks = !elsewhere && (studio || !studioPending.current);
+          if (takesPicks && !studio && keptShownRef.current) holdForFirstScreen(path);
+          else setState({ frameReady: takesPicks });
           // What is reported about the preview on its way (it could not be prepared) stays until that one arrives.
           if (!elsewhere) {
             setFrameError(null);
@@ -1707,6 +1777,9 @@ export function Canvas() {
   // (`navigated`). The selection Edit makes again after Preview stays where the visitor left the page.
   const shownFor = useRef(showSelection);
   useEffect(() => {
+    // Not while the page waits under the picture kept of it, which is of the page at its top (#1766): asked once it
+    // has taken the picture's place.
+    if (keptHolding) return;
     // A request is for the moment it is made: one the page could not take then never carries over to a later pick,
     // except to the page it is on its way to (a section picked from the command menu on another page, issue #902).
     const show = shownFor.current !== showSelection;
@@ -1718,7 +1791,7 @@ export function Canvas() {
     if (show && !desc) showOnArrival.current = key;
     else if (desc || showOnArrival.current !== key) showOnArrival.current = null;
     if (desc && (show || !quiet)) post('scrollTo', show ? { desc, show } : { desc });
-  }, [ready, selection && refKey(selection), showSelection]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, selection && refKey(selection), showSelection, keptHolding]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A selection moved from the keyboard (issue #902) is shown where it went. The page may still show it in its old
   // place, so one the page does not have yet is asked about the move's revision: the page waits for it, and the
@@ -3201,24 +3274,93 @@ export function Canvas() {
   useEffect(() => {
     if (frameReady && runtime.state === 'ready' && workspaceKey) setFirstPageOf(workspaceKey);
   }, [frameReady, runtime.state, workspaceKey]);
-  const outlined = outlinesFirstPage({
-    pending: !!workspaceKey && firstPageOf !== workspaceKey && !isRemoteOpening(workspaceKey) && !frameError && !retrying,
+  const firstOpening = !!workspaceKey && firstPageOf !== workspaceKey && !isRemoteOpening(workspaceKey);
+  const firstWait = {
+    pending: firstOpening && !frameError && !retrying,
     runtime: runtime.state,
     slow: slowWait,
     frameShown,
     frameReady,
     onPage: mode === 'edit' && !templateMode && !studioView
-  });
+  };
+  const outlined = outlinesFirstPage(firstWait);
+  // The page as it last rendered, kept from the project's last opening, in the outline's place (#1766): the frame it
+  // would be drawn in now, as the picture was taken (the page at its address, the frame's layout size, the screen's
+  // pixels per CSS pixel at this zoom, and the scheme a page opened now is shown in).
+  // The scheme a page opened now is shown in: this computer's, the frame given no other (an opening always starts so).
+  const systemScheme: KeptFrame['scheme'] = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  // Never for a frame wider than the pasteboard shows (a set zoom), which would cut the picture short at its side.
+  const keptFrameIn = (scheme: KeptFrame['scheme']): KeptFrame | null =>
+    pageId && page && view?.route === page.route && viewport * zoom <= size.w - 56 + 0.5
+      ? { pageId, route: page.route, width: viewport, height: Math.round(frameH), scale: zoom * window.devicePixelRatio, dpr: window.devicePixelRatio, scheme }
+      : null;
+  // As the frame shows the page now: in the scheme it is given, the author's Light or Dark included.
+  const keptNow = keptFrameIn(frameScheme ?? systemScheme);
+  const keptBitmap = useKeptPicture(snapshot?.dir, snapshot?.keptPage, firstOpening);
+  const keptShown = showsKeptPage(firstWait, snapshot?.keptPage, keptNow, !!keptBitmap, selection ? refKey(selection) : '');
+  keptShownRef.current = keptShown;
+  // The picture gone another way (Preview, a page problem, the canvas resized): a page waiting under it is ready now.
+  useEffect(() => {
+    if (!keptShown) endKeptHold(true);
+  }, [keptShown]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => endKeptHold(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Once the first page has shown, the picture has done its part.
+  useEffect(() => {
+    if (workspaceKey && firstPageOf === workspaceKey) releaseKeptPage();
+  }, [firstPageOf, workspaceKey]);
+  useEffect(() => () => releaseKeptPage(), []);
+  // The outline as drawn: not while the picture stands in its place.
+  const outlineDrawn = outlined && !keptShown;
+  // The status bar says the preview is starting while the picture stands in, which has no loading sign of its own.
+  useLayoutEffect(() => {
+    if (getState().keptPageShown !== keptShown) setState({ keptPageShown: keptShown });
+  }, [keptShown]);
+  useEffect(() => () => setState({ keptPageShown: false }), []);
   // The opening's one loading sign: the status bar and the announcements leave the first page's wait to it.
   useLayoutEffect(() => {
     if (getState().openingPage !== outlined) setState({ openingPage: outlined });
   }, [outlined]);
   // What the first page waits on, for the app's trace (lib/trace.ts).
   useEffect(
-    () => traceEditor('canvas', `outlined=${outlined} pending=${!!workspaceKey && firstPageOf !== workspaceKey} runtime=${runtime.state} slow=${slowWait} frame=${frameShown ? 'given' : 'none'} ready=${frameReady} problem=${frameError ? JSON.stringify(frameError.slice(0, 120)) : 'none'} retrying=${retrying} mode=${mode}`),
-    [outlined, workspaceKey, firstPageOf, runtime.state, slowWait, frameShown, frameReady, frameError, retrying, mode] // eslint-disable-line react-hooks/exhaustive-deps
+    () => traceEditor('canvas', `outlined=${outlined} kept=${keptShown ? 'shown' : snapshot?.keptPage ? (keptBitmap ? 'unfit' : 'undecoded') : 'none'} pending=${!!workspaceKey && firstPageOf !== workspaceKey} runtime=${runtime.state} slow=${slowWait} frame=${frameShown ? 'given' : 'none'} ready=${frameReady} problem=${frameError ? JSON.stringify(frameError.slice(0, 120)) : 'none'} retrying=${retrying} mode=${mode}`),
+    [outlined, keptShown, workspaceKey, firstPageOf, runtime.state, slowWait, frameShown, frameReady, frameError, retrying, mode] // eslint-disable-line react-hooks/exhaustive-deps
   );
   useEffect(() => traceEditor('canvas', `frame address ${initialSrc ?? 'none'} (session ${session})`), [initialSrc, session]);
+  // The page shown in Edit, settled, is pictured for the project's next opening (#1766): a moment after it has taken
+  // the frame, after each change lands in it, after a switch to another page, and after the frame changes size, zoom
+  // or scheme. Only this computer's own project, as the author edits it; never a guest's view or one opened read-only.
+  // Pictured as the next opening shows it: in this computer's scheme, which an opening starts in whatever the author
+  // previews now.
+  const keptReported = keptFrameIn(systemScheme);
+  const keptReport =
+    frameReady && keptReported && mode === 'edit' && !templateMode && !studioView && workspaceKey && !isRemoteOpening(workspaceKey) && !snapshot?.readOnly ? JSON.stringify(keptReported) : null;
+  const keptRevision = snapshot?.revision;
+  useEffect(() => {
+    if (!keptReport || !workspaceKey) return;
+    const t = setTimeout(() => void api.project.keepPage(workspaceKey, JSON.parse(keptReport) as KeptFrame).catch(() => undefined), KEPT_REPORT_MS);
+    return () => clearTimeout(t);
+  }, [keptReport, workspaceKey, keptRevision]);
+  // With it, the element the next opening selects again on this page (lib/page-place), and whether it shows on the
+  // first screen with the page at its top, as the page says: an opening that would scroll to it shows the outline.
+  // Measured in the frame as it is pictured: only while the frame shows the page in the scheme it is pictured in, and
+  // again whenever that frame, the element or the page changes.
+  const pagePlaces = useStore((s) => s.pagePlaces);
+  const keptPlace = keptReport && !frameScheme && state && pageId ? placeOn(state, pagePlaces, pageId) : null;
+  const keptPlaceKey = keptReport && !frameScheme && pageId ? `${keptReport}\n${keptPlace ? refKey(keptPlace) : ''}` : null;
+  useEffect(() => {
+    if (!keptPlaceKey || !keptReport || !workspaceKey) return;
+    const frame = JSON.parse(keptReport) as KeptFrame;
+    const t = setTimeout(() => {
+      const key = keptPlace ? refKey(keptPlace) : '';
+      const desc = keptPlace ? descFor(keptPlace) : null;
+      placeAsked.current = null;
+      if (!keptPlace) return void api.project.keepPlace(workspaceKey, frame, { key: '', fits: true }).catch(() => undefined);
+      if (!desc) return void api.project.keepPlace(workspaceKey, frame, { key, fits: false }).catch(() => undefined);
+      placeAsked.current = { opening: workspaceKey, frame, key };
+      post('placeAtTop', { key, desc });
+    }, KEPT_REPORT_MS);
+    return () => clearTimeout(t);
+  }, [keptPlaceKey, workspaceKey, keptRevision]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setState({ openingPage: false }), []);
   // The page arriving takes the outline's place by a short fade, the outline lifting off the page underneath; with
   // reduced motion, or when the wait ended any other way (a card, a problem), at once.
@@ -3227,15 +3369,15 @@ export function Canvas() {
   // The render the page arrives in keeps the outline mounted (the same one, its sign included), before the effect
   // below starts its fade: never a frame without it, nor a fresh copy of it.
   const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const pageArriving = !outlined && wasOutlined.current && frameReady && !reduced;
+  const pageArriving = !outlineDrawn && wasOutlined.current && frameReady && !reduced;
   useEffect(() => {
     const was = wasOutlined.current;
-    wasOutlined.current = outlined;
-    if (outlined || !was || !frameReady || reduced) return setFadingOutline(false);
+    wasOutlined.current = outlineDrawn;
+    if (outlineDrawn || !was || !frameReady || reduced) return setFadingOutline(false);
     setFadingOutline(true);
     const t = setTimeout(() => setFadingOutline(false), OUTLINE_FADE_MS);
     return () => clearTimeout(t);
-  }, [outlined]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [outlineDrawn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!snapshot) return <div className="canvas" />;
 
@@ -3467,7 +3609,7 @@ export function Canvas() {
           <PreviewStatus runtime={runtime} slow={slowWait} outlined={outlined} />
         </div>
       )}
-      {(outlined || fadingOutline || pageArriving) && <CanvasSkeleton label={`Opening ${projectDisplayName(snapshot.state)}…`} leaving={!outlined} />}
+      {(outlineDrawn || fadingOutline || pageArriving) && <CanvasSkeleton label={`Opening ${projectDisplayName(snapshot.state)}…`} leaving={!outlineDrawn} />}
       {/* Said in the strip above the page (see frame-status below), and here for screen readers. The project's first
           page is part of its opening, which App announces. */}
       <p className="sr-only" role="status">
@@ -3675,11 +3817,13 @@ export function Canvas() {
         className="canvas-scroll"
         style={layoutBand || footRoom ? { top: layoutBand ? TEMPLATE_BAND_ROOM : undefined, bottom: footRoom || undefined, paddingBottom: footRoom ? 0 : undefined } : undefined}
         ref={scrollRef}
-        onMouseDown={(e) => e.target === e.currentTarget && setState({ selection: null })}
+        // Not through the picture kept of the first page, which takes no clicks (#1766): it would forget the page's place.
+        onMouseDown={(e) => e.target === e.currentTarget && !keptShownRef.current && setState({ selection: null })}
       >
-        {url && initialSrc && (
-          // Under the outline, the page loading is out of reach, to screen readers too, until it is the one shown.
-          <div className={`frame-wrap${staleFrame ? ' stale' : ''}${opening || retrying ? ' waiting' : ''}`} inert={outlined || undefined} ref={wrapRef} style={{ width: frameW, height: frameH * z, marginTop: FRAME_LABEL, transform: nudge.x || nudge.y ? `translate(${-nudge.x}px, ${-nudge.y}px)` : undefined }}>
+        {((url && initialSrc) || keptShown) && (
+          // Under the outline, the page loading is out of reach, to screen readers too, until it is the one shown. The
+          // picture kept of it is drawn in the frame's place before the preview has a page to give the frame (#1766).
+          <div className={`frame-wrap${staleFrame && !keptShown ? ' stale' : ''}${opening || retrying ? ' waiting' : ''}`} inert={outlined || undefined} ref={wrapRef} style={{ width: frameW, height: frameH * z, marginTop: FRAME_LABEL, transform: nudge.x || nudge.y ? `translate(${-nudge.x}px, ${-nudge.y}px)` : undefined }}>
             {/* The strip above the page: what the page is doing on the left, its screen size on the right. */}
             {opening && !outlined && !resizing && !templateMode && (
               <div className="frame-status" ref={stripLeft} style={{ maxWidth: stripRoom }} aria-hidden="true">
@@ -3763,18 +3907,23 @@ export function Canvas() {
               </div>
             )}
             <div className="frame-box" style={{ width: viewport, height: frameH, transform: `scale(${z})` }}>
-              <iframe
-                key={session}
-                ref={frameRef}
-                name={session}
-                title="Website preview"
-                src={initialSrc}
-                sandbox="allow-scripts allow-same-origin allow-forms"
-                // While a drag runs, and while another page is on its way, picks on the page would act on what is leaving.
-                style={{ pointerEvents: dragging || staleFrame ? 'none' : undefined, colorScheme: frameScheme }}
-                tabIndex={staleFrame || noEntries ? -1 : undefined}
-              />
+              {/* Given its page once the preview has one to give: until then the box holds the place of the picture
+                  kept of it. */}
+              {initialSrc && (
+                <iframe
+                  key={session}
+                  ref={frameRef}
+                  name={session}
+                  title="Website preview"
+                  src={initialSrc}
+                  sandbox="allow-scripts allow-same-origin allow-forms"
+                  // While a drag runs, and while another page is on its way, picks on the page would act on what is leaving.
+                  style={{ pointerEvents: dragging || staleFrame ? 'none' : undefined, colorScheme: frameScheme }}
+                  tabIndex={staleFrame || noEntries ? -1 : undefined}
+                />
+              )}
             </div>
+            {keptShown && keptBitmap && <KeptPage bitmap={keptBitmap} width={viewport} height={frameH} zoom={z} route={keptNow!.route} />}
             <div className={`overlay-layer${inkPaged ? ' paged' : ''}`}>
               <div className="overlay-clip">
                 {/* The others in a live session, under everything of the editor's own. */}
@@ -4411,6 +4560,10 @@ const PASTEBOARD_PAD = 28;
 const FRAME_LABEL = 14;
 /** How long the outline of a project's first page takes to lift off the page once it has arrived (EditorSkeleton.css). */
 const OUTLINE_FADE_MS = 150;
+/** How long a page ready under the picture kept of it waits for its first screen to be drawn before it takes the picture's place anyway (#1766). */
+const KEPT_HOLD_MS = 2000;
+/** How long the page shown must stay as it is before it is pictured for the project's next opening (#1766). */
+const KEPT_REPORT_MS = 1200;
 
 /** How far down the pasteboard starts under a collection layout's band (8px above it, 42px high), in screen pixels. */
 const TEMPLATE_BAND_ROOM = 50;
