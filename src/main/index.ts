@@ -811,6 +811,8 @@ function registerIpc() {
     return controller.open(dir ?? undefined, { folder: (opts as { folder?: unknown } | null | undefined)?.folder === true, replaces: replacing(opts) });
   });
   handle('projects:cancelOpen', () => controller.cancelUnpacking());
+  // A recent project's card pointed at or focused on Welcome, or none any more (#1767): a folder path, or null.
+  handle('projects:warm', (dir?: unknown) => controller.warm(typeof dir === 'string' && dir ? dir : null));
   handle('projects:trustAndOpen', (dir: string, opts?: unknown) => controller.trustAndOpen(dir, { replaces: replacing(opts) }));
   handle('projects:close', () => controller.closeProject());
   handle('projects:duplicate', (opts?: unknown) => {
@@ -837,7 +839,12 @@ function registerIpc() {
   handle('live:state', () => controller.live.state);
   // This app as a guest in another computer's live session (#766). Joining needs no project open here; each call
   // names the join it is for, so one meant for a join that has ended reaches no other.
-  handle('remote:join', (opts: unknown) => (controller.session ? { ok: false, message: 'Close the open project before joining a live session.' } : controller.remote.join(opts)));
+  handle('remote:join', (opts: unknown) => {
+    if (controller.session) return { ok: false, message: 'Close the open project before joining a live session.' };
+    // A project pointed at on Welcome is not what is being joined: its preview stops.
+    void controller.dropWarm();
+    return controller.remote.join(opts);
+  });
   handle('remote:leave', () => controller.remote.leave());
   handle('remote:state', () => controller.remote.state);
   handle('remote:snapshot', (joinId: unknown, fresh?: unknown) => controller.remote.snapshot(joinId, fresh === true));
@@ -1455,6 +1462,8 @@ async function createWindow() {
     leaveGate.editorGone();
     // A project ZIP file being unpacked for this editor is called off: no one is left to answer its trust prompt.
     controller.cancelOpen();
+    // Nor is anyone left to say the pointer left a project it started the preview of (#1767).
+    void controller.dropWarm();
     // Nor is anyone left to release the images it pasted (#1410).
     pastedImages.releaseAll();
     // Last, once all of that is settled: a page that ended normally (the window closing) has nothing to come back from.
@@ -1501,6 +1510,8 @@ async function createWindow() {
     recovery.settle();
     menuCommands.unready(self);
     controller.cancelOpen();
+    // The Welcome that pointed at a project is gone with the old page: its preview stops.
+    void controller.dropWarm();
     pastedImages.releaseAll();
     if (committed) desktop?.windows.gone(selfId, { closed: false });
     committed = true;
@@ -1837,7 +1848,7 @@ let quitState: 'idle' | 'asking' | 'closing' | 'done' = 'idle';
 /** Set once a quit goes ahead without asking the editor. */
 let quitAccepted = false;
 app.on('before-quit', (e) => {
-  if (quitState === 'done' || (quitState === 'idle' && !controller.session && !controller.remote.active && !controller.isClosing && !controller.isCreating && !controller.isDuplicating)) {
+  if (quitState === 'done' || (quitState === 'idle' && !controller.session && !controller.remote.active && !controller.isClosing && !controller.isCreating && !controller.isDuplicating && !controller.isWarm)) {
     // Learning mode's last records are written first (a project closed just before may have left some).
     if (quitState === 'idle' && learning?.busy) {
       e.preventDefault();

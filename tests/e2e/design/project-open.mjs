@@ -6,8 +6,9 @@
 //
 // Drives the real (built) app on a real project. The open is held at the main process's own handler, and the page's
 // requests at the preview's origin, so each stage holds still; the filmstrip then opens the project again with nothing
-// held. Every still checks its state on screen and throws rather than writing a wrong image; the filmstrip says how
-// many frames it took and over how long.
+// held, clicked at once, and a second one opens it after the pointer has rested on its card (#1767), checking that the
+// preview started meanwhile is the one the open takes over. Every still checks its state on screen and throws rather
+// than writing a wrong image; each filmstrip says how many frames it took and over how long.
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
@@ -142,35 +143,78 @@ await app.evaluate(({ ipcMain }) => {
   ipcMain.handle('projects:open', globalThis.__realOpen);
 });
 await setTheme('light', 'no-preference');
+
+/** The preview servers' processes running now (src/main/runtime/manager.ts names them). */
+const runtimes = () => app.evaluate(({ app }) => app.getAppMetrics().filter((m) => m.type === 'Utility' && (m.serviceName === 'SiteOrigin project runtime' || m.name === 'SiteOrigin project runtime')).map((m) => m.pid));
+async function noRuntimes(when) {
+  for (let i = 0; i < 50 && (await runtimes()).length; i++) await pause(100);
+  const left = await runtimes();
+  if (left.length) throw new Error(`${left.length} preview process(es) still running ${when}; refusing to go on`);
+}
+
+/**
+ * Open the project from its card at real speed, taking frames from the click until just after the page is ready, and
+ * write twelve of them, evenly spaced in time and labelled, as `sheet`. Says when the page was ready. The pointer comes
+ * from the corner and clicks at once, unless it is `resting` on the card already.
+ */
+async function filmstrip(sheet, resting = false) {
+  if (!resting) {
+    await win.mouse.move(FULL.width - 4, FULL.height - 4);
+    await pause(500);
+  }
+  const card = win.locator('.recent-card', { hasText: NAME });
+  const frames = join(OUT, `${sheet}-frames`);
+  mkdirSync(frames, { recursive: true });
+  const t0 = Date.now();
+  await card.click();
+  const taken = [];
+  let readyAt = null;
+  while (Date.now() - t0 < 12000) {
+    const t = Date.now() - t0;
+    const path = join(frames, `f${String(taken.length).padStart(3, '0')}.png`);
+    await win.screenshot({ path });
+    taken.push({ t, path });
+    if (readyAt === null && (await win.locator('main.canvas[data-frame="ready"]').count())) readyAt = Date.now() - t0;
+    if (readyAt !== null && Date.now() - t0 > readyAt + 600) break;
+  }
+  if (readyAt === null) throw new Error(`the page never came up during ${sheet} (${taken.length} frames over ${Date.now() - t0} ms); refusing to write`);
+  const end = taken[taken.length - 1].t;
+  const picks = Array.from({ length: 12 }, (_, i) => taken.reduce((best, f) => (Math.abs(f.t - (end * i) / 11) < Math.abs(best.t - (end * i) / 11) ? f : best)));
+  const labelled = picks.map((f, i) => {
+    const to = join(frames, `t${String(f.t).padStart(5, '0')}ms-${i}.png`);
+    execFileSync('cp', [f.path, to]);
+    return to;
+  });
+  const path = join(OUT, `${sheet}--light.png`);
+  execFileSync('bash', [join(homedir(), '.claude/skills/design-review/scripts/filmstrip.sh'), 'sheet', path, '4', ...labelled]);
+  written.push(path);
+  console.log(`wrote ${path}: ${taken.length} frames over ${end} ms, page ready at ${readyAt} ms`);
+  return readyAt;
+}
+
+// Clicked at once, as the Open dialog or Enter pressed straight away opens it: no preview starts before the click.
+await noRuntimes('at Welcome');
+const cold = await filmstrip('open-filmstrip');
+
+// ---- The same open with the pointer resting on the card first (#1767) ----
+// Resting on the card starts the project's preview; the open takes that same process over, and the page is ready sooner.
+await win.evaluate(() => window.builder.projects.close());
+await win.locator('.recent-card', { hasText: NAME }).waitFor({ timeout: 30000 });
+await noRuntimes('at Welcome after closing the project');
+const rest = 800;
 await win.mouse.move(FULL.width - 4, FULL.height - 4);
 await pause(500);
-const frames = join(OUT, 'strip-frames');
-mkdirSync(frames, { recursive: true });
-const t0 = Date.now();
-await win.locator('.recent-card', { hasText: NAME }).click();
-const taken = [];
-let readyAt = null;
-while (Date.now() - t0 < 12000) {
-  const t = Date.now() - t0;
-  const path = join(frames, `f${String(taken.length).padStart(3, '0')}.png`);
-  await win.screenshot({ path });
-  taken.push({ t, path });
-  if (readyAt === null && (await win.locator('main.canvas[data-frame="ready"]').count())) readyAt = Date.now() - t0;
-  if (readyAt !== null && Date.now() - t0 > readyAt + 600) break;
-}
-if (readyAt === null) throw new Error(`the page never came up during the filmstrip (${taken.length} frames over ${Date.now() - t0} ms); refusing to write`);
-// Twelve frames, evenly spaced in time from the click to just after the page was ready, each labelled with its time.
-const end = taken[taken.length - 1].t;
-const picks = Array.from({ length: 12 }, (_, i) => taken.reduce((best, f) => (Math.abs(f.t - (end * i) / 11) < Math.abs(best.t - (end * i) / 11) ? f : best)));
-const labelled = picks.map((f, i) => {
-  const to = join(frames, `t${String(f.t).padStart(5, '0')}ms-${i}.png`);
-  execFileSync('cp', [f.path, to]);
-  return to;
-});
-const sheet = join(OUT, 'open-filmstrip--light.png');
-execFileSync('bash', [join(homedir(), '.claude/skills/design-review/scripts/filmstrip.sh'), 'sheet', sheet, '4', ...labelled]);
-written.push(sheet);
-console.log(`wrote ${sheet}: ${taken.length} frames over ${end} ms, page ready at ${readyAt} ms`);
+await win.locator('.recent-card', { hasText: NAME }).hover();
+await pause(rest);
+const pointed = await runtimes();
+if (pointed.length !== 1) throw new Error(`resting on the card for ${rest} ms started ${pointed.length} preview processes, not one; refusing to write`);
+const warmReady = await filmstrip('open-warm-filmstrip', true);
+const serving = await runtimes();
+if (serving.length !== 1 || serving[0] !== pointed[0]) throw new Error(`the open did not take over the preview started when the card was pointed at (${pointed.join(', ')} then ${serving.join(', ')}); refusing to go on`);
+// The page it serves is the project's, editable: the home page's first heading, in the canvas.
+const heading = win.frameLocator('.frame-box iframe').locator('h1').first();
+await heading.waitFor({ timeout: 30000 });
+console.log(`warm open: preview process ${pointed[0]} started while resting ${rest} ms on the card and taken over; page ready at ${warmReady} ms after the click (${cold} ms without the rest)`);
 
 await app.close();
 const count = readdirSync(OUT).filter((f) => f.endsWith('.png')).length;

@@ -106,6 +106,11 @@ export interface ScenarioContext {
   iteration: number;
   /** How long to wait once a scenario's job is done before ending it, so work it set off afterwards is counted. */
   settleMs: number;
+  /**
+   * How long the pointer rests on the fixture's card before `open` clicks it (#1767), as a person's does: 0 clicks it
+   * straight away, as the Open dialog or Enter pressed at once would open it.
+   */
+  leadMs: number;
   /** When the project's files were last put in place (ms, Date.now): opening waits for them to settle first. */
   restoredAt: number;
   /** Mark a point in both processes, with each one's counters. */
@@ -244,7 +249,7 @@ export const open: Scenario = {
     const wait = ctx.restoredAt + FILES_SETTLE_MS - Date.now();
     if (wait > 0) await sleep(wait);
     await ctx.mark('scenario.start', { scenario: 'open' });
-    await openFromWelcome(ctx);
+    await openFromWelcome(ctx, ctx.leadMs);
     await checkOpened(ctx);
     await ctx.waitTrace((t) => !!t.first('canvas.ready', homeReady(fixture), forScenarioStart(t, 'open')), 15_000);
     await sleep(ctx.settleMs);
@@ -260,6 +265,8 @@ export const open: Scenario = {
     const at = req?.t ?? Infinity;
     const ready = m.need('canvas.ready', trace.first('canvas.ready', homeReady(fixture), at));
     const span = (name: string) => m.need(name, trace.first(name, inProc('main'), at));
+    // With a lead, the pointer came to rest on the card first: the preview may have started from then (#1767).
+    const pointed = trace.first('open.pointed', forScenario('open', 'renderer'), from, at);
     const controllerOpen = span('controller.open');
     const session = span('session.open');
     const attach = span('controller.attach');
@@ -294,7 +301,10 @@ export const open: Scenario = {
     m.count('open.sweepsBeforeSnapshot', before('session.sweep'));
     m.count('open.assetChecksBeforeSnapshot', before('controller.assetCheck'));
     m.since('open.editorShown', req, m.need('renderer.commit (editor)', trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', at)));
-    previewStart(m, trace, 'open', req, at, ready);
+    const forked = previewStart(m, trace, 'open', req, pointed?.t ?? at, ready);
+    if (pointed) m.since('open.lead', pointed, req);
+    // Whether the server the canvas loaded the page from was forked before the click: one started when it was pointed at.
+    if (forked && req) m.count('open.warmTaken', forked.t < req.t ? 1 : 0);
     m.since('open.canvasReady', req, ready);
     // What the author watches as "Starting preview": the editor shown to the page ready to edit in its canvas.
     m.since('open.editorToCanvasReady', trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', at), ready);
@@ -328,9 +338,10 @@ export const open: Scenario = {
  * canvas reported ready (`ready`): the last to start listening after `from` and before it, never one stopped unused.
  * Forked, the worker given its start, the project's Vite loaded, its server made, listening (`runtime.ready`), the
  * canvas's first page asked for and its answer gone; with the three stretches between the fork, the server listening,
- * that answer and `ready`.
+ * that answer and `ready`. Each is timed from `req`: one that came before it (a server started when the project was
+ * pointed at, with `from` the pointing) is negative. Returns that process's fork.
  */
-function previewStart(m: Collector, trace: Trace, prefix: string, req: PerfRecord | undefined, from: number, ready: PerfRecord | undefined) {
+function previewStart(m: Collector, trace: Trace, prefix: string, req: PerfRecord | undefined, from: number, ready: PerfRecord | undefined): PerfRecord | undefined {
   if (!ready) return;
   const listening = m.need('runtime.ready', trace.all('runtime.ready', inProc('main'), from, ready.t).at(-1));
   if (!listening) return;
@@ -348,12 +359,24 @@ function previewStart(m: Collector, trace: Trace, prefix: string, req: PerfRecor
   m.since(`${prefix}.forkToListen`, forked, listening);
   m.since(`${prefix}.listenToFirstResponse`, listening, answered);
   m.since(`${prefix}.firstResponseToCanvasReady`, answered, ready);
+  return forked;
 }
 
-/** Open the fixture from its recent-project card on Welcome, to the preview showing the home hero's heading, editable. */
-async function openFromWelcome(ctx: ScenarioContext): Promise<void> {
+/**
+ * Open the fixture from its recent-project card on Welcome, to the preview showing the home hero's heading, editable.
+ * With `leadMs`, the pointer rests on the card that long before the click (#1767), from the `open.pointed` mark.
+ */
+async function openFromWelcome(ctx: ScenarioContext, leadMs = 0): Promise<void> {
   const { win, fixture } = ctx;
-  await win.locator('.recent-card', { hasText: fixture.spec.title }).first().click();
+  const card = win.locator('.recent-card', { hasText: fixture.spec.title }).first();
+  if (leadMs > 0) {
+    // Marked first, so the mark is in the trace before anything the pointing starts, however long marking takes.
+    await ctx.mark('open.pointed', { scenario: 'open', leadMs });
+    await card.hover();
+    const rested = Date.now();
+    await sleep(Math.max(0, leadMs - (Date.now() - rested)));
+  }
+  await card.click();
   await win.locator('.editor').waitFor({ timeout: 120_000 });
   const frame = preview(win);
   await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 120_000 });

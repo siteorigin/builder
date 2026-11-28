@@ -19,7 +19,8 @@ npm run perf:git                                # a version saved in the bundled
 `perf:run` takes `--scenario` (comma-separated; default `launch,open,edit`), `--fixture` (`small`, `large` or both;
 default both), `--iterations` (default 5), `--out` (default `.tmp/perf/results/<time>.json`), `--app <checkout>` (the
 checkout whose `out/` is measured, default this one: build a second worktree to measure another tree with this
-harness), `--settle <ms>` (default 1500, below), `--cold` and `--second` (below). It exits 0 when every case passed, 1 when any failed and 2 when the
+harness), `--settle <ms>` (default 1500, below), `--lead <ms>` (default 0: how long `open` rests the pointer on the
+fixture's card before clicking it, below), `--cold` and `--second` (below). It exits 0 when every case passed, 1 when any failed and 2 when the
 run itself could not go on.
 
 ## What a run does
@@ -100,6 +101,14 @@ document files read, durable writes and fsyncs (everything the main process coun
 end, so work moved later is still counted), the publication's files read, hashed and written, its
 synchronous filesystem calls, path stats and bytes hashed, `project:changed` sends and their bytes until the canvas is ready, `reloadFromDisk` calls, React commits; the longest
 main-process stall.
+
+With `--lead <ms>`, the pointer rests on the card that long before the click, as a person's does (#1767): pointing at a
+recent project starts its preview, and the open takes that server over. Everything is still timed from the click, so
+`canvasReady` is what the author waits for after clicking; the preview's phases are searched for from the pointing
+(`open.pointed`), so one that came before the click is negative. `lead` is the time from the pointing to the click, and
+`warmTaken` (1 or 0) says whether the server the canvas loaded its page from was forked before the click. Without a lead
+the card is clicked straight away, as the Open dialog or Enter pressed at once opens a project: no preview starts before
+the click. Results with different leads are never compared with each other.
 
 **`edit`**: change the home hero's Heading in the Inspector, to the preview showing it. Checks: the project moved exactly
 one revision, the page's document on disk holds the new heading, the preview shows it. Times from `edit.requested` (the

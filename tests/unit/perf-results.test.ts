@@ -293,6 +293,23 @@ describe('memory in results', () => {
     expect(compareResults(b, windows)).toEqual([{ scenario: 'memory', fixture: 'small', status: 'protocol-differs', metrics: [] }]);
   });
 
+  it('read a time that moved later as an increase, even when it was before the event it is timed from (#1767)', () => {
+    // A preview forked 200 ms before the click, then 100 ms before it: later by half the first lead.
+    expect(compareMetric('open.runtimeForked', summarize('ms', [-200, -200]), summarize('ms', [-100, -100]))).toMatchObject({ delta: 100, changePct: 50 });
+    expect(compareMetric('open.runtimeForked', summarize('ms', [-100, -100]), summarize('ms', [-200, -200]))).toMatchObject({ delta: -100, changePct: -100 });
+    // Positive times as before.
+    expect(compareMetric('open.canvasReady', summarize('ms', [1000, 1000]), summarize('ms', [800, 800]))).toMatchObject({ delta: -200, changePct: -20 });
+  });
+
+  it('refuse opens that rested on the card for different leads before the click (#1767)', () => {
+    const with_ = (config: Partial<RunResult['config']>) => ({ ...result([]), config: { ...result([]).config, ...config } });
+    expect(protocolDifference(with_({ leadMs: 300 }), with_({ leadMs: 300 }))).toBeNull();
+    // No lead is a lead of 0, however it was written.
+    expect(protocolDifference(result([]), with_({ leadMs: 0 }))).toBeNull();
+    expect(protocolDifference(result([]), with_({ leadMs: 300 }))).toBe('they rested on the card for 0 and 300 ms before opening it');
+    expect(protocolDifference(with_({ leadMs: 800 }), with_({ leadMs: 300 }))).toBe('they rested on the card for 800 and 300 ms before opening it');
+  });
+
   it('never read growth as a percentage of itself, and keep a timing table’s percentages as they were', () => {
     const grew = (v: number[]) => result([memoryCase({ 'memory.edits.growth.total': v, 'memory.edits.growth.processes': [0, 0, 0] })]);
     const [a, b] = [grew([-20, -20, -20]), grew([-5, -5, -5])];

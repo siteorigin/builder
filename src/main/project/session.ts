@@ -34,7 +34,7 @@ import { adviceValidation, blocksSaving, coreValidation, diagnosticKey, introduc
 import { withoutKeptSamples } from '@engine/sample-content';
 import { developerModeRefusal } from '@engine/developer-mode';
 import { findMissingAssetFiles, IMPORTED_DOCUMENT_FILE, IMPORTED_MEDIA_FILE } from './asset-files';
-import { keptDraftAssetsNote, restoreDraftAssets } from './draft-assets';
+import { DRAFT_ASSETS_DIR, keptDraftAssetsNote, restoreDraftAssets } from './draft-assets';
 import type { MissingAssetFiles } from '@shared/api';
 import type { WriteFailure } from './save-error';
 import { EXTERNAL_SOURCE_REFUSED, HISTORY_LIMIT } from '@shared/api';
@@ -90,6 +90,12 @@ export interface OpenOptions {
    * neither the editor's first sight of the project nor its preview waits for it.
    */
   sweepLater?: boolean;
+  /**
+   * A session of this folder that holds its lock already (ProjectSession.lease): the open is that session's, and takes
+   * no lock of its own, so the lock is this app's throughout. A lease that has lost its lock meanwhile fails the open as
+   * a takeover does.
+   */
+  lease?: ProjectSession;
 }
 /** Sources AI runs wrote or tried to write, a folder per run, in the recovery folder (see keepSourceDraft). */
 export const SOURCE_DRAFTS = 'ai-runs';
@@ -1041,18 +1047,28 @@ export class ProjectSession extends EventEmitter {
   }
 
   private static async openTimed(dir: string, instanceId: string, opts: OpenOptions): Promise<ProjectSession> {
-    const s = new ProjectSession(dir);
+    const lease = opts.lease?.dir === dir ? opts.lease : undefined;
+    const s = lease ?? new ProjectSession(dir);
     const checking = perf.span('session.open.formatCheck');
     // A project from a newer version is never written to, not even its local folders.
-    await assertKnownFormat(dir, s.scanReader());
+    await assertKnownFormat(dir, s.scanReader()).catch(async (e: unknown) => {
+      // One found newer since it was leased lets the lease go, once its preview has.
+      if (lease) {
+        await opts.preview?.stop(s).catch(() => undefined);
+        await s.releaseLock();
+      }
+      throw e;
+    });
     checking();
     const locking = perf.span('session.open.lock');
     // The lock comes first: recovery must never touch a project another window is editing, and a project
     // that turns out to be locked is opened read-only with nothing written.
-    await ensureDir(s.local());
-    const lockErr = await s.acquireLock(instanceId, opts.force);
-    locking();
-    if (lockErr) throw lockErr;
+    if (!lease) {
+      await ensureDir(s.local());
+      const lockErr = await s.acquireLock(instanceId, opts.force);
+      locking();
+      if (lockErr) throw lockErr;
+    } else locking();
     try {
       // The fence's claim, the ownership check and the local folders made and flushed.
       const preparing = perf.span('session.open.prepare');
@@ -1075,6 +1091,74 @@ export class ProjectSession extends EventEmitter {
       throw e;
     }
     return s;
+  }
+
+  /**
+   * Take `dir`'s lock for a project not opened yet, so its preview can start before the author opens it (#1767): only
+   * when no lock is there at all, so no other app's (or a stale one) is ever judged or retired for it, and only in a
+   * project whose local folder is there already, so nothing is made for it. Null when that cannot be had. The session
+   * holds nothing else: an open given it (OpenOptions.lease) carries on with it, and otherwise releaseLock lets it go.
+   */
+  static async lease(dir: string, instanceId: string): Promise<ProjectSession | null> {
+    const s = new ProjectSession(dir);
+    if (!(await s.leaseLock(instanceId).catch(() => false))) return null;
+    return s;
+  }
+
+  private async leaseLock(instanceId: string): Promise<boolean> {
+    const lockPath = this.local('lock.json');
+    if (!(await fs.lstat(this.local()).then((st) => st.isDirectory(), () => false))) return false;
+    const token = randomBytes(8).toString('hex');
+    const body = toJson({ pid: process.pid, host: hostname(), instance: instanceId, token, started: new Date().toISOString() });
+    if (!(await createExclusive(lockPath, body))) return false;
+    this.lockOwner = instanceId;
+    this.lockToken = token;
+    this.lockState = 'held';
+    this.startHeartbeat();
+    return true;
+  }
+
+  /**
+   * Why opening `dir` could not use a preview started before it was opened, or null when it could (#1767): a project
+   * from a newer version (opened read-only, and never written to), one whose opening changes its files before its
+   * preview would start (an interrupted save or assistant run to finish, library files an export held out for drafts
+   * to put back), or one whose open starts no preview (a document the open needs that cannot be read, a theme it
+   * cannot use). Only reads.
+   */
+  static async previewBeforeOpen(dir: string): Promise<string | null> {
+    const there = (path: string) => fs.lstat(path).then(() => true, () => false);
+    if (await there(join(dir, LOCAL_DIR, 'journal.json'))) return 'an interrupted save is to be finished';
+    if (await there(join(dir, LOCAL_DIR, 'sessions', 'active-run.json'))) return 'an interrupted assistant run is to be finished';
+    if (await there(join(dir, DRAFT_ASSETS_DIR))) return 'library files kept aside for drafts are to be put back';
+    // Only a document that is a file of its own: never read through a link (a pipe at its end would hold this forever).
+    const doc = async (rel: string): Promise<unknown> => {
+      const path = join(dir, rel);
+      if (!(await fs.lstat(path).then((st) => st.isFile(), () => false))) return undefined;
+      return fs.readFile(path, 'utf8').then((t) => JSON.parse(t) as unknown, () => undefined);
+    };
+    const [manifest, site, tokens, assets] = await Promise.all([MANIFEST_FILE, `${DOC_DIR}/site.json`, `${DOC_DIR}/tokens.json`, `${DOC_DIR}/assets.json`].map(doc));
+    const themeId = (site as { themeId?: unknown } | undefined)?.themeId;
+    if (![manifest, site, tokens, assets].every((d) => d && typeof d === 'object') || typeof themeId !== 'string') return 'a document its open needs cannot be read';
+    // As the read takes it: a theme lock that is not there is the theme's own release, one that cannot be read fails.
+    const lock = (await there(join(dir, DOC_DIR, 'theme-lock.json'))) ? await doc(`${DOC_DIR}/theme-lock.json`) : null;
+    if (lock === undefined) return 'a document its open needs cannot be read';
+    if (themePinProblem({ site: { themeId }, themeLock: (lock ?? undefined) as Parameters<typeof themePinProblem>[0]['themeLock'] })) return 'its theme is not available here';
+    try {
+      await assertKnownFormat(dir);
+    } catch (e) {
+      return e instanceof ProjectFormatError ? 'it is from a newer version of SiteOrigin Builder' : 'its documents could not be read';
+    }
+    return null;
+  }
+
+  /**
+   * Whether the lock file still names this session's acquisition, read without taking its claim: a quick look, so a
+   * lease notices an unlock from another app between heartbeats. No answer it gives is acted on as ownership.
+   */
+  async lockReadsMine(): Promise<boolean> {
+    if (this.lockState !== 'held') return false;
+    const seen = await readLock(this.local('lock.json')).catch(() => null);
+    return !!seen && parseLock(seen.text)?.token === this.lockToken;
   }
 
   /**

@@ -84,11 +84,12 @@ import type { CompiledBatch } from './compile-client';
 import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileList, type CodeFileRead, type CodeFileSave, type EditorOpenResult, type EditorTarget, type PreviewLogLine, type ProjectCheckProblem, type ProjectCheckRun } from '@shared/code-workspace';
 import { NETWORK_CODES, ToolsDownloadError } from './runtime/availability';
 import { type BuildTools, createPreviewStage, KeptTools, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
-import { clearComponentPreviews, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
+import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
+import { earlyTakeable, warmForOpen, WARM_LIMIT_MS, WARM_WATCH_MS } from './runtime/warm-preview';
 import { ComponentThumbs, writeThumb, writeThumbReads, type CaptureResult } from './runtime/component-thumbs';
 import type { ComponentThumb } from '@shared/component-thumbs';
 import { generateComponentPreview } from '@generator/preview';
-import { canonicalDir } from '../runtime/policy';
+import { canonicalDir, LOCAL_ENV } from '../runtime/policy';
 import { unservableLocation, unservableProject } from './project-location';
 import { waitForPreviewPage } from '../runtime/preview-ready';
 import { addRecent, isTrusted, keyValues, wasTrusted, loadSettings, rememberGetStartedHidden, rememberProjectParent, setExternalEditor, usableProjectParent, renameRecent, trust, untrust } from './settings';
@@ -360,6 +361,16 @@ async function configHash(dir: string): Promise<string> {
   return hashConfig(await readConfig(dir));
 }
 
+/**
+ * What a preview server reads as it starts besides the project's files (#1767): its configuration's hash, and the
+ * local environment files Vite loads then and never again (a change to one restarts the preview).
+ */
+async function warmInputs(dir: string): Promise<string> {
+  const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => LOCAL_ENV.test(n)).sort();
+  const env = await Promise.all(names.map((n) => fs.stat(join(dir, n)).then((st) => `${n}:${st.size}:${st.mtimeMs}`, () => `${n}:gone`)));
+  return [await configHash(dir), ...env].join('\0');
+}
+
 /** What the editor is sent, for the trace (trace.ts): each message's channel, and for the open project's, what moved. */
 function traceSent(channel: string, payload: unknown) {
   try {
@@ -417,6 +428,35 @@ interface EarlyRuntime {
   landed: number;
   holding: number;
   idle: Array<() => void>;
+  /** For one started when the project was pointed at (#1767): what it read as it started (WarmRuntime.inputs). */
+  inputs?: string | null;
+}
+
+/**
+ * A preview server started for a recent project pointed at on Welcome, before it is opened (#1767): `asked` is the
+ * folder as Welcome named it and `dir` its real path, `lease` the session holding its lock while it runs, `dev` once it
+ * is forked, with `started` settling as its start does. An open of that project takes it to its opening (`handed`: the
+ * lease is the opening's session, which owns the lock from then on) and its preview takes the server over (`adopted`,
+ * in prepareRuntime). Anything else ends it (`ended`, endWarm): its process exits before its lock goes.
+ */
+interface WarmRuntime {
+  asked: string;
+  dir: string;
+  lease: ProjectSession | null;
+  dev: DevServer | null;
+  started: Promise<void>;
+  /** What its server read as it started: the configuration's hash and the environment files (warmInputs). */
+  inputs: string | null;
+  handed: boolean;
+  adopted: boolean;
+  ended: boolean;
+  /** Settles once it has ended: its process exited and, unless an open has it, its lock let go. */
+  ending: Promise<void> | null;
+  expiry: NodeJS.Timeout | null;
+  /** Looks at its lock between heartbeats (WARM_WATCH_MS), until it is taken over or ends. */
+  watch: NodeJS.Timeout | null;
+  /** Its lock taken by another app (or its folder gone): it ends at once. */
+  lost: () => void;
 }
 
 /**
@@ -584,6 +624,16 @@ export class Controller {
   private early: EarlyRuntime | null = null;
   /** Early preview servers stopped and not yet exited, by folder: no other server starts there, and no lock goes, first. */
   private earlyExits = new Map<string, Promise<void>>();
+  /** The preview started for a recent project pointed at on Welcome, until it is opened or let go (see warm). */
+  private warmed: WarmRuntime | null = null;
+  /** Every one of those still ending, so quitting waits until each process has exited and its lock has gone. */
+  private warmEnds = new Set<Promise<void>>();
+  /** Of those, the ones whose server is still stopping: a new one forks only once every one has exited. */
+  private warmStops = new Set<Promise<void>>();
+  /** Taken by an open of their project (takeWarm), until its preview takes the server over or they end. */
+  private reserved = new Set<WarmRuntime>();
+  /** Locks being taken for warm starts, by folder: an open of that folder waits for each to be taken or let go. */
+  private leasings = new Map<string, Promise<void>>();
   private createAbort: AbortController | null = null;
   /** Set from a switch's close until its replacement is attached. */
   private handingOver = false;
@@ -1136,6 +1186,8 @@ export class Controller {
   }
 
   async create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string }> {
+    // A project pointed at on Welcome is not the one being made: its preview stops.
+    void this.dropWarm();
     // Cancel is offered from the moment Create is pressed, so it works from then on, up to the switch. A later creation
     // (the window was closed and opened again meanwhile) has its own, which this one never clears.
     const abort = new AbortController();
@@ -1442,17 +1494,22 @@ export class Controller {
     // Called off from the start, so a window that goes while its picker is up never gets a ZIP file unpacked for it.
     const abort = new AbortController();
     this.openAborts.add(abort);
+    // The preview started for the project pointed at on Welcome is this open's when it opens that project, and stops
+    // now when it opens anything else; taken in this same turn, so no other open, and no later pointing, can have it.
+    const warm = this.takeWarm(dirArg, opts);
     // Every exit is a structured result: a thrown error would reject the IPC call and leave the Welcome screen busy.
     try {
-      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces);
+      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm);
     } catch (e) {
       return { ok: false, message: openFailure(e, dirArg) ?? `Could not open the project: ${(e as Error).message}` };
     } finally {
       this.openAborts.delete(abort);
+      // Not taken over (the open failed, asked for trust first, opened read-only, or its preview started afresh): it stops.
+      if (warm && !warm.adopted) void this.endWarm(warm);
     }
   }
 
-  private async openChosen(dirArg: string | undefined, folder: boolean, abort: AbortController, replaces?: string): Promise<OpenResult> {
+  private async openChosen(dirArg: string | undefined, folder: boolean, abort: AbortController, replaces?: string, warm?: WarmRuntime | null): Promise<OpenResult> {
     let dir = dirArg;
     if (!dir) {
       const win = this.getWindow();
@@ -1482,7 +1539,7 @@ export class Controller {
       if (!manifest.ok) return { ok: false, message: manifest.message };
       return { ok: false, needsTrust: { dir, name: manifest.name, reason: (await wasTrusted(dir)) ? 'changed' : 'new' } };
     }
-    return this.openTrusted(dir, { replaces });
+    return this.openTrusted(dir, { replaces, warm });
   }
 
   /**
@@ -1584,7 +1641,7 @@ export class Controller {
     }
   }
 
-  private async openTrusted(dir: string, opts: { force?: boolean | string; replaces?: string } = {}): Promise<{ ok: boolean; message?: string }> {
+  private async openTrusted(dir: string, opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null } = {}): Promise<{ ok: boolean; message?: string }> {
     // Opening the folder that is open now (an unlock, say) reopens it: this app holds a folder's lock only once, so it
     // is left (what is being typed in it saved first) and closed before it opens again.
     if (this.session?.dir === dir) {
@@ -1608,7 +1665,22 @@ export class Controller {
     const early = !this.session && !this.remote.active;
     const began = Date.now();
     trace('open', `reading ${dir}${this.session ? ` (beside ${this.session.dir}, which stays open until it has opened)` : ''}`);
-    const opening = ProjectSession.open(dir, INSTANCE_ID, { force: opts.force, preview: { start: (s) => this.prepareRuntime(s), stop: (s) => this.dropEarly(s) }, sweepLater: true, ...(early ? { shown: (s: ProjectSession) => (ready(s), gate) } : {}) });
+    // A lock being taken in this folder for a warm start called off meanwhile is let go first, so this open never finds
+    // it half written (and takes it for another app's).
+    await this.leasings.get(dir);
+    // A preview started for this project when it was pointed at is opened with the session holding its lock, so the lock
+    // stays this app's from then until the project closes, and the opening's preview takes its server over.
+    const warm = opts.warm && !opts.warm.ended && opts.warm.dir === dir && opts.warm.lease?.dir === dir ? opts.warm : null;
+    if (warm) warm.handed = true;
+    const preview = {
+      start: (s: ProjectSession) => this.prepareRuntime(s, warm),
+      // An opening that fails stops whatever preview it had, the one started when it was pointed at too, before its lock goes.
+      stop: async (s: ProjectSession) => {
+        await this.dropEarly(s);
+        if (warm && !warm.adopted && warm.lease === s) await this.endWarm(warm);
+      }
+    };
+    const opening = ProjectSession.open(dir, INSTANCE_ID, { force: opts.force, preview, sweepLater: true, ...(warm?.lease ? { lease: warm.lease } : {}), ...(early ? { shown: (s: ProjectSession) => (ready(s), gate) } : {}) });
     let session: ProjectSession;
     try {
       const first = await Promise.race([readied, opening.then((s) => ({ session: s, shownEarly: false }))]);
@@ -1970,12 +2042,23 @@ export class Controller {
    * so its server comes up while the generated files are published (#960). It starts only after the checks a start
    * makes (the configuration is the one trusted, the website tools are set up, the lock is still this app's, old
    * component previews are gone), and startRuntime makes them all again before taking it over (takeEarly).
+   *
+   * A server started for this project when it was pointed at on Welcome (`warm`, #1767), whose lock this session holds,
+   * is that server: it made the same checks before it was forked, and is judged the same way once the publication is done.
    */
-  private prepareRuntime(session: ProjectSession) {
+  private prepareRuntime(session: ProjectSession, warm?: WarmRuntime | null) {
     void this.dropEarly();
     const dir = session.dir;
-    const early: EarlyRuntime = { session, dev: null, started: Promise.resolve(), held: false, landed: 0, holding: 0, idle: [] };
+    const taken = warm && !warm.ended && warm.lease === session && warm.dev ? warm : null;
+    const early: EarlyRuntime = { session, dev: taken?.dev ?? null, started: taken?.started ?? Promise.resolve(), held: false, landed: 0, holding: 0, idle: [], inputs: taken?.inputs ?? null };
     this.early = early;
+    if (taken) {
+      taken.adopted = true;
+      this.reserved.delete(taken);
+      if (taken.expiry) clearTimeout(taken.expiry);
+      if (taken.watch) clearInterval(taken.watch);
+      session.off('lock-lost', taken.lost);
+    } else if (warm) void this.endWarm(warm);
     // What the opening's publication changes in the project: a server that read the files before then is not taken.
     session.previewHold = async () => {
       early.held = true;
@@ -1987,6 +2070,12 @@ export class Controller {
     };
     // Taken over by another app before it is attached (a switch waiting on Keep editing, say): its preview goes at once.
     session.once('lock-lost', () => void this.dropEarly(session));
+    if (taken) {
+      trace('preview', 'early start: taking the server started when the project was pointed at');
+      // Nobody to see it (the window closed while the project opened): it goes, and starts once a window shows the project.
+      if (this.previewUnseen()) void this.dropEarly(session);
+      return;
+    }
     const mine = async () => this.early === early && (await session.stillOwner()) && this.early === early;
     early.started = (async () => {
       // No preview can run from this folder (#1366): the start says why, with no server forked.
@@ -2038,10 +2127,209 @@ export class Controller {
   private async usableEarly(session: ProjectSession): Promise<EarlyRuntime | null> {
     const early = this.early;
     if (!early || early.session !== session) return null;
-    const state = early.dev?.status.state;
-    if (early.dev && early.held && early.landed === 0 && !session.readOnly && (state === 'starting' || state === 'ready')) return early;
+    if (earlyTakeable({ forked: !!early.dev, state: early.dev?.status.state, held: early.held, landed: early.landed, readOnly: !!session.readOnly })) {
+      // One started when the project was pointed at read its configuration and environment files then: changed since
+      // (an edit to .env.local while the pointer rested), a server of its own reads them as they are now.
+      if (!early.inputs || (await warmInputs(session.dir)) === early.inputs) return this.early === early ? early : null;
+      trace('preview', 'the server started when the project was pointed at read files that have changed since');
+    }
     await this.dropEarly(session);
     return null;
+  }
+
+  /**
+   * Welcome's pointer or keyboard focus came to rest on a recent project's card (#1767), or (null) left the cards: that
+   * project's preview starts now, so that opening it takes over a server already starting or ready. One at a time: a
+   * project pointed at next replaces it. Only a project whose open would start its preview without asking anything:
+   * trusted, its website tools set up, its folder there and servable, not from a newer version, nothing to recover, and
+   * no lock on it. Nothing of the project is changed for it (no recovery, publication or install); its lock is taken
+   * only while the server runs, and let go once the server's process has exited.
+   */
+  warm(asked: string | null): void {
+    const prior = this.warmed;
+    if (prior && asked === prior.asked) return;
+    this.warmed = null;
+    if (prior) void this.endWarm(prior);
+    if (asked === null || !this.mayWarm()) return;
+    const warm: WarmRuntime = { asked, dir: asked, lease: null, dev: null, started: Promise.resolve(), inputs: null, handed: false, adopted: false, ended: false, ending: null, expiry: null, watch: null, lost: () => undefined };
+    warm.lost = () => {
+      if (warm.adopted) return;
+      trace('preview', 'warm start stopped: its lock went');
+      if (this.warmed === warm) this.warmed = null;
+      void this.endWarm(warm);
+    };
+    warm.expiry = setTimeout(() => {
+      if (this.warmed !== warm) return;
+      this.warmed = null;
+      void this.endWarm(warm);
+    }, WARM_LIMIT_MS);
+    warm.expiry.unref?.();
+    this.warmed = warm;
+    // Counted as ending until its checks are done, so a quit waits for a lock it was taking to go again.
+    this.warmEnding(
+      this.startWarm(warm).catch((e: unknown) => {
+        trace('preview', `warm start failed: ${traced(e)}`);
+        if (this.warmed === warm) this.warmed = null;
+        void this.endWarm(warm);
+      })
+    );
+  }
+
+  /** Whether a project pointed at may have its preview started: Welcome is shown, with nothing else under way. */
+  private mayWarm(): boolean {
+    return !this.quitting && !this.session && !this.remote.active && !this.closing && !this.handingOver && this.openAborts.size === 0 && this.creations.size === 0 && this.duplicates.size === 0 && !this.previewUnseen();
+  }
+
+  /** warm's checks and fork, each check looked at again after every wait: one called off meanwhile goes no further. */
+  private async startWarm(warm: WarmRuntime) {
+    const live = () => this.warmed === warm && !warm.ended && this.mayWarm();
+    const skip = (why: string) => {
+      trace('preview', `warm start skipped: ${why}`);
+      if (this.warmed === warm) this.warmed = null;
+      void this.endWarm(warm);
+    };
+    // Only a project listed in Recent projects, by the folder it is listed under.
+    if (!(await loadSettings()).recents.some((r) => r.dir === warm.asked)) return skip('not a recent project');
+    if (!live()) return;
+    const dir = canonicalDir(warm.asked);
+    warm.dir = dir;
+    if (!existsSync(join(dir, MANIFEST_FILE))) return skip('its folder is not there');
+    if (unservableProject(dir)) return skip('the folder cannot be served');
+    if (!(await isTrusted(dir, await configHash(dir)))) return skip('not trusted');
+    if (!live()) return;
+    if (!(await dependenciesReady(dir))) return skip('the website tools need setting up');
+    if (!live()) return;
+    // Clearing them is the open's to do, once the project is this app's to edit.
+    if (await componentPreviewsLeft(dir)) return skip('component previews an earlier run left are there');
+    const why = await ProjectSession.previewBeforeOpen(dir);
+    if (why) return skip(why);
+    if (!live()) return;
+    // Every one it replaced (however many) has exited, and any server stopped in this folder has, and let its lock go,
+    // first: only one runs at a time.
+    while (this.warmStops.size > 0) {
+      await Promise.all([...this.warmStops]);
+      if (!live()) return;
+    }
+    await this.earlyExits.get(dir);
+    // A lock still being taken here by one called off (pointed at again since) is taken or let go first: one at a time.
+    await this.leasings.get(dir);
+    if (!live()) return;
+    // Called off while the lock is taken, it lets it go again before anything else looks: an open of the folder waits
+    // for this (leasings), so it never finds a lock still being written.
+    const leasing = ProjectSession.lease(dir, INSTANCE_ID).then(async (lease) => {
+      if (!lease || live()) return { lease, calledOff: false };
+      await lease.releaseLock().catch(() => undefined);
+      return { lease: null, calledOff: true };
+    });
+    const settled = leasing.then(
+      () => undefined,
+      () => undefined
+    );
+    this.leasings.set(dir, settled);
+    void settled.then(() => {
+      if (this.leasings.get(dir) === settled) this.leasings.delete(dir);
+    });
+    const { lease, calledOff } = await leasing;
+    if (calledOff) return;
+    if (!lease) return skip('it has a lock (it is open in another app, or one was left behind)');
+    warm.lease = lease;
+    lease.once('lock-lost', warm.lost);
+    // An unlock from another app is noticed within a moment, not at the lease's next heartbeat.
+    warm.watch = setInterval(() => void lease.lockReadsMine().then((mine) => !mine && warm.lost()), WARM_WATCH_MS);
+    warm.watch.unref?.();
+    // Looked at again under the lock, after the waits above: the configuration it is about to run is still the one
+    // trusted (an editor may have saved it meanwhile), and what it reads as it starts is noted for the takeover.
+    const inputs = await warmInputs(dir);
+    if (!(await isTrusted(dir, inputs.split('\0')[0]))) return skip('its configuration changed since it was trusted');
+    // The lock read once more, under its claim, as before any fork: another app's Unlock meanwhile gets no server here.
+    if (!(await lease.stillOwner())) return skip('its lock went');
+    // Called off meanwhile: it goes, with nothing started, and its lock with it.
+    if (!live()) {
+      if (this.warmed === warm) this.warmed = null;
+      return void this.endWarm(warm);
+    }
+    warm.inputs = inputs;
+    // Forked with nothing waited for since the last look. It never restarts on its own: only once a start has taken it.
+    trace('preview', 'warm start: forking the preview server of the project pointed at');
+    const dev: DevServer = new DevServer(dir, async (): Promise<boolean> => this.dev === dev && (await lease.stillOwner()));
+    warm.dev = dev;
+    warm.started = dev.start().catch((e: unknown) => trace('preview', `warm start failed: ${traced(e)}`));
+  }
+
+  /**
+   * At an open's start: the preview started for the project pointed at, when the open is of that project (warmForOpen).
+   * Any other is stopped (one still taking its lock lets it go again, and an open of its folder waits for that).
+   */
+  private takeWarm(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string }): WarmRuntime | null {
+    const warm = this.warmed;
+    if (!warm) return null;
+    this.warmed = null;
+    if (warmForOpen({ asked: warm.asked, forked: !!warm.dev, ended: warm.ended }, { dir: dirArg, folder: opts.folder === true, replaces: opts.replaces }) === 'reserve') {
+      if (warm.expiry) clearTimeout(warm.expiry);
+      this.reserved.add(warm);
+      trace('preview', 'opening the project pointed at: its preview is the opening\'s to take');
+      return warm;
+    }
+    void this.endWarm(warm);
+    return null;
+  }
+
+  /**
+   * End a preview started for a project pointed at that is not being taken over: its server stops, and once its process
+   * has exited its lock goes (unless an open has it, which lets it go itself). Settles when both have.
+   */
+  private endWarm(warm: WarmRuntime): Promise<void> {
+    if (warm.adopted) return Promise.resolve();
+    if (warm.ending) return warm.ending;
+    warm.ended = true;
+    this.reserved.delete(warm);
+    if (warm.expiry) clearTimeout(warm.expiry);
+    if (warm.watch) clearInterval(warm.watch);
+    warm.lease?.off('lock-lost', warm.lost);
+    const dev = warm.dev;
+    const lease = warm.lease;
+    const ending = (async () => {
+      // Exited for real: a stop gives up waiting after a while, the process may still be going.
+      if (dev) await dev.stop().then(() => dev.exited);
+      if (lease && !warm.handed) await lease.releaseLock().catch(() => undefined);
+    })();
+    warm.ending = ending;
+    if (dev) {
+      this.warmStops.add(ending);
+      void ending.finally(() => this.warmStops.delete(ending));
+    }
+    return this.warmEnding(ending, dev || lease ? warm.dir : undefined);
+  }
+
+  /**
+   * Count `ending` among the warm previews still ending, and (with `dir`) make whoever starts a server in that folder
+   * next, or takes its lock, wait for it first.
+   */
+  private warmEnding(ending: Promise<void>, dir?: string): Promise<void> {
+    this.warmEnds.add(ending);
+    void ending.finally(() => this.warmEnds.delete(ending));
+    if (dir !== undefined) {
+      this.earlyExits.set(dir, ending);
+      void ending.then(() => {
+        if (this.earlyExits.get(dir) === ending) this.earlyExits.delete(dir);
+      });
+    }
+    return ending;
+  }
+
+  /** Let go of the preview started for a project pointed at (its window went, the app is quitting), and wait for it. */
+  async dropWarm(): Promise<void> {
+    const warm = this.warmed;
+    this.warmed = null;
+    if (warm) void this.endWarm(warm);
+    // One an open has taken but not yet given its server to: its server stops too (the open keeps its lock).
+    for (const taken of [...this.reserved]) void this.endWarm(taken);
+    await Promise.all([...this.warmEnds]);
+  }
+
+  /** A preview started for a project pointed at is running (an open may have taken it, not yet its server), or ending. */
+  get isWarm(): boolean {
+    return !!this.warmed || this.reserved.size > 0 || this.warmEnds.size > 0;
   }
 
   private async startRuntimeWork() {
@@ -2159,8 +2447,10 @@ export class Controller {
     }
     let early = stage ? null : usable;
     // Judged usable before these checks: one a save has landed files under since may have read them part way, so a
-    // server of its own is started instead. Decided with no wait before the takeover.
-    if (early && early.landed > 0) {
+    // server of its own is started instead, as it is for one that failed or exited meanwhile. Decided with no wait
+    // before the takeover.
+    const state = early?.dev?.status.state;
+    if (early && (early.landed > 0 || (state !== 'starting' && state !== 'ready'))) {
       await this.dropEarly(session);
       // Read the lock again before running anything in the folder (a takeover found here has queued its own start).
       if (this.session !== session || !(await session.stillOwner()) || this.session !== session) return;
@@ -2433,6 +2723,8 @@ export class Controller {
   /** The last editor window closed with the project still open: its preview stops until a window shows it again. */
   windowClosed() {
     this.windowless = true;
+    // Welcome went with it: a preview started for a project pointed at there stops.
+    void this.dropWarm();
     this.settlePreview();
   }
 
@@ -3007,8 +3299,12 @@ export class Controller {
     this.folderTimer = null;
     if (this.folderPoll) clearInterval(this.folderPoll);
     this.folderPoll = null;
-    // Quitting: a project still opening never gets to take over the preview started for it.
-    if (this.quitting) await this.dropEarly();
+    // Quitting: a project still opening never gets to take over the preview started for it, nor one pointed at on
+    // Welcome; each has exited, and let its lock go, before the app does.
+    if (this.quitting) {
+      await this.dropEarly();
+      await this.dropWarm();
+    }
     const s = this.session;
     if (!s) return this.endExports();
     this.closings++;

@@ -58,7 +58,7 @@ export interface RunResult {
   build: { commit: string | null; builtAt: string | null; fingerprint: string; head: string | null; dirty: boolean | null; appDir: string; counters?: number | null };
   machine: Record<string, string | number | null>;
   /** `memoryProtocol` and `memorySource`: how and from what memory was read (memory.ts), on a run of memory scenarios. */
-  config: { iterations: number; scenarios: string[]; fixtures: string[]; settleMs: number; cold?: boolean; second?: boolean; memoryProtocol?: number; memorySource?: string };
+  config: { iterations: number; scenarios: string[]; fixtures: string[]; settleMs: number; cold?: boolean; second?: boolean; leadMs?: number; memoryProtocol?: number; memorySource?: string };
   cases: CaseResult[];
 }
 
@@ -313,7 +313,9 @@ export function compareMetric(metric: string, a: Summary | undefined, b: Summary
   if (a.unit !== b.unit) return { metric, unit, afterUnit: b.unit, before: a.median, after: b.median, delta: null, changePct: null, noise: 0, verdict: 'incompatible' };
   const d = b.median - a.median;
   const noise = noiseBand(a, b);
-  const changePct = isGrowthMetric(metric) ? null : a.median === 0 ? (b.median === 0 ? 0 : null) : (d / a.median) * 100;
+  // Against the baseline's size: a time measured from a later event can be negative (a preview started before the click),
+  // and a move from -200 to -100 ms is later, not an improvement.
+  const changePct = isGrowthMetric(metric) ? null : a.median === 0 ? (b.median === 0 ? 0 : null) : (d / Math.abs(a.median)) * 100;
   const verdict = d === 0 ? 'same' : banded(unit) && Math.abs(d) <= noise ? 'noise' : 'changed';
   return { metric, unit, before: a.median, after: b.median, delta: d, changePct, noise, verdict };
 }
@@ -323,6 +325,8 @@ export function protocolDifference(before: RunResult, after: RunResult): string 
   if (!!before.config.cold !== !!after.config.cold) return `one used a cold profile and the other a warm one`;
   if (!!before.config.second !== !!after.config.second) return `one measured the second launch after its caches were cleared and the other did not`;
   if (before.config.settleMs !== after.config.settleMs) return `they waited ${before.config.settleMs} and ${after.config.settleMs} ms after each scenario`;
+  const [lead, later] = [before.config.leadMs ?? 0, after.config.leadMs ?? 0];
+  if (lead !== later) return `they rested on the card for ${lead} and ${later} ms before opening it`;
   const [a, b] = [before.build.counters ?? null, after.build.counters ?? null];
   if (a !== b) return `their counters count different things (counter versions ${a ?? 'unknown'} and ${b ?? 'unknown'})`;
   const [x, y] = [before.config.memoryProtocol ?? null, after.config.memoryProtocol ?? null];
