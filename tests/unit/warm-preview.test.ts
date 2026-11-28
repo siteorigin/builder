@@ -24,14 +24,19 @@ class FakeWorker extends EventEmitter {
     if (m.type === 'stop') this.kill();
   }
   kill() {
-    if (this.exited) return true;
-    this.exited = true;
-    queueMicrotask(() => this.emit('exit', 0));
+    if (this.exited || this.exiting) return true;
+    this.exiting = true;
+    // A process slow to go (a plugin still shutting down) exits once the test lets it.
+    void (env.exitGate ?? Promise.resolve()).then(() => {
+      this.exited = true;
+      this.emit('exit', 0);
+    });
     return true;
   }
+  exiting = false;
 }
 
-const env = vi.hoisted(() => ({ userData: '', onFork: null as null | ((cwd: string) => void) }));
+const env = vi.hoisted(() => ({ userData: '', onFork: null as null | ((cwd: string) => void), exitGate: null as Promise<void> | null }));
 const workers: FakeWorker[] = [];
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -64,6 +69,7 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
 const { earlyTakeable, warmForOpen } = await import('../../src/main/runtime/warm-preview');
+const { removeRecent } = await import('../../src/main/settings');
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
@@ -76,6 +82,7 @@ const temp = (name: string) => {
 beforeEach(() => {
   env.userData = temp('userdata');
   env.onFork = null;
+  env.exitGate = null;
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -303,6 +310,113 @@ describe('pointing at a recent project on Welcome', () => {
   });
 });
 
+describe('what the warm start guards against', () => {
+  it('forks only once every one it replaced has exited, however many cards came between', async () => {
+    const c = controller();
+    const a = await recentProject(c, 'first');
+    const b = await recentProject(c, 'second');
+    const third = await recentProject(c, 'third');
+    c.warm(a);
+    await until(() => forkedIn(a).length === 2, 'the warm start of the first');
+    let letGo!: () => void;
+    env.exitGate = new Promise((r) => (letGo = r));
+    const aliveWhenForked: number[] = [];
+    env.onFork = (cwd) => void (cwd === third && aliveWhenForked.push(running().length));
+    c.warm(b);
+    await new Promise((r) => setTimeout(r, 20));
+    c.warm(third);
+    await new Promise((r) => setTimeout(r, 100));
+    // The first is still going: nothing else has forked.
+    expect(forkedIn(b)).toHaveLength(1);
+    expect(forkedIn(third)).toHaveLength(1);
+    letGo();
+    await until(() => forkedIn(third).length === 2, 'the warm start of the third');
+    expect(aliveWhenForked).toEqual([1]);
+    expect(forkedIn(b)).toHaveLength(1);
+    expect(existsSync(lockPath(a))).toBe(false);
+    expect(existsSync(lockPath(b))).toBe(false);
+  });
+
+  it('stops within a moment when another app unlocks the project, leaving that app’s lock', async () => {
+    const c = controller();
+    const dir = await recentProject(c, 'unlocked');
+    c.warm(dir);
+    await until(() => forkedIn(dir).length === 2, 'the warm start to fork');
+    // Another app's Unlock replaces the lock: no heartbeat is due for a while yet.
+    const theirs = JSON.stringify({ pid: process.pid, host: 'elsewhere', instance: 'another', token: 'beef', started: new Date().toISOString() });
+    writeFileSync(lockPath(dir), theirs);
+    await until(() => !c.isWarm, 'the warm start to notice');
+    expect(running()).toHaveLength(0);
+    expect(readFileSync(lockPath(dir), 'utf8')).toBe(theirs);
+  });
+
+  it('never runs a configuration changed while its checks were running', async () => {
+    const c = controller();
+    const dir = await recentProject(c, 'edited');
+    const real = ProjectSession.previewBeforeOpen.bind(ProjectSession);
+    vi.spyOn(ProjectSession, 'previewBeforeOpen').mockImplementation(async (d: string) => {
+      // An editor saves the configuration after it was found trusted.
+      writeFileSync(join(d, 'vite.config.js'), 'export default { plugins: [] };');
+      return real(d);
+    });
+    c.warm(dir);
+    await until(() => !c.isWarm, 'the warm start to give up');
+    expect(forkedIn(dir)).toHaveLength(1);
+    expect(existsSync(lockPath(dir))).toBe(false);
+  });
+
+  it('is not taken over when an environment file changed after it started, and one of the open’s own serves', async () => {
+    const c = controller();
+    const dir = await recentProject(c, 'env');
+    c.warm(dir);
+    await until(() => forkedIn(dir).length === 2, 'the warm start to fork');
+    const warm = workers.at(-1)!;
+    writeFileSync(join(dir, '.env.local'), 'PUBLIC_GREETING=hello\n');
+    expect((await c.open(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready' && warm.exited && forkedIn(dir).length === 3, 'the preview');
+    expect(serving(c)).toBe(`http://127.0.0.1:${workers.length}`);
+  });
+
+  it('counts as running while an open has taken it, and stops if let go before the open gives it its server', async () => {
+    const c = controller();
+    const dir = await recentProject(c, 'handover');
+    c.warm(dir);
+    await until(() => forkedIn(dir).length === 2, 'the warm start to fork');
+    const warm = workers.at(-1)!;
+    let reading!: () => void;
+    let reached = false;
+    const gate = new Promise<void>((r) => (reading = r));
+    const proto = ProjectSession.prototype as unknown as { loadSavedCopies(): Promise<void> };
+    const real = proto.loadSavedCopies;
+    vi.spyOn(proto, 'loadSavedCopies').mockImplementation(async function (this: unknown) {
+      reached = true;
+      await gate;
+      return real.call(this);
+    });
+    const opening = c.open(dir);
+    await until(() => reached, 'the open to be reading the project');
+    // A quit now waits for it (the quick way out is only for an app with nothing running).
+    expect(c.isWarm).toBe(true);
+    await c.dropWarm();
+    expect(warm.exited).toBe(true);
+    reading();
+    expect((await opening).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    expect(c.isWarm).toBe(false);
+    expect(running()).toHaveLength(1);
+    expect(running()[0]).not.toBe(warm);
+  });
+
+  it('warms a project whose component previews were all removed again', async () => {
+    const c = controller();
+    const dir = await recentProject(c, 'previews-gone');
+    // Removing each preview leaves their folder behind, empty.
+    mkdirSync(join(dir, '.siteorigin/cache/dev/isolated'), { recursive: true });
+    c.warm(dir);
+    await until(() => forkedIn(dir).length === 2, 'the warm start to fork');
+  });
+});
+
 describe('a project whose open would not start its preview without asking', () => {
   type Spoil = (dir: string) => void;
   const cases: Array<[string, Spoil]> = [
@@ -313,7 +427,23 @@ describe('a project whose open would not start its preview without asking', () =
       const m = JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8')) as { schemaVersion: number };
       writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ ...m, schemaVersion: m.schemaVersion + 100 }));
     }],
+    ['a page is from a newer version', (dir) => {
+      const page = readdirSync(join(dir, 'siteorigin/pages')).find((f) => f.endsWith('.json'))!;
+      const doc = JSON.parse(readFileSync(join(dir, 'siteorigin/pages', page), 'utf8')) as { schemaVersion: number };
+      writeFileSync(join(dir, 'siteorigin/pages', page), JSON.stringify({ ...doc, schemaVersion: doc.schemaVersion + 100 }));
+    }],
+    ['its manifest cannot be read', (dir) => writeFileSync(join(dir, 'siteorigin.project.json'), '{"schemaVersion": 1, "name": "Half')],
+    ['a document its open needs is missing', (dir) => rmSync(join(dir, 'siteorigin/tokens.json'))],
+    ['its theme is not installed', (dir) => {
+      const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')) as Record<string, unknown>;
+      writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, themeId: 'no-such-theme' }));
+    }],
     ['it has an interrupted save to finish', (dir) => writeFileSync(join(dir, '.siteorigin/journal.json'), '{}')],
+    ['it has an interrupted assistant run to finish', (dir) => {
+      mkdirSync(join(dir, '.siteorigin/sessions'), { recursive: true });
+      writeFileSync(join(dir, '.siteorigin/sessions/active-run.json'), '{}');
+    }],
+    ['library files are kept aside for drafts', (dir) => mkdirSync(join(dir, 'siteorigin/draft-assets/photos'), { recursive: true })],
     ['component previews an earlier run left are there', (dir) => mkdirSync(join(dir, '.siteorigin/cache/dev/isolated/x'), { recursive: true })],
     ['its folder is gone', (dir) => rmSync(dir, { recursive: true, force: true })]
   ];
@@ -334,10 +464,12 @@ describe('a project whose open would not start its preview without asking', () =
   it('is never warmed when it is not in Recent projects', async () => {
     const c = controller();
     await recentProject(c, 'listed');
-    const other = await makeProject('unlisted');
+    // Trusted and set up, but taken off the list.
+    const other = await recentProject(c, 'unlisted');
+    await removeRecent(other);
     c.warm(other);
     await until(() => !c.isWarm, 'the warm start to give up');
-    expect(forkedIn(other)).toHaveLength(0);
+    expect(forkedIn(other)).toHaveLength(1);
     expect(existsSync(lockPath(other))).toBe(false);
   });
 });

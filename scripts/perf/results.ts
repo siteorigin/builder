@@ -313,7 +313,9 @@ export function compareMetric(metric: string, a: Summary | undefined, b: Summary
   if (a.unit !== b.unit) return { metric, unit, afterUnit: b.unit, before: a.median, after: b.median, delta: null, changePct: null, noise: 0, verdict: 'incompatible' };
   const d = b.median - a.median;
   const noise = noiseBand(a, b);
-  const changePct = isGrowthMetric(metric) ? null : a.median === 0 ? (b.median === 0 ? 0 : null) : (d / a.median) * 100;
+  // Against the baseline's size: a time measured from a later event can be negative (a preview started before the click),
+  // and a move from -200 to -100 ms is later, not an improvement.
+  const changePct = isGrowthMetric(metric) ? null : a.median === 0 ? (b.median === 0 ? 0 : null) : (d / Math.abs(a.median)) * 100;
   const verdict = d === 0 ? 'same' : banded(unit) && Math.abs(d) <= noise ? 'noise' : 'changed';
   return { metric, unit, before: a.median, after: b.median, delta: d, changePct, noise, verdict };
 }

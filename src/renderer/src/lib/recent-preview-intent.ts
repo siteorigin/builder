@@ -30,7 +30,7 @@ export class RecentPreviewIntent {
   private focused: string | null = null;
   /** The card coming to rest now. */
   private rest: { dir: string; handle: unknown } | null = null;
-  private leave: unknown = null;
+  private leaving: unknown = null;
   /** The project last sent; null when none is, or an open has made it the main process's to keep or let go. */
   private sent: string | null = null;
   /** An open is under way: nothing is read or sent until Welcome is back (resume). */
@@ -62,6 +62,27 @@ export class RecentPreviewIntent {
     this.focused = dir;
     if (dir !== null) return this.toward(dir, false);
     this.settle();
+  }
+
+  /** The author left Welcome without moving the pointer (the window lost focus): as if nothing were pointed at or focused. */
+  leave() {
+    if (this.paused) return;
+    this.at = null;
+    this.focused = null;
+    this.settle();
+  }
+
+  /**
+   * The cards shown now are those of `dirs`: one the pointer or focus was on that has gone (filtered out, removed) is
+   * left, as if the pointer had moved off it.
+   */
+  shown(dirs: ReadonlySet<string>) {
+    if (this.paused) return;
+    const at = this.at && !dirs.has(this.at.dir);
+    const focused = this.focused !== null && !dirs.has(this.focused);
+    if (at) this.at = null;
+    if (focused) this.focused = null;
+    if (at || focused || (this.rest && !dirs.has(this.rest.dir))) this.settle();
   }
 
   /**
@@ -108,14 +129,17 @@ export class RecentPreviewIntent {
   }
 
   /**
-   * The pointer or focus left a card. A card still coming to rest stops unless the other is on it; with nothing pointed
-   * at or focused, the project sent goes once that has lasted LEAVE_MS.
+   * The pointer or focus left a card. A card still coming to rest stops unless the other is on it, and a card the other
+   * is still on comes to rest in its place, from now: it is what the author is at. With nothing pointed at or focused,
+   * the project sent goes once that has lasted LEAVE_MS.
    */
   private settle() {
     if (this.rest && this.rest.dir !== this.at?.dir && this.rest.dir !== this.focused) this.stopRest();
-    if (this.at || this.focused !== null || this.sent === null || this.leave !== null) return;
-    this.leave = this.clock.set(() => {
-      this.leave = null;
+    const still = this.at?.dir ?? this.focused;
+    if (still !== null && !this.rest && still !== this.sent) return this.toward(still, true);
+    if (this.at || this.focused !== null || this.sent === null || this.leaving !== null) return;
+    this.leaving = this.clock.set(() => {
+      this.leaving = null;
       if (this.sent === null) return;
       this.sent = null;
       this.send(null);
@@ -128,7 +152,7 @@ export class RecentPreviewIntent {
   }
 
   private stopLeave() {
-    if (this.leave !== null) this.clock.clear(this.leave);
-    this.leave = null;
+    if (this.leaving !== null) this.clock.clear(this.leaving);
+    this.leaving = null;
   }
 }

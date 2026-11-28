@@ -328,11 +328,20 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await page.keyboard.press('ArrowDown');
     await page.clock.runFor(150);
     expect(await warms()).toEqual(['/sites/harbour', null, '/sites/harbour']);
+    // Another app brought forward: Welcome is left, and the project let go, though focus stays on the card.
+    await page.evaluate(() => (globalThis as unknown as { dispatchEvent(e: Event): boolean }).dispatchEvent(new Event('blur')));
+    await page.clock.runFor(2000);
+    expect(await warms()).toEqual(['/sites/harbour', null, '/sites/harbour', null]);
+    // Back, and the card it rests on again starts it.
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowDown');
+    await page.clock.runFor(150);
+    expect(await warms()).toEqual(['/sites/harbour', null, '/sites/harbour', null, '/sites/harbour']);
     // Opened: the open has it. Nothing is let go, or sent, while it opens.
     await page.keyboard.press('Enter');
     await expect.poll(opens).toEqual([['open', '/sites/harbour', null]]);
     await page.clock.runFor(3000);
-    expect(await warms()).toEqual(['/sites/harbour', null, '/sites/harbour']);
+    expect(await warms()).toEqual(['/sites/harbour', null, '/sites/harbour', null, '/sites/harbour']);
   });
 
   it('keeps Welcome for an open that starts with a chooser (Find folder…)', async () => {

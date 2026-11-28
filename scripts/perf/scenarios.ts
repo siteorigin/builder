@@ -370,9 +370,10 @@ async function openFromWelcome(ctx: ScenarioContext, leadMs = 0): Promise<void> 
   const { win, fixture } = ctx;
   const card = win.locator('.recent-card', { hasText: fixture.spec.title }).first();
   if (leadMs > 0) {
+    // Marked first, so the mark is in the trace before anything the pointing starts, however long marking takes.
+    await ctx.mark('open.pointed', { scenario: 'open', leadMs });
     await card.hover();
     const rested = Date.now();
-    await ctx.mark('open.pointed', { scenario: 'open', leadMs });
     await sleep(Math.max(0, leadMs - (Date.now() - rested)));
   }
   await card.click();

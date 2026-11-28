@@ -108,12 +108,13 @@ export async function removeComponentPreview(root: string, key: string): Promise
 
 /**
  * Whether previews' files are there for clearComponentPreviews to remove (an earlier run left them), or whether that
- * cannot be told: only an answer of "nothing there" is no.
+ * cannot be told: only an answer of "nothing there" (no folder, or an empty one, as removing each preview leaves it)
+ * is no.
  */
 export async function componentPreviewsLeft(root: string): Promise<boolean> {
-  return fs.lstat(join(root, '.siteorigin', 'cache', 'dev', ISOLATED_DIR)).then(
-    () => true,
-    (e: NodeJS.ErrnoException) => e.code !== 'ENOENT' && e.code !== 'ENOTDIR'
+  return fs.readdir(join(root, '.siteorigin', 'cache', 'dev', ISOLATED_DIR)).then(
+    (names) => names.length > 0,
+    (e: NodeJS.ErrnoException) => e.code !== 'ENOENT'
   );
 }
 

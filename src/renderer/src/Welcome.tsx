@@ -166,7 +166,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   useEffect(() => {
     const reading = new RecentPreviewIntent((dir) => void Promise.resolve().then(() => api.projects.warm(dir)).catch(() => undefined));
     intent.current = reading;
+    // Another app brought forward with the pointer left on a card: Welcome is left, whatever the pointer says.
+    const away = () => reading.leave();
+    window.addEventListener('blur', away);
     return () => {
+      window.removeEventListener('blur', away);
       reading.dispose();
       if (intent.current === reading) intent.current = null;
     };
@@ -319,6 +323,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const firstTwin = !!first && (recents ?? []).some((x) => x !== first && x.name === first.name);
   const enterNote = first ? ` Enter ${first.missing ? 'finds the folder of' : 'opens'} ${first.name}${firstTwin ? ` (${labels.get(first.dir) ?? first.dir})` : ''}.` : '';
   const filterNote = filtering ? (shown?.length === 0 ? 'No projects match' : (shown?.length === 1 ? '1 project matches.' : `${shown?.length} projects match.`) + enterNote) : cleared && recents ? `Showing all ${countOf(recents.length)}` : '';
+  // A card filtered out or removed under a pointer that has not moved is left, as if the pointer had moved off it.
+  const warmable = shown?.filter((r) => !r.missing).map((r) => r.dir).join('\0') ?? '';
+  useEffect(() => {
+    intent.current?.shown(new Set(warmable ? warmable.split('\0') : []));
+  }, [warmable]);
   // A new query starts the results from the top, so the best matches (and, once cleared, the newest project) are in view.
   useEffect(() => {
     results.current?.scrollTo({ top: 0 });

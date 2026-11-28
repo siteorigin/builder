@@ -11,6 +11,9 @@ import type { RuntimeStatus } from './manager';
  */
 export const WARM_LIMIT_MS = 30_000;
 
+/** How often a preview started for a project pointed at looks at its lock, so an unlock from another app stops it soon. */
+export const WARM_WATCH_MS = 1000;
+
 /** A preview started for a recent project pointed at, as an open finds it. */
 export interface WarmLook {
   /** The folder as Welcome named it. */

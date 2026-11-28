@@ -156,6 +156,77 @@ describe('keyboard focus', () => {
   });
 });
 
+describe('the pointer and focus together', () => {
+  it('hands back to the card focus stays on once the pointer that replaced it leaves the cards', () => {
+    intent.focus('/a');
+    vi.advanceTimersByTime(REST_MS);
+    intent.pointer('/b', 100, 70);
+    vi.advanceTimersByTime(REST_MS);
+    expect(sent).toEqual(['/a', '/b']);
+    intent.pointer(null);
+    vi.advanceTimersByTime(REST_MS);
+    expect(sent).toEqual(['/a', '/b', '/a']);
+    // Focus is still on a card: nothing is let go.
+    vi.advanceTimersByTime(LEAVE_MS * 2);
+    expect(sent).toEqual(['/a', '/b', '/a']);
+  });
+
+  it('brings the card focus is on to rest after the pointer only crossed another one', () => {
+    intent.focus('/a');
+    vi.advanceTimersByTime(REST_MS / 2);
+    intent.pointer('/b', 100, 70);
+    vi.advanceTimersByTime(REST_MS / 2);
+    intent.pointer(null);
+    vi.advanceTimersByTime(REST_MS);
+    expect(sent).toEqual(['/a']);
+  });
+
+  it('measures the drift in both directions', () => {
+    intent.pointer('/a', 100, 10);
+    vi.advanceTimersByTime(REST_MS / 2);
+    // Straight down, past the slop: moving.
+    intent.pointer('/a', 100, 10 + REST_SLOP_PX + 1);
+    vi.advanceTimersByTime(REST_MS / 2);
+    expect(sent).toEqual([]);
+    vi.advanceTimersByTime(REST_MS / 2);
+    expect(sent).toEqual(['/a']);
+  });
+});
+
+describe('leaving without moving', () => {
+  it('lets the project go when the window loses focus with the pointer left on its card', () => {
+    intent.pointer('/a', 100, 10);
+    intent.focus('/a');
+    vi.advanceTimersByTime(REST_MS);
+    intent.leave();
+    vi.advanceTimersByTime(LEAVE_MS);
+    expect(sent).toEqual(['/a', null]);
+  });
+
+  it('calls off a card coming to rest when the window loses focus', () => {
+    intent.pointer('/a', 100, 10);
+    intent.leave();
+    vi.advanceTimersByTime(REST_MS + LEAVE_MS);
+    expect(sent).toEqual([]);
+  });
+
+  it('leaves a card that is no longer shown (filtered out under a still pointer), and keeps one that is', () => {
+    intent.pointer('/a', 100, 10);
+    vi.advanceTimersByTime(REST_MS);
+    intent.shown(new Set(['/a', '/b']));
+    vi.advanceTimersByTime(LEAVE_MS);
+    expect(sent).toEqual(['/a']);
+    intent.shown(new Set(['/b']));
+    vi.advanceTimersByTime(LEAVE_MS);
+    expect(sent).toEqual(['/a', null]);
+    // One still coming to rest when its card goes never arrives.
+    intent.pointer('/b', 100, 70);
+    intent.shown(new Set(['/c']));
+    vi.advanceTimersByTime(REST_MS + LEAVE_MS);
+    expect(sent).toEqual(['/a', null]);
+  });
+});
+
 describe('opening and leaving Welcome', () => {
   it('leaves the project sent to the open, sends nothing while it runs, and reads the cards afresh once Welcome is back', () => {
     intent.pointer('/a', 100, 10);

@@ -1120,21 +1120,40 @@ export class ProjectSession extends EventEmitter {
 
   /**
    * Why opening `dir` could not use a preview started before it was opened, or null when it could (#1767): a project
-   * from a newer version (opened read-only, and never written to), or one whose opening changes its files before its
+   * from a newer version (opened read-only, and never written to), one whose opening changes its files before its
    * preview would start (an interrupted save or assistant run to finish, library files an export held out for drafts
-   * to put back). Only reads.
+   * to put back), or one whose open starts no preview (a document the open needs that cannot be read, a theme it
+   * cannot use). Only reads.
    */
   static async previewBeforeOpen(dir: string): Promise<string | null> {
     const there = (path: string) => fs.lstat(path).then(() => true, () => false);
     if (await there(join(dir, LOCAL_DIR, 'journal.json'))) return 'an interrupted save is to be finished';
     if (await there(join(dir, LOCAL_DIR, 'sessions', 'active-run.json'))) return 'an interrupted assistant run is to be finished';
     if (await there(join(dir, DRAFT_ASSETS_DIR))) return 'library files kept aside for drafts are to be put back';
+    const doc = (rel: string) => fs.readFile(join(dir, rel), 'utf8').then((t) => JSON.parse(t) as unknown, () => undefined);
+    const [manifest, site, tokens, assets] = await Promise.all([MANIFEST_FILE, `${DOC_DIR}/site.json`, `${DOC_DIR}/tokens.json`, `${DOC_DIR}/assets.json`].map(doc));
+    const themeId = (site as { themeId?: unknown } | undefined)?.themeId;
+    if (![manifest, site, tokens, assets].every((d) => d && typeof d === 'object') || typeof themeId !== 'string') return 'a document its open needs cannot be read';
+    // As the read takes it: a theme lock that is not there is the theme's own release, one that cannot be read fails.
+    const lock = (await there(join(dir, DOC_DIR, 'theme-lock.json'))) ? await doc(`${DOC_DIR}/theme-lock.json`) : null;
+    if (lock === undefined) return 'a document its open needs cannot be read';
+    if (themePinProblem({ site: { themeId }, themeLock: (lock ?? undefined) as Parameters<typeof themePinProblem>[0]['themeLock'] })) return 'its theme is not available here';
     try {
       await assertKnownFormat(dir);
     } catch (e) {
       return e instanceof ProjectFormatError ? 'it is from a newer version of SiteOrigin Builder' : 'its documents could not be read';
     }
     return null;
+  }
+
+  /**
+   * Whether the lock file still names this session's acquisition, read without taking its claim: a quick look, so a
+   * lease notices an unlock from another app between heartbeats. No answer it gives is acted on as ownership.
+   */
+  async lockReadsMine(): Promise<boolean> {
+    if (this.lockState !== 'held') return false;
+    const seen = await readLock(this.local('lock.json')).catch(() => null);
+    return !!seen && parseLock(seen.text)?.token === this.lockToken;
   }
 
   /**

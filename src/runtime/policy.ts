@@ -7,7 +7,7 @@ import { sep } from 'node:path';
 const UNWATCHED_DIRS = ['.siteorigin', 'siteorigin', 'build', 'node_modules', '.svelte-kit/output'];
 const UNWATCHED_FILES = ['vite.config.js', 'vite.config.ts', 'svelte.config.js', 'package.json', 'package-lock.json'];
 /** The local environment files at the project's top (any case, as a Windows path is compared). */
-const LOCAL_ENV = /^\.env(\..*)?$/i;
+export const LOCAL_ENV = /^\.env(\..*)?$/i;
 
 /**
  * What the dev server does not watch, anchored to the project root (src/lib/siteorigin must stay watched). Build
