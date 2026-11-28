@@ -123,6 +123,11 @@ import { perf, perfNow, serializedSize, timed } from './perf';
 import { trace, traced } from './trace';
 import { pagePerformance, unmeasuredPage, cacheFinding, PERFORMANCE_BUDGETS, PERFORMANCE_VIEWPORT, type PerformanceReport, type PerformanceStatus } from '@shared/performance';
 import { exportCachePolicies, immutableFiles } from './cache-policy';
+import { KeptPages } from './kept-pages';
+import type { KeptPageStore } from './kept-page-store';
+import type { KeptShot } from './kept-page-shot';
+import { takeInputs } from './kept-page-inputs';
+import { readKeptFrame, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
 
 /** Said with every editable project export: a statement, never a note to review, since nothing needs doing about it. */
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
@@ -701,6 +706,13 @@ export class Controller {
   private filesChangedAt = 0;
   /** Photographs a prepared component preview for Insert's thumbnails; set by the app (main/thumb-capture). */
   thumbCapture: ((server: string, path: string) => Promise<CaptureResult>) | null = null;
+  /**
+   * Pictures of the project's page kept for its next opening, shown while its preview starts (#1766); set up by the
+   * app (keepPages), which has the store, the camera (main/kept-page-capture) and the build.
+   */
+  private kept: KeptPages | null = null;
+  /** The picture this opening may show of its first page, when the one kept from the last was still the page (#1766). */
+  private keptPage: KeptPageInfo | null = null;
   /** Thumbnails of the project's components for Insert, kept in the project's editor cache. */
   readonly thumbs = new ComponentThumbs({
     current: () => {
@@ -931,7 +943,8 @@ export class Controller {
       workspaceKey: this.workspaceKey ?? '',
       recentExports: this.recentExports,
       performance: this.performanceStatus(),
-      saveFailure: s.saveFailure
+      saveFailure: s.saveFailure,
+      ...(this.keptPage ? { keptPage: this.keptPage } : {})
     };
     timing();
     return snap;
@@ -1665,6 +1678,8 @@ export class Controller {
     const early = !this.session && !this.remote.active;
     const began = Date.now();
     trace('open', `reading ${dir}${this.session ? ` (beside ${this.session.dir}, which stays open until it has opened)` : ''}`);
+    // The picture kept from the project's last opening is checked against its files while they are read (#1766).
+    void this.kept?.check(dir, 3000);
     // A lock being taken in this folder for a warm start called off meanwhile is let go first, so this open never finds
     // it half written (and takes it for another app's).
     await this.leasings.get(dir);
@@ -1867,6 +1882,7 @@ export class Controller {
     this.endExports();
     this.copiesFailed.clear();
     this.session = session;
+    this.keptPage = null;
     // In place before the first snapshot, so the editor opens with it.
     if (runtimeError) this.pendingStatus = runtimeError;
     this.localState = workspace;
@@ -1971,6 +1987,11 @@ export class Controller {
     // A project that has never had a version saved gets its starting version (#1156): queued now, ahead of any edit the
     // editor can send once it has this snapshot, and after the opening's own publication, which holds the queue.
     if (!session.readOnly) this.startingVersion = session.recordStartingVersion().catch(() => false);
+    // The page kept from the project's last opening stands in for its first page while the preview starts (#1766): only
+    // when its check is done by now and found the files it was made from, the project is held as they are, and a
+    // preview is coming.
+    const kept = this.kept ? await this.kept.taken(session.dir, this.hashesOf(session)) : null;
+    if (this.session === session) this.keptPage = kept && !runtimeError && !session.readOnly && session.heldAsOnDisk ? kept : null;
     this.broadcast();
     // Project health lists missing image files a moment after the project shows: the look at every original and copy
     // in the library is not waited for.
@@ -2568,6 +2589,59 @@ export class Controller {
     if (!this.stage) return session.revision;
     await this.stageSync.catch(() => undefined);
     return this.stage && this.session === session ? this.stagedRevision : null;
+  }
+
+  /**
+   * Keep pictures of the project's pages for their next opening (#1766), in `store`, taken by `shoot`; `build` names
+   * the app's build and theme packs, which make the page from the project's files.
+   */
+  keepPages(setup: { store: KeptPageStore; shoot: (server: string, route: string, frame: KeptFrame, signal: AbortSignal) => Promise<KeptShot>; build: () => string }) {
+    let build: string | null = null;
+    this.kept = new KeptPages(
+      {
+        current: () => {
+          const s = this.session;
+          // Only a project of this computer's, written to here and previewed from its own folder, held as its files are.
+          if (!s || !this.workspaceKey || s.readOnly || this.stage || this.remote.active || !s.heldAsOnDisk) return null;
+          return { dir: s.dir, opening: this.workspaceKey, revision: s.revision, state: s.state, settleMs: s.settleMs, hashes: this.hashesOf(s) };
+        },
+        previewServer: () => (this.dev?.status.state === 'ready' ? (this.dev.status as { url: string }).url : null),
+        settle: async () => {
+          const session = this.session;
+          if (!session) return false;
+          await session.exclusive(async () => undefined);
+          return this.session === session && (await this.previewPublished(session.revision, 10_000));
+        },
+        shoot: setup.shoot,
+        inputs: (dir, hashes, settleMs) => takeInputs(dir, { cache: hashes, settleMs }),
+        build: () => (build ??= setup.build()),
+        trace: (message) => trace('kept-page', message)
+      },
+      setup.store
+    );
+  }
+
+  /** The editor's frame shows the page `frame` describes in `opening`, settled: it is pictured for the next opening (#1766). */
+  keepPage(opening: unknown, frame: unknown) {
+    const f = readKeptFrame(frame);
+    if (typeof opening === 'string' && f) this.kept?.want(opening, f);
+  }
+
+  /**
+   * The picture kept of the page of the project at `dir`, as it is on disk, for the editor to have ready while the
+   * project opens (#1766). It is shown only if the opening's snapshot says it is still the page (`keptPage`).
+   */
+  async keptPicture(dir: unknown): Promise<{ token: string; type: string; bytes: Uint8Array } | null> {
+    if (typeof dir !== 'string' || !this.kept || this.remote.active) return null;
+    const found = await this.kept.peek(canonicalDir(dir), this.session?.settleMs ?? 3000).catch(() => null);
+    return found ? { token: found.token, type: found.format === 'png' ? 'image/png' : 'image/jpeg', bytes: new Uint8Array(found.bytes) } : null;
+  }
+
+  /** The file hashes the open project's last pass over its files took (projectInventory), shared by its exports and kept pictures. */
+  private hashesOf(s: ProjectSession): ExportHashes {
+    let hashes = this.exportHashes.get(s);
+    if (!hashes) this.exportHashes.set(s, (hashes = new Map()));
+    return hashes;
   }
 
   /**
@@ -3285,6 +3359,9 @@ export class Controller {
   }
 
   private async closeNow() {
+    // A picture of the page under way, or asked for, gets a moment to be kept for the next opening (#1766), while the
+    // project and its preview are still as the editor left them.
+    await this.kept?.flush();
     for (const w of this.watchers) w.close();
     this.watchers = [];
     this.unwatched.clear();
@@ -3367,6 +3444,8 @@ export class Controller {
       // The next project loads its own workspace state, or starts empty. Nothing of this one is kept for guests (the
       // live session has ended, which let go of it too).
       this.localState = {};
+      this.keptPage = null;
+      this.kept?.stop();
       // A preview at rest went with the project.
       this.previewRest = 'none';
       this.shared = null;
