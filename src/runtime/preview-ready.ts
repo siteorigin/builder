@@ -9,7 +9,8 @@ async function clientNodesReady(html: string, pageUrl: URL, request: typeof fetc
   const appPath = html.match(/\bimport\(["']([^"']*\/generated\/dev\/client\/app\.js)["']\)/)?.[1];
   if (!ids?.length || !appPath) return true;
   const appUrl = new URL(appPath, pageUrl);
-  appUrl.searchParams.set('so-ready', String(Date.now()));
+  // Check the exact URL the browser imports. A query string gets a fresh Vite transform while the unversioned URL
+  // can still serve an older loader table, so a new route would hydrate with `loader is not a function`.
   const response = await request(appUrl, { signal: AbortSignal.timeout(5000) });
   if (!response.ok) return false;
   const module = await response.text();

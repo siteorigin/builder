@@ -345,9 +345,9 @@ describe('the editor resumes where the author was', () => {
     actions.selectOnPage(cta);
     expect(store.getState().selection).toBe(cta);
     expect(actions.takeUnscrolled(cta), 'the page stays where it was picked').toBe(true);
-    // The same element picked again changes nothing the canvas asks about, so nothing is left over for later.
+    // The same element picked again stays unscrolled, even when state carries a copy of its reference.
     actions.selectOnPage({ ...cta });
-    expect(actions.takeUnscrolled(store.getState().selection)).toBe(false);
+    expect(actions.takeUnscrolled(store.getState().selection)).toBe(true);
     // Another element picked while one is selected, with what else the pick changes.
     const intro = ref(page(home), s.pages[home].rootIds[0]);
     store.setState({ rightTab: 'styles' } as Partial<EditorState>);
@@ -373,7 +373,10 @@ describe('the editor resumes where the author was', () => {
     actions.setMode('preview');
     actions.setMode('edit');
     expect(actions.takeUnscrolled(cta), 'left where the visitor scrolled').toBe(true);
-    expect(actions.takeUnscrolled(cta), 'only that once').toBe(false);
+    expect(actions.takeUnscrolled({ ...cta }), 'a copied selection still names the same place').toBe(true);
+    expect(actions.takeUnscrolled(cta), 'frame readiness can check the same restored selection again').toBe(true);
+    expect(actions.takeUnscrolled(intro), 'another selection no longer carries the no-scroll marker').toBe(false);
+    expect(actions.takeUnscrolled(cta), 'the marker was cleared by another selection').toBe(false);
     expect(store.getState().pagePlaces).toEqual({ [home]: cta });
   });
 

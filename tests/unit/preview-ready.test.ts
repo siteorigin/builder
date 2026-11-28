@@ -7,11 +7,12 @@ describe('preview page readiness', () => {
     const oldApp = 'export const nodes = [() => import("./nodes/0.js"), () => import("./nodes/1.js")];';
     const newApp = 'export const nodes = [() => import("./nodes/0.js?t=123"), () => import("./nodes/6.js?t=456")];';
     const request = vi.fn().mockImplementation((url: URL) =>
-      Promise.resolve(new Response(url.pathname.endsWith('/app.js') ? (request.mock.calls.filter(([u]) => (u as URL).pathname.endsWith('/app.js')).length === 1 ? oldApp : newApp) : page))
+      Promise.resolve(new Response(url.pathname.endsWith('/app.js') ? (url.search ? newApp : request.mock.calls.filter(([u]) => (u as URL).pathname.endsWith('/app.js')).length === 1 ? oldApp : newApp) : page))
     );
     await waitForPreviewPage('http://127.0.0.1:12345', '/about/', request);
     expect(request).toHaveBeenCalledTimes(4);
     expect(request.mock.calls[1][0].pathname).toBe('/@fs/site/.svelte-kit/generated/dev/client/app.js');
+    expect(request.mock.calls[1][0].search).toBe('');
   });
 
   it('waits through a temporary server error before exposing the preview', async () => {

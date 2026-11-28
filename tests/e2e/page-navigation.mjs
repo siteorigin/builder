@@ -35,7 +35,10 @@ await win.locator('#pages-add-form input[aria-label="New page title"]').fill('Lo
 assert.equal(await win.getByRole('checkbox', { name: 'Add to header menu' }).isChecked(), true, 'Add to header menu starts checked');
 await win.locator('#pages-add-form').getByRole('button', { name: 'Add page' }).click();
 await pageRow('Lookbook').waitFor();
-await eventually(async () => assert.equal(await heading(), 'Lookbook', 'the new page is open with its heading'), 60000);
+await eventually(async () => {
+  const title = await heading();
+  assert.equal(title, 'Lookbook', `the new page is open with its heading: ${(await frame.locator('body').innerText()).slice(0, 500)}`);
+}, 60000);
 await eventually(async () => assert.deepEqual(await menu(), ['Home', 'About', 'Contact', 'Lookbook']), 30000);
 
 step('rename it Portfolio from Pages: the heading and header link are offered');

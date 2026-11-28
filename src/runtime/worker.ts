@@ -4,9 +4,11 @@
  * Its environment is constructed explicitly by the main process and never contains provider credentials.
  */
 import { createRequire } from 'node:module';
+import { readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { Plugin } from 'vite';
 import { maskSecrets, serializeBuildError } from './build-diagnostics';
 import { devPlugin } from './dev-plugin';
 import { firstPagePlugin } from './first-page';
@@ -58,6 +60,50 @@ async function loadVite(dir: string) {
   return (await import(pathToFileURL(entry).href)) as typeof import('vite');
 }
 
+/** SvelteKit writes the client route loader table under .svelte-kit. Vite's original URL can retain an old transform
+ * after that file changes, even while a cache-busted request sees the new table. A newly added page then hydrates
+ * against an undefined loader. Invalidate only this module when its file changes. */
+function clientManifestPlugin(dir: string): Plugin {
+  const file = join(dir, '.svelte-kit', 'generated', 'dev', 'client', 'app.js');
+  const stamp = () => {
+    try {
+      const s = statSync(file);
+      return `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
+    } catch {
+      return '';
+    }
+  };
+  const routes = () => {
+    try {
+      const source = readFileSync(file, 'utf8');
+      // Only a route table change needs this invalidation. SvelteKit can rewrite app.js while an ordinary page or
+      // component changes; invalidating for that rewrite turns an in-place hot update into a full page reload.
+      return `${source.match(/export const nodes = \[([\s\S]*?)\];/)?.[1] ?? ''}\n${source.match(/export const dictionary = \{([\s\S]*?)\};/)?.[1] ?? ''}`;
+    } catch {
+      return '';
+    }
+  };
+  return {
+    name: 'siteorigin-client-manifest-freshness',
+    configureServer(s) {
+      let previousStamp = stamp();
+      let previousRoutes = routes();
+      const timer = setInterval(() => {
+        const next = stamp();
+        if (next === previousStamp) return;
+        previousStamp = next;
+        const nextRoutes = routes();
+        if (nextRoutes === previousRoutes) return;
+        previousRoutes = nextRoutes;
+        const graph = s.environments.client.moduleGraph;
+        for (const module of graph.getModulesByFile(file) ?? []) graph.invalidateModule(module);
+      }, 200);
+      timer.unref?.();
+      s.httpServer?.once('close', () => clearInterval(timer));
+    }
+  };
+}
+
 /**
  * Vite, SvelteKit and process.cwd() must all name the project the same way. They resolve links on their own, so a
  * project reached through one (macOS: /var is /private/var) would otherwise fail with paths that do not match.
@@ -93,6 +139,7 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
       clearScreen: false,
       plugins: [
         devPlugin(dir),
+        clientManifestPlugin(dir),
         framePolicyPlugin(frameAncestorsCsp(packaged)),
         liveGuestPlugin(),
         // There whether marks are on or not: the plugins' names key Vite's dependency cache (first-page.ts).

@@ -159,7 +159,7 @@ step('a build run from the source keeps a trace of this launch alone, with each 
   assert.ok(traced.includes(`open: asked to open ${projectDir}`), 'the open is traced');
   assert.match(traced, /open: attached as .*, starting the preview/, 'so is the editor being given the project');
   assert.match(traced, /preview: server in .*: ready at http:\/\/127\.0\.0\.1:\d+/, 'and its preview server becoming ready');
-  assert.match(traced, /editor canvas: outlined=false pending=false runtime=ready .* ready=true/, 'and the first page being ready to edit');
+  assert.match(traced, /editor canvas: outlined=false .*pending=false runtime=ready .* ready=true/, 'and the first page being ready to edit');
 }
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

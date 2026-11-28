@@ -622,6 +622,15 @@ async function until(check: () => boolean, what: string, ms = 3000) {
 }
 
 describe('a project whose picture was moved out of its folder', () => {
+  it('notices a removed asset even when the platform folder watch sends no event', async () => {
+    const { c, dir } = await openProject();
+    const s = c.session!;
+    await s.refreshAssetFiles();
+    for (const watcher of (c as unknown as { watchers: Array<{ close(): void }> }).watchers) watcher.close();
+    unlinkSync(join(dir, s.state.assets.assets.a_reading.file));
+    await until(() => c.snapshot()!.missingAssets.some((m) => m.assetId === 'a_reading' && m.original), 'the silent watch to be recovered by the asset poll', 5000);
+  });
+
   it('lists it in Project health with its uses kept, and relinks a new picture in one step that can be undone', async () => {
     const { c, dir } = await openProject();
     const s = c.session!;

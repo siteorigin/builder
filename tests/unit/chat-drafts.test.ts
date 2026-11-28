@@ -288,6 +288,9 @@ describe('conversations in the assistant', () => {
     const { orch, ctx, settle } = await setup();
     await orch.send('Earlier request', ctx);
     await settle();
+    // The file can exist just before its queued save releases the in-memory copy. Drain that queue so the open below
+    // really waits for a file read, rather than returning the still-held conversation synchronously.
+    await orch.loadConversations();
     const earlier = orch.conversation!.id;
     await orch.newConversation();
     const slow = orch.openConversation(earlier);

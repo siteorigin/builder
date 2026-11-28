@@ -31,6 +31,13 @@ const block = (css, media) => (media ? (css.split(`@media ${media}`)[1] ?? '').s
 const PHONE = '(max-width: 767.98px)';
 const positions = (css) => [...css.matchAll(/object-position: ([\d.]+)% ([\d.]+)%/g)].map((m) => [Number(m[1]), Number(m[2])]);
 const near = (actual, expected, what, slack = 1.5) => assert.ok(Math.abs(actual - expected) <= slack, `${what}: ${actual} is not within ${slack} of ${expected}`);
+const editableImage = async (name) => {
+  const s = await win.evaluate(() => window.builder.project.snapshot());
+  const page = s.state.pages[s.state.site.homePageId];
+  const placement = page.rootIds.find((id) => s.state.components[page.nodes[id].definitionId]?.name === name);
+  assert.ok(placement, `${name} is on Home`);
+  return frame.locator(`[data-so-ctx="page:${page.id}|${placement}"] img`).first();
+};
 
 const undo = () => win.locator('[aria-label^="Undo"]').first().click();
 const styleRow = (name) => win.locator('.style-row', { hasText: name }).first();
@@ -60,7 +67,8 @@ step('a landscape photo cropped square for every size');
 // The phone preview is shown at full scale, so a click lands where Playwright aims it.
 await win.getByRole('radio', { name: 'Phone', exact: true }).first().click();
 await win.waitForTimeout(800);
-const studio = frame.locator('img[src*="studio"]').first();
+const studio = await editableImage('Editable focus media');
+await studio.waitFor({ timeout: 30000 });
 await selectPart(studio, 'Editable focus media');
 await win.getByRole('radiogroup', { name: 'Edit styles for' }).getByRole('radio', { name: 'All sizes', exact: true }).click();
 await styleRow('Aspect ratio').locator('select').selectOption('1/1');
@@ -80,7 +88,7 @@ await win.evaluate(async () => {
   const r = await window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: hero.id, prop: 'image', value: { assetId: 'a_person1', alt: 'Portrait of Hannah Wells' } }] }, { label: 'Change image' });
   if (!r.ok) throw new Error(JSON.stringify(r.error));
 });
-const heroImg = frame.locator('img[src*="person-1"]').first();
+const heroImg = await editableImage('Editable focus hero');
 await heroImg.waitFor({ timeout: 30000 });
 await selectPart(heroImg, 'Editable focus hero');
 await win.getByRole('radiogroup', { name: 'Edit styles for' }).getByRole('radio', { name: 'Phone', exact: true }).click();

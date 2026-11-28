@@ -5,6 +5,7 @@
  * run on every platform, and on Linux against the default.
  */
 import fs, { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import { isAbsolute, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { watchTree, type FolderWatch } from '../../src/main/folder-watch';
@@ -96,6 +97,26 @@ async function reported(events: Array<string | null>, dir: string, file: string)
 const settle = (ms = 500) => new Promise((r) => setTimeout(r, ms));
 
 describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
+  it('reports an added file when the platform watch stays silent', async () => {
+    const dir = temp();
+    vi.spyOn(fs, 'watch').mockImplementation((() => Object.assign(new EventEmitter(), { close: vi.fn() })) as unknown as typeof fs.watch);
+    const { events, errors } = start(dir, { tree: true });
+    writeFileSync(join(dir, 'silent.txt'), 'new');
+    await vi.waitFor(() => expect(events).toContain('silent.txt'), { timeout: 5000 });
+    expect(errors).toEqual([]);
+  });
+
+  it('reports an in-place file edit when the platform watch stays silent', async () => {
+    const dir = temp();
+    const file = join(dir, 'page.svelte');
+    writeFileSync(file, 'before');
+    vi.spyOn(fs, 'watch').mockImplementation((() => Object.assign(new EventEmitter(), { close: vi.fn() })) as unknown as typeof fs.watch);
+    const { events, errors } = start(dir, { tree: true });
+    writeFileSync(file, 'after the edit');
+    await vi.waitFor(() => expect(events).toContain('page.svelte'), { timeout: 5000 });
+    expect(errors).toEqual([]);
+  });
+
   it('watches natively where the platform watches a tree, and builds its own tree elsewhere', () => {
     const dir = temp();
     const w = watchTree(dir, () => undefined);

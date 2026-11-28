@@ -1136,7 +1136,7 @@ step('#817, #884: a site exports with nothing to fix only once the dialog lists 
   // The blank Home page is given a section too: an empty published page is a note of its own (#1550).
   const empty = (await win.evaluate(() => window.builder.project.snapshot())).state.site.homePageId;
   const publicUrl = await win.evaluate(
-    (id) => window.builder.project.apply({ operations: [{ type: 'site.update', baseUrl: 'https://quiet.example' }, { type: 'node.insert', owner: { kind: 'page', id }, componentId: 'intro.page', index: 0 }] }, { label: 'Set the public URL' }),
+    (id) => window.builder.project.apply({ operations: [{ type: 'site.update', baseUrl: 'https://quietshelfbooks.co.za' }, { type: 'node.insert', owner: { kind: 'page', id }, componentId: 'intro.page', index: 0 }] }, { label: 'Set the public URL' }),
     empty
   );
   assert.equal(publicUrl.ok, true, `the public URL is set: ${publicUrl.error?.message}`);

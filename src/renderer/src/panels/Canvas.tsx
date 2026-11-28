@@ -1784,8 +1784,10 @@ export function Canvas() {
     // except to the page it is on its way to (a section picked from the command menu on another page, issue #902).
     const show = shownFor.current !== showSelection;
     shownFor.current = showSelection;
-    const quiet = takeUnscrolled(selection);
     const desc = ready && (showsStudio() || (view?.route && samePath(view.route, frameAt.current))) ? descFor(selection) : null;
+    // A mode change can make the frame temporarily unready. Keep the unscrolled selection until there is a page to
+    // receive it, otherwise the next ready effect scrolls the visitor's page back to the selected element.
+    const quiet = desc ? takeUnscrolled(selection) : false;
     // Kept through the frame becoming ready on the page it is leaving; let go once delivered or another is selected.
     const key = selection ? refKey(selection) : null;
     if (show && !desc) showOnArrival.current = key;

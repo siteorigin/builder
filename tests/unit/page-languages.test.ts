@@ -475,6 +475,7 @@ describe('page languages in the website', () => {
       expect(layoutTable(layout)).toEqual({ '/de/ueber-uns': 'de', '/fr/a-propos': 'fr' });
       expect(layout).toContain('const language = $derived(page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : "en");');
       expect(layout).toContain('document.documentElement.lang = language;');
+      expect(layout).toContain('afterNavigate(updateLanguage);');
       // No page runs the other way, and every one runs the site's way.
       expect(layout).toContain('const pageDirections = {};');
       expect(layout).toContain('document.documentElement.dir = id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : "ltr";');

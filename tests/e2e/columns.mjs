@@ -14,6 +14,12 @@ import { createProject, eventually, launch, openInspector, scratch, step } from 
 const { WORK, SHOTS: OUT, cleanup } = scratch('columns');
 const { app, win, errors } = await launch(WORK);
 const frame = await createProject(win, { name: 'Column Studio', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
+await win.evaluate(() => {
+  window.__columnShownRevisions = [];
+  window.addEventListener('message', (event) => {
+    if (event.data?.type === 'revisionApplied' && Number.isSafeInteger(event.data.payload?.revision)) window.__columnShownRevisions.push(event.data.payload.revision);
+  });
+});
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const page = async () => {
@@ -23,6 +29,10 @@ const page = async () => {
 const owner = async () => ({ kind: 'page', id: (await snapshot()).site.homePageId });
 /** Changes History holds, applied (it trims old ones by size, which none of these reach). */
 const applied = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).length);
+const shown = () => eventually(async () => {
+  const revision = await win.evaluate(async () => (await window.builder.project.snapshot()).revision);
+  assert.ok(await win.evaluate((at) => window.__columnShownRevisions.includes(at), revision), `the canvas has shown revision ${revision}`);
+}, 30000);
 /** The chip on the canvas names what is selected ("Columns actions"); none shows with nothing selected. */
 const chip = () => win.locator('.ov-chip:not(.editing)');
 const selected = async () => ((await chip().count()) ? await chip().first().getAttribute('aria-label') : null);
@@ -272,10 +282,15 @@ try {
     }
 
     step(`${starter.tile}: each change has its own Undo, and one more takes the layout away with its Section`);
+    // The project change can resolve before its History entry is installed. Undo only after every change above has
+    // reached History, or a quick run may undo an earlier entry and leave the layout behind.
+    await eventually(async () => assert.equal(await applied(), n + changes + 1, 'the layout and each fill are in History'), 15000);
+    await shown();
     for (let i = 0; i < changes; i++) {
       const before = await applied();
       await undo();
       await eventually(async () => assert.equal(await applied(), before - 1, `Undo ${i + 1} steps back one change`), 15000);
+      await shown();
     }
     await eventually(async () => {
       const p = await page();

@@ -118,6 +118,7 @@ describe('workspace state per project', () => {
     expect(onDisk(a).chatDrafts).toEqual({ c_alpha: 'Alpha draft' });
   });
 
+  // Three project creations and four closes share disk I/O with the full unit suite on macOS.
   it('drops a save meant for a project that is closing or no longer open', async () => {
     const { c, parent } = setup();
     const a = await create(c, parent, 'Alpha');
@@ -147,7 +148,7 @@ describe('workspace state per project', () => {
     expect(c.snapshot()!.localState).toEqual({});
     expect(await c.open(a)).toEqual({ ok: true });
     expect(c.snapshot()!.localState.chatDrafts).toEqual({ c_alpha: 'Alpha draft' });
-  });
+  }, 60_000);
 
   it('a save from an earlier opening of the same project does not replace what was saved since', async () => {
     const { c, parent } = setup();

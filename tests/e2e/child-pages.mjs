@@ -192,6 +192,13 @@ try {
   const pageShown = win.locator('.project-title .page');
   await eventually(async () => assert.ok(await win.evaluate((revision) => window.__appliedRevisions.includes(revision), (await win.evaluate(() => window.builder.project.snapshot())).revision), 'the preview has applied the Japanese page'), 30000);
   await eventually(async () => assert.equal(await frame.locator('html').evaluate((html) => document.readyState === 'complete' && !html.hasAttribute('data-so-editing')), true, 'the page is ready for a visitor'), 30000);
+  const publishedRevision = (await snapshot()).revision;
+  await eventually(async () => assert.equal(await win.evaluate((at) => window.builder.project.previewRouteReady('/お問い合わせ/', at), publishedRevision), true, 'the Japanese route is ready for browser navigation'), 30000);
+  // This sequence created and renamed several routes. Load the published route table before testing the visitor's
+  // navigation, so a pending full reload cannot replace the document midway through the check.
+  const visitorFrame = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
+  await Promise.all([visitorFrame.waitForNavigation({ waitUntil: 'load' }), visitorFrame.evaluate(() => location.reload())]);
+  await frame.locator('html[data-so-bridge="preview"]').waitFor();
   // A link the site's own router follows, as a visitor's click on a link to the page would be.
   await frame.locator('body').evaluate((body) => {
     const a = document.createElement('a');

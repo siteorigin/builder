@@ -1513,10 +1513,10 @@ export function setStudioView(patch: Partial<StudioView>) {
 /** A selection made without being scrolled to (see setMode and selectOnPage). */
 let unscrolled: ElementRef | null = null;
 
-/** Whether `ref` is a selection made unscrolled: asked once, by the canvas, as it scrolls to a new selection. */
+/** Whether `ref` is a selection made unscrolled. Keep it through frame readiness and mode effects for that selection. */
 export function takeUnscrolled(ref: ElementRef | null): boolean {
-  const quiet = !!ref && ref === unscrolled;
-  unscrolled = null;
+  const quiet = !!ref && !!unscrolled && refKey(ref) === refKey(unscrolled);
+  if (ref && !quiet) unscrolled = null;
   return quiet;
 }
 

@@ -68,9 +68,15 @@ type Report = 'quiet' | 'new' | 'all';
 class TreeWatch extends EventEmitter implements FolderWatch {
   /** Every watched folder, by absolute path, with what the folder its watch was made for is. */
   private readonly folders = new Map<string, { watcher: FSWatcher; id: string }>();
+  /** Entries last read in each folder, so a quiet platform watch can be caught up by a scan. */
+  private readonly entries = new Map<string, Set<string>>();
+  /** File metadata last seen in each folder: an in-place edit need not change its parent directory's stamp. */
+  private readonly files = new Map<string, Map<string, string>>();
+  private readonly stamps = new Map<string, string>();
   private readonly root: string;
   /** Folders whose own watch said they were moved or removed: watched afresh once the events read with that are handled. */
   private readonly rearm = new Set<string>();
+  private pollTimer: NodeJS.Timeout | null = null;
   private closed = false;
 
   constructor(
@@ -85,14 +91,23 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     if (!stat.isDirectory()) throw Object.assign(new Error(`ENOTDIR: not a directory, watch '${dir}'`), { code: 'ENOTDIR', path: dir });
     this.folders.set(this.root, { watcher: this.watchOne(this.root), id: identity(stat) });
     this.guard(() => this.scan(this.root, 'quiet'));
+    if (!this.closed) {
+      this.pollTimer = setInterval(() => this.guard(() => this.poll()), 2000);
+      this.pollTimer.unref?.();
+    }
   }
 
   close() {
     if (this.closed) return;
     this.closed = true;
     this.rearm.clear();
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = null;
     for (const { watcher } of this.folders.values()) watcher.close();
     this.folders.clear();
+    this.entries.clear();
+    this.files.clear();
+    this.stamps.clear();
     this.emit('close');
   }
 
@@ -138,6 +153,17 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       const path = join(dir, name);
       this.report(event, path);
       this.recheck(path, false);
+      const entries = this.entries.get(dir);
+      if (entries) {
+        if (fs.existsSync(path)) entries.add(name);
+        else entries.delete(name);
+      }
+      const files = this.files.get(dir);
+      if (files) {
+        const stamp = this.fileStamp(path);
+        if (stamp) files.set(name, stamp);
+        else files.delete(name);
+      }
       // A watched folder's own change is told under its own name, as if about something in it: it is looked at too.
       if (name === basename(dir)) {
         this.recheck(dir, false);
@@ -149,6 +175,50 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       // A failure below a folder that is no longer the one watched (moved, replaced) is its going, not the watch's end.
       if (this.closed || !PATH_CODES.has(errorCode(e)) || this.stillSame(dir)) throw e;
       this.gone(dir);
+    }
+  }
+
+  /** Directory entry changes can be missed by an otherwise live fs.watch. Stat first so a quiet tree costs little. */
+  private poll() {
+    for (const dir of [...this.folders.keys()]) {
+      if (this.closed) return;
+      if (!this.folders.has(dir)) continue;
+      let stat: fs.Stats;
+      try {
+        stat = fs.lstatSync(dir);
+      } catch (e) {
+        if (!isGone(e)) throw e;
+        this.gone(dir);
+        continue;
+      }
+      if (!stat.isDirectory() || identity(stat) !== this.folders.get(dir)?.id) {
+        this.recheck(dir, false);
+        continue;
+      }
+      if (this.stamps.get(dir) !== `${stat.mtimeMs}:${stat.ctimeMs}`) this.recheck(dir, false);
+      else this.pollFiles(dir);
+    }
+  }
+
+  private fileStamp(path: string): string | null {
+    try {
+      const stat = fs.lstatSync(path);
+      return stat.isDirectory() ? null : `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+    } catch (e) {
+      if (isGone(e)) return null;
+      throw e;
+    }
+  }
+
+  private pollFiles(dir: string) {
+    const files = this.files.get(dir);
+    if (!files) return;
+    for (const [name, before] of files) {
+      const stamp = this.fileStamp(join(dir, name));
+      if (stamp === before) continue;
+      if (stamp) files.set(name, stamp);
+      else files.delete(name);
+      this.report(stamp ? 'change' : 'rename', join(dir, name));
     }
   }
 
@@ -227,11 +297,34 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   private scan(dir: string, report: Report) {
     const entries = this.list(dir);
     if (!entries) return this.gone(dir);
+    const previous = this.entries.get(dir) ?? new Set<string>();
+    const previousFiles = this.files.get(dir) ?? new Map<string, string>();
+    const current = new Set(entries.map((entry) => entry.name));
+    const currentFiles = new Map<string, string>();
+    this.entries.set(dir, current);
+    try {
+      const stat = fs.lstatSync(dir);
+      this.stamps.set(dir, `${stat.mtimeMs}:${stat.ctimeMs}`);
+    } catch (e) {
+      if (!isGone(e)) throw e;
+    }
+    if (report === 'new') {
+      for (const name of previous) {
+        if (!current.has(name)) {
+          const path = join(dir, name);
+          this.report('rename', path);
+          this.recheck(path, false);
+        }
+      }
+    }
     for (const entry of entries) {
       if (this.closed || !this.folders.has(dir)) return;
       const path = join(dir, entry.name);
       if (!entry.isDirectory()) {
-        if (report === 'all') this.report('rename', path);
+        const stamp = this.fileStamp(path);
+        if (stamp) currentFiles.set(entry.name, stamp);
+        if (report === 'all' || (report === 'new' && !previous.has(entry.name))) this.report('rename', path);
+        else if (report === 'new' && stamp && previousFiles.get(entry.name) !== stamp) this.report('change', path);
         continue;
       }
       if (this.folders.has(path)) continue;
@@ -246,6 +339,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       if (report !== 'quiet') this.report('rename', path);
       this.add(path, identity(stat), report === 'quiet' ? 'quiet' : 'all');
     }
+    this.files.set(dir, currentFiles);
   }
 
   /** What a watched folder holds, or null once it is no longer the folder watched. */
@@ -292,6 +386,9 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       if (dir !== path && !dir.startsWith(below)) continue;
       watcher.close();
       this.folders.delete(dir);
+      this.entries.delete(dir);
+      this.files.delete(dir);
+      this.stamps.delete(dir);
     }
   }
 

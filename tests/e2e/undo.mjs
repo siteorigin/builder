@@ -13,6 +13,18 @@ const mac = process.platform === 'darwin';
 const { WORK, cleanup } = scratch('undo');
 const { app, win, errors } = await launch(WORK);
 const frame = await createProject(win, { name: 'Undo Routing', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+// A form insert can queue another Vite full reload after the route first becomes ready. Text history belongs to the
+// current document, so start its checks after the preview has stayed on one document for a short quiet period.
+async function frameQuiet() {
+  let lastNavigation = Date.now();
+  const moved = (f) => { if (f !== win.mainFrame()) lastNavigation = Date.now(); };
+  win.on('framenavigated', moved);
+  try {
+    while (Date.now() - lastNavigation < 2500) await win.waitForTimeout(100);
+  } finally {
+    win.off('framenavigated', moved);
+  }
+}
 await win.evaluate(() => {
   window.__shownRevisions = [];
   window.addEventListener('message', (e) => {
@@ -81,12 +93,12 @@ async function textHistory(what, field, read, typed, original) {
     ['Edit → Undo and Redo', () => menu('edit-undo'), () => menu('edit-redo')]
   ]) {
     await field.focus();
-    await eventually(async () => assert.equal(await field.evaluate((el) => document.activeElement === el), true, `${what}: the field owns Undo`));
+    await eventually(async () => assert.equal(await field.evaluate((el) => document.activeElement === el), true, `${what}: ${how}: the field owns Undo`));
     await undo();
     await eventually(async () => assert.equal(await read(), original, `${what}: ${how} undo the typing`));
     await unchanged(how);
     await field.focus();
-    await eventually(async () => assert.equal(await field.evaluate((el) => document.activeElement === el), true, `${what}: the field owns Redo`));
+    await eventually(async () => assert.equal(await field.evaluate((el) => document.activeElement === el), true, `${what}: ${how}: the field owns Redo`));
     await redo();
     await eventually(async () => assert.equal(await read(), typed, `${what}: ${how} bring the typing back`));
     await unchanged(how);
@@ -136,6 +148,14 @@ await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'Contact form'
 const form = frame.locator('form').filter({ has: frame.locator('input[name="name"]') });
 await eventually(async () => assert.equal(await form.count(), 1, 'the preview shows the Contact form'));
 await eventually(async () => assert.ok(await win.evaluate((r) => window.__shownRevisions.includes(r), await revision()), 'the preview has applied the form insert'), 30000);
+// The generated form can already be visible while Vite still has a hot update queued. Start the native text-history
+// checks in a document loaded after publication so a late frame reload cannot replace its input and undo stack.
+const formRevision = await revision();
+assert.equal(await win.evaluate((at) => window.builder.project.previewRouteReady('/', at), formRevision), true, 'the saved form page is ready');
+const settledFrame = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
+await Promise.all([settledFrame.waitForNavigation({ waitUntil: 'load' }), settledFrame.evaluate(() => location.reload())]);
+await settledFrame.locator('html[data-so-bridge="edit"]').waitFor();
+await frameQuiet();
 const nameField = form.locator('input[name="name"]');
 const formName = async () => {
   assert.equal(await form.count(), 1, 'the Contact form is still on the page');
@@ -173,6 +193,7 @@ await win.locator('button[title^="Edit:"]').click();
 step('a form field reached in Edit mode keeps its own history');
 await nameField.focus();
 await eventually(async () => assert.equal(await focusedTag(), 'IFRAME', 'the canvas has focus'));
+await frameQuiet();
 await win.waitForTimeout(250);
 await nameField.pressSequentially('Typed');
 await textHistory('Name field on the canvas', nameField, formName, 'Typed', '');

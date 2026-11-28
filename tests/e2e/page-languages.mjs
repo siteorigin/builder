@@ -54,9 +54,9 @@ async function walk(target) {
   // Each step is read once the address is the page's and its language has settled.
   const read = (path, lang) =>
     eventually(async () => {
-      const r = await target.evaluate(() => ({ lang: document.documentElement.lang, alternates: [...document.head.querySelectorAll('link[rel="alternate"][hreflang]')].map((l) => `${l.getAttribute('hreflang')} ${new URL(l.href).pathname}`), same: window.__samePage === true, path: location.pathname }));
+      const r = await target.evaluate(() => ({ lang: document.documentElement.lang, title: document.title, body: document.body.innerText.slice(0, 500), alternates: [...document.head.querySelectorAll('link[rel="alternate"][hreflang]')].map((l) => `${l.getAttribute('hreflang')} ${new URL(l.href).pathname}`), same: window.__samePage === true, path: location.pathname }));
       assert.equal(r.path, path);
-      assert.equal(r.lang, lang);
+      assert.equal(r.lang, lang, JSON.stringify(r));
       return r;
     }, 15000);
   // A click event on the link itself, as a visitor's click delivers it: the preview may be scaled to fit.
@@ -103,7 +103,7 @@ function assertWalk(steps, where) {
   );
   assert.ok(
     steps.every((s) => s.same),
-    `${where}: the links moved within one document, not by reloading it`
+    `${where}: the links moved within one document, not by reloading it: ${JSON.stringify(steps)}`
   );
   for (const s of steps) assert.deepEqual(s.alternates, BOTH, `${where}: ${s.path} lists both versions`);
 }
@@ -207,8 +207,17 @@ try {
   await eventually(async () => assert.equal(await win.locator('button[title^="Preview:"]').getAttribute('aria-checked'), 'true', 'Preview is on'));
   const frame = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
   await eventually(async () => assert.equal(await frame.evaluate(() => location.pathname), '/about/'), 30000);
+  const revision = (await win.evaluate(() => window.builder.project.snapshot())).revision;
+  assert.equal(await win.evaluate((at) => window.builder.project.previewRouteReady('/about/', at), revision), true, 'the latest layout is published');
+  assert.equal(await win.evaluate((at) => window.builder.project.previewRouteReady('/fr/a-propos/', at), revision), true, 'the French route and its browser nodes are ready');
+  // The server may have the Public URL while the existing frame still has an earlier hot update queued. Start this
+  // client-side navigation check from a document loaded after that publication.
+  await Promise.all([frame.waitForNavigation({ waitUntil: 'load' }), frame.evaluate(() => location.reload())]);
   await frame.waitForLoadState('networkidle');
   await frame.locator('html[data-so-bridge="preview"]').waitFor();
+  // The Public URL changed the shared layout. Wait for that change in this frame before following client-side links;
+  // the server can serve the new head while a previously loaded frame is still receiving its hot update.
+  await eventually(async () => assert.deepEqual(await frame.locator('link[rel="alternate"][hreflang]').evaluateAll((links) => links.map((link) => `${link.getAttribute('hreflang')} ${new URL(link.href).pathname}`)), BOTH), 30000);
   const previewSteps = await walk(frame);
   assertWalk(previewSteps, 'preview');
   await win.locator('button[title^="Edit:"]').click();

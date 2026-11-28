@@ -684,6 +684,7 @@ export class Controller {
   /** Look at what the watches were told while an AI request held the project, now that it has ended (#1533). */
   private lookAfterAi: () => void = () => undefined;
   private assetTimer: NodeJS.Timeout | null = null;
+  private assetPoll: NodeJS.Timeout | null = null;
   private folderTimer: NodeJS.Timeout | null = null;
   private folderPoll: NodeJS.Timeout | null = null;
   /** The private copy the preview runs from while the project may not be written to (spec 16.6, 18.1). */
@@ -2781,11 +2782,11 @@ export class Controller {
    * Watch a folder of the open project. A watch that fails (its folder went, too many files) just stops: unhandled, its
    * error would be thrown. Whatever a watch reports may be the project folder going, so that is looked at too.
    */
-  private watchFolder(session: ProjectSession, dir: string, listener: (event: string, file: string | null) => void): FolderWatch {
+  private watchFolder(session: ProjectSession, dir: string, listener: (event: string, file: string | null) => void, tree = false): FolderWatch {
     const w = watchTree(dir, (event, file) => {
       this.checkFolderSoon(session);
       listener(event, file);
-    });
+    }, { tree: tree || !(process.platform === 'darwin' || process.platform === 'win32') });
     w.on('error', () => {
       w.close();
       this.checkFolderSoon(session);
@@ -2813,7 +2814,9 @@ export class Controller {
         const dir = join(session.dir, rel);
         if (!existsSync(dir)) continue;
         // If a watch stops, accepted document changes still sync.
-        this.stageWatchers.push(this.watchFolder(session, dir, onChange));
+        // An external app may rewrite a file in place while a macOS recursive watch stays silent. The explicit tree
+        // watch polls file metadata as a fallback for this read-only copy's source files.
+        this.stageWatchers.push(this.watchFolder(session, dir, onChange, process.platform === 'darwin'));
       } catch {
         /* watching is best-effort: accepted document changes still bring the copy up to date */
       }
@@ -3052,6 +3055,27 @@ export class Controller {
         if (this.session === session) void this.checkAssetFiles(session);
       }, 300);
     };
+    // A platform watch can stay silent for a freshly created project folder. Directory metadata is cheap to check
+    // and changes when an asset is added or removed, so it can wake the same full asset check as the watch.
+    if (this.assetPoll) clearInterval(this.assetPoll);
+    const assetsDir = join(session.dir, 'static', 'assets');
+    const assetStamp = () => {
+      try {
+        const s = statSync(assetsDir);
+        return `${s.dev}:${s.ino}:${s.mtimeMs}:${s.ctimeMs}`;
+      } catch {
+        return '';
+      }
+    };
+    let lastAssetStamp = assetStamp();
+    this.assetPoll = setInterval(() => {
+      if (this.session !== session) return;
+      const next = assetStamp();
+      if (next === lastAssetStamp) return;
+      lastAssetStamp = next;
+      onAssetChange();
+    }, FOLDER_POLL_MS);
+    this.assetPoll.unref?.();
     // static/ rather than static/assets/, so the assets folder itself being removed or put back is seen too.
     try {
       const dir = join(session.dir, 'static');
@@ -3406,6 +3430,8 @@ export class Controller {
     this.watchTimer = null;
     if (this.assetTimer) clearTimeout(this.assetTimer);
     this.assetTimer = null;
+    if (this.assetPoll) clearInterval(this.assetPoll);
+    this.assetPoll = null;
     if (this.folderTimer) clearTimeout(this.folderTimer);
     this.folderTimer = null;
     if (this.folderPoll) clearInterval(this.folderPoll);

@@ -92,12 +92,20 @@ await eventually(async () => {
   assert.deepEqual(await opened(), onlyOpen(1), 'the question stays open after the page updates');
   assert.equal(await answerOnPage.innerText(), `${typed} Ask us.`, 'with the saved answer');
 });
+// The draft already shows the saved words while the generated page is still publishing. Load the published page
+// before observing disclosure changes so a later hot reload cannot discard the observer midway through the check.
+const savedRevision = (await win.evaluate(() => window.builder.project.snapshot())).revision;
+assert.equal(await win.evaluate((revision) => window.builder.project.previewRouteReady('/contact/', revision), savedRevision), true, 'the saved Contact page is ready');
+await frame.locator('html').evaluate(() => location.reload());
+await frame.locator('html[data-so-bridge="edit"]').waitFor();
+await eventually(async () => {
+  assert.deepEqual(await opened(), onlyOpen(1), 'the saved question stays revealed after loading the published page');
+  assert.equal(await answerOnPage.innerText(), `${typed} Ask us.`);
+});
 
 step('picking the revealed answer on the page keeps its question open, and shows its text as it is typed there');
 // Every time the question closes on the page from here on is counted: the hand-overs below must never close it, even
-// briefly. The save's update can still be on its way (the page showed the typed answer already) and render the FAQ
-// afresh: the question is then a new element, so it is followed by its words wherever it is rendered, and the one the
-// update took off the page, closed once it is gone, is not counted.
+// briefly.
 await questions.nth(1).evaluate((d) => {
   window.closes = 0;
   const question = d.querySelector('summary').textContent.trim();

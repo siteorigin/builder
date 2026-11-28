@@ -3,7 +3,7 @@
  * as gone rather than left to fail at the next write.
  */
 import type { FolderWatch } from '../../src/main/folder-watch';
-import { existsSync, mkdtempSync, promises as fs, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, promises as fs, realpathSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,30 +46,6 @@ type Watching = { watchers: FolderWatch[]; stageWatchers: FolderWatch[]; watchSt
 /** The look a watch asks for when it reports anything (the app's own timed look is not one). */
 const watchLook = (c: InstanceType<typeof Controller>) => vi.spyOn(c as unknown as { checkFolderSoon(s: unknown): void }, 'checkFolderSoon');
 
-/**
- * A watch just started may not report yet (macOS starts its events a moment later, much later on a busy machine), and
- * what happens before then is never told. So a file the app ignores is touched until a watch reports it.
- */
-async function untilWatching(dir: string, c: InstanceType<typeof Controller>) {
-  const look = watchLook(c);
-  let touched = 0;
-  await vi.waitFor(
-    () => {
-      if (!look.mock.calls.length) {
-        // Rarely enough that the look each report asks for is not put off for ever.
-        if (Date.now() - touched > 1000) {
-          touched = Date.now();
-          const probe = join(dir, 'siteorigin', `probe-${touched}.probe`);
-          writeFileSync(probe, String(touched));
-        }
-        throw new Error('No watch has reported yet.');
-      }
-    },
-    { timeout: 15_000, interval: 50 }
-  );
-  look.mockRestore();
-}
-
 /** A project open for editing, its watches running. No preview is started. */
 async function openProject() {
   const dir = join(temp('project'), 'site');
@@ -84,7 +60,8 @@ async function openProject() {
   await inside.attach(session, {}, { state: 'error', message: 'No preview in this test.' });
   // The icons attach leaves publishing take the lock claim too: done here, they cannot be what notices a folder gone.
   await session.refreshSiteIcons().catch(() => null);
-  await untilWatching(dir, c);
+  // The tests either emit a watch error themselves or exercise the independent folder poll. A platform watch need
+  // not deliver a probe event before the project is ready for either path.
   return { dir, c, session, sent, inside, watchers: inside.watchers };
 }
 
