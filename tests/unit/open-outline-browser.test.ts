@@ -92,6 +92,7 @@ const BRIDGE = `
       project: ns({ feed: async () => null }),
       projects: ns({
         recents: async () => recents,
+        warm: async (dir) => void window.calls.push(['warm', dir]),
         open: (dir, opts) => {
           window.calls.push(['open', dir ?? null, opts ?? null]);
           return new Promise((resolve) => (answers.open = resolve));
@@ -302,6 +303,36 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await expect.poll(() => page.getByText('The project folder could not be read.').first().isVisible()).toBe(true);
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as Dom).document.activeElement?.closest('.recent-card')?.textContent ?? '')).toContain('Acme Bakery');
     await expect.poll(async () => (await calls()).filter((c) => c === 'menuReady').length).toBeGreaterThan(ready);
+  });
+
+  it('starts the preview of the card the pointer rests on or keyboard focus stays on, and lets it go once they leave (#1767)', async () => {
+    await so('packsReady');
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 1000);
+    const warms = async () => (await calls()).filter((c) => Array.isArray(c) && c[0] === 'warm').map((c) => (c as unknown[])[1]);
+    // Passing over a card starts nothing; resting on one starts it.
+    await page.locator('.recent-card', { hasText: 'Acme Bakery' }).hover();
+    await page.clock.runFor(50);
+    await page.locator('.recent-card', { hasText: 'Harbour Dental' }).hover();
+    await page.clock.runFor(150);
+    expect(await warms()).toEqual(['/sites/harbour']);
+    // A missing project's card has nothing to start, and once off the cards for a while the one started is let go.
+    await page.locator('.recent-card', { hasText: 'Gone Studio' }).hover();
+    await page.clock.runFor(150);
+    expect(await warms()).toEqual(['/sites/harbour']);
+    await page.clock.runFor(2000);
+    expect(await warms()).toEqual(['/sites/harbour', null]);
+    // Keyboard focus that stays on a card starts it too.
+    await page.mouse.move(2, 2);
+    await page.locator('.recent-card', { hasText: 'Acme Bakery' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await page.clock.runFor(150);
+    expect(await warms()).toEqual(['/sites/harbour', null, '/sites/harbour']);
+    // Opened: the open has it. Nothing is let go, or sent, while it opens.
+    await page.keyboard.press('Enter');
+    await expect.poll(opens).toEqual([['open', '/sites/harbour', null]]);
+    await page.clock.runFor(3000);
+    expect(await warms()).toEqual(['/sites/harbour', null, '/sites/harbour']);
   });
 
   it('keeps Welcome for an open that starts with a chooser (Find folder…)', async () => {
