@@ -1,3 +1,23 @@
+import { sep } from 'node:path';
+
+export const PREVIEW_CLIENT_DIRECTORY = '/.svelte-kit/generated/dev/client/';
+
+/**
+ * SvelteKit emits absolute /@fs imports for its generated development client. A browser encodes spaces and
+ * non-ASCII characters in those URLs but preserves a literal percent sign, which SvelteKit decodes as an escape.
+ * Serve those exact local modules through their project-relative URLs so both readiness checks and browsers can load them.
+ */
+export function previewClientAlias(projectDir: string): ((url: string) => string) | null {
+  if (!projectDir.includes('%')) return null;
+  const folder = projectDir.split(sep).join('/');
+  const prefix = new URL(`/@fs${folder.startsWith('/') ? '' : '/'}${folder}${PREVIEW_CLIENT_DIRECTORY}`, 'http://localhost').pathname;
+  return (url) => {
+    if (!url.startsWith(prefix)) return url;
+    const suffix = url.slice(prefix.length);
+    return /^(?:app\.js|nodes\/\d+\.js)(?:\?[^#]*)?$/.test(suffix) ? PREVIEW_CLIENT_DIRECTORY + suffix : url;
+  };
+}
+
 /** A code placement's note that it threw while the page rendered (see renderErrorBoundary in the generator). */
 const RENDER_ERROR_NOTE = /<div data-so-render-error="/;
 /** The site's not-found page (generateNotFound): an address the site does not have yet, whatever else it shows. */
