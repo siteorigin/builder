@@ -48,6 +48,8 @@ beforeAll(async () => {
   // Green only as a measuring frame's page in Edit: the bridge marks <html> with the mode the editor gave it.
   put('measured/index.html', page('.flag{height:50px;background:#f00}html[data-so-bridge="edit"].measured .flag{background:#0f0}', '<script>if (window.name.startsWith("so-measure-")) document.documentElement.classList.add("measured")</script><div class="flag"></div>'));
   put('broken/index.html', page('', '<img src="/missing.png" width="40" height="40">'));
+  // Content the page fetches itself, from somewhere the preview does not have (a proxy that sends nothing on).
+  put('fetched/index.html', page('', '<p id="x">Loading</p><script>fetch("/api/missing.json").then((r) => r.text()).then((t) => (document.getElementById("x").textContent = t))</script>'));
   // Green on a screen of two pixels per CSS pixel or more, red on any other.
   put('resolution/index.html', page('.band{height:100px;background:#f00}@media (min-resolution: 2dppx){.band{background:#0f0}}', '<div class="band"></div>'));
   put('slow/index.html', page('', '<img src="/slow/blue.png" width="40" height="40" style="display:block">'));
@@ -134,6 +136,9 @@ describe.skipIf(!browserInstalled)('a page pictured for the next opening', () =>
     expect(await pixel(slow.picture, 20, 20)).toEqual([0, 0, 255]);
     const broken = await shoot('/broken/', { route: '/broken/' });
     expect(broken.ok).toBe(false);
+    // A fetch of the page's own that fails: its fallback is not what the canvas would show.
+    const fetched = await shoot('/fetched/', { route: '/fetched/' });
+    expect(fetched.ok).toBe(false);
   });
 
   it('pictures nothing for a page the preview does not have', async () => {

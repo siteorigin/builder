@@ -2001,10 +2001,13 @@ export class Controller {
     // The page kept from the project's last opening stands in for its first page while the preview starts (#1766): only
     // when its check is done by now and found the files it was made from, the project is held as they are, and a
     // preview is coming.
+    const [revision, epoch] = [session.revision, this.changeEpochs.get(session) ?? 0];
     const kept = this.kept ? await this.kept.taken(session.dir, this.hashesOf(session), session.heldDocs) : null;
     if (this.session === session) {
-      this.keptPage = kept && !runtimeError && !session.readOnly && session.heldAsOnDisk ? kept : null;
-      this.keptRevision = session.revision;
+      // Nothing changed while it was taken (a document read in meanwhile): it is the page of the revision it was taken at.
+      const still = session.revision === revision && (this.changeEpochs.get(session) ?? 0) === epoch;
+      this.keptPage = kept && still && !runtimeError && !session.readOnly && session.heldAsOnDisk ? kept : null;
+      this.keptRevision = revision;
       // Its files looked at once more, now the project is open: one changed since the check (a moment ago) takes the
       // picture away again before the page has a chance to arrive.
       const shown = this.keptPage;

@@ -143,14 +143,13 @@ describe('what a kept page was rendered from', () => {
     writeFileSync(join(quiet, '.DS_Store'), 'x');
     for (const d of ['node_modules', '.svelte-kit', '.siteorigin']) mkdirSync(join(quiet, d));
     expect(await inputsUnchanged(quiet, q.inputs, SETTLE)).toBe(true);
-    // A folder of the project's own at its top, a build's output among them, and a file at its top whatever its name.
+    // A build's output changes nothing either.
+    mkdirSync(join(quiet, 'build'));
+    expect(await inputsUnchanged(quiet, q.inputs, SETTLE)).toBe(true);
+    // A folder of the project's own at its top, and a file at its top whatever its name.
     mkdirSync(join(quiet, 'content'));
     expect(await inputsUnchanged(quiet, q.inputs, SETTLE)).toBe(false);
     expect(await takeOrNull(quiet, SETTLE)).toBeNull();
-    const built = project();
-    const b = await takeInputs(built, SETTLE);
-    mkdirSync(join(built, 'build'));
-    expect(await inputsUnchanged(built, b.inputs, SETTLE)).toBe(false);
     const temp = project();
     const t = await takeInputs(temp, SETTLE);
     writeFileSync(join(temp, 'banner.tmp'), 'x');
@@ -218,10 +217,10 @@ describe('what a kept page was rendered from', () => {
     expect(inputsSame(before, await takeInputs(dir, { settleMs: 0 }))).toBe(true);
   });
 
-  it('cannot tell a file unchanged whose times are too coarse to show a write', () => {
-    const at = (mtime: string, ctime: string) => ({ fingerprint: 'f', inputs: { 'static/a.jpg': { stamp: `1:2:3:${mtime}:${ctime}`, hash: 'h', trusted: false } } });
-    expect(inputsSame(at('1700000000000000000', '1700000000000000000'), at('1700000000000000000', '1700000000000000000'))).toBe(false);
-    expect(inputsSame(at('1700000000123456789', '1700000000123456789'), at('1700000000123456789', '1700000000123456789'))).toBe(true);
+  it('cannot tell a file unchanged whose stat could not be taken', () => {
+    const at = (stamp: string | null) => ({ fingerprint: 'f', inputs: { 'static/a.jpg': { stamp, hash: 'h', trusted: false } } });
+    expect(inputsSame(at(null), at(null))).toBe(false);
+    expect(inputsSame(at('1:2:3:4:5'), at('1:2:3:4:5'))).toBe(true);
   });
 
   it('is the documents the project holds when a checkout gave their files CRLF line endings', async () => {

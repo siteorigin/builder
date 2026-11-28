@@ -93,6 +93,7 @@ class Stop extends Error {}
 /** Photograph the first screen of the page at `url` (on the preview at its origin) as the frame `frame` shows it. */
 export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame, opts: KeptShotOptions): Promise<KeptShot> {
   const pending = new Set<string>();
+  const fetches = new Set<string>();
   let failed: string | null = null;
   let lastActivity = Date.now();
   let loaded = false;
@@ -103,10 +104,13 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
     const id = String(p.requestId);
     switch (method) {
       case 'Network.requestWillBeSent':
+        // The page's own fetches are not waited for, but one that fails (a proxy that sends nothing on) fails the picture.
+        if (p.type === 'Fetch' || p.type === 'XHR') fetches.add(id);
         if (!AWAITED.has(String(p.type))) return;
         pending.add(id);
         break;
       case 'Network.responseReceived': {
+        if (fetches.has(id) && (p.response as { status: number }).status >= 400) failed ??= `a request of the page's answered ${(p.response as { status: number }).status}`;
         if (!pending.has(id)) return;
         const response = p.response as { status: number; url: string };
         if (p.type === 'Document' && p.frameId === mainFrame) documentStatus = { status: response.status, url: response.url };
@@ -117,6 +121,7 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
         if (!pending.delete(id)) return;
         break;
       case 'Network.loadingFailed':
+        if (fetches.delete(id) && p.canceled !== true) failed ??= `a request of the page's failed (${String(p.errorText ?? 'failed')})`;
         if (!pending.delete(id)) return;
         // A request the page called off itself (a responsive image it chose another size of) took nothing away.
         if (p.canceled !== true) failed ??= `a request failed (${String(p.errorText ?? 'failed')})`;

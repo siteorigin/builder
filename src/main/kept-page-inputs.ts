@@ -15,7 +15,7 @@ import { join, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { inBatches, isPlainFile, listFiles, projectInventory, type ExportHashes } from './export';
-import { hashFileAt, lookAt, stampOf, statTrusted } from './project/stable-read';
+import { hashFileAt, lookAt, readFileAt, stampOf, statTrusted } from './project/stable-read';
 import { VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { CUSTOM_SOURCE_RE, isCanonicalPath } from './project/documents';
 
@@ -53,7 +53,7 @@ const KEPT_FOLDERS = ['src', 'static', 'siteorigin'] as const;
  * What else may be at a project's top without changing its pages: its tools, the app's own folder, the dev server's
  * and builds' output, version control's and editors' folders, and the files a file browser leaves.
  */
-const OUTSIDE = new Set(['node_modules', '.siteorigin', '.svelte-kit', '.git', '.github', '.vercel', '.netlify', '.tmp', '.vscode', '.idea', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
+const OUTSIDE = new Set(['node_modules', '.siteorigin', '.svelte-kit', '.git', '.github', '.vercel', '.netlify', 'build', '.tmp', '.vscode', '.idea', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
 
 /** The files at the project's top the page may be made from, or null when it has a folder there the inventory does not cover. */
 async function topFiles(dir: string): Promise<string[] | null> {
@@ -151,15 +151,8 @@ export async function inputsUnchanged(dir: string, inputs: KeptInputs, opts: { s
 export function inputsSame(before: { fingerprint: string; inputs: KeptInputs }, after: { fingerprint: string; inputs: KeptInputs }): boolean {
   if (before.fingerprint !== after.fingerprint) return false;
   // Every file there, trusted or only just written: any write between the passes moves its stat, and one whose stat
-  // could not be taken, or whose times are too coarse to show a write (whole seconds, a change time that only repeats
-  // them), cannot be told unchanged.
-  return Object.entries(before.inputs).every(([rel, b]) => b.hash === '-' || (b.stamp !== null && !coarse(b.stamp) && after.inputs[rel]?.stamp === b.stamp));
-}
-
-/** Whether a stat (stampOf) has times a write within the same second would leave as they were. */
-function coarse(stamp: string): boolean {
-  const [, , , mtime, ctime] = stamp.split(':');
-  return mtime === ctime && /^\d+$/.test(mtime ?? '') && BigInt(mtime) % 1_000_000_000n === 0n;
+  // could not be taken cannot be told unchanged.
+  return Object.entries(before.inputs).every(([rel, b]) => b.hash === '-' || (b.stamp !== null && after.inputs[rel]?.stamp === b.stamp));
 }
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -195,7 +188,9 @@ export async function heldAsFiles(dir: string, inputs: KeptInputs, docs: Readonl
   if (apart.length > REFORMATTED_DOCS) return false;
   for (const [rel, text] of apart) {
     if (!rel.endsWith('.json') || !inputs[rel]) return false;
-    const file = await fs.readFile(join(dir, ...rel.split('/')), 'utf8').catch(() => null);
+    // Read as the session reads: never blocking on something that is not a plain file.
+    const read = await readFileAt(join(dir, ...rel.split('/')));
+    const file = typeof read === 'string' ? null : read.bytes.toString('utf8');
     if (file === null || sha(file) !== inputs[rel].hash) return false;
     try {
       if (JSON.stringify(JSON.parse(file)) !== JSON.stringify(JSON.parse(text))) return false;
