@@ -163,8 +163,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const results = useRef<HTMLDivElement>(null);
   // The recent project the pointer or keyboard focus has come to rest on, whose preview starts before it is opened (#1767).
   const intent = useRef<RecentPreviewIntent | null>(null);
-  intent.current ??= new RecentPreviewIntent((dir) => void Promise.resolve().then(() => api.projects.warm(dir)).catch(() => undefined));
-  useEffect(() => () => intent.current?.dispose(), []);
+  useEffect(() => {
+    const reading = new RecentPreviewIntent((dir) => void Promise.resolve().then(() => api.projects.warm(dir)).catch(() => undefined));
+    intent.current = reading;
+    return () => {
+      reading.dispose();
+      if (intent.current === reading) intent.current = null;
+    };
+  }, []);
   // Set when a filter is cleared, so the status line can say the whole list is back.
   const [cleared, setCleared] = useState(false);
   const openingRef = useRef(false);
