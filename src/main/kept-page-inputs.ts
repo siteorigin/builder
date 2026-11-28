@@ -1,8 +1,10 @@
 /**
  * What a kept picture of a project's page was rendered from (#1766), so it is never shown for anything else: every file
  * the preview reads from the project (its documents in siteorigin/, its own and generated code in src/, its public
- * files in static/, its manifest and the files at its top that configure the preview), each by its SHA-256 and the stat
- * it was read under, and the build of the app with the theme packs it has, which make the page from them.
+ * files in static/, and every file at its top: the manifest, the package, the build's configuration and anything code
+ * may import from there), each by its SHA-256 and the stat it was read under, and the build of the app with the theme
+ * packs it has, which make the page from them. A project with a folder of its own anywhere else at its top, which its
+ * code could import from, is not pictured: its files could change the page unseen.
  *
  * Checking it costs a look at each file: one whose stat is the one it was read under, and could then stand for its
  * bytes (statTrusted), is unchanged. Any other is read again, up to a limit, and compared by its hash: a file
@@ -11,6 +13,7 @@
  */
 import { join, sep } from 'node:path';
 import { createHash } from 'node:crypto';
+import { promises as fs } from 'node:fs';
 import { inBatches, isPlainFile, listFiles, projectInventory, type ExportHashes } from './export';
 import { hashFileAt, lookAt, stampOf, statTrusted } from './project/stable-read';
 import { VERCEL_CONFIG_FILE } from '@generator/host-redirects';
@@ -45,6 +48,22 @@ export const KEPT_ROOT_FILES = [
 
 /** The folders the preview reads the project from, as the export's fingerprint walks them (projectInventory). */
 const KEPT_FOLDERS = ['src', 'static', 'siteorigin'] as const;
+/**
+ * What else may be at a project's top without changing its pages: its tools, the app's own folder, the dev server's
+ * and builds' output, version control's and editors' folders, and the files a file browser leaves.
+ */
+const OUTSIDE = new Set(['node_modules', '.siteorigin', '.svelte-kit', '.git', '.github', '.vercel', '.netlify', 'build', '.tmp', '.vscode', '.idea', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
+
+/** The files at the project's top the page may be made from, or null when it has a folder there the inventory does not cover. */
+async function topFiles(dir: string): Promise<string[] | null> {
+  const files: string[] = [];
+  for (const e of await fs.readdir(dir, { withFileTypes: true })) {
+    if (OUTSIDE.has(e.name) || (KEPT_FOLDERS as readonly string[]).includes(e.name)) continue;
+    if (!e.isFile()) return null;
+    if (!e.name.endsWith('.tmp')) files.push(e.name);
+  }
+  return files.sort();
+}
 
 /** At most this much is read again to check a kept picture as a project opens; a project changed more than that is not shown it. */
 export const KEPT_REREAD_BYTES = 4 * 1024 * 1024;
@@ -53,9 +72,12 @@ export const KEPT_REREAD_BYTES = 4 * 1024 * 1024;
  * The files the preview reads from the project at `dir`, as they are now. With `cache`, a file unchanged since an
  * earlier pass is not read again (projectInventory).
  */
-export async function takeInputs(dir: string, opts: { cache?: ExportHashes; settleMs: number }): Promise<{ fingerprint: string; inputs: KeptInputs }> {
+export async function takeInputs(dir: string, opts: { cache?: ExportHashes; settleMs: number }): Promise<{ fingerprint: string; inputs: KeptInputs } | null> {
+  const top = await topFiles(dir).catch(() => null);
+  if (!top) return null;
   // Always with a cache: without one the inventory keeps no stats, and every file would be read again at the next open.
-  const inv = await projectInventory(dir, { cache: opts.cache ?? new Map(), settleMs: opts.settleMs, roots: KEPT_ROOT_FILES });
+  const roots = [...new Set([...KEPT_ROOT_FILES, ...top])];
+  const inv = await projectInventory(dir, { cache: opts.cache ?? new Map(), settleMs: opts.settleMs, roots });
   const inputs: KeptInputs = {};
   for (const [rel, hash] of inv.hashes) {
     const seen = inv.stamps.get(rel);
@@ -83,16 +105,14 @@ export function readKeptInputs(v: unknown): KeptInputs | null {
  * now and found the same. False when more than `rereadBytes` would have to be read again, or anything cannot be read.
  */
 export async function inputsUnchanged(dir: string, inputs: KeptInputs, opts: { settleMs: number; rereadBytes?: number }): Promise<boolean> {
-  const listed = new Set<string>();
-  for (const top of KEPT_FOLDERS) for (const f of await listFiles(join(dir, top))) if (!f.endsWith('.tmp')) listed.add(`${top}/${f.split(sep).join('/')}`);
+  // The same files at the top (none added, none gone), and no folder there the inventory does not cover.
+  const top = await topFiles(dir).catch(() => null);
+  if (!top) return false;
+  const listed = new Set<string>(top);
+  for (const folder of KEPT_FOLDERS) for (const f of await listFiles(join(dir, folder))) if (!f.endsWith('.tmp')) listed.add(`${folder}/${f.split(sep).join('/')}`);
   if (isPlainFile(join(dir, VERCEL_CONFIG_FILE))) listed.add(VERCEL_CONFIG_FILE);
-  for (const rel of KEPT_ROOT_FILES) {
-    const there = isPlainFile(join(dir, rel));
-    const kept = inputs[rel];
-    // A file at the top that was not there must still not be; one that was must still be.
-    if (!kept || (kept.hash === '-') === there) return false;
-    if (there) listed.add(rel);
-  }
+  // The files at the top the preview is configured by are each recorded, as there or as not there.
+  if (KEPT_ROOT_FILES.some((rel) => !inputs[rel])) return false;
   const wanted = Object.keys(inputs).filter((rel) => inputs[rel].hash !== '-');
   if (wanted.length !== listed.size || wanted.some((rel) => !listed.has(rel))) return false;
   const started = Date.now();
@@ -109,6 +129,26 @@ export async function inputsUnchanged(dir: string, inputs: KeptInputs, opts: { s
     const read = await hashFileAt(join(dir, ...rel.split('/')), () => undefined);
     if (typeof read === 'string' || read.hash !== inputs[rel].hash) return false;
   }
+  return true;
+}
+
+/**
+ * Whether the project's files were left alone between two passes over them: the same fingerprint, and every file the
+ * first could trust at the same stat, so a file changed and put back as it was meanwhile (a picture taken of the
+ * change between them) is seen too, as the export's inventoryChanged sees it.
+ */
+export function inputsSame(before: { fingerprint: string; inputs: KeptInputs }, after: { fingerprint: string; inputs: KeptInputs }): boolean {
+  if (before.fingerprint !== after.fingerprint) return false;
+  return Object.entries(before.inputs).every(([rel, b]) => !b.trusted || after.inputs[rel]?.stamp === b.stamp);
+}
+
+/**
+ * Whether the documents the project holds (ProjectSession.heldDocs, by project path) are the files `inputs` names, byte
+ * for byte: the page is made from what the app holds, which a change made outside the app and not yet read in, or one
+ * read in since the files were looked at, leaves apart from them.
+ */
+export function heldAsInputs(inputs: KeptInputs, docs: ReadonlyMap<string, string>): boolean {
+  for (const [rel, text] of docs) if (inputs[rel]?.hash !== createHash('sha256').update(text).digest('hex')) return false;
   return true;
 }
 

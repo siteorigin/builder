@@ -59,6 +59,7 @@ const api: BuilderApi = {
     saveWhileAsking: invoke('project:saveWhileAsking'),
     previewRouteReady: invoke('project:previewRouteReady'),
     keepPage: invoke('project:keepPage'),
+    keepPlace: invoke('project:keepPlace'),
     copy: invoke('project:copy'),
     undo: invoke('project:undo'),
     undoEntry: invoke('project:undoEntry'),

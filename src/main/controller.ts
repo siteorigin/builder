@@ -127,7 +127,7 @@ import { KeptPages } from './kept-pages';
 import type { KeptPageStore } from './kept-page-store';
 import type { KeptShot } from './kept-page-shot';
 import { takeInputs } from './kept-page-inputs';
-import { readKeptFrame, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
+import { readKeptFrame, readKeptPlace, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
 
 /** Said with every editable project export: a statement, never a note to review, since nothing needs doing about it. */
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
@@ -713,6 +713,10 @@ export class Controller {
   private kept: KeptPages | null = null;
   /** The picture this opening may show of its first page, when the one kept from the last was still the page (#1766). */
   private keptPage: KeptPageInfo | null = null;
+  /** The revision `keptPage` is the page of: any change after it, before the page has shown, is not on the picture. */
+  private keptRevision = -1;
+  /** The opening being closed, while a picture of its page may still be finishing (closeNow). */
+  private keptClosing: string | null = null;
   /** Thumbnails of the project's components for Insert, kept in the project's editor cache. */
   readonly thumbs = new ComponentThumbs({
     current: () => {
@@ -1949,6 +1953,8 @@ export class Controller {
     this.settled.set(session, { state: session.state, revision: session.revision });
     session.on('changed', (ev) => {
       this.settled.set(session, { state: session.state, revision: session.revision });
+      // The page kept from the last opening is not the page once it has changed (#1766).
+      if (this.keptPage && session.revision !== this.keptRevision) this.keptPage = null;
       // An export's record of the addresses it delivered changes nothing the website downloads.
       if (!(ev.changedDocs.length === 1 && ev.changedDocs[0] === PUBLISHED_FILE && !ev.changedFiles.length)) this.changeEpochs.set(session, (this.changeEpochs.get(session) ?? 0) + 1);
       if (!session.readOnly && projectDisplayName(session.state) !== listedName) {
@@ -1990,8 +1996,11 @@ export class Controller {
     // The page kept from the project's last opening stands in for its first page while the preview starts (#1766): only
     // when its check is done by now and found the files it was made from, the project is held as they are, and a
     // preview is coming.
-    const kept = this.kept ? await this.kept.taken(session.dir, this.hashesOf(session)) : null;
-    if (this.session === session) this.keptPage = kept && !runtimeError && !session.readOnly && session.heldAsOnDisk ? kept : null;
+    const kept = this.kept ? await this.kept.taken(session.dir, this.hashesOf(session), session.heldDocs) : null;
+    if (this.session === session) {
+      this.keptPage = kept && !runtimeError && !session.readOnly && session.heldAsOnDisk ? kept : null;
+      this.keptRevision = session.revision;
+    }
     this.broadcast();
     // Project health lists missing image files a moment after the project shows: the look at every original and copy
     // in the library is not waited for.
@@ -2601,9 +2610,11 @@ export class Controller {
       {
         current: () => {
           const s = this.session;
+          // The opening open now, or the one closing, whose last picture is still being taken (closeNow).
+          const opening = this.workspaceKey ?? this.keptClosing;
           // Only a project of this computer's, written to here and previewed from its own folder, held as its files are.
-          if (!s || !this.workspaceKey || s.readOnly || this.stage || this.remote.active || !s.heldAsOnDisk) return null;
-          return { dir: s.dir, opening: this.workspaceKey, revision: s.revision, state: s.state, settleMs: s.settleMs, hashes: this.hashesOf(s) };
+          if (!s || !opening || s.readOnly || this.stage || this.remote.active || !s.heldAsOnDisk) return null;
+          return { dir: s.dir, opening, revision: s.revision, state: s.state, settleMs: s.settleMs, hashes: this.hashesOf(s), docs: s.heldDocs };
         },
         previewServer: () => (this.dev?.status.state === 'ready' ? (this.dev.status as { url: string }).url : null),
         settle: async () => {
@@ -2625,6 +2636,12 @@ export class Controller {
   keepPage(opening: unknown, frame: unknown) {
     const f = readKeptFrame(frame);
     if (typeof opening === 'string' && f) this.kept?.want(opening, f);
+  }
+
+  /** The page `pageId` of `opening` has `place` as its remembered element now, as the next opening selects it (#1766). */
+  keepPlace(opening: unknown, pageId: unknown, place: unknown) {
+    const p = readKeptPlace(place);
+    if (typeof opening === 'string' && typeof pageId === 'string' && p) this.kept?.place(opening, pageId, p);
   }
 
   /**
@@ -3359,9 +3376,8 @@ export class Controller {
   }
 
   private async closeNow() {
-    // A picture of the page under way, or asked for, gets a moment to be kept for the next opening (#1766), while the
-    // project and its preview are still as the editor left them.
-    await this.kept?.flush();
+    // The opening a picture of its page under way belongs to (#1766), until the close lets it go below.
+    this.keptClosing = this.workspaceKey;
     for (const w of this.watchers) w.close();
     this.watchers = [];
     this.unwatched.clear();
@@ -3383,7 +3399,10 @@ export class Controller {
       await this.dropWarm();
     }
     const s = this.session;
-    if (!s) return this.endExports();
+    if (!s) {
+      this.keptClosing = null;
+      return this.endExports();
+    }
     this.closings++;
     // A posts import being read or reviewed belongs to this project, and so does its plan on disk (waited for below,
     // once nothing more of the project is taken in). One still being read or kept is no one's now.
@@ -3409,6 +3428,9 @@ export class Controller {
     await this.flushLocalState();
     // One more try if that write failed: this is the last chance before the lock goes.
     if (this.localDirty) await this.flushLocalState();
+    // A picture of the page under way, or asked for, gets a moment to be kept for the next opening (#1766), while the
+    // project and its preview are still as the editor left them and the editor's saves to it are no longer taken.
+    if (this.kept?.busy) await this.kept.flush(s.dir);
     // From here preview work still under way finds the project gone and starts nothing; an install into the folder is
     // cancelled. Close waits for that work (a copy being made, a removal) before letting the lock go.
     if (this.session === s) this.session = null;
@@ -3445,7 +3467,8 @@ export class Controller {
       // live session has ended, which let go of it too).
       this.localState = {};
       this.keptPage = null;
-      this.kept?.stop();
+      this.keptClosing = null;
+      this.kept?.stop(s.dir);
       // A preview at rest went with the project.
       this.previewRest = 'none';
       this.shared = null;

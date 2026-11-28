@@ -3509,21 +3509,42 @@ function atWidth(width, deadline) {
  * way); says how long each took (ms: `frame` is the last), for the editor's timing marks.
  */
 /**
- * The first screen as it shows once it is drawn (#1766): each image in view loaded (or failed) and decoded, the fonts
- * settled, and two frames painted, or `deadline` passed. The editor waits for it before this page takes the place of
- * the picture kept of it, so nothing on the picture goes missing for a moment as the page takes over. Unlike
- * `settled`, it changes nothing about how the page loads: an image waiting below the screen is left waiting.
+ * The first screen as it shows once it is drawn (#1766): each image in view, and each background an element in view
+ * paints, loaded (or failed) and decoded, each font being loaded settled, and two frames painted, or `deadline` passed.
+ * The editor waits for it before this page takes the place of the picture kept of it, so nothing on the picture goes
+ * missing for a moment as the page takes over. Unlike `settled`, it changes nothing about how the page loads, and waits
+ * on nothing below the screen: an image there is left waiting, and so are the fonts' `ready`, which waits for the whole
+ * document to load.
  */
 async function firstScreenShown(deadline) {
-  const inView = (el) => {
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
-  };
-  const fonts = document.fonts ? document.fonts.ready : Promise.resolve();
-  const shown = [...document.images].filter(inView);
+  const inView = (r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  // A frame first, so what the editor's commands just changed (Edit, the revealed item) is laid out.
+  await until(deadline, new Promise((r) => requestAnimationFrame(r)));
+  const shown = [...document.images].filter((i) => inView(i.getBoundingClientRect()));
+  const backgrounds = new Set();
+  for (const el of document.body ? document.body.querySelectorAll('*') : []) {
+    if (![...el.getClientRects()].some(inView)) continue;
+    for (const pseudo of [null, '::before', '::after']) {
+      const style = getComputedStyle(el, pseudo);
+      if (pseudo && (style.content === 'none' || style.content === 'normal')) continue;
+      const bg = style.backgroundImage;
+      if (bg && bg !== 'none') for (const m of bg.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/g)) backgrounds.add(new URL(m[2], document.baseURI).href);
+    }
+  }
+  const decodes = (img) => (img.currentSrc || img.src ? img.decode().catch(() => undefined) : undefined);
   await until(deadline, Promise.all(shown.filter((i) => !i.complete).map(imageDone)));
-  await until(deadline, Promise.all(shown.map((i) => (i.currentSrc ? i.decode().catch(() => undefined) : undefined))));
-  await until(deadline, fonts);
+  await until(
+    deadline,
+    Promise.all([
+      ...shown.map(decodes),
+      ...[...backgrounds].map((src) => {
+        const img = new Image();
+        img.src = src;
+        return decodes(img);
+      }),
+      ...(document.fonts ? [...document.fonts].filter((f) => f.status === 'loading').map((f) => f.loaded.catch(() => undefined)) : [])
+    ])
+  );
   await until(deadline, new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 async function settled(deadline, animations = false) {
@@ -5523,6 +5544,19 @@ window.addEventListener('message', async (e) => {
       if (leftBehind(m)) break;
       await firstScreenShown(Date.now() + 1500);
       send('firstScreen', {});
+      break;
+    }
+    case 'placeAtTop': {
+      // Whether the element the editor names shows on the first screen with the page at its top, as bringing it into
+      // view finds it there and moves nothing (scrollToDesc), whatever the page is scrolled to now (#1766).
+      if (leftBehind(m)) break;
+      const target = m.payload.desc ? shownTarget(m.payload.desc) : null;
+      const r = target ? target.getBoundingClientRect() : null;
+      // Where it is with the page at its top. One not comfortably in view there is centred (scrollToDesc), which moves
+      // a page at its top only when its middle is below the screen's.
+      const at = r && { top: r.top + scrollY, bottom: r.bottom + scrollY };
+      const fits = !!at && (comfortable(at) || (at.top + at.bottom) / 2 - innerHeight / 2 <= 0.5);
+      send('placeAtTop', { key: String(m.payload.key ?? ''), fits });
       break;
     }
     case 'mode':

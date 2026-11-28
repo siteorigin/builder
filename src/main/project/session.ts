@@ -965,6 +965,10 @@ export class ProjectSession extends EventEmitter {
   get heldAsOnDisk(): boolean {
     return this.pending.size === 0 && !this.migrationDue && !this.migrationFailed && this.recoveryNotes.length === 0;
   }
+  /** The project's documents as the app holds them, by project path, each as the app writes its file (#1766). */
+  get heldDocs(): ReadonlyMap<string, string> {
+    return this.docs;
+  }
   /** Publishing an update failed and may have left its journal, which only reopening the project can finish. */
   private migrationFailed = false;
   /** What the editor copied most recently, newest last. Held only while this project is open; never saved. A

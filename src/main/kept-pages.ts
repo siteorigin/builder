@@ -13,10 +13,10 @@
  * the project shows the outline.
  */
 import type { ProjectState } from '@shared/types';
-import { sameKeptFrame, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
+import { sameKeptFrame, type KeptFrame, type KeptPageInfo, type KeptPlace } from '@shared/kept-page';
 import type { KeptShot } from './kept-page-shot';
 import type { KeptPageStore, KeptRecord } from './kept-page-store';
-import { inputsUnchanged, type KeptInputs } from './kept-page-inputs';
+import { heldAsInputs, inputsSame, inputsUnchanged, type KeptInputs } from './kept-page-inputs';
 import type { ExportHashes } from './export';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -31,6 +31,8 @@ export interface KeptProject {
   settleMs: number;
   /** The hashes its last pass over the files took, by absolute path, shared with the export's (projectInventory). */
   hashes: ExportHashes;
+  /** Its documents as the app holds them, by project path (ProjectSession.heldDocs): what the preview's page is made from. */
+  docs: ReadonlyMap<string, string>;
 }
 
 export interface KeptPagesHost {
@@ -41,7 +43,8 @@ export interface KeptPagesHost {
   /** Wait for every write queued, and for the preview to have published the project as it is; false when it has not in time. */
   settle(): Promise<boolean>;
   shoot(server: string, route: string, frame: KeptFrame, signal: AbortSignal): Promise<KeptShot>;
-  inputs(dir: string, hashes: ExportHashes, settleMs: number): Promise<{ fingerprint: string; inputs: KeptInputs }>;
+  /** The project's files the page is made from (takeInputs), or null when they cannot all be accounted for. */
+  inputs(dir: string, hashes: ExportHashes, settleMs: number): Promise<{ fingerprint: string; inputs: KeptInputs } | null>;
   /** The app's build and theme packs (buildIdentity). */
   build(): string;
   /** Told what became of each picture, for the app's trace. */
@@ -120,46 +123,76 @@ export class KeptPages {
     const build = this.host.build();
     const before = await this.host.inputs(dir, cur.hashes, cur.settleMs);
     if (signal.aborted) return;
+    if (!before) return this.host.trace?.('not kept: the project has files at its top its pages could be made from that are not looked at');
+    // Its files on disk are not what the app holds (a change made outside the app, not read in yet): the page shows
+    // what the app holds, which no record of the files would name.
+    if (!heldAsInputs(before.inputs, cur.docs)) return this.host.trace?.('not kept: the project’s documents on disk are not the ones it holds');
     const kept = await this.store.record(dir);
-    // Nothing changed since the picture kept was taken: it is the page still, and the last used.
-    if (kept && kept.build === build && kept.fingerprint === before.fingerprint && sameKeptFrame(kept.page, frame)) return this.store.touch(dir);
+    // Nothing changed since the picture kept was taken: it is the page still, and the last used. Its files' stats are
+    // taken again when they now stand for their bytes where they did not, so the next opening reads none of them again.
+    if (kept && kept.build === build && kept.fingerprint === before.fingerprint && sameKeptFrame(kept.page, frame)) {
+      const restamped = Object.entries(before.inputs).some(([rel, b]) => b.trusted && (!kept.inputs[rel]?.trusted || kept.inputs[rel].stamp !== b.stamp));
+      const picture = restamped ? await this.store.picture(kept) : null;
+      if (picture && !signal.aborted) return this.store.write({ ...kept, inputs: before.inputs }, picture);
+      return this.store.touch(dir);
+    }
     const shot = await this.host.shoot(server, frame.route, frame, signal);
     if (!shot.ok) return this.host.trace?.(`not kept: ${shot.why}`);
     const now = this.host.current();
     if (!still(now) || now.revision !== revision || this.host.previewServer() !== server) return this.host.trace?.('not kept: the project changed while it was pictured');
     const after = await this.host.inputs(dir, now.hashes, now.settleMs);
-    if (signal.aborted || after.fingerprint !== before.fingerprint) return this.host.trace?.('not kept: the project’s files changed while it was pictured');
+    if (signal.aborted || !after || !inputsSame(before, after) || !heldAsInputs(after.inputs, now.docs)) return this.host.trace?.('not kept: the project’s files changed while it was pictured');
     const page: KeptPageInfo = { ...frame, token: sha256(shot.picture), pixelWidth: shot.pixelWidth, pixelHeight: shot.pixelHeight };
     await this.store.write({ dir, page, format: shot.format, build, fingerprint: after.fingerprint, inputs: after.inputs }, shot.picture);
     this.host.trace?.(`kept ${frame.route} at ${frame.width}×${frame.height} ×${frame.scale.toFixed(3)} ${frame.scheme}: ${shot.picture.length} bytes`);
   }
 
-  /** The project is closing: a picture under way, or asked for, gets `ms` to be taken, then is let go. */
-  async flush(ms = KEPT_CLOSE_MS): Promise<void> {
+  /** Whether a picture is under way or asked for, which a close would give a moment to (flush). */
+  get busy(): boolean {
+    return !!this.job || !!this.wanted;
+  }
+
+  /**
+   * The project at `dir` is closing: the pictures under way and asked for get `ms` in all to be taken, the latest asked
+   * for after the one under way, then whatever is left is let go (stop).
+   */
+  async flush(dir: string, ms = KEPT_CLOSE_MS): Promise<void> {
+    const deadline = Date.now() + ms;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
       this.next();
     }
-    const job = this.job;
-    if (!job) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([job.run, new Promise<void>((r) => (timer = setTimeout(r, ms)))]);
-    clearTimeout(timer);
-    this.stop();
+    for (let job = this.job; job && Date.now() < deadline; job = this.job) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([job.run, new Promise<void>((r) => (timer = setTimeout(r, Math.max(0, deadline - Date.now()))))]);
+      clearTimeout(timer);
+      // One that has not ended by the deadline is let go; one that did starts the next asked for (next).
+      if (this.job === job) break;
+    }
+    this.stop(dir);
   }
 
   /**
-   * Let go of every picture asked for or under way, and of every check not taken (the project closed): one begun while
-   * it was open answers for files it may have changed since, so the next opening checks again.
+   * Let go of every picture asked for or under way, and of a check of `dir` not taken (the project at `dir` closed):
+   * one begun while it was open answers for files it may have changed since, so its next opening checks again. A check
+   * of the project opening in its place is its own.
    */
-  stop() {
+  stop(dir?: string) {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.wanted = null;
     this.job?.abort.abort();
     this.job = null;
-    this.checks.clear();
+    if (dir === undefined) this.checks.clear();
+    else this.checks.delete(dir);
+  }
+
+  /** The page `pageId` of the project open in `opening` has `place` as its remembered element now (KeptPlace). */
+  place(opening: string, pageId: string, place: KeptPlace) {
+    const cur = this.host.current();
+    if (!cur || cur.opening !== opening || !Object.hasOwn(cur.state.pages, pageId)) return;
+    void this.store.writePlace(cur.dir, pageId, place).catch((e: unknown) => this.host.trace?.(`place not kept: ${e instanceof Error ? e.message : String(e)}`));
   }
 
   /**
@@ -183,20 +216,20 @@ export class KeptPages {
 
   /**
    * The result of the check of `dir` begun for this opening, when it is done by now (never waited for), and forget the
-   * check: the next opening checks again. Its unchanged files' hashes go into `hashes`, so this opening's first picture
-   * reads none of them again.
+   * check: the next opening checks again. Only for documents, as the opening read them (`docs`), that are the files the
+   * check found: one saved outside the app between the check and the read is not. Its unchanged files' hashes go into
+   * `hashes`, so this opening's first picture reads none of them again.
    */
-  async taken(dir: string, hashes: ExportHashes): Promise<KeptPageInfo | null> {
+  async taken(dir: string, hashes: ExportHashes, docs: ReadonlyMap<string, string>): Promise<KeptPageInfo | null> {
     const check = this.checks.get(dir);
     this.checks.delete(dir);
     if (!check) return null;
     const done = await Promise.race([check.run, Promise.resolve(undefined)]);
     if (!done) return null;
     const record = check.record;
-    if (record) {
-      for (const [rel, input] of Object.entries(record.inputs)) if (input.trusted && input.stamp && input.hash !== '-') hashes.set(join(dir, ...rel.split('/')), { stamp: input.stamp, hash: input.hash });
-      void this.store.touch(dir);
-    }
+    if (!record || !heldAsInputs(record.inputs, docs)) return null;
+    for (const [rel, input] of Object.entries(record.inputs)) if (input.trusted && input.stamp && input.hash !== '-') hashes.set(join(dir, ...rel.split('/')), { stamp: input.stamp, hash: input.hash });
+    void this.store.touch(dir);
     return done;
   }
 

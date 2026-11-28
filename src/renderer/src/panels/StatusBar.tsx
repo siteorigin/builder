@@ -129,6 +129,8 @@ export function StatusBar() {
   const previewActionable = useStore((s) => !s.openingPage && ['broken', 'stopped', 'unavailable'].includes(runtimeInfo(s.runtime, s.previewIssue, s.frameReady).phase));
   // While the canvas outlines the project's first page, that outline is the opening's one sign: the preview's line waits.
   const openingPage = useStore((s) => s.openingPage);
+  // The page as it last rendered stands in for it instead (#1766): it has no sign of its own, so the line says so.
+  const keptPageShown = useStore((s) => s.keptPageShown);
   // The project's findings with the starter's sample contact details not kept on purpose, as Project health lists them.
   const diagnostics = useStore((s) => healthDiagnostics(s.snapshot?.state, s.snapshot?.diagnostics, s.keptSamples));
   useLayoutEffect(() => {
@@ -180,7 +182,7 @@ export function StatusBar() {
   const actionable = phase === 'broken' || phase === 'stopped' || phase === 'unavailable';
   return (
     <footer className="status-bar">
-      {openingPage && !covered ? null : actionable ? (
+      {openingPage && !covered && !keptPageShown ? null : actionable ? (
         <button
           className={`row preview-status${broken ? ' error' : ''}`}
           title={`${label}: open Project health`}

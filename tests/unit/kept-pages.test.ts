@@ -45,14 +45,14 @@ function folder(): string {
 }
 
 const state = { pages: { home: { route: '/' }, about: { route: '/about/' } } } as unknown as ProjectState;
-const home: KeptFrame = { pageId: 'home', route: '/', width: 1280, height: 760, scale: 1, scheme: 'light' };
+const home: KeptFrame = { pageId: 'home', route: '/', width: 1280, height: 760, scale: 1, dpr: 1, scheme: 'light' };
 const about: KeptFrame = { ...home, pageId: 'about', route: '/about/' };
 
-function setup(opts: { shoot?: (frame: KeptFrame, signal: AbortSignal) => Promise<KeptShot> } = {}) {
+function setup(opts: { shoot?: (frame: KeptFrame, signal: AbortSignal) => Promise<KeptShot>; inputs?: KeptPagesHost['inputs'] } = {}) {
   const dir = folder();
   const store = new KeptPageStore(made('so-kept-store-'));
   // With no time to settle, its files' stats stand for their bytes once a moment has passed (statTrusted).
-  const project: KeptProject = { dir, opening: `${dir}#1`, revision: 3, state, settleMs: 0, hashes: new Map() };
+  const project: KeptProject = { dir, opening: `${dir}#1`, revision: 3, state, settleMs: 0, hashes: new Map(), docs: new Map([['siteorigin/site.json', '{}']]) };
   const live = { project: project as KeptProject | null, server: 'http://127.0.0.1:5173' as string | null, build: 'build-1', fingerprint: null as string | null };
   const shots: Array<{ route: string; frame: KeptFrame }> = [];
   const traced: string[] = [];
@@ -67,8 +67,9 @@ function setup(opts: { shoot?: (frame: KeptFrame, signal: AbortSignal) => Promis
       return { ok: true, picture, format: 'png', pixelWidth: frame.width, pixelHeight: frame.height };
     },
     inputs: async (d, hashes, settleMs) => {
+      if (opts.inputs) return opts.inputs(d, hashes, settleMs);
       const taken = await takeInputs(d, { cache: hashes, settleMs });
-      return live.fingerprint ? { ...taken, fingerprint: live.fingerprint } : taken;
+      return taken && live.fingerprint ? { ...taken, fingerprint: live.fingerprint } : taken;
     },
     build: () => live.build,
     trace: (m) => traced.push(m)
@@ -144,16 +145,102 @@ describe('picturing the page the editor shows', () => {
     kept.want(project.opening, home);
     await until(() => shots.length === 1);
     const began = Date.now();
-    await kept.flush(200);
+    await kept.flush(project.dir, 200);
     expect(Date.now() - began).toBeLessThan(1000);
     expect(signal!.aborted).toBe(true);
     expect(await store.record(dir)).toBeNull();
   });
 
+  it('at close, takes the latest asked for after the one under way, within the same moment', async () => {
+    let release: (() => void) | null = null;
+    const s = setup({
+      shoot: async (frame) => {
+        if (frame.pageId === 'home') await new Promise<void>((r) => (release = r));
+        return { ok: true, picture: Buffer.from(`picture of ${frame.route}`), format: 'png', pixelWidth: frame.width, pixelHeight: frame.height };
+      }
+    });
+    s.kept.want(s.project.opening, home);
+    await until(() => s.shots.length === 1);
+    s.kept.want(s.project.opening, about);
+    const closing = s.kept.flush(s.dir, 3000);
+    await sleep(50);
+    release!();
+    await closing;
+    expect(s.shots.map((x) => x.route)).toEqual(['/', '/about/']);
+    expect((await s.store.record(s.dir))?.page.pageId).toBe('about');
+  });
+
+  it('keeps nothing while the documents on disk are not the ones the project holds (changed outside, not read in yet)', async () => {
+    const s = setup();
+    s.live.project = { ...s.project, docs: new Map([['siteorigin/site.json', '{"name":"Held"}']]) };
+    s.kept.want(s.project.opening, home);
+    await sleep(500);
+    expect(s.shots.length).toBe(0);
+    expect(await s.store.record(s.dir)).toBeNull();
+  });
+
+  it('keeps nothing when a file was changed and put back while the page was pictured', async () => {
+    let calls = 0;
+    const s = setup({
+      inputs: async (d, hashes, settleMs) => {
+        const taken = (await takeInputs(d, { cache: hashes, settleMs }))!;
+        // The second pass finds the same bytes under another stat.
+        if (++calls === 2) for (const input of Object.values(taken.inputs)) if (input.trusted) input.stamp = `${input.stamp}-again`;
+        return taken;
+      }
+    });
+    s.kept.want(s.project.opening, home);
+    await until(() => s.shots.length === 1);
+    await sleep(100);
+    expect(await s.store.record(s.dir)).toBeNull();
+  });
+
+  it('takes the files’ stats again for the picture kept when they now stand for their bytes and did not', async () => {
+    let calls = 0;
+    const s = setup({
+      inputs: async (d, hashes, settleMs) => {
+        const taken = (await takeInputs(d, { cache: new Map(), settleMs }))!;
+        // When the page was first pictured, its files had only just been written.
+        if (++calls <= 2) for (const input of Object.values(taken.inputs)) input.trusted = false;
+        void hashes;
+        return taken;
+      }
+    });
+    s.kept.want(s.project.opening, home);
+    await until(() => s.shots.length === 1);
+    for (let i = 0; i < 50 && !(await s.store.record(s.dir)); i++) await sleep(10);
+    expect(Object.values((await s.store.record(s.dir))!.inputs).some((i) => i.trusted)).toBe(false);
+    s.kept.want(s.project.opening, home);
+    for (let i = 0; i < 100 && !Object.values((await s.store.record(s.dir))!.inputs).some((x) => x.trusted); i++) await sleep(10);
+    // The same picture, with stats the next opening can trust.
+    expect(s.shots.length).toBe(1);
+    expect(Object.values((await s.store.record(s.dir))!.inputs).filter((i) => i.hash !== '-').every((i) => i.trusted)).toBe(true);
+  });
+
+  it('keeps nothing for a project whose files cannot all be accounted for', async () => {
+    const s = setup({ inputs: async () => null });
+    s.kept.want(s.project.opening, home);
+    await sleep(500);
+    expect(s.shots.length).toBe(0);
+  });
+
+  it('keeps the page’s remembered element for its next opening, for the opening it is of only', async () => {
+    const s = setup();
+    s.kept.want(s.project.opening, home);
+    await s.kept.flush(s.dir, 3000);
+    s.kept.place(`${s.dir}#0`, 'home', { key: 'home/x', fits: true });
+    s.kept.place(s.project.opening, 'gone', { key: 'gone/x', fits: true });
+    await sleep(50);
+    expect((await s.store.record(s.dir))?.page.place).toBeUndefined();
+    s.kept.place(s.project.opening, 'home', { key: 'home/hero', fits: false });
+    for (let i = 0; i < 50 && !(await s.store.record(s.dir))?.page.place; i++) await sleep(10);
+    expect((await s.store.record(s.dir))?.page.place).toEqual({ key: 'home/hero', fits: false });
+  });
+
   it('at close, begins at once a picture asked for and not yet begun', async () => {
     const { kept, project, shots, store, dir } = setup();
     kept.want(project.opening, home);
-    await kept.flush(2000);
+    await kept.flush(project.dir, 2000);
     expect(shots.length).toBe(1);
     expect(await store.record(dir)).not.toBeNull();
     // Nothing more is pictured once closed.
@@ -165,10 +252,11 @@ describe('picturing the page the editor shows', () => {
 });
 
 describe('the picture an opening may show', () => {
+  const docs = new Map([['siteorigin/site.json', '{}']]);
   async function kept() {
     const s = setup();
     s.kept.want(s.project.opening, home);
-    await s.kept.flush(3000);
+    await s.kept.flush(s.dir, 3000);
     expect(await s.store.record(s.dir)).not.toBeNull();
     return s;
   }
@@ -178,29 +266,33 @@ describe('the picture an opening may show', () => {
     const run = k.check(dir, 0);
     await run;
     const hashes = new Map();
-    expect(await k.taken(dir, hashes)).toMatchObject(home);
-    // Its files' hashes start the opening's own, so its first picture reads none of them again.
-    expect(hashes.size).toBeGreaterThan(0);
+    expect(await k.taken(dir, hashes, docs)).toMatchObject(home);
+    // Its files' hashes start the opening's own, so its first picture reads none of them again: each by its path and
+    // the stat it stands for.
+    const sha = (t: string) => createHash('sha256').update(t).digest('hex');
+    expect(hashes.get(join(dir, 'siteorigin', 'site.json'))?.hash).toBe(sha('{}'));
+    expect(hashes.get(join(dir, 'src', 'routes', '+page.svelte'))?.hash).toBe(sha('<h1>Home</h1>'));
+    expect([...hashes.values()].every((h) => typeof h.stamp === 'string' && h.stamp.length > 0)).toBe(true);
     // Taken once: another opening checks again.
-    expect(await k.taken(dir, new Map())).toBeNull();
+    expect(await k.taken(dir, new Map(), docs)).toBeNull();
   });
 
   it('is nothing while its check is still going: the opening never waits for it', async () => {
     const { kept: k, dir } = await kept();
     void k.check(dir, 0);
-    expect(await k.taken(dir, new Map())).toBeNull();
+    expect(await k.taken(dir, new Map(), docs)).toBeNull();
   });
 
   it('is nothing once the project changed outside the app, or for another build', async () => {
     const changed = await kept();
     writeFileSync(join(changed.dir, 'src/routes/+page.svelte'), '<h1>Edited elsewhere</h1>');
     await changed.kept.check(changed.dir, 0);
-    expect(await changed.kept.taken(changed.dir, new Map())).toBeNull();
+    expect(await changed.kept.taken(changed.dir, new Map(), docs)).toBeNull();
 
     const rebuilt = await kept();
     rebuilt.live.build = 'build-2';
     await rebuilt.kept.check(rebuilt.dir, 0);
-    expect(await rebuilt.kept.taken(rebuilt.dir, new Map())).toBeNull();
+    expect(await rebuilt.kept.taken(rebuilt.dir, new Map(), docs)).toBeNull();
   });
 
   it('is checked afresh for an opening that comes long after an earlier check (a trust prompt, an open that failed)', async () => {
@@ -210,7 +302,7 @@ describe('the picture an opening may show', () => {
     const now = Date.now();
     vi.spyOn(Date, 'now').mockReturnValue(now + 5000);
     await k.check(dir, 0);
-    expect(await k.taken(dir, new Map())).toBeNull();
+    expect(await k.taken(dir, new Map(), docs)).toBeNull();
   });
 
   it('is checked afresh once the project has closed: a check begun while it was open answers for nothing after', async () => {
@@ -218,9 +310,22 @@ describe('the picture an opening may show', () => {
     await k.check(dir, 0);
     writeFileSync(join(dir, 'src/routes/+page.svelte'), '<h1>Edited before closing</h1>');
     k.stop();
-    expect(await k.taken(dir, new Map())).toBeNull();
+    expect(await k.taken(dir, new Map(), docs)).toBeNull();
     await k.check(dir, 0);
-    expect(await k.taken(dir, new Map())).toBeNull();
+    expect(await k.taken(dir, new Map(), docs)).toBeNull();
+  });
+
+  it('is nothing for documents the opening read that are not the files the check found (saved outside the app in between)', async () => {
+    const { kept: k, dir } = await kept();
+    await k.check(dir, 0);
+    expect(await k.taken(dir, new Map(), new Map([['siteorigin/site.json', '{"name":"Saved meanwhile"}']]))).toBeNull();
+  });
+
+  it('keeps the check of a project opening while another closes', async () => {
+    const { kept: k, dir } = await kept();
+    await k.check(dir, 0);
+    k.stop('/elsewhere');
+    expect(await k.taken(dir, new Map(), docs)).toMatchObject(home);
   });
 
   it('hands the editor the picture’s bytes to decode while the project opens, checked or not', async () => {

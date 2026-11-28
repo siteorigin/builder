@@ -16,8 +16,23 @@ export interface KeptFrame {
   height: number;
   /** Device pixels per CSS pixel the page is drawn at on screen: the canvas's zoom times the screen's pixel ratio. */
   scale: number;
+  /**
+   * The screen's own pixel ratio, which the page itself sees (its resolution queries, the image sizes it picks): the
+   * canvas's zoom scales the frame from outside, unseen by the page.
+   */
+  dpr: number;
   /** The colour scheme the page is shown in. */
   scheme: 'light' | 'dark';
+}
+
+/**
+ * The element of the page the next opening selects again and brings into view (lib/page-place), by its reference's key
+ * ('' for none), and whether it shows on the first screen with the page at its top, so bringing it into view moves
+ * nothing. A picture is of the page at its top: an opening that would scroll it to its element shows the outline.
+ */
+export interface KeptPlace {
+  key: string;
+  fits: boolean;
 }
 
 /** A kept picture the opening may show: the frame it was taken of, and the picture itself, by its hash and size. */
@@ -26,6 +41,8 @@ export interface KeptPageInfo extends KeptFrame {
   token: string;
   pixelWidth: number;
   pixelHeight: number;
+  /** The page's remembered element when the project closed, when it is known. */
+  place?: KeptPlace;
 }
 
 /** The largest picture kept: in pixels (a 2560 × 3125 screen), and as a file. */
@@ -41,9 +58,9 @@ export function readKeptFrame(v: unknown): KeptFrame | null {
   if (typeof f.pageId !== 'string' || !f.pageId || f.pageId.length > 200) return null;
   if (typeof f.route !== 'string' || !f.route.startsWith('/') || f.route.startsWith('//') || f.route.length > 2000) return null;
   if (!finite(f.width, 200, 4000) || !Number.isInteger(f.width) || !finite(f.height, 100, 8000) || !Number.isInteger(f.height)) return null;
-  if (!finite(f.scale, 0.1, 8) || (f.scheme !== 'light' && f.scheme !== 'dark')) return null;
+  if (!finite(f.scale, 0.1, 8) || !finite(f.dpr, 0.5, 8) || !finite(f.scale / f.dpr, 0.05, 4) || (f.scheme !== 'light' && f.scheme !== 'dark')) return null;
   if (Math.round(f.width * f.scale) * Math.round(f.height * f.scale) > KEPT_MAX_PIXELS) return null;
-  return { pageId: f.pageId, route: f.route, width: f.width, height: f.height, scale: f.scale, scheme: f.scheme };
+  return { pageId: f.pageId, route: f.route, width: f.width, height: f.height, scale: f.scale, dpr: f.dpr, scheme: f.scheme };
 }
 
 /** `v` as a kept picture's description, when it is one. */
@@ -54,12 +71,20 @@ export function readKeptPageInfo(v: unknown): KeptPageInfo | null {
   if (typeof k.token !== 'string' || !/^[0-9a-f]{64}$/.test(k.token)) return null;
   if (!finite(k.pixelWidth, 1, 32768) || !Number.isInteger(k.pixelWidth) || !finite(k.pixelHeight, 1, 32768) || !Number.isInteger(k.pixelHeight)) return null;
   if (k.pixelWidth * k.pixelHeight > KEPT_MAX_PIXELS) return null;
-  return { ...frame, token: k.token, pixelWidth: k.pixelWidth, pixelHeight: k.pixelHeight };
+  const place = readKeptPlace(k.place);
+  return { ...frame, token: k.token, pixelWidth: k.pixelWidth, pixelHeight: k.pixelHeight, ...(place ? { place } : {}) };
+}
+
+/** `v` as a page's remembered element, when it is one. */
+export function readKeptPlace(v: unknown): KeptPlace | null {
+  if (!v || typeof v !== 'object') return null;
+  const p = v as Record<string, unknown>;
+  return typeof p.key === 'string' && p.key.length <= 2000 && typeof p.fits === 'boolean' ? { key: p.key, fits: p.fits } : null;
 }
 
 /** Whether two frames are the same frame: the same page, at the same address, size, pixel ratio and scheme. */
 export function sameKeptFrame(a: KeptFrame, b: KeptFrame): boolean {
-  return a.pageId === b.pageId && a.route === b.route && a.width === b.width && a.height === b.height && Math.abs(a.scale / b.scale - 1) < 0.001 && a.scheme === b.scheme;
+  return a.pageId === b.pageId && a.route === b.route && a.width === b.width && a.height === b.height && Math.abs(a.scale / b.scale - 1) < 0.001 && Math.abs(a.dpr / b.dpr - 1) < 0.001 && a.scheme === b.scheme;
 }
 
 /**
@@ -71,4 +96,13 @@ export function sameKeptFrame(a: KeptFrame, b: KeptFrame): boolean {
 export function keptPageFits(kept: KeptPageInfo, now: KeptFrame): boolean {
   if (!sameKeptFrame(kept, now)) return false;
   return Math.abs(kept.pixelWidth - kept.width * kept.scale) <= 1 && Math.abs(kept.pixelHeight - kept.height * kept.scale) <= 1;
+}
+
+/**
+ * Whether the opening, which selects `place` again on the page (its key, '' for none), brings it into view without
+ * moving the page from its top, as the picture shows it: the place the picture's record names, shown on its first screen.
+ */
+export function keptPlaceFits(kept: KeptPageInfo, place: string): boolean {
+  const known = kept.place ?? { key: '', fits: true };
+  return known.key === place && (place === '' || known.fits);
 }

@@ -11,7 +11,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { KEPT_MAX_BYTES, readKeptPageInfo, type KeptPageInfo } from '@shared/kept-page';
+import { KEPT_MAX_BYTES, readKeptPageInfo, readKeptPlace, type KeptPageInfo, type KeptPlace } from '@shared/kept-page';
 import { readKeptInputs, type KeptInputs } from './kept-page-inputs';
 
 export interface KeptRecord {
@@ -37,6 +37,8 @@ export interface KeptStoreLimits {
 export const KEPT_STORE_LIMITS: KeptStoreLimits = { entries: 32, bytes: 128 * 1024 * 1024 };
 
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
+/** The largest record kept: a project with more files than one this size names is not pictured. */
+export const KEPT_MAX_RECORD = 4 * 1024 * 1024;
 /** The name a project's files are kept under: its folder's hash, so no folder name reaches the file system. */
 export const keptKey = (dir: string) => sha(`kept-page\n${dir}`).slice(0, 40);
 const KEY = /^[0-9a-f]{40}$/;
@@ -68,7 +70,7 @@ export class KeptPageStore {
 
   private paths(dir: string) {
     const key = keptKey(dir);
-    return { record: join(this.root, `${key}.json`), picture: join(this.root, `${key}.pic`) };
+    return { record: join(this.root, `${key}.json`), picture: join(this.root, `${key}.pic`), place: join(this.root, `${key}.place`) };
   }
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
@@ -79,12 +81,19 @@ export class KeptPageStore {
 
   /** The record kept for the project at `dir`, when there is one that can be read. */
   async record(dir: string): Promise<KeptRecord | null> {
-    const { record } = this.paths(dir);
-    const text = await fs.readFile(record, 'utf8').catch(() => null);
-    if (text === null) return null;
-    const r = text.length <= 16 * 1024 * 1024 ? readRecord(text, dir) : null;
-    if (!r) await this.drop(dir);
-    return r;
+    const { record, place } = this.paths(dir);
+    const st = await fs.stat(record).catch(() => null);
+    if (!st) return null;
+    const text = st.isFile() && st.size <= KEPT_MAX_RECORD ? await fs.readFile(record, 'utf8').catch(() => null) : null;
+    const r = text === null ? null : readRecord(text, dir);
+    if (!r) {
+      await this.drop(dir);
+      return null;
+    }
+    // The page's remembered element, kept apart since it changes with every selection: only for the page pictured.
+    const p = await fs.readFile(place, 'utf8').then((t) => JSON.parse(t) as { pageId?: unknown; place?: unknown }, () => null).catch(() => null);
+    const known = p && p.pageId === r.page.pageId ? readKeptPlace(p.place) : null;
+    return known ? { ...r, page: { ...r.page, place: known } } : { ...r, page: { ...r.page, place: undefined } };
   }
 
   /** The picture `record` names, when it is there with the bytes it names; one that is not is removed with its record. */
@@ -113,6 +122,11 @@ export class KeptPageStore {
   write(record: KeptRecord, picture: Buffer): Promise<void> {
     return this.serial(async () => {
       if (picture.length > KEPT_MAX_BYTES || sha(picture) !== record.page.token) throw new Error('The picture is not the one its record names.');
+      // Its place is kept on its own (writePlace), never in the record.
+      const { place: _place, ...page } = record.page;
+      void _place;
+      const text = JSON.stringify({ ...record, page });
+      if (text.length > KEPT_MAX_RECORD) throw new Error('The project has too many files to keep a picture of its page.');
       await fs.mkdir(this.root, { recursive: true });
       await this.sweep();
       const { record: recordPath, picture: picturePath } = this.paths(record.dir);
@@ -121,9 +135,19 @@ export class KeptPageStore {
       await fs.rm(recordPath, { force: true });
       await fs.writeFile(join(this.root, `${tmp}.pic`), picture);
       await fs.rename(join(this.root, `${tmp}.pic`), picturePath);
-      await fs.writeFile(join(this.root, `${tmp}.json`), JSON.stringify(record));
+      await fs.writeFile(join(this.root, `${tmp}.json`), text);
       await fs.rename(join(this.root, `${tmp}.json`), recordPath);
       await this.evict(keptKey(record.dir));
+    });
+  }
+
+  /** Keep `place` as the remembered element of the page `pageId` of the project at `dir`, whatever picture is kept for it. */
+  writePlace(dir: string, pageId: string, place: KeptPlace): Promise<void> {
+    return this.serial(async () => {
+      await fs.mkdir(this.root, { recursive: true });
+      const tmp = join(this.root, `.${randomUUID()}.tmp.place`);
+      await fs.writeFile(tmp, JSON.stringify({ pageId, place }));
+      await fs.rename(tmp, this.paths(dir).place);
     });
   }
 
@@ -138,6 +162,7 @@ export class KeptPageStore {
       }
       await fs.rm(record, { force: true });
       await fs.rm(picture, { force: true });
+      await fs.rm(this.paths(dir).place, { force: true });
     });
   }
 
@@ -145,7 +170,7 @@ export class KeptPageStore {
   private async sweep() {
     if (this.swept) return;
     this.swept = true;
-    for (const name of await fs.readdir(this.root).catch(() => [] as string[])) if (name.endsWith('.tmp.pic') || name.endsWith('.tmp.json')) await fs.rm(join(this.root, name), { force: true });
+    for (const name of await fs.readdir(this.root).catch(() => [] as string[])) if (/\.tmp\.(pic|json|place)$/.test(name)) await fs.rm(join(this.root, name), { force: true });
   }
 
   /** The least recently used projects' pictures beyond the limits, never `keep`'s, and pictures with no record. */
@@ -153,6 +178,8 @@ export class KeptPageStore {
     const names = await fs.readdir(this.root).catch(() => [] as string[]);
     const records = new Set(names.filter((n) => n.endsWith('.json') && KEY.test(n.slice(0, -5))).map((n) => n.slice(0, -5)));
     const entries: Array<{ key: string; used: number; bytes: number }> = [];
+    // A place whose record has gone.
+    for (const name of names) if (name.endsWith('.place') && KEY.test(name.slice(0, -6)) && !records.has(name.slice(0, -6))) await fs.rm(join(this.root, name), { force: true });
     for (const name of names) {
       const key = name.slice(0, -4);
       if (!name.endsWith('.pic') || !KEY.test(key)) continue;
@@ -172,8 +199,7 @@ export class KeptPageStore {
       bytes += e.bytes;
       count++;
       if (e.key === keep || (count <= this.limits.entries && bytes <= this.limits.bytes)) continue;
-      await fs.rm(join(this.root, `${e.key}.json`), { force: true });
-      await fs.rm(join(this.root, `${e.key}.pic`), { force: true });
+      for (const ext of ['json', 'pic', 'place']) await fs.rm(join(this.root, `${e.key}.${ext}`), { force: true });
       bytes -= e.bytes;
       count--;
     }

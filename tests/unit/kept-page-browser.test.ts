@@ -48,6 +48,8 @@ beforeAll(async () => {
   // Green only as a measuring frame's page in Edit: the bridge marks <html> with the mode the editor gave it.
   put('measured/index.html', page('.flag{height:50px;background:#f00}html[data-so-bridge="edit"].measured .flag{background:#0f0}', '<script>if (window.name.startsWith("so-measure-")) document.documentElement.classList.add("measured")</script><div class="flag"></div>'));
   put('broken/index.html', page('', '<img src="/missing.png" width="40" height="40">'));
+  // Green on a screen of two pixels per CSS pixel or more, red on any other.
+  put('resolution/index.html', page('.band{height:100px;background:#f00}@media (min-resolution: 2dppx){.band{background:#0f0}}', '<div class="band"></div>'));
   put('slow/index.html', page('', '<img src="/slow/blue.png" width="40" height="40" style="display:block">'));
   server = await previews.serve(root);
   if (browserInstalled) browser = await chromium.launch();
@@ -70,7 +72,7 @@ async function shoot(route: string, frame: Partial<KeptFrame> = {}, setup?: (p: 
     s.on(name, (params: unknown) => listeners.forEach((l) => l(name, params as Record<string, unknown>)));
   const cdp: CdpPage = { send: (method, params) => s.send(method as 'Page.enable', params as never), listen: (l) => (listeners.add(l), () => void listeners.delete(l)) };
   try {
-    return await shootKeptPage(cdp, new URL(route, server).href, { pageId: 'p', route, width: 400, height: 300, scale: 2, scheme: 'light', ...frame }, { name: 'so-measure-kept-page' });
+    return await shootKeptPage(cdp, new URL(route, server).href, { pageId: 'p', route, width: 400, height: 300, scale: 2, dpr: 2, scheme: 'light', ...frame }, { name: 'so-measure-kept-page' });
   } finally {
     await context.close();
   }
@@ -90,10 +92,21 @@ describe.skipIf(!browserInstalled)('a page pictured for the next opening', () =>
     // The band is the top 100 CSS pixels: 200 device pixels.
     expect(await pixel(shot.picture, 10, 190)).toEqual([255, 0, 0]);
     expect(await pixel(shot.picture, 10, 210)).toEqual([255, 255, 255]);
-    const fractional = await shoot('/', { width: 401, height: 301, scale: 1.25 });
+    const fractional = await shoot('/', { width: 401, height: 301, scale: 1.25, dpr: 1.25 });
     if (!fractional.ok) throw new Error(fractional.why);
     expect(Math.abs(fractional.pixelWidth - 401 * 1.25)).toBeLessThanOrEqual(1);
     expect(Math.abs(fractional.pixelHeight - 301 * 1.25)).toBeLessThanOrEqual(1);
+  });
+
+  it('lays the page out at the screen’s pixel ratio, as the frame’s page sees it, and draws it at the canvas’s zoom', async () => {
+    // At half size on a screen of two pixels per CSS pixel: the page still sees two, and the picture comes out at one.
+    const shot = await shoot('/resolution/', { route: '/resolution/', scale: 1, dpr: 2 });
+    if (!shot.ok) throw new Error(shot.why);
+    expect([shot.pixelWidth, shot.pixelHeight]).toEqual([400, 300]);
+    expect(await pixel(shot.picture, 10, 10)).toEqual([0, 255, 0]);
+    // The band is 100 CSS pixels tall: 100 pixels of the picture at this zoom.
+    expect(await pixel(shot.picture, 10, 90)).toEqual([0, 255, 0]);
+    expect(await pixel(shot.picture, 10, 110)).toEqual([255, 255, 255]);
   });
 
   it('pictures it in the scheme the frame shows it in', async () => {
@@ -111,12 +124,12 @@ describe.skipIf(!browserInstalled)('a page pictured for the next opening', () =>
   });
 
   it('waits for an image on its way, and pictures nothing when one failed', async () => {
-    const slow = await shoot('/slow/', { route: '/slow/' }, (p) =>
-      p.route('**/slow/blue.png', async (r) => {
+    const slow = await shoot('/slow/', { route: '/slow/' }, async (p) => {
+      await p.route('**/slow/blue.png', async (r) => {
         await new Promise((ok) => setTimeout(ok, 400));
         await r.continue({ url: new URL('/blue.png', server).href });
-      })
-    );
+      });
+    });
     if (!slow.ok) throw new Error(slow.why);
     expect(await pixel(slow.picture, 20, 20)).toEqual([0, 0, 255]);
     const broken = await shoot('/broken/', { route: '/broken/' });
@@ -168,11 +181,37 @@ describe.skipIf(!browserInstalled)('the page taking the place of the picture kep
 
   it('says its first screen is drawn only once the image in view has arrived, never waiting on one below it', async () => {
     await expect.poll(() => held !== null).toBe(true);
+    const asked = Date.now();
     await ask();
     await new Promise((r) => setTimeout(r, 400));
     expect(await answered()).toBe(0);
     await held!.fulfill({ contentType: 'image/png', body: await png(200, 100, { r: 0, g: 0, b: 255 }) });
     await expect.poll(answered, { timeout: 3000 }).toBe(1);
+    // Answered for the image, well before the moment it would have answered anyway; the image below the screen, still
+    // on its way, and the document's load with it, held nothing.
+    expect(Date.now() - asked).toBeLessThan(1300);
+  });
+
+  it('answers whether an element shows on the first screen with the page at its top, wherever it is scrolled', async () => {
+    const frame = host.frames().find((f) => f.name() === 'so-test')!;
+    await frame.evaluate(`(() => {
+      const top = document.createElement('p'); top.textContent = 'Near the top'; top.setAttribute('data-so-node', 'top'); top.setAttribute('data-so-ctx', 'page:p');
+      const low = document.createElement('p'); low.textContent = 'Far down'; low.setAttribute('data-so-node', 'low'); low.setAttribute('data-so-ctx', 'page:p');
+      document.body.prepend(top); document.body.append(low);
+      scrollTo(0, 1000);
+    })()`);
+    const place = (key: string, node: string) =>
+      host.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'placeAtTop', payload: { key: ${JSON.stringify(key)}, desc: { ctx: 'page:p', node: ${JSON.stringify(node)}, items: '' } } }, '*')`);
+    await host.evaluate(`window.places = []; addEventListener('message', (e) => e.data.type === 'placeAtTop' && window.places.push(e.data.payload))`);
+    await place('top', 'top');
+    await place('low', 'low');
+    await place('gone', 'nowhere');
+    await expect.poll(() => host.evaluate<unknown[]>('window.places')).toEqual([
+      { key: 'top', fits: true },
+      { key: 'low', fits: false },
+      { key: 'gone', fits: false }
+    ]);
+    await frame.evaluate(`(() => { for (const n of document.querySelectorAll('[data-so-node="top"], [data-so-node="low"]')) n.remove(); scrollTo(0, 0); })()`);
   });
 
   it('says so after a moment whatever is still on its way', async () => {
@@ -183,7 +222,9 @@ describe.skipIf(!browserInstalled)('the page taking the place of the picture kep
     await expect.poll(() => held !== null).toBe(true);
     const began = Date.now();
     await ask();
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(await answered()).toBe(1);
     await expect.poll(answered, { timeout: 4000 }).toBe(2);
-    expect(Date.now() - began).toBeGreaterThan(1000);
+    expect(Date.now() - began).toBeGreaterThan(1400);
   });
 });

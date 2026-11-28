@@ -1,7 +1,8 @@
 /**
  * The first screen of a page of the running preview photographed as the canvas's frame shows it (#1766): the editor's
- * own variant of the page, in Edit, laid out at the frame's width and height, drawn at its pixel ratio and in its
- * colour scheme, at the top of the page, once every image, stylesheet, script and font it asks for has arrived and its
+ * own variant of the page, in Edit, laid out at the frame's width and height at the screen's pixel ratio (which the
+ * page sees: its resolution queries and the image sizes it picks), drawn at the canvas's zoom as well (which it does
+ * not see: the canvas scales the frame from outside) and in its colour scheme, at the top of the page, once every image, stylesheet, script and font it asks for has arrived and its
  * fonts have settled. A page that cannot be pictured as the frame will show it (a request that failed, one to anywhere
  * but the preview, another page answering) is not pictured at all.
  *
@@ -172,7 +173,9 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
     if (failed) throw new Stop(`Not everything on the page loaded: ${failed}.`);
   };
   const shoot = async (format: 'png' | 'jpeg') => {
-    const shot = (await race(page.send('Page.captureScreenshot', { format, ...(format === 'jpeg' ? { quality: 90 } : {}), fromSurface: true, captureBeyondViewport: false, clip: { x: 0, y: 0, width: frame.width, height: frame.height, scale: 1 } }))) as { data: string };
+    // The canvas's zoom, applied as the picture is drawn: the page itself is laid out and painted at the screen's ratio.
+    const zoom = frame.scale / frame.dpr;
+    const shot = (await race(page.send('Page.captureScreenshot', { format, ...(format === 'jpeg' ? { quality: 90 } : {}), fromSurface: true, captureBeyondViewport: false, clip: { x: 0, y: 0, width: frame.width, height: frame.height, scale: zoom } }))) as { data: string };
     return Buffer.from(shot.data, 'base64');
   };
 
@@ -181,7 +184,7 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
     await race(page.send('Network.enable'));
     // The page knows from its first moment that it is measured, not the canvas (bridge.client.js `measuring`).
     await race(page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.name = ${JSON.stringify(opts.name)};` }));
-    await race(page.send('Emulation.setDeviceMetricsOverride', { width: frame.width, height: frame.height, deviceScaleFactor: frame.scale, mobile: false }));
+    await race(page.send('Emulation.setDeviceMetricsOverride', { width: frame.width, height: frame.height, deviceScaleFactor: frame.dpr, mobile: false }));
     await race(page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: frame.scheme }] }));
     const tree = (await race(page.send('Page.getFrameTree'))) as { frameTree: { frame: { id: string } } };
     mainFrame = tree.frameTree.frame.id;

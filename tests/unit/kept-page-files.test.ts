@@ -4,13 +4,20 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildIdentity, inputsUnchanged, takeInputs } from '../../src/main/kept-page-inputs';
-import { KeptPageStore, keptKey, type KeptRecord } from '../../src/main/kept-page-store';
+import { buildIdentity, heldAsInputs, inputsSame, inputsUnchanged, takeInputs as takeOrNull } from '../../src/main/kept-page-inputs';
+import { KeptPageStore, keptKey, KEPT_MAX_RECORD, type KeptRecord } from '../../src/main/kept-page-store';
 import { keptPageFits, readKeptFrame, type KeptPageInfo } from '../../src/shared/kept-page';
+
+/** The project's files, when it is one whose files can all be accounted for. */
+const takeInputs = async (dir: string, opts: { settleMs: number }) => {
+  const taken = await takeOrNull(dir, opts);
+  if (!taken) throw new Error('the project could not be inventoried');
+  return taken;
+};
 
 const dirs: string[] = [];
 const made = (prefix: string) => {
@@ -123,6 +130,48 @@ describe('what a kept page was rendered from', () => {
     expect(await inputsUnchanged(dir, inputs, SETTLE)).toBe(false);
   });
 
+  it('covers every file at the project’s top, and refuses a project with a folder there its code could import from', async () => {
+    const dir = project();
+    writeFileSync(join(dir, 'README.md'), 'Harbour');
+    const { inputs } = await takeInputs(dir, SETTLE);
+    expect(inputs['README.md']?.hash).not.toBe('-');
+    writeFileSync(join(dir, 'README.md'), 'Harbour, edited');
+    expect(await inputsUnchanged(dir, inputs, SETTLE)).toBe(false);
+    // A file a file browser leaves, and the tools', the dev server's and the app's own folders, change nothing.
+    const quiet = project();
+    const q = await takeInputs(quiet, SETTLE);
+    writeFileSync(join(quiet, '.DS_Store'), 'x');
+    for (const d of ['node_modules', '.svelte-kit', '.siteorigin']) mkdirSync(join(quiet, d));
+    expect(await inputsUnchanged(quiet, q.inputs, SETTLE)).toBe(true);
+    // A folder of the project's own at its top.
+    mkdirSync(join(quiet, 'content'));
+    expect(await inputsUnchanged(quiet, q.inputs, SETTLE)).toBe(false);
+    expect(await takeOrNull(quiet, SETTLE)).toBeNull();
+  });
+
+  it('tells a file changed and put back while the page was pictured from one left alone, by its stat', async () => {
+    const dir = project();
+    await new Promise((r) => setTimeout(r, 5));
+    const before = await takeInputs(dir, { settleMs: 0 });
+    expect(inputsSame(before, await takeInputs(dir, { settleMs: 0 }))).toBe(true);
+    const bytes = await fs.readFile(join(dir, 'static/hero.jpg'));
+    writeFileSync(join(dir, 'static/hero.jpg'), 'another hero');
+    writeFileSync(join(dir, 'static/hero.jpg'), bytes);
+    const after = await takeInputs(dir, { settleMs: 0 });
+    expect(after.fingerprint).toBe(before.fingerprint);
+    expect(inputsSame(before, after)).toBe(false);
+  });
+
+  it('is the documents the project holds only while their files are those documents, byte for byte', async () => {
+    const dir = project();
+    const { inputs } = await takeInputs(dir, SETTLE);
+    const held = new Map([['siteorigin/site.json', '{"name":"Harbour"}'], ['siteorigin/pages/home.json', '{"title":"Home"}']]);
+    expect(heldAsInputs(inputs, held)).toBe(true);
+    // Changed outside the app and not read in yet, or one it holds that the folder does not have.
+    expect(heldAsInputs(inputs, new Map([...held, ['siteorigin/pages/home.json', '{"title":"Home, edited"}']]))).toBe(false);
+    expect(heldAsInputs(inputs, new Map([...held, ['siteorigin/pages/about.json', '{}']]))).toBe(false);
+  });
+
   it('names the build and every theme pack it has: an update to either is another build', () => {
     const packs = [{ id: 'foundation', version: '1.0.0', digest: 'a' }];
     const build = buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', packs);
@@ -131,11 +180,16 @@ describe('what a kept page was rendered from', () => {
     expect(buildIdentity('0.1.0', 'abd', '2026-11-28T00:00:00Z', packs)).not.toBe(build);
     expect(buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', [{ ...packs[0], digest: 'b' }])).not.toBe(build);
     expect(buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', [...packs, { id: 'harbour', version: '2.0.0', digest: 'c' }])).not.toBe(build);
+    expect(buildIdentity('0.1.0', 'abc', '2026-11-29T00:00:00Z', packs)).not.toBe(build);
+    expect(buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', [{ ...packs[0], version: '1.0.1' }])).not.toBe(build);
+    // The order packs are listed in is not another build.
+    const two = [packs[0], { id: 'harbour', version: '2.0.0', digest: 'c' }];
+    expect(buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', [...two].reverse())).toBe(buildIdentity('0.1.0', 'abc', '2026-11-28T00:00:00Z', two));
   });
 });
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
-const frame = { pageId: 'home', route: '/', width: 1280, height: 760, scale: 1, scheme: 'light' as const };
+const frame = { pageId: 'home', route: '/', width: 1280, height: 760, scale: 1, dpr: 1, scheme: 'light' as const };
 function record(dir: string, picture: Buffer, over: Partial<KeptRecord> = {}): KeptRecord {
   const page: KeptPageInfo = { ...frame, token: sha(picture), pixelWidth: 1280, pixelHeight: 760 };
   return { dir, page, format: 'png', build: 'build', fingerprint: 'f', inputs: { 'package.json': { stamp: 's', hash: 'h', trusted: true } }, ...over };
@@ -166,19 +220,64 @@ describe('where kept pages are kept', () => {
     expect(await store.record('/p/a')).toBeNull();
 
     await store.write(record('/p/b', picture), picture);
-    await fs.writeFile(join(root, `${keptKey('/p/b')}.json`), '{"dir":"/p/b","page":{}}');
-    expect(await store.record('/p/b')).toBeNull();
-    expect(readdirSync(root).filter((n) => n.startsWith(keptKey('/p/b')))).toEqual([]);
+    // Each field of the wrong shape on its own.
+    for (const over of [{ page: { ...record('/p/b', picture).page, token: 'x' } }, { format: 'gif' }, { build: 1 }, { fingerprint: null }, { inputs: { a: { stamp: 1, hash: 'h', trusted: true } } }]) {
+      await store.write(record('/p/b', picture), picture);
+      await fs.writeFile(join(root, `${keptKey('/p/b')}.json`), JSON.stringify({ ...record('/p/b', picture), ...over }));
+      expect(await store.record('/p/b'), JSON.stringify(over)).toBeNull();
+      expect(readdirSync(root).filter((n) => n.startsWith(keptKey('/p/b')))).toEqual([]);
+    }
 
     await store.write(record('/p/c', picture), picture);
     await fs.writeFile(join(root, `${keptKey('/p/c')}.json`), JSON.stringify(record('/p/elsewhere', picture)));
     expect(await store.record('/p/c')).toBeNull();
   });
 
+  it('keeps the page’s remembered element apart from its picture, for that page only, and gone with it', async () => {
+    const root = made('so-kept-store-');
+    const store = new KeptPageStore(root);
+    const picture = Buffer.from('a picture');
+    await store.write(record('/p/a', picture), picture);
+    expect((await store.record('/p/a'))?.page.place).toBeUndefined();
+    await store.writePlace('/p/a', 'home', { key: 'home/hero', fits: true });
+    expect((await store.record('/p/a'))?.page.place).toEqual({ key: 'home/hero', fits: true });
+    // A newer picture of the same page keeps it; a place of another page is not this picture's.
+    await store.write(record('/p/a', picture), picture);
+    expect((await store.record('/p/a'))?.page.place).toEqual({ key: 'home/hero', fits: true });
+    await store.writePlace('/p/a', 'about', { key: 'about/x', fits: true });
+    expect((await store.record('/p/a'))?.page.place).toBeUndefined();
+    await store.drop('/p/a');
+    expect(readdirSync(root).filter((n) => n.startsWith(keptKey('/p/a')))).toEqual([]);
+  });
+
+  it('keeps no record larger than its limit, and reads none that is', async () => {
+    const root = made('so-kept-store-');
+    const store = new KeptPageStore(root);
+    const picture = Buffer.from('a picture');
+    const inputs = Object.fromEntries(Array.from({ length: 60_000 }, (_, i) => [`static/${'x'.repeat(40)}-${i}.jpg`, { stamp: 's', hash: 'h'.repeat(64), trusted: true }]));
+    await expect(store.write(record('/p/a', picture, { inputs }), picture)).rejects.toThrow(/too many files/);
+    expect(await store.record('/p/a')).toBeNull();
+    writeFileSync(join(root, `${keptKey('/p/b')}.json`), 'x'.repeat(KEPT_MAX_RECORD + 1));
+    expect(await store.record('/p/b')).toBeNull();
+    expect(existsSync(join(root, `${keptKey('/p/b')}.json`))).toBe(false);
+  });
+
   it('never keeps a picture under a record that names other bytes', async () => {
     const store = new KeptPageStore(made('so-kept-store-'));
     await expect(store.write(record('/p/a', Buffer.from('one')), Buffer.from('two'))).rejects.toThrow();
     expect(await store.record('/p/a')).toBeNull();
+  });
+
+  it('never evicts the one just kept, even when it alone is over the limit', async () => {
+    const store = new KeptPageStore(made('so-kept-store-'), { entries: 5, bytes: 10 });
+    const a = Buffer.from('a picture larger than the whole limit');
+    await store.write(record('/p/a', a), a);
+    expect(await store.record('/p/a')).not.toBeNull();
+    // The next one takes its place.
+    const b = Buffer.from('another picture larger than the limit');
+    await store.write(record('/p/b', b), b);
+    expect(await store.record('/p/a')).toBeNull();
+    expect(await store.record('/p/b')).not.toBeNull();
   });
 
   it('is bounded across many projects, the least recently used going first, and never the one just kept', async () => {
@@ -224,10 +323,16 @@ describe('a kept page and the frame it is shown in', () => {
     expect(keptPageFits(kept, { ...frame, scale: 2 * (1 + 1e-9) })).toBe(true);
     expect(keptPageFits(kept, { ...frame, scale: 1.9 })).toBe(false);
     expect(keptPageFits({ ...kept, pixelWidth: 2000 }, { ...frame, scale: 2 })).toBe(false);
+    // A pixel either way of the size the frame comes to is that size, rounded; two are another size.
+    expect(keptPageFits({ ...kept, pixelWidth: 2561, pixelHeight: 1519 }, { ...frame, scale: 2 })).toBe(true);
+    expect(keptPageFits({ ...kept, pixelWidth: 2562 }, { ...frame, scale: 2 })).toBe(false);
+    // The same zoom on a screen of another pixel ratio is another page to the page: it picks its images by it.
+    expect(keptPageFits(kept, { ...frame, scale: 2, dpr: 2 })).toBe(false);
   });
 
   it('reads only a frame the canvas can have: a page, a whole layout size, a pixel ratio and a scheme', () => {
     expect(readKeptFrame(frame)).toEqual(frame);
-    for (const bad of [null, 'x', { ...frame, route: '//evil' }, { ...frame, width: 1280.5 }, { ...frame, height: 20 }, { ...frame, scale: 0 }, { ...frame, scheme: 'blue' }, { ...frame, width: 4000, height: 8000, scale: 8 }]) expect(readKeptFrame(bad)).toBeNull();
+    for (const bad of [null, 'x', { ...frame, pageId: '' }, { ...frame, route: '//evil' }, { ...frame, route: 'home' }, { ...frame, width: 1280.5 }, { ...frame, height: 760.5 }, { ...frame, height: 20 }, { ...frame, scale: 0 }, { ...frame, dpr: 0 }, { ...frame, scale: 8, dpr: 1 }, { ...frame, scheme: 'blue' }, { ...frame, width: 4000, height: 8000, scale: 8, dpr: 8 }])
+      expect(readKeptFrame(bad), JSON.stringify(bad)).toBeNull();
   });
 });

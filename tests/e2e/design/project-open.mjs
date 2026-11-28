@@ -198,9 +198,20 @@ const before = await win.screenshot({ clip });
 // The live page takes its place, frame by frame: never the outline, never a blank frame.
 releasePage();
 await app.context().unroute(PREVIEW);
+// The canvas's state read in one step, so a handoff between two reads is never taken for both at once.
+const flags = () =>
+  win.evaluate(() => ({
+    skeleton: !!document.querySelector('[data-testid="canvas-skeleton"]'),
+    kept: !!document.querySelector('[data-testid="kept-page"]'),
+    ready: !!document.querySelector('main.canvas[data-frame="ready"]')
+  }));
 const handoff = [];
+let live = null;
 for (const t0 = Date.now(); Date.now() - t0 < 20000; ) {
-  handoff.push({ image: await win.screenshot({ clip }), skeleton: await win.locator('[data-testid="canvas-skeleton"]').count(), kept: await kept.count(), ready: await win.locator('main.canvas[data-frame="ready"]').count() });
+  const image = await win.screenshot({ clip });
+  handoff.push({ image, ...(await flags()) });
+  // The page as it first shows, taken once the canvas says so.
+  if (!live && handoff.at(-1).ready && !handoff.at(-1).kept) live = await win.screenshot({ clip });
   if (handoff.at(-1).ready && handoff.filter((f) => f.ready).length > 6) break;
 }
 must(handoff.some((f) => f.ready), 'the page never came up after the kept page');
@@ -223,8 +234,8 @@ const blank = async (i) => {
 };
 const keptBlank = await blank(before);
 for (const [i, f] of handoff.entries()) must((await blank(f.image)) < Math.max(0.97, keptBlank + 0.1), `frame ${i} of the handoff is blank`);
-const firstLive = handoff.find((f) => f.ready);
-const moved = await apart(before, firstLive.image);
+must(live, 'the kept page never gave way to the page');
+const moved = await apart(before, live);
 must(moved < 0.04, `the page that took the kept page's place differs from it by ${(moved * 100).toFixed(1)}%`);
 console.log(`handoff: ${handoff.length} frames, the page ${(moved * 100).toFixed(2)}% from its kept picture`);
 await pause(1200);
