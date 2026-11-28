@@ -3532,10 +3532,15 @@ async function firstScreenShown(deadline) {
       if (pseudo && (style.content === 'none' || style.content === 'normal')) continue;
       const bg = style.backgroundImage;
       if (!bg || bg === 'none') continue;
-      const offered = bg.includes('image-set(');
-      for (const m of bg.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/g)) {
-        const src = new URL(m[2], document.baseURI).href;
-        if (!offered || fetched.has(src)) backgrounds.add(src);
+      const urls = [...bg.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)\s*(?:([\d.]+)x)?/g)].map((m) => ({ src: new URL(m[2], document.baseURI).href, x: Number(m[3] || 1) }));
+      if (!bg.includes('image-set(')) for (const u of urls) backgrounds.add(u.src);
+      else {
+        // The one fetched, or, still on its way, the one this screen's ratio picks: the smallest at least as sharp,
+        // or the sharpest there is.
+        const done = urls.filter((u) => fetched.has(u.src));
+        const sharp = urls.filter((u) => u.x >= devicePixelRatio).sort((a, b) => a.x - b.x);
+        const pick = done.length ? done : sharp.length ? [sharp[0]] : urls.sort((a, b) => b.x - a.x).slice(0, 1);
+        for (const u of pick) backgrounds.add(u.src);
       }
     }
   }

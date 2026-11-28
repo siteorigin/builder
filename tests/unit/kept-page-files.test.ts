@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, wr
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildIdentity, heldAsInputs, inputsSame, inputsUnchanged, takeInputs as takeOrNull } from '../../src/main/kept-page-inputs';
+import { buildIdentity, heldAsFiles, heldAsInputs, inputsSame, inputsUnchanged, takeInputs as takeOrNull } from '../../src/main/kept-page-inputs';
 import { KeptPageStore, keptKey, KEPT_MAX_RECORD, type KeptRecord } from '../../src/main/kept-page-store';
 import { keptPageFits, readKeptFrame, type KeptPageInfo } from '../../src/shared/kept-page';
 
@@ -143,10 +143,18 @@ describe('what a kept page was rendered from', () => {
     writeFileSync(join(quiet, '.DS_Store'), 'x');
     for (const d of ['node_modules', '.svelte-kit', '.siteorigin']) mkdirSync(join(quiet, d));
     expect(await inputsUnchanged(quiet, q.inputs, SETTLE)).toBe(true);
-    // A folder of the project's own at its top.
+    // A folder of the project's own at its top, a build's output among them, and a file at its top whatever its name.
     mkdirSync(join(quiet, 'content'));
     expect(await inputsUnchanged(quiet, q.inputs, SETTLE)).toBe(false);
     expect(await takeOrNull(quiet, SETTLE)).toBeNull();
+    const built = project();
+    const b = await takeInputs(built, SETTLE);
+    mkdirSync(join(built, 'build'));
+    expect(await inputsUnchanged(built, b.inputs, SETTLE)).toBe(false);
+    const temp = project();
+    const t = await takeInputs(temp, SETTLE);
+    writeFileSync(join(temp, 'banner.tmp'), 'x');
+    expect(await inputsUnchanged(temp, t.inputs, SETTLE)).toBe(false);
   });
 
   it('tells a file only just written, changed and put back while the page was pictured, by its stat too', async () => {
@@ -186,6 +194,34 @@ describe('what a kept page was rendered from', () => {
     expect(heldAsInputs(inputs, new Map([['siteorigin.project.json', '{"schemaVersion":1}'], ['siteorigin/site.json', '{"name":"Harbour"}']]))).toBe(false);
     // A file the folder has that is no document is the project's own business.
     expect(heldAsInputs({ ...inputs, 'siteorigin/draft-assets/a.jpg': { stamp: 's', hash: 'h', trusted: true } }, held)).toBe(true);
+  });
+
+  it('is the documents the project holds when another tool formatted their files otherwise, saying the same', async () => {
+    const dir = project();
+    writeFileSync(join(dir, 'siteorigin/site.json'), '{  "name" :\n"Harbour" }');
+    const { inputs } = await takeInputs(dir, SETTLE);
+    const held = new Map([['siteorigin.project.json', '{"schemaVersion":1}'], ['siteorigin/site.json', '{\n  "name": "Harbour"\n}\n'], ['siteorigin/pages/home.json', '{"title":"Home"}']]);
+    expect(heldAsInputs(inputs, held)).toBe(false);
+    expect(await heldAsFiles(dir, inputs, held)).toBe(true);
+    // Saying something else, or changed since it was recorded, it is not.
+    expect(await heldAsFiles(dir, inputs, new Map([...held, ['siteorigin/site.json', '{"name":"Elsewhere"}']]))).toBe(false);
+    writeFileSync(join(dir, 'siteorigin/site.json'), '{"name":"Harbour" }');
+    expect(await heldAsFiles(dir, inputs, held)).toBe(false);
+  });
+
+  it('gives vercel.json a stat like any other file, so two passes over an unchanged project are the same', async () => {
+    const dir = project();
+    writeFileSync(join(dir, 'vercel.json'), '{}');
+    await new Promise((r) => setTimeout(r, 5));
+    const before = await takeInputs(dir, { settleMs: 0 });
+    expect(before.inputs['vercel.json']?.stamp).toEqual(expect.any(String));
+    expect(inputsSame(before, await takeInputs(dir, { settleMs: 0 }))).toBe(true);
+  });
+
+  it('cannot tell a file unchanged whose times are too coarse to show a write', () => {
+    const at = (mtime: string, ctime: string) => ({ fingerprint: 'f', inputs: { 'static/a.jpg': { stamp: `1:2:3:${mtime}:${ctime}`, hash: 'h', trusted: false } } });
+    expect(inputsSame(at('1700000000000000000', '1700000000000000000'), at('1700000000000000000', '1700000000000000000'))).toBe(false);
+    expect(inputsSame(at('1700000000123456789', '1700000000123456789'), at('1700000000123456789', '1700000000123456789'))).toBe(true);
   });
 
   it('is the documents the project holds when a checkout gave their files CRLF line endings', async () => {
@@ -268,9 +304,12 @@ describe('where kept pages are kept', () => {
     expect((await store.record('/p/a'))?.page.place).toBeUndefined();
     await store.writePlace('/p/a', frame, { key: 'home/hero', fits: true });
     expect((await store.record('/p/a'))?.page.place).toEqual({ key: 'home/hero', fits: true });
-    // A newer picture of the same frame keeps it; one measured at another width, or on another page, is not this picture's.
+    // A newer picture has its own: the one measured on the last goes with it, unless it is given along.
     await store.write(record('/p/a', picture), picture);
+    expect((await store.record('/p/a'))?.page.place).toBeUndefined();
+    await store.write(record('/p/a', picture), picture, { key: 'home/hero', fits: true });
     expect((await store.record('/p/a'))?.page.place).toEqual({ key: 'home/hero', fits: true });
+    // One measured at another width, or on another page, is not this picture's.
     await store.writePlace('/p/a', { ...frame, width: 1024 }, { key: 'home/hero', fits: true });
     expect((await store.record('/p/a'))?.page.place).toBeUndefined();
     await store.writePlace('/p/a', { ...frame, pageId: 'about', route: '/about/' }, { key: 'about/x', fits: true });

@@ -211,7 +211,8 @@ describe('picturing the page the editor shows', () => {
     for (let i = 0; i < 50 && !(await s.store.record(s.dir)); i++) await sleep(10);
     expect(Object.values((await s.store.record(s.dir))!.inputs).some((i) => i.trusted)).toBe(false);
     s.kept.want(s.project.opening, home);
-    for (let i = 0; i < 100 && !Object.values((await s.store.record(s.dir))!.inputs).some((x) => x.trusted); i++) await sleep(10);
+    // While it is replaced, nothing is kept for a moment.
+    for (let i = 0; i < 100 && !Object.values((await s.store.record(s.dir))?.inputs ?? {}).some((x) => x.trusted); i++) await sleep(10);
     // The same picture, with stats the next opening can trust.
     expect(s.shots.length).toBe(1);
     expect(Object.values((await s.store.record(s.dir))!.inputs).filter((i) => i.hash !== '-').every((i) => i.trusted)).toBe(true);
@@ -227,7 +228,8 @@ describe('picturing the page the editor shows', () => {
   it('keeps the page’s remembered element for its next opening, for the opening it is of only', async () => {
     const s = setup();
     s.kept.want(s.project.opening, home);
-    await s.kept.flush(s.dir, 3000);
+    for (let i = 0; i < 300 && !(await s.store.record(s.dir)); i++) await sleep(10);
+    await sleep(50);
     s.kept.place(`${s.dir}#0`, home, { key: 'home/x', fits: true });
     s.kept.place(s.project.opening, { ...home, pageId: 'gone' }, { key: 'gone/x', fits: true });
     await sleep(50);
@@ -235,6 +237,34 @@ describe('picturing the page the editor shows', () => {
     s.kept.place(s.project.opening, home, { key: 'home/hero', fits: false });
     for (let i = 0; i < 50 && !(await s.store.record(s.dir))?.page.place; i++) await sleep(10);
     expect((await s.store.record(s.dir))?.page.place).toEqual({ key: 'home/hero', fits: false });
+  });
+
+  it('keeps the element measured before the first picture landed beside it, and none measured at another revision', async () => {
+    const s = setup();
+    // Measured first, then pictured: it goes beside the picture of the same revision and frame.
+    s.kept.place(s.project.opening, home, { key: 'home/hero', fits: true });
+    s.kept.want(s.project.opening, home);
+    await s.kept.flush(s.dir, 3000);
+    expect((await s.store.record(s.dir))?.page.place).toEqual({ key: 'home/hero', fits: true });
+    // An edit since: what was measured before it is not the new picture's.
+    const t = setup();
+    t.kept.place(t.project.opening, home, { key: 'home/hero', fits: true });
+    t.live.project = { ...t.project, revision: 4 };
+    t.kept.want(t.project.opening, home);
+    await t.kept.flush(t.dir, 3000);
+    expect(await t.store.record(t.dir)).not.toBeNull();
+    expect((await t.store.record(t.dir))?.page.place).toBeUndefined();
+  });
+
+  it('confirms the picture an opening shows against the project’s files once more, and finds a change made since', async () => {
+    const s = setup();
+    s.kept.want(s.project.opening, home);
+    await s.kept.flush(s.dir, 3000);
+    const token = (await s.store.record(s.dir))!.page.token;
+    expect(await s.kept.confirm(s.dir, token, 0)).toBe(true);
+    expect(await s.kept.confirm(s.dir, 'f'.repeat(64), 0)).toBe(false);
+    writeFileSync(join(s.dir, 'src/routes/+page.svelte'), '<h1>Changed just now</h1>');
+    expect(await s.kept.confirm(s.dir, token, 0)).toBe(false);
   });
 
   it('at close, begins at once a picture asked for and not yet begun', async () => {

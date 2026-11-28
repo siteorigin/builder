@@ -53,7 +53,7 @@ const KEPT_FOLDERS = ['src', 'static', 'siteorigin'] as const;
  * What else may be at a project's top without changing its pages: its tools, the app's own folder, the dev server's
  * and builds' output, version control's and editors' folders, and the files a file browser leaves.
  */
-const OUTSIDE = new Set(['node_modules', '.siteorigin', '.svelte-kit', '.git', '.github', '.vercel', '.netlify', 'build', '.tmp', '.vscode', '.idea', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
+const OUTSIDE = new Set(['node_modules', '.siteorigin', '.svelte-kit', '.git', '.github', '.vercel', '.netlify', '.tmp', '.vscode', '.idea', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
 
 /** The files at the project's top the page may be made from, or null when it has a folder there the inventory does not cover. */
 async function topFiles(dir: string): Promise<string[] | null> {
@@ -61,7 +61,7 @@ async function topFiles(dir: string): Promise<string[] | null> {
   for (const e of await fs.readdir(dir, { withFileTypes: true })) {
     if (OUTSIDE.has(e.name) || (KEPT_FOLDERS as readonly string[]).includes(e.name)) continue;
     if (!e.isFile()) return null;
-    if (!e.name.endsWith('.tmp')) files.push(e.name);
+    files.push(e.name);
   }
   return files.sort();
 }
@@ -83,6 +83,16 @@ export async function takeInputs(dir: string, opts: { cache?: ExportHashes; sett
   for (const [rel, hash] of inv.hashes) {
     const seen = inv.stamps.get(rel);
     inputs[rel] = { stamp: seen?.stamp ?? null, hash, trusted: !!seen?.trusted };
+  }
+  // The inventory reads vercel.json whole, with no stat: it is given the stat it was read under, where that stays.
+  const vercel = inputs[VERCEL_CONFIG_FILE];
+  if (vercel) {
+    const started = Date.now();
+    const st = await lookAt(join(dir, VERCEL_CONFIG_FILE));
+    const read = typeof st === 'string' ? null : await hashFileAt(join(dir, VERCEL_CONFIG_FILE), () => undefined);
+    const after = await lookAt(join(dir, VERCEL_CONFIG_FILE));
+    if (typeof st !== 'string' && read && typeof read !== 'string' && read.hash === vercel.hash && typeof after !== 'string' && stampOf(after) === stampOf(st))
+      inputs[VERCEL_CONFIG_FILE] = { stamp: stampOf(st), hash: vercel.hash, trusted: statTrusted(st, started, opts.settleMs) };
   }
   return { fingerprint: inv.fingerprint, inputs };
 }
@@ -141,8 +151,15 @@ export async function inputsUnchanged(dir: string, inputs: KeptInputs, opts: { s
 export function inputsSame(before: { fingerprint: string; inputs: KeptInputs }, after: { fingerprint: string; inputs: KeptInputs }): boolean {
   if (before.fingerprint !== after.fingerprint) return false;
   // Every file there, trusted or only just written: any write between the passes moves its stat, and one whose stat
-  // could not be taken cannot be told unchanged.
-  return Object.entries(before.inputs).every(([rel, b]) => b.hash === '-' || (b.stamp !== null && after.inputs[rel]?.stamp === b.stamp));
+  // could not be taken, or whose times are too coarse to show a write (whole seconds, a change time that only repeats
+  // them), cannot be told unchanged.
+  return Object.entries(before.inputs).every(([rel, b]) => b.hash === '-' || (b.stamp !== null && !coarse(b.stamp) && after.inputs[rel]?.stamp === b.stamp));
+}
+
+/** Whether a stat (stampOf) has times a write within the same second would leave as they were. */
+function coarse(stamp: string): boolean {
+  const [, , , mtime, ctime] = stamp.split(':');
+  return mtime === ctime && /^\d+$/.test(mtime ?? '') && BigInt(mtime) % 1_000_000_000n === 0n;
 }
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -161,6 +178,31 @@ export function heldAsInputs(inputs: KeptInputs, docs: ReadonlyMap<string, strin
     if (hash !== sha(text) && hash !== sha(text.replace(/\r?\n/g, '\r\n'))) return false;
   }
   for (const [rel, input] of Object.entries(inputs)) if (input.hash !== '-' && isCanonicalPath(rel) && !CUSTOM_SOURCE_RE.test(rel) && !docs.has(rel)) return false;
+  return true;
+}
+
+/** At most this many documents are read again to tell one formatted otherwise from one that says something else. */
+const REFORMATTED_DOCS = 8;
+
+/**
+ * As heldAsInputs, but a JSON document whose file is formatted otherwise than the app writes it (minified, reindented
+ * by another tool) is read again from `dir` and counts as held when its file is still the one recorded and says the
+ * same thing. The project's own code is compared byte for byte.
+ */
+export async function heldAsFiles(dir: string, inputs: KeptInputs, docs: ReadonlyMap<string, string>): Promise<boolean> {
+  for (const [rel, input] of Object.entries(inputs)) if (input.hash !== '-' && isCanonicalPath(rel) && !CUSTOM_SOURCE_RE.test(rel) && !docs.has(rel)) return false;
+  const apart = [...docs].filter(([rel, text]) => inputs[rel]?.hash !== sha(text) && inputs[rel]?.hash !== sha(text.replace(/\r?\n/g, '\r\n')));
+  if (apart.length > REFORMATTED_DOCS) return false;
+  for (const [rel, text] of apart) {
+    if (!rel.endsWith('.json') || !inputs[rel]) return false;
+    const file = await fs.readFile(join(dir, ...rel.split('/')), 'utf8').catch(() => null);
+    if (file === null || sha(file) !== inputs[rel].hash) return false;
+    try {
+      if (JSON.stringify(JSON.parse(file)) !== JSON.stringify(JSON.parse(text))) return false;
+    } catch {
+      return false;
+    }
+  }
   return true;
 }
 

@@ -85,7 +85,7 @@ const CHECK = `(async () => {
   }));
   await frame();
   await frame();
-  return { path: location.pathname, top: scrollY === 0 && scrollX === 0, broken: broken.length, fonts: document.fonts.status, fontErrors: [...document.fonts].some((f) => f.status === 'error') };
+  return { path: location.pathname, top: scrollY === 0 && scrollX === 0, broken: broken.length, fonts: document.fonts.status, fontErrors: [...document.fonts].some((f) => f.status === 'error'), failed: !!document.querySelector('[data-so-render-error]') };
 })()`;
 
 class Stop extends Error {}
@@ -165,10 +165,12 @@ export async function shootKeptPage(page: CdpPage, url: string, frame: KeptFrame
   };
   const shows = async () => {
     if (failed) throw new Stop(`Not everything on the page loaded: ${failed}.`);
-    const c = await evaluate<{ path: string; top: boolean; broken: number; fonts: string; fontErrors: boolean }>(CHECK);
+    const c = await evaluate<{ path: string; top: boolean; broken: number; fonts: string; fontErrors: boolean; failed: boolean }>(CHECK);
     if (c.path !== new URL(url).pathname) throw new Stop('The page went somewhere else.');
     if (!c.top) throw new Stop('The page is not at its top.');
     if (c.broken) throw new Stop('Some images on the page could not be shown.');
+    // A placement that threw: the canvas shows the page's problem, never a picture of it.
+    if (c.failed) throw new Stop('Something on the page could not be shown.');
     if (c.fontErrors || c.fonts !== 'loaded') throw new Stop('The page’s fonts had not settled.');
     if (failed) throw new Stop(`Not everything on the page loaded: ${failed}.`);
   };

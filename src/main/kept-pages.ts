@@ -16,7 +16,7 @@ import type { ProjectState } from '@shared/types';
 import { sameKeptFrame, type KeptFrame, type KeptPageInfo, type KeptPlace } from '@shared/kept-page';
 import type { KeptShot } from './kept-page-shot';
 import type { KeptPageStore, KeptRecord } from './kept-page-store';
-import { heldAsInputs, inputsSame, inputsUnchanged, type KeptInputs } from './kept-page-inputs';
+import { heldAsFiles, inputsSame, inputsUnchanged, type KeptInputs } from './kept-page-inputs';
 import type { ExportHashes } from './export';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -73,6 +73,10 @@ export class KeptPages {
   private job: { run: Promise<void>; abort: AbortController } | null = null;
   /** Open-time checks under way or done, by folder, until the opening takes its result. */
   private checks = new Map<string, KeptCheck>();
+  /** The picture this opening kept or found current: its project, frame, the revision it is of, and its picture. */
+  private latest: { dir: string; frame: KeptFrame; revision: number; token: string } | null = null;
+  /** The page's remembered element as last measured, and the revision and frame it was measured at. */
+  private measured: { dir: string; frame: KeptFrame; revision: number; place: KeptPlace } | null = null;
 
   constructor(
     private readonly host: KeptPagesHost,
@@ -126,25 +130,37 @@ export class KeptPages {
     if (!before) return this.host.trace?.('not kept: the project has files at its top its pages could be made from that are not looked at');
     // Its files on disk are not what the app holds (a change made outside the app, not read in yet): the page shows
     // what the app holds, which no record of the files would name.
-    if (!heldAsInputs(before.inputs, cur.docs)) return this.host.trace?.('not kept: the project’s documents on disk are not the ones it holds');
+    if (!(await heldAsFiles(dir, before.inputs, cur.docs))) return this.host.trace?.('not kept: the project’s documents on disk are not the ones it holds');
     const kept = await this.store.record(dir);
     // Nothing changed since the picture kept was taken: it is the page still, and the last used. Its files' stats are
     // taken again when they now stand for their bytes where they did not, so the next opening reads none of them again.
     if (kept && kept.build === build && kept.fingerprint === before.fingerprint && sameKeptFrame(kept.page, frame)) {
       const restamped = Object.entries(before.inputs).some(([rel, b]) => b.trusted && (!kept.inputs[rel]?.trusted || kept.inputs[rel].stamp !== b.stamp));
       const picture = restamped ? await this.store.picture(kept) : null;
-      if (picture && !signal.aborted) return this.store.write({ ...kept, inputs: before.inputs }, picture);
-      return this.store.touch(dir);
+      if (picture && !signal.aborted) await this.store.write({ ...kept, inputs: before.inputs }, picture, kept.page.place);
+      else await this.store.touch(dir);
+      return this.noteKept(dir, frame, revision, kept.page.token);
     }
     const shot = await this.host.shoot(server, frame.route, frame, signal);
     if (!shot.ok) return this.host.trace?.(`not kept: ${shot.why}`);
     const now = this.host.current();
     if (!still(now) || now.revision !== revision || this.host.previewServer() !== server) return this.host.trace?.('not kept: the project changed while it was pictured');
     const after = await this.host.inputs(dir, now.hashes, now.settleMs);
-    if (signal.aborted || !after || !inputsSame(before, after) || !heldAsInputs(after.inputs, now.docs)) return this.host.trace?.('not kept: the project’s files changed while it was pictured');
+    if (signal.aborted || !after || !inputsSame(before, after) || !(await heldAsFiles(dir, after.inputs, now.docs))) return this.host.trace?.('not kept: the project’s files changed while it was pictured');
     const page: KeptPageInfo = { ...frame, token: sha256(shot.picture), pixelWidth: shot.pixelWidth, pixelHeight: shot.pixelHeight };
     await this.store.write({ dir, page, format: shot.format, build, fingerprint: after.fingerprint, inputs: after.inputs }, shot.picture);
+    await this.noteKept(dir, frame, revision, page.token);
     this.host.trace?.(`kept ${frame.route} at ${frame.width}×${frame.height} ×${frame.scale.toFixed(3)} ${frame.scheme}: ${shot.picture.length} bytes`);
+  }
+
+  /**
+   * The picture of `frame` kept or found current at `revision`: the remembered element measured at the same revision
+   * in the same frame goes beside it (one measured before the picture existed included); any other is not its.
+   */
+  private async noteKept(dir: string, frame: KeptFrame, revision: number, token: string) {
+    this.latest = { dir, frame, revision, token };
+    const m = this.measured;
+    if (m && m.dir === dir && m.revision === revision && sameKeptFrame(m.frame, frame)) await this.store.writePlace(dir, frame, m.place);
   }
 
   /** Whether a picture is under way or asked for, which a close would give a moment to (flush). */
@@ -179,6 +195,8 @@ export class KeptPages {
    * of the project opening in its place is its own.
    */
   stop(dir?: string) {
+    this.latest = null;
+    this.measured = null;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.wanted = null;
@@ -195,7 +213,20 @@ export class KeptPages {
   place(opening: string, frame: KeptFrame, place: KeptPlace) {
     const cur = this.host.current();
     if (!cur || cur.opening !== opening || !this.route(cur.state, frame)) return;
+    this.measured = { dir: cur.dir, frame, revision: cur.revision, place };
+    // Beside the picture only when it is of the page as measured: otherwise it goes beside the next one taken.
+    const l = this.latest;
+    if (!l || l.dir !== cur.dir || l.revision !== cur.revision || !sameKeptFrame(l.frame, frame)) return;
     void this.store.writePlace(cur.dir, frame, place).catch((e: unknown) => this.host.trace?.(`place not kept: ${e instanceof Error ? e.message : String(e)}`));
+  }
+
+  /**
+   * Whether the picture `token` kept for `dir` is still what the project's files make, looked at once more (the files
+   * alone: the opening compared its documents already).
+   */
+  async confirm(dir: string, token: string, settleMs: number): Promise<boolean> {
+    const r = await this.store.record(dir).catch(() => null);
+    return !!r && r.page.token === token && (await inputsUnchanged(dir, r.inputs, { settleMs }).catch(() => false));
   }
 
   /**
@@ -232,7 +263,7 @@ export class KeptPages {
     const done = await Promise.race([check.run, Promise.resolve(undefined)]);
     if (!done) return null;
     const record = check.record;
-    if (!record || !heldAsInputs(record.inputs, docs)) return null;
+    if (!record || !(await heldAsFiles(dir, record.inputs, docs))) return null;
     for (const [rel, input] of Object.entries(record.inputs)) if (input.trusted && input.stamp && input.hash !== '-') hashes.set(join(dir, ...rel.split('/')), { stamp: input.stamp, hash: input.hash });
     void this.store.touch(dir);
     return done;

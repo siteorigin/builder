@@ -736,8 +736,9 @@ export function Canvas() {
     const s = getState();
     const intended = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
     const same = held.session === sessionNow.current && frameView.current.session === held.session && frameView.current.view?.navigationId === held.navigationId;
-    // Never for a page that has a problem reported, nor while Component Studio prepares a preview of its own.
-    const wanted = !frameLoadFailed.current && !s.previewIssue && !s.definitionMode?.studio && frameAt.current === held.path && !!intended?.route && samePath(intended.route, held.path);
+    // Never while Component Studio prepares a preview of its own. A page with a problem reported after it said it was
+    // ready is ready as it would be without the picture, under its problem's card, so its recovery has a page to show.
+    const wanted = !frameLoadFailed.current && !s.definitionMode?.studio && frameAt.current === held.path && !!intended?.route && samePath(intended.route, held.path);
     if (same && wanted) setState({ frameReady: true });
   }
   const recoverRoute = (route: string, revision: number, openingSession: string) => {

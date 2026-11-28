@@ -1682,8 +1682,12 @@ export class Controller {
     const early = !this.session && !this.remote.active;
     const began = Date.now();
     trace('open', `reading ${dir}${this.session ? ` (beside ${this.session.dir}, which stays open until it has opened)` : ''}`);
-    // The picture kept from the project's last opening is checked against its files while they are read (#1766).
-    void this.kept?.check(dir, 3000);
+    // The picture kept from the project's last opening is checked against its files while they are read (#1766), and
+    // the editor decodes it meanwhile, however the opening was asked for (a card fetched it already).
+    if (this.kept && !this.remote.active) {
+      void this.kept.check(dir, 3000);
+      this.send('projects:opening', dir);
+    }
     // A lock being taken in this folder for a warm start called off meanwhile is let go first, so this open never finds
     // it half written (and takes it for another app's).
     await this.leasings.get(dir);
@@ -1953,8 +1957,9 @@ export class Controller {
     this.settled.set(session, { state: session.state, revision: session.revision });
     session.on('changed', (ev) => {
       this.settled.set(session, { state: session.state, revision: session.revision });
-      // The page kept from the last opening is not the page once it has changed (#1766).
-      if (this.keptPage && session.revision !== this.keptRevision) this.keptPage = null;
+      // The page kept from the last opening is not the page once anything it is made from has changed (#1766): an
+      // edit, or files alone (a restored version's pictures, a change made outside the app).
+      if (this.keptPage && (session.revision !== this.keptRevision || ev.changedDocs.length || ev.changedFiles.length)) this.keptPage = null;
       // An export's record of the addresses it delivered changes nothing the website downloads.
       if (!(ev.changedDocs.length === 1 && ev.changedDocs[0] === PUBLISHED_FILE && !ev.changedFiles.length)) this.changeEpochs.set(session, (this.changeEpochs.get(session) ?? 0) + 1);
       if (!session.readOnly && projectDisplayName(session.state) !== listedName) {
@@ -2000,6 +2005,15 @@ export class Controller {
     if (this.session === session) {
       this.keptPage = kept && !runtimeError && !session.readOnly && session.heldAsOnDisk ? kept : null;
       this.keptRevision = session.revision;
+      // Its files looked at once more, now the project is open: one changed since the check (a moment ago) takes the
+      // picture away again before the page has a chance to arrive.
+      const shown = this.keptPage;
+      if (shown && this.kept)
+        void this.kept.confirm(session.dir, shown.token, session.settleMs).then((still) => {
+          if (still || this.keptPage !== shown || this.session !== session) return;
+          this.keptPage = null;
+          this.broadcast();
+        });
     }
     this.broadcast();
     // Project health lists missing image files a moment after the project shows: the look at every original and copy

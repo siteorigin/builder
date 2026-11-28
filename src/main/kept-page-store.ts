@@ -121,7 +121,7 @@ export class KeptPageStore {
   }
 
   /** Keep `picture` for `record.dir`, in place of what was kept for it, then remove the oldest beyond the limits. */
-  write(record: KeptRecord, picture: Buffer): Promise<void> {
+  write(record: KeptRecord, picture: Buffer, place?: KeptPlace): Promise<void> {
     return this.serial(async () => {
       if (picture.length > KEPT_MAX_BYTES || sha(picture) !== record.page.token) throw new Error('The picture is not the one its record names.');
       // Its place is kept on its own (writePlace), never in the record.
@@ -133,12 +133,18 @@ export class KeptPageStore {
       await this.sweep();
       const { record: recordPath, picture: picturePath } = this.paths(record.dir);
       const tmp = `.${randomUUID()}.tmp`;
-      // The old record goes first: from here until the new one is in place, nothing is kept for the project.
+      // The old record goes first: from here until the new one is in place, nothing is kept for the project. So does
+      // the element measured on the old picture: a new picture has its own (`place`, when it is the same page).
       await fs.rm(recordPath, { force: true });
+      await fs.rm(this.paths(record.dir).place, { force: true });
       await fs.writeFile(join(this.root, `${tmp}.pic`), picture);
       await fs.rename(join(this.root, `${tmp}.pic`), picturePath);
       await fs.writeFile(join(this.root, `${tmp}.json`), text);
       await fs.rename(join(this.root, `${tmp}.json`), recordPath);
+      if (place) {
+        await fs.writeFile(join(this.root, `${tmp}.place`), JSON.stringify({ frame: page, place }));
+        await fs.rename(join(this.root, `${tmp}.place`), this.paths(record.dir).place);
+      }
       await this.evict(keptKey(record.dir));
     });
   }

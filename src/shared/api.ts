@@ -1964,6 +1964,8 @@ export interface BuilderApi {
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;
   /** A project ZIP file is being unpacked, sent as it starts and as its files are written (null: it finished, failed or was called off). */
   on(channel: 'projects:unpacking', cb: (u: Unpacking | null) => void): () => void;
+  /** A project of this computer's is opening from the folder named, however it was asked for (#1766). */
+  on(channel: 'projects:opening', cb: (dir: string) => void): () => void;
   on(channel: 'runtime:status', cb: (s: RuntimeState) => void): () => void;
   /** A preview frame failed to load. `frame` is the frame's name, when the main process could tell which frame it was; a frame acts only on its own. */
   on(channel: 'preview:load-failed', cb: (failure: { url: string; frame?: string }) => void): () => void;

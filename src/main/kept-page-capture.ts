@@ -8,6 +8,7 @@ import type { BrowserWindow } from 'electron';
 import { guardedSession, inHiddenPage } from './hidden-page';
 import { shootKeptPage, type KeptShot } from './kept-page-shot';
 import type { KeptFrame } from '@shared/kept-page';
+import { LIVE_GUEST_HEADER } from '../runtime/policy';
 
 /** The windows' own session: in memory, shared with nothing else. */
 const PARTITION = 'siteorigin-kept-page';
@@ -43,6 +44,9 @@ export function createKeptPageCamera(): KeptPageCamera {
       if (!ok) blocked = true;
       done({ cancel: !ok });
     });
+    // Asked as a live session guest asks (runtime/policy): the project's own proxy rules send none of the page's
+    // requests on to another server, so the picture is made of the project's files alone.
+    ses.webRequest.onBeforeSendHeaders((details, done) => done({ requestHeaders: { ...details.requestHeaders, [LIVE_GUEST_HEADER]: '1' } }));
     return ses;
   };
   let busy: Promise<unknown> = Promise.resolve();
