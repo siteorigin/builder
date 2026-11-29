@@ -18,7 +18,7 @@ import { OPERATION_SCHEMAS, type EditOperation, type OperationType } from '@shar
 import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { displayName, subtreeIds } from '@engine/tree';
 import { catalogueIndex, compactNode, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars } from '@agent/context';
-import { applyOperations } from '@engine/apply';
+import { applyOperations, assetUsages } from '@engine/apply';
 import { developerModeReason } from '@engine/developer-mode';
 import { drafts } from '@engine/draft';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
@@ -2418,14 +2418,34 @@ describe('library images in the chat (#12)', () => {
     await env.run('Which files can I link to?');
     const all = toolResult(env.adapter.requests[1], 's1');
     expect(all.assets).toEqual([
-      { kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF' },
-      { kind: 'image', assetId: first.id, name: 'hero', width: 1536, height: 1024, description: 'Reading nook by the window', altSuggestion: 'An armchair by a sunny window' },
-      { kind: 'document', assetId: prices.id, name: 'Prices', format: 'Excel spreadsheet' }
+      { kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF', uses: 0 },
+      { kind: 'image', assetId: first.id, name: 'hero', width: 1536, height: 1024, description: 'Reading nook by the window', altSuggestion: 'An armchair by a sunny window', uses: 0 },
+      { kind: 'document', assetId: prices.id, name: 'Prices', format: 'Excel spreadsheet', uses: 0 }
     ]);
     expect(all.note).toContain('{ type: "document", target: assetId }');
     // The name of the file it was added from finds it, and so does what kind of document it is.
     expect(toolResult(env.adapter.requests[2], 's2').assets.map((a: { assetId: string }) => a.assetId)).toEqual([guide.id]);
     expect(toolResult(env.adapter.requests[3], 's3').assets.map((a: { assetId: string }) => a.assetId)).toEqual([prices.id]);
+  });
+
+  it('counts each asset\'s uses across the project and lists only the unused ones on request (#2022)', async () => {
+    const env = await setup([
+      () => [call('s1', 'search_assets', {})],
+      () => [call('s2', 'search_assets', { unusedOnly: true, limit: 1 })],
+      () => finish('Found them.')
+    ]);
+    await withLibrary(env);
+    const shared = await env.session.apply({ operations: [{ type: 'site.update', socialImage: first.id }] }, { label: 'Share', source: 'user' });
+    expect(shared.ok).toBe(true);
+    const counts = assetUsages(env.session.state);
+    await env.run('Which images are unused?');
+    const all = toolResult(env.adapter.requests[1], 's1').assets as Array<{ assetId: string; uses: number }>;
+    for (const a of all) expect(a.uses).toBe(counts[a.assetId] ?? 0);
+    expect(counts[first.id]).toBeGreaterThan(0);
+    expect(all.find((a) => a.assetId === first.id)!.uses).toBe(counts[first.id]);
+    const unused = toolResult(env.adapter.requests[2], 's2').assets as Array<{ assetId: string; uses: number }>;
+    expect(unused).toHaveLength(1);
+    expect(unused.every((a) => a.uses === 0)).toBe(true);
   });
 
   it('lists as many whole assets as fit one result, and says how many more matched (#1924)', async () => {
@@ -2442,7 +2462,7 @@ describe('library images in the chat (#12)', () => {
     expect(Array.isArray(found.assets)).toBe(true);
     expect(found.assets.length).toBeGreaterThan(0);
     expect(found.assets.length).toBeLessThan(50);
-    for (const a of found.assets) expect(Object.keys(a).sort()).toEqual(['assetId', 'format', 'kind', 'name', 'originalName']);
+    for (const a of found.assets) expect(Object.keys(a).sort()).toEqual(['assetId', 'format', 'kind', 'name', 'originalName', 'uses']);
     expect(found.note).toContain(`${50 - found.assets.length} more matched but did not fit`);
   });
 

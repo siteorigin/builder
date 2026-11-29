@@ -9,7 +9,7 @@ import { addressSlug, normalizeRoute } from '@shared/routes';
 import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { catalogueComponent, searchCatalogue } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
-import { sourceHash } from '@engine/apply';
+import { sourceHash, assetUsages } from '@engine/apply';
 import { documentTypeLabel } from '@shared/document-files';
 import { LINK_HELP_MARK } from './propschema';
 import type { Diagnostic } from '@engine/validate';
@@ -89,7 +89,7 @@ export const TOOL_ARGS = {
     structure: z.boolean().optional().describe('Its design too.'),
     offset: z.number().int().min(0).optional().describe('With structure: next, from the last read.')
   }),
-  search_assets: z.object({ query: z.string().optional(), limit: z.number().int().min(1).max(50).optional() }),
+  search_assets: z.object({ query: z.string().optional(), limit: z.number().int().min(1).max(50).optional(), unusedOnly: z.boolean().optional() }),
   apply_operations: z.object({
     expectedRevision: z.number().int().describe('The revision you last read. Mismatches are rejected; read again and retry.'),
     scope: REQUESTED_SCOPE.optional().describe(SCOPE_NOTE),
@@ -208,7 +208,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'Inspect one node: full props, the component property schema, public parts with allowed style controls, variants, slots and its position in the tree. With prop, read one content field whole instead (long rich text as Markdown), a part at a time: call again with the offset each part returns until next is null.',
   search_components: 'Search the theme catalog and project components by keywords. Returns componentIds or definitionIds you can insert with node.insert.',
   read_component: `${CONTRACT_READ} structure adds how its design is built.`,
-  search_assets: 'List imported images and downloadable documents (PDFs, spreadsheets) by name, file name and description, with the kind and assetId of each (names can repeat). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
+  search_assets: 'List images and downloadable documents by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
   apply_operations:
     'Apply a batch of typed edit operations atomically. Every operation is validated; on error nothing in the batch is applied and you get the exact problem. Operations refer to pages by ID: to fill a page you create, use the pageId this call returns in your next step. Call it at most once per step (one response of yours); the request carries on in your next step without the user replying.',
   read_source: "Read a component's Svelte source, with the properties of one that can be patched. Generated managed sources are read-only; a theme's code is patched on a project copy (component.fork); project code components can be patched.",
@@ -268,7 +268,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: 'Theme and project components by keywords, with their IDs.',
   read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component.",
-  search_assets: 'Images and documents (link one as document:<assetId>) by name, each with its kind and assetId (names can repeat). You cannot see images.',
+  search_assets: 'Images and documents (link one as document:<assetId>) by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
   read_source: "A component's Svelte source. Only project code components can be patched: a theme's code on a project copy (component.fork).",
   apply_source_patch: 'Change a project code component (never generated files, config or dependencies) and its properties, with the revision and hash from read_source.',
   inspect_layout: 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots. refs (findings\' refs): just those elements, each\'s box in report.targets.',
@@ -1346,7 +1346,7 @@ export function fitInspection<R>(envelope: Record<string, unknown>, report: R): 
   return r as R;
 }
 
-type AssetSummary = ReturnType<typeof assetSummary>;
+type AssetSummary = ReturnType<typeof assetSummary> & { uses: number };
 
 /**
  * Assets found by search_assets, cut when they must be to fit one result, so every one listed keeps what tells it
@@ -1572,9 +1572,11 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const q = (a.query ?? '').toLowerCase();
       // Fonts are assets too, but never linked or shown as content: they are left out before the limit. Words match a
       // document by its format too ("pdf", "spreadsheet"), and anything by the name of the file it was added from.
+      const usage = assetUsages(state);
       const list = Object.values(state.assets.assets)
         .filter((x) => !!x && libraryAttachment(state, x.id) === x)
-        .map(assetSummary)
+        .map((x): AssetSummary => ({ ...assetSummary(x), uses: usage[x.id] ?? 0 }))
+        .filter((x) => !a.unusedOnly || x.uses === 0)
         .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' ? x.format : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q))
         .slice(0, a.limit ?? 20);
       const { assets, omitted } = fitAssets(list);
