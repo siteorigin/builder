@@ -14,6 +14,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { collectionGrantRefusal } from '@shared/collection-grant';
 import { checkAuthority, type Authority } from '@agent/scope';
 import { asksToFindText, executeTool, toolsForRun, type ToolHost } from '@agent/tools';
+import { MAX_RESULT_CHARS } from '@agent/result';
 import { selectionTarget } from '@agent/selection';
 import { contentPattern, findContent, planReplace } from '../../src/renderer/src/lib/find-content';
 import { ProjectSession } from '../../src/main/project/session';
@@ -39,7 +40,7 @@ function project(): { state: ProjectState; table: { nodeId: string; prop: string
   s = applyOperations(s, [
     { type: 'instance.editTable', owner: { kind: 'page', id: home.id }, nodeId: table.id, prop, action: 'setCell', rowId, columnId, value: [{ text: `Ask ${NAME} first` }] },
     { type: 'collection.create', collectionId: 'posts', name: 'Posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_news', title: `${NAME} news`, excerpt: 'News.', body }
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_news', title: `${NAME} news`, excerpt: `${NAME} and ${NAME} again.`, body }
   ] as EditOperation[]).state;
   return { state: s, table: { nodeId: table.id, prop, rowId, columnId } };
 }
@@ -122,9 +123,24 @@ describe('search_site_content', () => {
     expect(hits.find((h) => h.rowId)).toMatchObject({ owner: { kind: 'page', id: state.site.homePageId }, nodeId: table.nodeId, prop: table.prop, rowId: table.rowId, columnId: table.columnId, before: 'Ask ', after: ' first' });
     expect(hits.filter((h) => h.entry).map((h) => h.entry)).toEqual([
       { collectionId: 'posts', entryId: 'en_news', field: 'title' },
+      { collectionId: 'posts', entryId: 'en_news', field: 'excerpt' },
+      { collectionId: 'posts', entryId: 'en_news', field: 'excerpt' },
       { collectionId: 'posts', entryId: 'en_news', field: 'body' }
     ]);
     expect(hits.find((h) => h.label === 'Search description' && h.setting?.kind === 'page')).toMatchObject({ setting: { kind: 'page', pageId: state.site.homePageId, field: 'description' } });
+  });
+
+  it('keeps a page of long matches inside one result, going on from the last it returned', async () => {
+    let { state } = project();
+    const long = `${'\\'.repeat(60)} ${NAME} ${'\\'.repeat(120)}`;
+    state = applyOperations(state, Array.from({ length: 45 }, (_, i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_long${i}`, title: `${'Long title '.repeat(15)}${i}`, excerpt: long })) as EditOperation[]).state;
+    const { host } = await hostFor(state);
+    const out = await call(host, 'search_site_content', { query: NAME, limit: 40 });
+    expect(JSON.stringify(out).length).toBeLessThan(MAX_RESULT_CHARS);
+    expect(out.hits.length).toBeLessThan(40);
+    expect(out.nextOffset).toBe(out.hits.length);
+    const next = await call(host, 'search_site_content', { query: NAME, offset: out.nextOffset, limit: 1 });
+    expect(next.hits[0].id).toBe(findContent(state, NAME)[out.hits.length].id);
   });
 
   it('matches case and whole words only when asked', async () => {
@@ -148,7 +164,10 @@ describe('replace_site_text', () => {
     expect(applied).toHaveLength(1);
     expect(session.revision).toBe(before + 1);
     expect(out.replaced).toBe(total);
+    // Two matches in the excerpt are one changed field.
+    expect(out.fieldsChanged).toBeLessThan(total);
     expect(out.notReplaced).toBe(0);
+    expect(out.changed.find((c: { entry?: { field: string } }) => c.entry?.field === 'excerpt')).toMatchObject({ entry: { collectionId: 'posts', entryId: 'en_news', field: 'excerpt' }, after: 'North Studio and North Studio again.' });
     expect(out.changed.length).toBe(out.fieldsChanged);
     expect(findContent(session.state, NAME)).toEqual([]);
     const s = session.state;
@@ -158,6 +177,7 @@ describe('replace_site_text', () => {
     // The post's words change with their bold, and its link stays where it was.
     const entry = s.collections.posts.entries.en_news;
     expect(entry.title).toBe('North Studio news');
+    expect(entry.excerpt).toBe('North Studio and North Studio again.');
     expect(entry.body).toEqual([{ type: 'p', spans: [{ text: 'Visit ' }, { text: 'North Studio', strong: true }, { text: ' or ' }, { text: 'call us', link: { type: 'url', target: 'https://teststudio.example/' } }, { text: '.' }] }]);
     // One step back puts everything back.
     await session.undo();
@@ -181,13 +201,19 @@ describe('replace_site_text', () => {
     const { state, table } = project();
     const pageId = state.site.homePageId;
     const { session, host, applied } = await hostFor(state, { kind: 'page', pageId, label: 'the Home page' });
-    const out = await call(host, 'replace_site_text', { query: NAME, replacement: 'North Studio' });
+    // Removing the words: the site's name could not go without one, but that match is not this page's to change.
+    const out = await call(host, 'replace_site_text', { query: NAME, replacement: '' });
     expect(out.ok, JSON.stringify(out).slice(0, 400)).toBe(true);
     expect(applied).toHaveLength(1);
     const s = session.state;
     // The page's own text, table cell and search description changed; nothing else did.
     expect(findContent(s, NAME).filter((m) => m.field.owner.kind === 'page' && m.field.owner.id === pageId)).toEqual([]);
-    expect(JSON.stringify((s.pages[pageId].nodes[table.nodeId] as InstanceNode).props[table.prop])).toContain('North Studio');
+    const cell = JSON.stringify((s.pages[pageId].nodes[table.nodeId] as InstanceNode).props[table.prop]);
+    expect(cell).toMatch(/Ask\s+first/);
+    expect(cell).not.toContain(NAME);
+    expect(out.notReplacedExamples.length).toBeGreaterThan(0);
+    expect(out.notReplacedExamples).toContainEqual(expect.objectContaining({ setting: { kind: 'site', field: 'name' }, reason: expect.stringMatching(/^Outside what this request may change: /) }));
+    expect(out.notReplacedExamples).toContainEqual(expect.objectContaining({ owner: { kind: 'shell', id: 'header' } }));
     expect(s.site.name).toBe(NAME);
     expect(s.collections.posts.entries.en_news.title).toBe(`${NAME} news`);
     const left = findContent(s, NAME);
@@ -213,13 +239,26 @@ describe('replace_site_text', () => {
     const { session, host } = await hostFor(state);
     const search = await call(host, 'search_site_content', { query: NAME, limit: 40 });
     const title = search.hits.find((h: { entry?: { field: string } }) => h.entry?.field === 'title');
-    const out = await call(host, 'replace_site_text', { query: NAME, replacement: 'North Studio', matchIds: [title.id] });
+    // Ids name places at the search's revision, so they come with it.
+    const bare = await executeTool('replace_site_text', JSON.stringify({ query: NAME, replacement: 'North Studio', matchIds: [title.id] }), host, 'c0');
+    expect((bare.content as { error?: { code: string } }).error?.code).toBe('INVALID_ARGUMENT');
+    const out = await call(host, 'replace_site_text', { query: NAME, replacement: 'North Studio', matchIds: [title.id], expectedRevision: session.revision });
     expect(out.replaced).toBe(1);
     expect(session.state.collections.posts.entries.en_news.title).toBe('North Studio news');
     expect(session.state.site.name).toBe(NAME);
-    const bad = await executeTool('replace_site_text', JSON.stringify({ query: NAME, replacement: 'X', matchIds: ['nope'] }), host, 'c2');
+    const bad = await executeTool('replace_site_text', JSON.stringify({ query: NAME, replacement: 'X', matchIds: ['nope'], expectedRevision: session.revision }), host, 'c2');
     expect(bad.ok).toBe(false);
     expect((bad.content as { error: { code: string } }).error.code).toBe('INVALID_ARGUMENT');
+  });
+
+  it('names the matches that already read as the replacement', async () => {
+    const { state } = project();
+    const { session, host, applied } = await hostFor(state);
+    const out = await call(host, 'replace_site_text', { query: 'test studio', replacement: NAME });
+    expect(out).toMatchObject({ ok: true, replaced: 0, total: findContent(state, NAME).length, notReplaced: findContent(state, NAME).length });
+    expect(out.notReplacedExamples[0].reason).toBe('Already reads as the replacement.');
+    expect(applied).toHaveLength(0);
+    expect(session.state).toEqual(state);
   });
 
   it('refuses a stale revision without changing anything', async () => {
@@ -249,6 +288,9 @@ describe('the replace grant', () => {
     expect(collectionGrantRefusal(slug, { kind: 'textReplace', operations: slug }, state.collections)).toMatch(/only an entry's words/);
     const removal: EditOperation[] = [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_news' }];
     expect(collectionGrantRefusal(removal, { kind: 'textReplace', operations: removal }, state.collections)).toMatch(/never does/);
+    const synced = structuredClone(state.collections);
+    synced.posts.settings.sourceId = 'src_feed';
+    expect(collectionGrantRefusal(ops, { kind: 'textReplace', operations: ops }, synced)).toMatch(/synced from an external source/);
   });
 });
 
@@ -272,8 +314,8 @@ describe('which runs are offered the tools', () => {
   });
 
   it('knows a request to find or change words wherever they are', () => {
-    for (const t of ['Where does our old phone number appear?', 'Rename Acme Widget to Acme Gadget everywhere', 'Replace “Test Studio” with “North Studio”', 'Update all mentions of the address', 'find every page that says spring sale'])
+    for (const t of ['Where does our old phone number appear?', 'Rename Acme Widget to Acme Gadget everywhere', 'Replace “Test Studio” with “North Studio”', 'Update all mentions of the address', 'find every page that says spring sale', 'Change our phone number to 555 0199', "We're now called North Studio", 'update the email address to hi@north.example'])
       expect(asksToFindText(t), t).toBe(true);
-    for (const t of ['Make the hero heading bigger', 'Add a pricing section', 'Change the button color to green']) expect(asksToFindText(t), t).toBe(false);
+    for (const t of ['Make the hero heading bigger', 'Add a pricing section', 'Change the button color to green', 'Align the cards across the grid', 'Move it where the image is']) expect(asksToFindText(t), t).toBe(false);
   });
 });

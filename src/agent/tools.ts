@@ -672,7 +672,10 @@ const contentTools = (): ToolDefinition[] => CONTENT_TOOLS.map(plainTool);
  * offered search_site_content and replace_site_text only then, keeping its window for the rest otherwise.
  */
 export const asksToFindText = (text: string): boolean =>
-  /\b(?:find|search|look(?:ing)? for|where(?:ver)?|appears?|appearing|mentions?|mentioned|occurrences?|instances?|replace[sd]?|replacing|rename[sd]?|renaming|swap|everywhere|throughout|across|every (?:page|mention|place|time)|all (?:pages|mentions|places|instances|occurrences)|change (?:all|every)|update (?:all|every))\b/i.test(text);
+  /\b(?:find|search|look(?:ing)? for|occurrences?|instances?|mentions?|mentioned|appears?|appearing|replace[sd]?|replacing|rename[sd]?|renaming|everywhere|throughout|wherever|(?:across|on) (?:the (?:whole |entire )?(?:site|website)|all pages|every page)|every (?:page|mention|place|time)|all (?:pages|mentions|places|instances|occurrences)|(?:change|update|correct|fix) (?:all|every)|now (?:called|named|known as))\b/i.test(text) ||
+  // A detail the site repeats in many places: its phone number, email, address or name, changed.
+  /\b(?:change|update|correct|fix|set)\b.{0,40}\b(?:phone(?: number)?|email(?: address)?|address|(?:site|company|business|brand|studio|shop|store|product) name)\b/i.test(text);
+
 const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
@@ -1020,7 +1023,8 @@ function runTools(opts: {
     const mine = (ownOnly: boolean) => (whole ? update({ kind: 'selection', owner: selection.owner, nodeId: selection.nodeId, ownOnly }) : []);
     // A whole placement's list, or a loop in it, is connected to a collection with its own tool (the raw operations are never offered).
     const lists = whole ? connectListTools(state, selection.owner) : [];
-    if (!micro) return { tools: [...mine(false), ...general, ...contentTools(), ...lists], mode: 'general', focused: false };
+    // A selection inside a component's design changes no site content Find reads.
+    if (!micro) return { tools: [...mine(false), ...general, ...(selection.owner.kind === 'component' ? [] : contentTools()), ...lists], mode: 'general', focused: false };
     // An image can only be chosen by its asset ID, so a selection with one (a background image included), or a request that attached images, can
     // also look them up and ask the user to choose between them by sight.
     const assets = usesAsset(state, micro) || selectionTakesBackground(state, selection) || opts.attachedImages ? general.filter((t) => t.name === 'search_assets' || t.name === 'request_clarification') : [];

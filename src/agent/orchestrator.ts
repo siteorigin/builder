@@ -2630,7 +2630,13 @@ export class Orchestrator {
       // A question changes nothing, whatever it was sent with.
       siteWide: () => !ask && authority.kind === 'site',
       // What the run may change, asked of edits a tool plans before it sends them (replace_site_text keeps only matches in reach).
-      outsideReach: (operations: EditOperation[]) => (ask ? READ_ONLY_REFUSAL : checkAuthority(session.state, operations, authority)),
+      outsideReach: (operations: EditOperation[]) => {
+        if (ask) return READ_ONLY_REFUSAL;
+        // A guest's request changes only what the guest could change by hand (see apply).
+        const guest = delegation ? checkEditBatch('collaborator', { operations }) : null;
+        if (guest && !guest.ok) return guest.error.message;
+        return checkAuthority(session.state, operations, authority);
+      },
       state: readState,
       revision: readRevision,
       // A question reads the problems the project had as it was asked about.
