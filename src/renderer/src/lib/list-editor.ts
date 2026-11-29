@@ -30,13 +30,14 @@ export function topLevelCountLabel(count: number, max: number): string {
 }
 
 /**
- * What Add does in a menu whose top level is full while it has room in all: the new link goes under the last link at
- * the top level, and the note says so. Null while the top level has room.
+ * Why Add does nothing in a menu whose top level is full, or null while it has room there. With room in its submenus
+ * (`underRoom`), a link can still be added under one at the top level with that link's own Add button.
  */
-export function topLevelFullNote(topLevel: number, maxTopLevel: number | undefined, itemLabel: string, subLabel: string): string | null {
+export function topLevelFullNote(topLevel: number, maxTopLevel: number | undefined, itemLabel: string, underRoom: boolean): string | null {
   if (maxTopLevel === undefined || topLevel < maxTopLevel) return null;
   const what = itemLabel.toLowerCase();
-  return `The top level holds at most ${maxTopLevel} ${maxTopLevel === 1 ? what : 'items'}, so a new ${what} goes under the last one there. Move it into another submenu, or turn off “${subLabel}” once there is room.`;
+  const most = `${maxTopLevel} ${maxTopLevel === 1 ? what : 'items'}`;
+  return underRoom ? `The top level holds at most ${most}. Add a ${what} under one of them with its + button, or remove one from the top level.` : `Limit reached: the top level holds at most ${most}. Remove one to add another.`;
 }
 
 const items = (n: number, itemLabel: string) => `${n} ${n === 1 ? itemLabel.toLowerCase() : 'items'}`;

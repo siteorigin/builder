@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from 'react-dom';
 import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
-import { headerMenu as findHeaderMenu } from '@engine/tree';
+import { headerMenuRoom } from '@engine/tree';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
 import { reviewPostImport } from './PostImportReview';
@@ -315,7 +315,8 @@ function AddCollection({ state, onMade, onCancel }: { state: ProjectState; onMad
     onMade(plan.collectionId);
   };
   const starters = STARTER_COLLECTIONS.filter((c) => c.id !== POSTS_COLLECTION_ID || !Object.hasOwn(state.collections, POSTS_COLLECTION_ID));
-  const offersBlog = starters.some((c) => c.id === POSTS_COLLECTION_ID) && !!findHeaderMenu(state);
+  // The blog's link goes at the menu's top level, so it is offered only while there is room there (#1931).
+  const offersBlog = starters.some((c) => c.id === POSTS_COLLECTION_ID) && !!headerMenuRoom(state)?.top;
   /** The starter's operations, the blog's with the header link when it is asked for. */
   const starterPlan = (id: string) => {
     const plan = starterCollectionOps(getState().snapshot!.state, id);

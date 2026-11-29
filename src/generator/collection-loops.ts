@@ -14,6 +14,7 @@ import { ENTRY_CONTENT_FIELDS, entryValuePresent, isEntryDateField } from '@shar
 import { CURRENT_COLLECTION, queryCollection, type QueryPlace } from '@shared/collection-query';
 import { connectedItems, normalizeConnection, projectField, rowFieldSchema, rowFieldValue } from '@shared/collection-rows';
 import { queriedEntries } from './collection-query';
+import { menuGroups, shownUnder } from '@engine/tree';
 import { emptyFor } from './entry-template';
 import { resolveValue, type ResolveContext } from './index';
 
@@ -69,8 +70,20 @@ export function connectedList(state: ProjectState, def: ComponentDefinition, nod
   const collection = queryCollection(state, connection.query, here);
   const found = collection ? queriedEntries(state, connection.query, here) : [];
   const max = typeof schema.max === 'number' && Number.isInteger(schema.max) && schema.max >= 0 ? schema.max : undefined;
-  const entries = max === undefined ? found : found.slice(0, max);
-  return { items: connectedItems(state, schema.fields, connection, collection, entries), collection, entries, browse: connection.browse === true };
+  let entries = max === undefined ? found : found.slice(0, max);
+  let items = connectedItems(state, schema.fields, connection, collection, entries);
+  // A menu shows no more entries at its top level than it takes there (#1931): the rows stop before the one too many.
+  const most = schema.maxTopLevel;
+  if (typeof most === 'number' && Number.isInteger(most) && most >= 0) {
+    const under = menuGroups(schema) ? shownUnder(items) : items.map(() => false);
+    let top = 0;
+    const end = under.findIndex((u) => !u && ++top > most);
+    if (end >= 0) {
+      items = items.slice(0, end);
+      entries = entries.slice(0, end);
+    }
+  }
+  return { items, collection, entries, browse: connection.browse === true };
 }
 
 /** The collection and entries a loop shows where it is written. */

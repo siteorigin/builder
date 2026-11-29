@@ -3,7 +3,7 @@ import { FileDown, TriangleAlert } from 'lucide-react';
 import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPost, PostImportResult } from '@shared/api';
 import { formatArticleDate } from '@shared/articles';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
-import { headerMenu } from '@engine/tree';
+import { headerMenuRoom } from '@engine/tree';
 import { api, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
 import { flushOpenPost } from '../lib/post-draft';
@@ -221,7 +221,8 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
   const language = useStore((s) => s.snapshot?.state.site.language);
   // A blog the import makes is offered its link in the header menu, as the blog's starter card is: ticked, while the
   // header has a menu to take it.
-  const hasMenu = useStore((s) => !!s.snapshot && !!headerMenu(s.snapshot.state));
+  // The link goes at the top level, so the header needs room there (#1931).
+  const hasMenu = useStore((s) => !!s.snapshot && !!headerMenuRoom(s.snapshot.state)?.top);
   const [toMenu, setToMenu] = useState(true);
   const offersMenu = preview.collection.create && hasMenu;
   const close = () => {

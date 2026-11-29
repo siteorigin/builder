@@ -2594,7 +2594,7 @@ export interface ListItemNote {
  * it resolves to the rows it added and how many it replaced, or null when nothing changed.
  */
 export type ListOp =
-  | { kind: 'insert'; item?: Record<string, unknown> }
+  | { kind: 'insert'; item?: Record<string, unknown>; /** Where it goes: the end of the list without one. */ index?: number }
   | { kind: 'pick'; assetIds: string[]; replace: string[] }
   | { kind: 'remove'; itemId: string; /** The row's name, for the notice that offers Undo. */ title?: string }
   | { kind: 'move'; itemId: string; index: number }
@@ -3532,13 +3532,11 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
     setDrag(null);
     setDropTop(null);
   };
-  const addNote = addLimitNote(items.length, schema.itemLabel, schema.max, schema.min);
   // A menu that limits its top level apart from its submenus (#1931): its count, and once the top level is full, Add
-  // puts the new link under the last one there rather than refusing it.
-  const room = menuGroups(schema) && schema.maxTopLevel !== undefined ? menuRoom(schema, items) : null;
-  const subFieldLabel = schema.fields.sub?.label ?? 'sub';
-  const topFullNote = room && !addNote && items.length ? topLevelFullNote(room.topLevel, room.maxTopLevel, schema.itemLabel, subFieldLabel) : null;
-  const topFullNoteId = useId();
+  // has no room there, while each link at the top level can still take one under it (addUnder).
+  const room = schema.maxTopLevel !== undefined ? menuRoom(schema, items) : null;
+  const addNote = addLimitNote(items.length, schema.itemLabel, schema.max, schema.min) ?? (room ? topLevelFullNote(room.topLevel, room.maxTopLevel, schema.itemLabel, room.sub) : null);
+  const addUnder = !!room && !room.top && room.sub;
   const removeNote = removeLimitNote(items.length, schema.itemLabel, schema.min, schema.max);
   // A fixed-size list gives one reason for both actions.
   const removeNoteShared = removeNote !== null && removeNote === addNote;
@@ -3727,6 +3725,17 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
                   </button>
                 </>
               )}
+              {/* A full top level still takes a link under each link there: at the end of its submenu. */}
+              {addUnder && underId[i] === null && (
+                <button className="icon-btn sm list-editor-add-under" aria-label={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`} title={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`} onClick={() => {
+                    let end = i + 1;
+                    while (end < items.length && underId[end] !== null) end++;
+                    after.current = { kind: 'added', before: items.map((x) => x.id) };
+                    L({ kind: 'insert', item: { sub: true }, index: end });
+                  }}>
+                  <Plus />
+                </button>
+              )}
               <button className="icon-btn sm list-editor-remove" aria-label={`Remove ${nameOf(it, i)}`} aria-disabled={removeNote ? true : undefined} aria-describedby={removeNote ? (removeNoteShared ? addNoteId : removeNoteId) : undefined} title={removeNote ?? undefined} onClick={() => {
                   if (removeNote) return;
                   after.current = { kind: 'removed', focus: (items[i + 1] ?? items[i - 1])?.id ?? null };
@@ -3805,10 +3814,10 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
             <p className="insp-note muted">{items.length ? 'Every other page of the site is in this list.' : 'Add another page to the site to list it here.'}</p>
           )
         ) : pickOnly ? null : (
-          <button className="btn btn-sm insp-add" aria-disabled={addNote ? true : undefined} aria-describedby={addNote ? addNoteId : topFullNote ? topFullNoteId : undefined} title={addNote ?? undefined} onClick={() => {
+          <button className="btn btn-sm insp-add" aria-disabled={addNote ? true : undefined} aria-describedby={addNote ? addNoteId : undefined} title={addNote ?? undefined} onClick={() => {
               if (addNote) return;
               after.current = { kind: 'added', before: items.map((x) => x.id) };
-              L(topFullNote ? { kind: 'insert', item: { sub: true } } : { kind: 'insert' });
+              L({ kind: 'insert' });
             }}>
             {/* Beside Choose images…, this one adds a row to fill in by hand. */}
             <Plus /> Add {schema.itemLabel.toLowerCase()}
@@ -3818,11 +3827,6 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
         {addNote && (
           <p className="insp-note muted" id={addNoteId}>
             {addNote}
-          </p>
-        )}
-        {topFullNote && (
-          <p className="insp-note muted" id={topFullNoteId}>
-            {topFullNote}
           </p>
         )}
         {removeNote && !removeNoteShared && (

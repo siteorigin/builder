@@ -78,7 +78,7 @@ import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
-import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuRoom, headerMenuSlot, instancesOf, menuRoom, shellMenu, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
+import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuRoom, headerMenuSlot, instancesOf, isSubItem, menuRoom, shellMenu, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -222,9 +222,25 @@ function own<T>(rec: Record<string, T>, key: string): T | undefined {
  */
 export function applyOperation(state: ProjectState, op: EditOperation, ctx: ApplyContext = {}): OpResult {
   const before = menuBefore(state);
+  const shown = headerTopLevelMarks(state);
   const result = applyOne(state, op, ctx);
   keepHeaderOrder(state, before);
+  // The menu's links as it now shows them, in their new order too, must not show more at its top level than it
+  // takes: the edit's own check counted them before the order was kept (#1931).
+  if (shown) {
+    const menu = headerMenu(state);
+    const links = menu?.node.props.links;
+    if (menu && Array.isArray(links)) refuseTopLevelGrowth(menu.schema, shown, links, `${state.components[menu.node.definitionId]?.name ?? 'Header'} → ${menu.schema.label}`);
+  }
   return result;
+}
+
+/** Which links of the header menu are marked to show under another, when its top level has a limit; null otherwise. */
+function headerTopLevelMarks(state: ProjectState): Array<{ sub: boolean }> | null {
+  const menu = headerMenu(state);
+  if (menu?.schema.maxTopLevel === undefined) return null;
+  const links = menu.node.props.links ?? menu.schema.default;
+  return Array.isArray(links) ? links.map((it) => ({ sub: isSubItem(it) })) : null;
 }
 
 function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): OpResult {

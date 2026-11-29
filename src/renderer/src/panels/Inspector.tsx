@@ -241,7 +241,7 @@ function copyHeaderMenuToFooter(refused: () => boolean): Promise<void> {
 function listOps(owner: OwnerRef, nodeId: string, prop: string, op: Exclude<ListOp, { kind: 'pick' }>): EditOperation {
   switch (op.kind) {
     case 'insert':
-      return { type: 'instance.listInsert', owner, nodeId, prop, ...(op.item ? { item: op.item } : {}) };
+      return { type: 'instance.listInsert', owner, nodeId, prop, ...(op.item ? { item: op.item } : {}), ...(op.index !== undefined ? { index: op.index } : {}) };
     case 'remove':
       return { type: 'instance.listRemove', owner, nodeId, prop, itemId: op.itemId };
     case 'move':

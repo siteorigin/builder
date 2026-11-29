@@ -21,15 +21,15 @@ describe('list capacity', () => {
     expect(addLimitNote(200, 'Card')).toBeNull();
   });
 
-  it('counts a menu’s top level apart, and says where Add puts a link once it is full (#1931)', () => {
+  it('counts a menu’s top level apart, and says how to add a link once it is full (#1931)', () => {
     expect(topLevelCountText(4, 10)).toBe('4 / 10 top level');
     expect(topLevelCountLabel(4, 10)).toBe('4 of 10 at the top level');
-    expect(topLevelFullNote(9, 10, 'Link', 'Show under the link above')).toBeNull();
-    expect(topLevelFullNote(10, undefined, 'Link', 'Show under the link above')).toBeNull();
-    const note = topLevelFullNote(10, 10, 'Link', 'Show under the link above')!;
-    expect(note).toContain('at most 10 items');
-    expect(note).toContain('a new link goes under the last one');
-    expect(note).toContain('“Show under the link above”');
+    expect(topLevelFullNote(9, 10, 'Link', true)).toBeNull();
+    expect(topLevelFullNote(10, undefined, 'Link', true)).toBeNull();
+    expect(topLevelFullNote(10, 10, 'Link', true)).toBe('The top level holds at most 10 items. Add a link under one of them with its + button, or remove one from the top level.');
+    // Over the limit too, and without submenus to take one.
+    expect(topLevelFullNote(11, 10, 'Link', true)).toContain('with its + button');
+    expect(topLevelFullNote(10, 10, 'Link', false)).toBe('Limit reached: the top level holds at most 10 items. Remove one to add another.');
   });
 
   it('explains Remove only once the minimum is reached', () => {

@@ -7,6 +7,9 @@ import type { ListItem, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { headerMenu, headerMenuRoom, headerMenuSlot } from '@engine/tree';
+import { themeUpdates } from '@engine/theme-updates';
+import { connectedList } from '@generator/collection-loops';
+import { definitionHash } from '@shared/migrations';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const menu = (s: ProjectState) => (headerMenu(s)!.node.props.links ?? []) as ListItem[];
@@ -52,6 +55,10 @@ describe('header menu room', () => {
     expect(headerMenuRoom(withMenu(4, 6))).toMatchObject({ count: 28, topLevel: 4, top: true, sub: true });
     expect(headerMenuRoom(withMenu(10))).toMatchObject({ count: 10, topLevel: 10, top: false, sub: true });
     expect(headerMenuRoom(withMenu(10, 3))).toMatchObject({ count: 40, top: false, sub: false });
+    // A full menu has no room at the top level either, however few links show there.
+    const nine = withMenu(9, 3);
+    headerMenu(nine)!.node.props.links = [...(headerMenu(nine)!.node.props.links as ListItem[]), ...Array.from({ length: 4 }, (_, i) => ({ id: `more${i}`, label: `More ${i}`, link: { type: 'url', target: 'https://example.com' }, sub: true }))];
+    expect(headerMenuRoom(nine)).toMatchObject({ count: 40, topLevel: 9, top: false, sub: false });
   });
 
   it('puts a page inside another in a submenu of a full top level, and leaves out a top-level page', () => {
@@ -92,6 +99,11 @@ describe('header menu room', () => {
     // Adding a top-level link, or replacing the list with too many.
     expect(() => applyOperations(s, [{ type: 'instance.listInsert', owner: header, nodeId: node, prop: 'links', item: { label: 'More', link: { type: 'url', target: 'https://example.com/more' } } }])).toThrow(refused);
     expect(() => setLinks(s, Array.from({ length: 11 }, (_, i) => ({ label: `L${i}`, link: { type: 'url', target: 'https://example.com' } })))).toThrow(refused);
+    // Moving the first link down leaves the submenu link after it first, where it shows at the top level.
+    const first = withMenu(10, 0);
+    const marked = [{ ...(menu(first)[0] as ListItem), sub: false }, { id: 'lead', label: 'Lead', link: { type: 'url', target: 'https://example.com/lead' }, sub: true }, ...menu(first).slice(1)];
+    headerMenu(first)!.node.props.links = marked;
+    expect(() => applyOperations(first, [{ type: 'instance.listMove', owner: header, nodeId: headerMenu(first)!.node.id, prop: 'links', itemId: 't0', index: 5 }])).toThrow(refused);
     // A submenu link still goes in, and moving a submenu link between submenus is fine.
     const added = applyOperations(s, [{ type: 'instance.listInsert', owner: header, nodeId: node, prop: 'links', item: { label: 'More', link: { type: 'url', target: 'https://example.com/more' }, sub: true } }]).state;
     expect(menu(added)).toHaveLength(21);
@@ -104,6 +116,53 @@ describe('header menu room', () => {
     const node = headerMenu(s)!.node.id;
     const t = applyOperations(s, [{ type: 'instance.setProp', owner: header, nodeId: node, prop: 'links', itemId: 't5', field: 'sub', value: true }]).state;
     expect(headerMenuRoom(t)).toMatchObject({ topLevel: 11 });
+  });
+
+  it('refuses an edit a menu that follows the pages would reorder past its top-level limit', () => {
+    // Ten pages, the menu linking each at the top level, its first link marked for a submenu (shown at the top level).
+    let s = applyOperations(fresh(), [
+      ...Array.from({ length: 8 }, (_, i) => ({ type: 'page.create' as const, pageId: `pg_p${i}`, title: `P${i}`, route: `/p${i}/` })),
+      { type: 'page.create', pageId: 'pg_last', title: 'Last', route: '/last/' }
+    ]).state;
+    const pages = s.site.pageOrder.filter((id) => id !== 'pg_last');
+    headerMenu(s)!.node.props.links = pages.slice(0, 10).map((id, i) => ({ id: `m${i}`, label: s.pages[id].title, link: { type: 'page', target: id }, sub: i === 0 }));
+    s = applyOperations(s, [{ type: 'site.update', headerMenuOrder: 'follow' }]).state;
+    expect(headerMenuRoom(s)).toMatchObject({ topLevel: 10 });
+    // Inserted first, the new link sorts to the end, where Last is in Pages, and the marked link is first again.
+    const node = headerMenu(s)!.node.id;
+    expect(() => applyOperations(s, [{ type: 'instance.listInsert', owner: header, nodeId: node, prop: 'links', index: 0, item: { label: 'Last', link: { type: 'page', target: 'pg_last' } } }])).toThrow(/at most 10 items at the top level/);
+  });
+
+  it('shows no more of a collection’s entries in a connected menu than its top level takes', () => {
+    let s = applyOperations(fresh(), [
+      { type: 'collection.create', collectionId: 'posts' },
+      ...Array.from({ length: 12 }, (_, i) => ({ type: 'entry.create' as const, collectionId: 'posts', title: `Post ${i}`, publishedAt: `2026-01-${String(i + 1).padStart(2, '0')}`, draft: false }))
+    ]).state;
+    const node = headerMenu(s)!.node.id;
+    s = applyOperations(s, [{ type: 'instance.setListSource', owner: header, nodeId: node, prop: 'links', source: { query: { collectionId: 'posts' }, fields: { label: 'title', link: 'entryLink' } } }]).state;
+    const menuOf = headerMenu(s)!;
+    const listing = connectedList(s, s.components[menuOf.node.definitionId], menuOf.node, 'links')!;
+    expect(listing.items).toHaveLength(10);
+    expect(listing.entries).toHaveLength(10);
+  });
+
+  it('holds back a theme update whose header takes fewer top-level links than the menu shows', () => {
+    const s = withMenu(12);
+    const id = headerMenu(s)!.node.definitionId;
+    // The installed header as an earlier version without the limit, locked as installed.
+    const older = structuredClone(s.components[id]);
+    const links = older.properties.links;
+    if (links.type === 'list') delete links.maxTopLevel;
+    s.components[id] = older;
+    s.themeLock.components[id] = { ...s.themeLock.components[id], hash: definitionHash(older) };
+    const updates = themeUpdates(s);
+    expect(updates.available.map((u) => u.id)).not.toContain(id);
+    expect(updates.kept.find((k) => k.id === id)?.reason).toMatch(/at most 10 items at the top level/);
+    // Within the limit, it is offered.
+    const fits = withMenu(10);
+    fits.components[id] = structuredClone(older);
+    fits.themeLock.components[id] = { ...fits.themeLock.components[id], hash: definitionHash(older) };
+    expect(themeUpdates(fits).available.map((u) => u.id)).toContain(id);
   });
 
   it('puts a page deeper than a submenu in the submenu its section is in', () => {

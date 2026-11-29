@@ -231,7 +231,10 @@ describe('Component showcase starter', () => {
     const defs = components.map((c) => {
       const d = author.adopt(c);
       const links = d.componentId === 'shell.header' ? d.properties.links : undefined;
-      if (links?.type === 'list') links.max = 3;
+      if (links?.type === 'list') {
+        links.max = 3;
+        delete links.maxTopLevel;
+      }
       return d;
     });
     registerBeside(author.define(defs));
