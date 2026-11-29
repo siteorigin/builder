@@ -235,8 +235,9 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
   // A request about a component edited everywhere carries on with that component, wherever it was shown.
   let page: Pick<ChatContext, 'pageId' | 'pageTitle'> | null = null;
   const componentId = requestComponentId(ctx);
-  // The page under the writer, or behind a layout, was never what a post's or layout's request was about, so another one does as well.
-  if (ctx.post !== undefined || ctx.template !== undefined) {
+  // The page under the writer, or behind a layout or the SEO view (#1962), was never what a post's, layout's or SEO
+  // view's request was about, so another one does as well.
+  if (ctx.post !== undefined || ctx.template !== undefined || ctx.seo !== undefined) {
     if (!pageOk) page = { pageId: state.site.homePageId, pageTitle: state.pages[state.site.homePageId]?.title ?? '' };
   } else if (componentId) {
     if (!targetableDesign(state, componentId)) return { error: `${ctx.component?.name || ctx.selectionLabel || 'That component'} is no longer in the site. ${choose}` };

@@ -27,13 +27,6 @@ export const canvasCovered = (w: Workspace): boolean => w === 'seo' || w === 'wr
 export const stylesShortcutCloses = (s: Parameters<typeof activeWorkspace>[0] & { dockOpen: boolean; rightTab: string }): boolean =>
   s.dockOpen && s.rightTab === 'styles' && !canvasCovered(activeWorkspace(s));
 
-/**
- * Whether a change asked of the AI now has nothing to be about: the SEO view is in front with no page or post chosen
- * (or the one chosen has gone), so it would reach the page out of sight under the view. A question changes nothing.
- * The writer with no post open sends a change to the whole site instead (#1424, lib/chatTarget editScope).
- */
-export const changeWithoutDocument = (w: Workspace, chosen: boolean, ask: boolean): boolean => w === 'seo' && !chosen && !ask;
-
 /** The sidebar panel showing before the SEO view opened, which leaving it brings back. */
 let panelBeforeSeo: string = 'pages';
 export const rememberPanelBeforeSeo = (from: string | null | undefined) => {

@@ -1,0 +1,54 @@
+/**
+ * The SEO view as a request sent from it with no page or post chosen describes it to the model (#1962): its Overview,
+ * which lists the whole site's search and sharing findings, or a collection's index or one category's or tag's archive,
+ * whose words come from its collection or term. Read from the project as it is now, never from what the request saved.
+ */
+import type { ChatSeoView } from '@shared/api';
+import type { ProjectState } from '@shared/types';
+import { archivePages, archiveWords, defaultArchiveDescription, isArchiveTaxonomy, sameTerm, type ArchiveTerm } from '@shared/archives';
+
+const own = <T>(record: Record<string, T> | undefined, id: string): T | undefined => (record && typeof record === 'object' && Object.hasOwn(record, id) ? record[id] : undefined);
+
+/** The collection and, for an archive of a term, the term an archive is of, while the project still has them. */
+export function seoArchive(state: ProjectState, collectionId: string, term: ArchiveTerm | undefined) {
+  const collection = own(state.collections, collectionId);
+  if (!collection?.settings) return null;
+  if (!term) return { collection, term: null };
+  if (!isArchiveTaxonomy(term.taxonomy)) return null;
+  const found = own(own(collection.settings.taxonomies, term.taxonomy)?.terms, term.id);
+  return found ? { collection, term: found } : null;
+}
+
+const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<string, unknown> {
+  if (view.view !== 'archive')
+    return {
+      open: 'Overview',
+      note: 'The author has the SEO view open on its Overview, which lists every page, post, collection index and category or tag archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists the site\'s; an index\'s or archive\'s search title and description are judged by their length, as for a page. update_page_seo changes a page, upsert_collection_entry a post, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings).'
+    };
+  const term = view.term;
+  const found = seoArchive(state, view.collectionId, term);
+  if (!found) return { open: 'archive', collectionId: view.collectionId, ...(term ? { taxonomy: term.taxonomy, termId: term.id } : {}), gone: true };
+  const settings = found.collection.settings;
+  let route: string | undefined;
+  try {
+    route = archivePages(state).find((p) => p.collectionId === view.collectionId && p.page === 1 && sameTerm(p.term, term))?.route;
+  } catch {
+    route = undefined;
+  }
+  const words = archiveWords(state, { collectionId: view.collectionId, term, page: 1, pages: 1 });
+  const ownDescription = term ? text((found.term as { description?: unknown }).description) : text(settings.description);
+  const tag = term?.taxonomy === 'tags';
+  const what = !term ? `the ${settings.name} collection's index` : `the archive of the ${tag ? 'tag' : 'category'} “${words.heading}” in ${settings.name}`;
+  return {
+    open: 'archive',
+    collectionId: view.collectionId,
+    ...(term ? { taxonomy: term.taxonomy, termId: term.id } : {}),
+    ...(route ? { route } : { published: false }),
+    searchTitle: words.title,
+    description: ownDescription || null,
+    writtenDescription: defaultArchiveDescription(state, view.collectionId, term),
+    note: `The author has ${what} open in the SEO view. Requests here are about it unless they say otherwise. Its search title is the ${!term ? 'collection' : tag ? 'tag' : 'category'}'s name and the site's${tag ? `. A tag's description cannot be changed here: search results and link previews show ${ownDescription ? 'description, which it was given when it was made or imported' : 'writtenDescription, which the website writes from its name'}, so say so when asked to change it` : `; its description is its own when it has one, else writtenDescription`}. update_archive_seo changes ${tag ? 'its name' : 'its description and its name'} (its address stays); update_site_seo the site's public URL and sharing image.`
+  };
+}

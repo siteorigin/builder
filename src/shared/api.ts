@@ -747,6 +747,9 @@ export const CHAT_EDIT_SCOPES: readonly ChatEditScope[] = ['selection', 'page', 
 /** Why an edit of a code component is not sent: its source changes only with Developer mode (#1410). */
 export const codeModeOff = (name: string): string => `The AI can change ${name}’s code only with Developer mode on. Turn it on in Settings, or edit its code yourself.`;
 
+/** What the SEO view had chosen when a request was sent from it with no page or post (see ChatContext.seo). */
+export type ChatSeoView = { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string }; title: string };
+
 export interface ChatContext {
   pageId: string;
   pageTitle: string;
@@ -778,6 +781,12 @@ export interface ChatContext {
    * collection's name then, for the transcript.
    */
   template?: { collectionId: string; archive?: true; entryId?: string; name: string };
+  /**
+   * The SEO view when the request was sent with no page or post chosen in it (#1962): its Overview, or a collection's
+   * index or a category's or tag's archive, with its heading then for the transcript. Such a request reaches the whole
+   * site (`scope` "site"), so it carries no selection, component, post or layout; the archive is what it is about.
+   */
+  seo?: ChatSeoView;
   /**
    * The page the editor showed when the request was sent, when that is not `pageId` (the page's context was left out
    * of the request, so `pageId` names the home page). Only for finding a section the author asks to go to (#1406):
