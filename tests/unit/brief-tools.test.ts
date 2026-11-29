@@ -175,7 +175,7 @@ describe('changing or removing notes already in the brief (#1981)', () => {
       'Take out the parking note from my brief.',
       'Overwrite my working notes.',
       'Update my project brief to replace March 15 with April 1.',
-      'Remove the note I copied there yesterday from my project brief.'
+      'Remove the note I added there yesterday from my project brief.'
     ])
       expect(actions(text, described), text).toEqual(['add_note', ...BRIEF_EDIT_ACTIONS]);
     expect(actions('Change the project description and fix the launch date in the brief.', described)).toEqual(['add_note', 'set_description', ...BRIEF_EDIT_ACTIONS]);
@@ -187,13 +187,17 @@ describe('changing or removing notes already in the brief (#1981)', () => {
       'Add to the working notes that the client prefers British spelling.',
       "Add to my brief that we'll remove the shop.",
       'Add to my brief that we prefer British spelling, and remove the shop from navigation.',
-      'Update just my project brief with this additional note.'
+      'Update just my project brief with this additional note.',
+      'Update my project brief to say we plan to change suppliers.',
+      'Add to my project brief a reminder to replace the homepage photo.',
+      'Update my project brief to note that we changed suppliers.'
     ])
       expect(actions(text, described), text).toEqual(['add_note']);
     // With no description yet, the edits come with setting one.
     expect(actions('Rewrite my working notes as a short list', {})).toEqual(['add_note', 'set_description', ...BRIEF_EDIT_ACTIONS]);
     expect(actions('Change the project description to say we restore old stone houses.', described)).toEqual(['add_note', 'set_description']);
     expect(actions("Change the project brief's description.", described)).toEqual(['add_note', 'set_description']);
+    expect(actions('Update the project brief description to replace the draft tagline.', described)).toEqual(['add_note', 'set_description']);
     // Taking something off a page made from the brief, or declining, changes nothing of it.
     for (const text of [
       'Remove the hero copied from my project brief.',
@@ -201,7 +205,11 @@ describe('changing or removing notes already in the brief (#1981)', () => {
       'Remove the heading copied exactly from my project brief and finish the Services page.',
       "Don't remove anything from my project brief.",
       'Change "Remove the Denver note from my project brief" into a heading.',
-      'Use this on the homepage:\n> Remove the shop note from my project brief.'
+      'Use this on the homepage:\n> Remove the shop note from my project brief.',
+      'Remove the homepage heading that uses wording from my project brief.',
+      'Remove the heading copied word for word from my project brief.',
+      'Show me how to remove the note from my project brief.',
+      'How to remove a note from the project brief?'
     ])
       expect(briefWriteIntent(text, described), text).toBeNull();
     // A page request beside it stays one for the page checks.

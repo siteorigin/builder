@@ -71,10 +71,11 @@ const WRITES_BRIEF = new RegExp(
   'i'
 );
 /** Taking something out of the brief ("remove the note about the old address from my brief"), not out of a page made from
- *  it ("remove the heading copied exactly from my project brief"). */
-const SOURCED = String.raw`\b(?:copied|taken|lifted|quoted|pulled|derived|based|adapted|borrowed|drawn|inspired|built|made|written|generated|sourced)\b`;
+ *  it ("remove the heading copied exactly from my project brief", "…that uses wording from my brief"): a word that says
+ *  where something came from, anywhere before "from", makes it the page's. */
+const SOURCED = String.raw`\b(?:copied|copy|taken|lifted|quoted|pulled|derived|based|adapted|borrowed|drawn|inspired|built|made|written|generated|sourced|uses?|using|wording|words|ideas)\b`;
 const REMOVAL = String.raw`\b(?:remove|delete|drop|erase|strike|take\s+out|cut)\b`;
-const REMOVES_FROM_BRIEF = new RegExp(String.raw`${REMOVAL}[^.?!\n]{0,160}?(?<!${SOURCED}\s+(?:\S+\s+)?)\bfrom\s+${NAME}`, 'i');
+const REMOVES_FROM_BRIEF = new RegExp(String.raw`${REMOVAL}(?:(?!${SOURCED})[^.?!\n]){0,160}?\bfrom\s+${NAME}`, 'i');
 /** A verb that changes or takes out what the brief already says, not one that only adds to it. */
 const EDIT_VERB = String.raw`\b(?:change|edit|rewrite|replace|amend|clear|empty|wipe|remove|delete|drop|erase|strike|take\s+out|fix|correct|revise|tweak|adjust|reword|overwrite|reset)\b`;
 /**
@@ -89,12 +90,12 @@ const EDITS_BRIEF = new RegExp(
     `${EDIT_VERB}\\s+(?:(?![(\\["'“‘]*(?:${GUIDED})\\b)\\S+\\s+){0,4}?\\b${NAME}`,
     `(?:${EDIT_VERB}|\\bupdate\\b)(?!\\s+${NAME})[^.?!\\n]{0,160}?\\b(?:in|on|under|within)\\s+${NAME}`,
     REMOVES_FROM_BRIEF.source,
-    `\\b${NAME}[^.?!\\n:]{0,40}?(?::\\s*|\\bto\\s+)(?:(?:please|also|and|then|just)\\s+)?${EDIT_VERB}`
+    `\\b${NAME}(?:\\s+(?:working\\s+)?notes?)?(?:\\s*:\\s*|\\s+to\\s+)(?:(?:please|also|and|then|just)\\s+)?${EDIT_VERB}`
   ].join('|'),
   'i'
 );
 /** The description of the brief by name, not a page's or a section's. */
-const NAMES_DESCRIPTION = /\b(?:project(?:['’]s)?\s+description|brief['’]s\s+description|description\s+(?:in|of)\s+(?:my|our|the|this)\s+(?:project\s+)?brief)\b/i;
+const NAMES_DESCRIPTION = /\b(?:project(?:['’]s)?\s+description|brief(?:['’]s)?\s+description|description\s+(?:in|of)\s+(?:my|our|the|this)\s+(?:project\s+)?brief)\b/i;
 /** Something to remember about the project, without naming the brief: asked to remember a fact ("remember that we…"),
  *  or to remember it for good, either way round. "Remember to keep the hero short" is about this request. */
 const REMEMBER = String.raw`\b(?:remember|keep\s+in\s+mind|make\s+a\s+note|take\s+note|note\s+down)\b`;
@@ -103,7 +104,7 @@ const REMEMBERS = new RegExp(`${REMEMBER}[^.?!\\n]{0,120}?${LASTING}|${LASTING}[
 /** Asked not to change the brief (a "don't" before its name in the same clause), or not to remember. */
 const DECLINES = new RegExp(`\\b(?:don['’]?t|do\\s+not|never|without|no\\s+need\\s+to|instead\\s+of)\\b(?:(?!\\bbut\\b)[^.?!\\n;])*?${NAME}|\\b(?:don['’]?t|do\\s+not|never)\\s+(?:\\S+\\s+){0,1}?remember\\b`, 'i');
 /** Asked how to, or whether to: a question for the author, not a change. */
-const ASKS = /\b(?:(?:how|where)\s+(?:do|can|could|should|would)\s+(?:i|we)\b|(?:tell|ask|advise)\s+(?:\S+\s+){0,2}?(?:whether|if)\b|^should\s+(?:i|we)\b)/i;
+const ASKS = /\b(?:(?:how|where)\s+(?:do|can|could|should|would)\s+(?:i|we)\b|(?:tell|ask|advise)\s+(?:\S+\s+){0,2}?(?:whether|if)\b|^should\s+(?:i|we)\b|(?:show|tell|teach|explain\s+to)\s+(?:me|us)\s+how\b|(?:explain|walk\s+(?:me|us)\s+through)\s+how\b|^how\s+(?:to|do|can|could)\b)/i;
 /** Quoted words are copy, not what the author asks ("Change the button to 'Clear working notes'"), and stand in the
  *  sentence as one word. An apostrophe inside a word (don't, the brief's) is no quote. */
 const QUOTED = /“[^”\n]*”|"[^"\n]*"|(^|[\s:(\[])'[^'\n]*'(?=$|[\s.,!?;:)\]])|(^|[\s:(\[])‘[^’\n]*’(?=$|[\s.,!?;:)\]])/g;
