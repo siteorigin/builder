@@ -39,16 +39,30 @@ async function generatedFiles(dir: string): Promise<Set<string>> {
  * whose names start with a dot left out, at most MAX_LISTED of them.
  */
 export async function listEndpoints(dir: string): Promise<EndpointFile[]> {
+  return (await endpointInventory(dir)).endpoints;
+}
+
+/**
+ * Every endpoint file of the project's, as listEndpoints gives them, and whether that is all of them: `complete` is
+ * false when the walk stopped at its depth or count limit, or a folder could not be read, so one may be missing. A
+ * check that must see every endpoint that could answer (a test request, History bringing one back) refuses then.
+ */
+export async function endpointInventory(dir: string): Promise<{ endpoints: EndpointFile[]; complete: boolean }> {
   const generated = await generatedFiles(dir);
   const found: EndpointFile[] = [];
+  let complete = true;
   // Routes reached through a link (src, or src/routes, a link to somewhere else) are not the project's own.
-  if (!(await isPlainFolder(dir, 'src/routes'))) return found;
+  if (!(await isPlainFolder(dir, 'src/routes'))) return { endpoints: found, complete };
   const walk = async (rel: string, depth: number): Promise<void> => {
-    if (depth > MAX_DEPTH || found.length >= MAX_LISTED) return;
+    if (depth > MAX_DEPTH || found.length >= MAX_LISTED) {
+      complete = false;
+      return;
+    }
     let entries: Dirent[];
     try {
       entries = await fs.readdir(join(dir, rel), { withFileTypes: true });
     } catch {
+      complete = false;
       return;
     }
     for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
@@ -62,7 +76,7 @@ export async function listEndpoints(dir: string): Promise<EndpointFile[]> {
     }
   };
   await walk('src/routes', 0);
-  return found.sort((a, b) => (a.route < b.route ? -1 : a.route > b.route ? 1 : a.file < b.file ? -1 : 1));
+  return { endpoints: found.sort((a, b) => (a.route < b.route ? -1 : a.route > b.route ? 1 : a.file < b.file ? -1 : 1)), complete: complete && found.length < MAX_LISTED };
 }
 
 /** Why `file` cannot be read or written as an endpoint of the project's, or null. */

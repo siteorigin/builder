@@ -63,7 +63,7 @@ import { atomicWrite, eachAtMost, ensureDir, ensureParents, inBatches, readBytes
 import { designAt, relocateSource, textOfBytes } from './edited-design';
 import { isRunFile, putRunFile, readRunFile, RUN_FILE_REFUSED, runFileHash } from './run-files';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
-import { listEndpoints } from './endpoints';
+import { endpointInventory } from './endpoints';
 import { endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, newestStoredVersion, ProjectFormatError, readProject, shareUnchanged, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
 import { perf, timed } from '../perf';
@@ -2519,15 +2519,20 @@ export class ProjectSession extends EventEmitter {
     // The project files an Undo or Redo moved with its documents (#1974), each only while it holds what it started from.
     const leftFiles: string[] = [];
     const hashOrNull = (h: unknown): h is string | null => h === null || (typeof h === 'string' && /^[a-f0-9]{64}$/.test(h));
-    const runFileMoves = (Array.isArray(journal.runFiles) ? journal.runFiles : []).filter((f) => !!f && isRunFile(f.path) && hashOrNull(f.from) && hashOrNull(f.to));
+    const runFileMoves = runFileOrder((Array.isArray(journal.runFiles) ? journal.runFiles : []).filter((f) => !!f && isRunFile(f.path) && hashOrNull(f.from) && hashOrNull(f.to)).map((f) => f.path))
+      .map((path) => journal.runFiles!.find((f) => f?.path === path)!);
+    const leavingOnReplay = new Set(runFileMoves.filter((f) => f.to === null).map((f) => f.path));
     for (const f of runFileMoves) {
       // One that cannot be read just now stops recovery, which the next opening tries again: never taken for an edit.
       const now = await readRunFile(this.dir, f.path).then(runFileHash, (e: unknown) => ((e as { code?: unknown }).code === RUN_FILE_REFUSED ? undefined : Promise.reject(e)));
       if (now === f.to) continue;
-      const text = f.to === null ? null : await this.getBlob(f.to).catch(() => undefined);
-      // Nor brought back beside another endpoint made for its route while the app was closed.
-      const taken = f.from === null && isApiEndpointFile(f.path) && (await listEndpoints(this.dir)).some((e) => e.file !== f.path && e.route === endpointRoute(f.path));
-      if (now !== f.from || text === undefined || taken || !(await putRunFile(this.dir, f.path, f.from, text))) leftFiles.push(f.path);
+      // A version missing or damaged for good is left; one that cannot be read just now stops recovery too.
+      const text = f.to === null ? null : await this.getBlob(f.to).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.message === 'A history blob is corrupted.' ? undefined : Promise.reject(e)));
+      // Nor brought back beside another endpoint made for its route while the app was closed, nor declarations whose
+      // names stay as someone else left them.
+      const taken = f.from === null && f.to !== null && isApiEndpointFile(f.path) && (await this.routeTaken(f.path, leavingOnReplay)) !== null;
+      const namesKept = f.path === ENV_DECLARATIONS_FILE && leftFiles.includes(ENV_NAMES_FILE);
+      if (now !== f.from || text === undefined || taken || namesKept || !(await putRunFile(this.dir, f.path, f.from, text))) leftFiles.push(f.path);
     }
     await this.syncFoldersOf(runFileMoves.map((f) => f.path));
     if (leftFiles.length) this.recoveryNotes.push(`An interrupted Undo or Redo left ${leftFiles.join(', ')} as ${leftFiles.length === 1 ? 'it is' : 'they are'}: changed outside the app since.`);
@@ -2958,8 +2963,14 @@ export class ProjectSession extends EventEmitter {
           if (opts.checkpointRun && this.activeRun?.id === opts.checkpointRun) this.activeRun = { ...this.runCheckpoint(opts.checkpointRun), stepped: true };
           return this.publishGenerated(false, generated);
         });
-        // The project files it moves with them, once the documents are in place: a crash from here on finishes them.
-        for (const f of opts.runFiles ?? []) f.moved = await putRunFile(this.dir, f.path, f.from, f.text);
+        // The project files it moves with them, once the documents are in place: a crash from here on finishes them. An
+        // endpoint brought back beside one made for its route since, or declarations whose names were kept, stay.
+        const leavingFiles = new Set((opts.runFiles ?? []).filter((f) => f.to === null).map((f) => f.path));
+        for (const f of opts.runFiles ?? []) {
+          const namesKept = f.path === ENV_DECLARATIONS_FILE && (opts.runFiles ?? []).some((n) => n.path === ENV_NAMES_FILE && n.moved === false);
+          const taken = f.from === null && f.to !== null && isApiEndpointFile(f.path) && (await this.routeTaken(f.path, leavingFiles)) !== null;
+          f.moved = !namesKept && !taken && (await putRunFile(this.dir, f.path, f.from, f.text));
+        }
         const files = changedFiles;
         const announce = () => {
           // This save reached the disk, so an earlier one that failed no longer describes the project.
@@ -6072,15 +6083,13 @@ export class ProjectSession extends EventEmitter {
       if (m.from !== m.to) fileMoves.push({ path, from: m.from, to: m.to, text: m.to === null ? null : await this.getBlob(m.to) });
     }
     // An endpoint brought back may not share its route with one made since (in the other language, or a group).
-    const backs = fileMoves.filter((f) => f.from === null && f.to !== null && isApiEndpointFile(f.path));
-    if (backs.length) {
-      const leaving = new Set(fileMoves.filter((f) => f.to === null).map((f) => f.path));
-      const others = (await listEndpoints(this.dir)).filter((e) => !leaving.has(e.file));
-      for (const f of backs) {
-        const same = others.find((e) => e.file !== f.path && e.route === endpointRoute(f.path));
-        if (same) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${same.file} answers at ${endpointRoute(f.path)} now, where ${f.path} would.`, recoverable: false } };
-      }
+    const leaving = new Set(fileMoves.filter((f) => f.to === null).map((f) => f.path));
+    for (const f of fileMoves.filter((m) => m.from === null && m.to !== null && isApiEndpointFile(m.path))) {
+      const same = await this.routeTaken(f.path, leaving);
+      if (same) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${same} ${same.includes(' ') ? 'may answer' : 'answers'} at ${endpointRoute(f.path)} now, where ${f.path} would.`, recoverable: false } };
     }
+    // The variable names first, so declarations that read names kept as the author left them stay with them.
+    fileMoves.sort((a, b) => (a.path === ENV_NAMES_FILE ? -1 : b.path === ENV_NAMES_FILE ? 1 : 0));
     // An entry is kept only with its collection: a restore that would leave one without it (its collection deleted
     // outside the app since) cannot be saved.
     // Nor beside another entry with its ID (one added to another collection outside the app since).
@@ -6215,6 +6224,10 @@ export class ProjectSession extends EventEmitter {
       const left = direction === 'undo' ? h.cursor : h.entries.length - h.cursor;
       if (!left) return refuse('INVALID_ARGUMENT', `Nothing to ${direction}.`);
       if (to < 0 || to > h.entries.length) return refuse('INVALID_ARGUMENT', `Only ${left} ${left === 1 ? 'change' : 'changes'} can be ${direction === 'undo' ? 'undone' : 'redone'}.`, true);
+      // A step that changes the site's API endpoints (#1974) puts server code back or takes it away: the author's to
+      // take, from the toolbar or History, never a request's.
+      const range = direction === 'undo' ? h.entries.slice(to, h.cursor) : h.entries.slice(h.cursor, to);
+      if (range.some((e) => e.files && Object.keys(e.files).length)) return refuse('SCOPE_MISMATCH', `That ${direction === 'undo' ? 'Undo' : 'Redo'} also changes the site's API endpoints, so only the author can take it: from the toolbar or History.`);
       const label = steps === 1 ? h.entries[direction === 'undo' ? h.cursor - 1 : h.cursor].label : undefined;
       // The run's marker names nothing before the step moves the cursor: the run changed nothing, so its checkpoint and
       // the one the step leaves both restore nothing, and a crash on either side of the step finds no AI work to undo.
@@ -6914,6 +6927,17 @@ export class ProjectSession extends EventEmitter {
       const files = kept.length ? { kept } : {};
       return changedOutside.length ? { restored: false, conflict: changedOutside[0], ...files } : { restored: !kept.length, ...files };
     });
+  }
+
+  /**
+   * Whether bringing endpoint `path` back would give its route a second endpoint (#1974): one there now in the other
+   * language or a group, other than those in `leaving`, or no way to tell (the project's endpoints could not all be
+   * listed), which refuses too.
+   */
+  private async routeTaken(path: string, leaving: ReadonlySet<string> = new Set()): Promise<string | null> {
+    const { endpoints, complete } = await endpointInventory(this.dir);
+    const same = endpoints.find((e) => e.file !== path && !leaving.has(e.file) && e.route === endpointRoute(path));
+    return same ? same.file : complete ? null : 'endpoints this app could not all list';
   }
 
   /**

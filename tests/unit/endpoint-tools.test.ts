@@ -88,11 +88,14 @@ function orchestrator(s: ProjectSession, adapter: FakeAdapter, opts: { answer?: 
   const asked: string[] = [];
   const restarts: number[] = [];
   const hosts: string[] = [];
+  /** Whether each wait for an answer let the author save held edits meanwhile. */
+  const waits: boolean[] = [];
   let last: ChatMessage | null = null;
   const orch: Orchestrator = new Orchestrator({
     session: () => s,
     adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
     emit: (e: AiEvent) => {
+      if (e.kind === 'status' && e.status === 'awaiting-input') waits.push(!!e.saveable);
       if (e.kind !== 'message' || !e.message) return;
       if (e.message.role === 'assistant') last = e.message;
       const q = e.message.questions?.at(-1);
@@ -116,7 +119,7 @@ function orchestrator(s: ProjectSession, adapter: FakeAdapter, opts: { answer?: 
     while (orch.busy) await new Promise((res) => setTimeout(res, 10));
     return r.runId!;
   };
-  return { orch, send, restarts, hosts, questions: () => last?.questions ?? [], result: () => last?.result };
+  return { orch, send, restarts, hosts, waits, questions: () => last?.questions ?? [], result: () => last?.result };
 }
 
 describe('in an AI turn with Developer mode on', () => {
@@ -167,13 +170,15 @@ describe('in an AI turn with Developer mode on', () => {
         return finish('Made /api/solar-lead, which sends each lead to your CRM with CRM_KEY.');
       }
     ]);
-    const { orch, send, restarts, questions, result } = orchestrator(s, adapter, { fetch: net.fetch });
+    const { orch, send, restarts, waits, questions, result } = orchestrator(s, adapter, { fetch: net.fetch });
     const steps = s.historyInfo().entries.length;
     const runId = await send('Add a /api/solar-lead endpoint that sends each lead to our CRM');
     expect(adapter.requests).toHaveLength(5);
     expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(expect.arrayContaining(['list_endpoints', 'read_endpoint', 'create_endpoint', 'update_endpoint', 'declare_endpoint_variables', 'test_endpoint']));
     expect(adapter.requests[0].system + JSON.stringify(adapter.requests[0].items)).toMatch(/\$app\/env\/private/);
-    // The author was asked, in the app's words, before the save and before the request.
+    // The author was asked, in the app's words, before the save and before the request, and could save nothing of
+    // their own while each waited: what they allow is exactly what they were shown.
+    expect(waits).toEqual([false, false]);
     const [save, test] = questions();
     expect(save.text).toContain(LEAD);
     expect(save.text).toContain('https://api.crm.example (new)');
@@ -399,6 +404,10 @@ describe('the endpoint tools’ host', () => {
     expect(await h.test({ method: 'GET', path: '/api/posts/%66eatured' })).toMatchObject({ ok: false, message: expect.stringContaining('%-escapes') });
     expect(await h.test({ method: 'GET', path: '/api/posts/a%2Fb' })).toMatchObject({ ok: false });
     expect(net.seen).toHaveLength(1);
+    // Nor when not every endpoint could be listed: one too deep to see might answer instead.
+    put(dir, `src/routes/${Array.from({ length: 13 }, (_, i) => `(g${i})`).join('/')}/api/posts/7/+server.ts`, 'export const GET = () => {};');
+    expect(await h.test({ method: 'GET', path: '/api/posts/7' })).toMatchObject({ ok: false, message: expect.stringContaining('Not every endpoint') });
+    expect(net.seen).toHaveLength(1);
   });
 
   it('does nothing once the run may no longer use the project’s endpoints', async () => {
@@ -421,7 +430,11 @@ describe('the endpoint tools’ host, its checks', () => {
     const { s } = await project();
     await s.beginRun('run_parse');
     const h = createAgentEndpoints({ session: s, runId: 'run_parse', signal: new AbortController().signal, blocked: async () => null, stillAllowed: () => true, preview: () => null, restartPreview: () => undefined });
-    expect(h.check('ts', "export const GET = () => new Response('<script></script>', { headers: { 'content-type': 'text/html' } });\n")).toEqual({ ok: true });
+    // A closing tag would end the script TypeScript is read in: written escaped, which means the same, it parses.
+    expect(h.check('ts', "export const GET = () => new Response('<script></script>');\n")).toMatchObject({ ok: false, line: 1, message: expect.stringContaining('<\\/script') });
+    expect(h.check('ts', "export const GET = () => new Response('<script><\\/script>', { headers: { 'content-type': 'text/html' } });\n")).toEqual({ ok: true });
+    // JavaScript is read as it is: a closing tag cannot make broken code parse.
+    expect(h.check('js', 'export const GET = () => 1</script;\n')).toMatchObject({ ok: false });
     expect(h.check('js', "// </script>\nexport function GET() {\n  return new Response('x';\n}\n")).toMatchObject({ ok: false, line: 3 });
     expect(h.check('ts', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toEqual({ ok: true });
     expect(h.check('js', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toMatchObject({ ok: false, line: 1 });

@@ -334,6 +334,38 @@ describe('an AI run’s endpoint files', () => {
     expect(again.recoveryNotes.join(' ')).toContain(LEAD);
   });
 
+  it('keep the declarations an Undo would remove when the names they read changed in the moment before', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_pair');
+    await rename(s, 'run_pair', 'AI name');
+    await s.writeRunFiles('run_pair', [
+      { path: ENV_NAMES_FILE, expected: null, next: '["CRM_URL"]\n' },
+      { path: ENV_DECLARATIONS_FILE, expected: null, next: ENV_DECLARATIONS }
+    ]);
+    await s.completeRun('AI: declare');
+    fault.beforePut = (path) => {
+      if (path === ENV_NAMES_FILE) writeFileSync(at(dir, ENV_NAMES_FILE), '["CRM_URL","MINE"]\n');
+    };
+    const r = await s.undo();
+    fault.beforePut = null;
+    expect(r).toMatchObject({ ok: true, kept: [ENV_NAMES_FILE, ENV_DECLARATIONS_FILE] });
+    expect(text(dir, ENV_NAMES_FILE)).toBe('["CRM_URL","MINE"]\n');
+    expect(text(dir, ENV_DECLARATIONS_FILE)).toBe(ENV_DECLARATIONS);
+  });
+
+  it('are never undone or redone by a request’s own History step: that is the author’s to take', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_h');
+    await s.writeRunFiles('run_h', [{ path: LEAD, expected: null, next: 'ai lead' }]);
+    await s.completeRun('AI: lead');
+    expect((await s.undo()).ok).toBe(true);
+    await s.beginRun('run_step');
+    expect(await s.stepHistoryForRun('run_step', 'redo')).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(has(dir, LEAD)).toBe(false);
+    expect(s.activeRun?.id).toBe('run_step');
+    await s.abortRun();
+  });
+
   it('are taken back when a crash stops the run, leaving one the author changed since', async () => {
     const { dir, s } = await make();
     put(dir, QUOTE, 'v1');

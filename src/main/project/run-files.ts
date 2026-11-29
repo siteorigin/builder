@@ -31,8 +31,18 @@ const refused = (message: string) => Object.assign(new Error(message), { code: R
  * reached through plain folders (a link, a folder), one too large, or one whose bytes are not UTF-8 text, which
  * reading as text would change (all with RUN_FILE_REFUSED).
  */
+/** What is at `path`, looked at part by part without following a link: one leading out of the project is someone else's. */
+function look(dir: string, path: string): ReturnType<typeof lookPlain> {
+  try {
+    return lookPlain(dir, path);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code && (e as NodeJS.ErrnoException).code !== 'EPATH') throw e;
+    throw refused(`${path} is not a plain file in the project, so it is left as it is.`);
+  }
+}
+
 export async function readRunFile(dir: string, path: string): Promise<string | null> {
-  const { abs, kind } = lookPlain(dir, path);
+  const { abs, kind } = look(dir, path);
   if (kind === 'missing') return null;
   if (kind === 'other') throw refused(`${path} is not a plain file in the project (it is a folder, or reached through a link), so it is left as it is.`);
   const st = await fs.stat(abs);
@@ -69,9 +79,17 @@ async function createOnly(abs: string, text: string, last: () => Promise<boolean
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
       if (code === 'EEXIST') return false;
-      // A volume without links: still whole before it appears, put in place only while nothing is there.
+      // A volume without links: made in place, never over a file there by then.
       if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'EXDEV' && code !== 'ENOSYS') throw e;
-      return atomicWrite(abs, text, { beforeReplace: last, retryCheck: last });
+      if (!(await last())) return false;
+      const handle = await fs.open(abs, 'wx').catch((err: NodeJS.ErrnoException) => (err.code === 'EEXIST' ? null : Promise.reject(err)));
+      if (!handle) return false;
+      try {
+        await handle.writeFile(text);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
     }
     await syncDir(dir);
     return true;
@@ -88,12 +106,20 @@ async function createOnly(abs: string, text: string, last: () => Promise<boolean
  * empty, up to src/routes/api.
  */
 export async function putRunFile(dir: string, path: string, expected: string | null, next: string | null, allowed: () => boolean = () => true): Promise<boolean> {
-  const { abs, kind } = lookPlain(dir, path);
+  let at: ReturnType<typeof lookPlain>;
+  try {
+    at = look(dir, path);
+  } catch (e) {
+    if ((e as { code?: unknown }).code === RUN_FILE_REFUSED) return false;
+    throw e;
+  }
+  const { abs, kind } = at;
   if (kind === 'other') return false;
+  // Asked again after the read, the last moment before the file is replaced.
   const unchanged = async () => {
     if (!allowed()) return false;
     const now = await readRunFile(dir, path).catch((e: unknown) => ((e as { code?: unknown }).code === RUN_FILE_REFUSED ? undefined : Promise.reject(e)));
-    return now !== undefined && runFileHash(now) === expected;
+    return now !== undefined && runFileHash(now) === expected && allowed();
   };
   if (!(await unchanged())) return false;
   if (next === null) {

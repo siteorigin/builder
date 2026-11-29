@@ -216,7 +216,7 @@ export function saveDetail(before: string | null, after: string): string {
 export function testDetail(req: EndpointTestRequest): string {
   return whole([`${req.method} ${req.path}`, ...(req.body ? [`Content-Type: ${CONTENT_TYPE_NAMES[req.contentType ?? 'json']}`, '', ...req.body.split('\n')] : [])]);
 }
-const CONTENT_TYPE_NAMES = { json: 'application/json', form: 'application/x-www-form-urlencoded', text: 'text/plain' } as const;
+const CONTENT_TYPE_NAMES = { json: 'application/json', form: 'application/x-www-form-urlencoded', text: 'text/plain; charset=utf-8' } as const;
 
 /** The app's question before an endpoint is saved: what it is, where it sends requests, what it reads. */
 export function saveQuestion(path: string, route: string, before: string | null, after: string): string {

@@ -7,11 +7,12 @@
  * here, nor does a test answer's text: it is checked here against what the request expects. Nothing here depends on
  * Electron, so it is unit tested directly.
  */
+import { parse as parseModule } from 'acorn';
 import { parse } from 'svelte/compiler';
 import { endpointAnswers, endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointLanguage } from '@shared/endpoints';
 import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, MAX_ENV_NAMES, readEnvNames } from '@shared/endpoint-env';
 import type { EndpointMediaType, EndpointSyntax, EndpointTestCheck, EndpointTestRequest, EndpointTestResult, EndpointToolHost, EndpointWriteResult, JsonKind } from '@agent/endpoint-tools';
-import { endpointHash, endpointRefusal, listEndpoints, MAX_LISTED, readEndpoint } from './endpoints';
+import { endpointHash, endpointInventory, endpointRefusal, listEndpoints, readEndpoint } from './endpoints';
 import { declarationsManaged, readEndpointEnvironment } from './endpoint-env';
 import { readRunFile } from './run-files';
 import { sendEndpointRequest } from '../runtime/endpoint-request';
@@ -42,15 +43,32 @@ export interface AgentEndpointDeps {
 const scriptOpen = (language: EndpointLanguage) => `<script module${language === 'ts' ? ' lang="ts"' : ''}>`;
 
 /**
- * Whether an endpoint's text parses as a JavaScript or TypeScript module, without running or resolving anything: read
- * by the Svelte compiler's parser (acorn, with TypeScript), as a component's module script.
+ * Whether an endpoint's text parses as a JavaScript or TypeScript module, without running or resolving anything:
+ * JavaScript by acorn, TypeScript by the Svelte compiler's parser (acorn, with TypeScript) as a module script.
  */
 export function endpointSyntax(language: EndpointLanguage, text: string): EndpointSyntax {
   try {
-    // A closing tag in a string or comment would end the script early: the same number of characters that cannot.
-    parse(`${scriptOpen(language)}${text.replace(/<\/(script)/gi, '<_$1')}</script>`, { modern: true });
+    // JavaScript is read as it is, a module of its own.
+    if (language === 'js') {
+      parseModule(text, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
+      return { ok: true };
+    }
+    // TypeScript is read as a component's module script, which a closing tag anywhere in it would end early: written
+    // as <\/script, which means the same in a string or a pattern, it cannot.
+    const close = /<\/script/i.exec(text);
+    if (close) {
+      const line = text.slice(0, close.index).split('\n').length;
+      return { ok: false, message: `Line ${line}: write </script as <\\/script, which means the same in a string or a pattern.`, line };
+    }
+    parse(`${scriptOpen(language)}${text}</script>`, { modern: true });
     return { ok: true };
   } catch (e) {
+    // Acorn's own position: line from 1, column from 0.
+    const loc = (e as { loc?: { line?: unknown; column?: unknown } }).loc;
+    if (language === 'js' && typeof loc?.line === 'number' && typeof loc.column === 'number') {
+      const why = (e instanceof Error ? e.message : String(e)).replace(/\s*\(\d+:\d+\)$/, '');
+      return { ok: false, message: `Line ${loc.line}, column ${loc.column + 1}: ${why}.`, line: loc.line, column: loc.column + 1 };
+    }
     const start = (e as { start?: { line?: unknown; column?: unknown } }).start;
     const line = typeof start?.line === 'number' ? start.line : undefined;
     const column = typeof start?.column === 'number' ? start.column - (line === 1 ? scriptOpen(language).length : 0) : undefined;
@@ -235,9 +253,9 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       try {
         // Every endpoint of the project's that could answer, wherever it is: SvelteKit picks one, which must be among
         // the site's API endpoints this request may test (a route in a group above /api/ is not).
-        const all = await listEndpoints(dir);
-        // A list cut at its limit may leave out the one that would answer.
-        if (all.length >= MAX_LISTED) return { ok: false, message: `The project has more endpoints than can be checked here (${MAX_LISTED}), so no test request is sent. The author can test it in Site settings > Endpoints.` };
+        const { endpoints: all, complete } = await endpointInventory(dir);
+        // A list cut short (too many, too deep, a folder that could not be read) may leave out the one that would answer.
+        if (!complete) return { ok: false, message: 'Not every endpoint of the project could be listed, so which one would answer cannot be known, and no test request is sent. The author can test it in Site settings > Endpoints.' };
         const answering = all.filter((e) => endpointAnswers(e.route, pathname));
         const api = all.filter((e) => isApiEndpointFile(e.file));
         if (!answering.length) return { ok: false, message: `No endpoint of the site answers at ${pathname}.${api.length ? ` Its endpoints: ${api.map((e) => e.route).join(', ')}.` : ' It has none yet.'}` };

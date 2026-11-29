@@ -736,7 +736,11 @@ export function Chat() {
   const undoTurn = async (runId: string) => {
     const res = await api.ai.undoTurn(runId);
     if (!res.ok) return toast(res.message ?? 'This turn cannot be undone.', 'error');
-    setAnnounce('Turn undone. Its changes were reverted.');
+    // Undone, but for an endpoint changed outside the app just then (#1974): said, not announced as whole.
+    if (res.message) {
+      toast(res.message, 'info');
+      setAnnounce(res.message);
+    } else setAnnounce('Turn undone. Its changes were reverted.');
     focusComposer();
   };
 
