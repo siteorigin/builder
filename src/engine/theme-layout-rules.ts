@@ -263,19 +263,37 @@ export function themePaintRules(css: string): ThemeLayoutRules {
   return rules;
 }
 
-const sizeCache = new Map<string, ThemeLayoutRules>();
+/** What a stylesheet's rules may do to how large text is (see `themeFontRules`). */
+export interface FontRules {
+  /** Rules that may set a box's size (or its weight) over its own: naming a class, or important. */
+  size: ThemeLayoutRules;
+  weight: ThemeLayoutRules;
+  /** Any rule that may set it, a plain one by tag too, which sizes a box whose own rules set none. */
+  anySize: ThemeLayoutRules;
+  anyWeight: ThemeLayoutRules;
+}
+
+const fontCache = new Map<string, FontRules>();
+const SIZING = /^(font|font-size|zoom)$/;
+const WEIGHING = /^(font|font-weight)$/;
+const important = (d: { value: string }) => /!\s*important/.test(d.value);
 
 /**
- * Which boxes a stylesheet's rules may size the text of (engine/element-contrast), so that text this large is not known:
- * rules naming a class, which can beat an element's own size, and important ones by tag. A plain rule by tag sizes only
- * text no class rule of the element's own sizes, which is read as the theme's own size. Its `page` is not read.
+ * Which boxes a stylesheet's rules may make the text of larger or bolder than their own styles say
+ * (engine/element-contrast), read the same way as `themeLayoutRules`. Their `page` is not read.
  */
-export function themeTextSizeRules(css: string): ThemeLayoutRules {
-  const cached = sizeCache.get(css);
+export function themeFontRules(css: string): FontRules {
+  const cached = fontCache.get(css);
   if (cached) return cached;
-  const sizing = (d: { prop: string }) => /^(font|font-size|font-weight|zoom)$/.test(d.prop);
-  const rules = readRules(css, sizing, (d) => sizing(d) && /!important/.test(d.value));
-  sizeCache.set(css, rules);
+  const sizing = (d: { prop: string }) => SIZING.test(d.prop);
+  const weighing = (d: { prop: string }) => WEIGHING.test(d.prop);
+  const rules: FontRules = {
+    size: readRules(css, sizing, (d) => sizing(d) && important(d)),
+    weight: readRules(css, weighing, (d) => weighing(d) && important(d)),
+    anySize: readRules(css, sizing),
+    anyWeight: readRules(css, weighing)
+  };
+  fontCache.set(css, rules);
   return rules;
 }
 

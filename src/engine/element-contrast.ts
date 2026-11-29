@@ -1,5 +1,5 @@
 import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles, StyleProps, StyleValue, TokenDef } from '@shared/types';
-import { TEXT_TAGS, isBinding, parseStyleScopeKey, repeatProp, slotChildren, slotFallback } from '@shared/types';
+import { TEXT_TAGS, conditionRef, isBinding, isStateRef, parseStyleScopeKey, repeatProp, slotChildren, slotFallback } from '@shared/types';
 import { cascadeStyles, followedText, isGradient, isStylePropRef, linkOf, parseCustomCss, styleBindingProblem, textMetrics, tokenVar, type StyleLayer } from '@shared/styles';
 import { axesOf, designLayers, selectedVariants } from '@shared/variants';
 import { itemOverrideClass, liveItemStyles } from '@shared/item-styles';
@@ -15,7 +15,8 @@ import { detachedClasses, effectiveTokens, keepWeakerHides, nodeAxes, nodeClass,
 import { placementStart } from './detach';
 import { paintsPicture } from '@generator/background';
 import { displayName } from './tree';
-import { rulesOf, themePaintRules, themeTextSizeRules, type ThemeLayoutRules } from './theme-layout-rules';
+import { rulesOf, themeFontRules, themePaintRules, type ThemeLayoutRules } from './theme-layout-rules';
+import { siteGlobalCss } from '@shared/site-code';
 import type { Diagnostic } from './validate';
 import type { Keeper } from './validation-cache';
 
@@ -185,6 +186,8 @@ function lowest(fg: Rgba, ground: Ground): { ratio: number; at: Worst } {
 }
 
 const HEADING = /^h[1-6]$/;
+/** The most nodes one tree's check reads, a placement's design and list items included: past it, the rest is not read. */
+const MAX_WORK = 20_000;
 const TEXT_TAG_SET = new Set<string>(TEXT_TAGS);
 
 /** One element of a managed design as its placement renders it (see `inside`). */
@@ -326,33 +329,56 @@ interface Finding {
   best?: number;
 }
 
+/** The rules a stylesheet may set text's size and weight by (see FontRules): the theme's and the site's own together. */
+type Fonts = { size: ThemeLayoutRules; weight: ThemeLayoutRules; anySize: ThemeLayoutRules; anyWeight: ThemeLayoutRules };
+
+/** What every tree's check reads of the site: its stylesheets, palettes, and whether the page starts as contrast.ts assumes. */
+interface Context {
+  theme: ThemeLayoutRules;
+  /** What the author's own stylesheet may paint. */
+  sitePaint: ThemeLayoutRules;
+  fonts: Fonts;
+  schemes: PaletteScheme[];
+  palettes: Array<{ scheme: PaletteScheme; tokens: TokenDef[]; read: ReturnType<typeof colorReader> }>;
+  body: boolean;
+}
+
 /** Text an element's colours make hard to read, in every page and the shared header and footer. */
 export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): Diagnostic[] {
-  const shared = () => {
-    // The theme's stylesheet, and the author's own loaded after it (SiteDoc.globalCss): what either may paint, or size.
+  const shared = (): Context | null => {
+    const css = getTheme(state.site.themeId).baseCss ?? '';
+    // The author's own stylesheet, as the site ships it, loaded after every other (SiteDoc.globalCss).
+    const site = siteGlobalCss(state.site);
+    // One that sets a site style's variable paints every colour that follows it otherwise than the palette says: nothing
+    // is measured.
+    if (/--so-[\w-]*\s*:/.test(site)) return null;
     let theme: ThemeLayoutRules;
-    let sizes: ThemeLayoutRules;
+    let sitePaint: ThemeLayoutRules;
+    let fonts: Fonts;
     try {
-      const sheets = [getTheme(state.site.themeId).baseCss ?? '', typeof state.site.globalCss === 'string' ? state.site.globalCss : ''];
-      const either = (read: (css: string) => ThemeLayoutRules): ThemeLayoutRules => {
-        const [a, b] = sheets.map(read);
-        return { page: a.page || b.page, reaches: (classes, tags) => a.reaches(classes, tags) || b.reaches(classes, tags) };
-      };
-      theme = either(themePaintRules);
-      sizes = either(themeTextSizeRules);
+      const either = (a: ThemeLayoutRules, b: ThemeLayoutRules): ThemeLayoutRules => ({ page: a.page || b.page, reaches: (classes, tags) => a.reaches(classes, tags) || b.reaches(classes, tags) });
+      theme = themePaintRules(css);
+      sitePaint = themePaintRules(site);
+      const [ours, theirs] = [themeFontRules(css), themeFontRules(site)];
+      // The theme's plain rules by tag are its own sizes; the author's may make text larger than its own styles say.
+      fonts = { size: either(ours.size, theirs.size), weight: either(ours.weight, theirs.weight), anySize: theirs.anySize, anyWeight: theirs.anyWeight };
     } catch {
-      theme = sizes = { page: true, reaches: () => true };
+      theme = sitePaint = { page: true, reaches: () => true };
+      fonts = { size: theme, weight: theme, anySize: theme, anyWeight: theme };
     }
     const schemes: PaletteScheme[] = hasDarkPalette(state.tokens) ? ['light', 'dark'] : ['light'];
     const palettes = schemes.map((scheme) => {
       const tokens = effectiveTokens(state, scheme);
       return { scheme, tokens, read: colorReader(tokens) };
     });
-    return { theme, sizes, schemes, palettes, body: bodyPaints(getTheme(state.site.themeId).baseCss ?? '') };
+    // The page starts as the theme paints it, unless the author's stylesheet paints the page (or every element) too.
+    const repaints = rulesOf(site).some((r) => /(^|[^\w-])(html|body|main)(?![\w-])|:root|#main|(^|[\s,>+~(])\*/i.test(r.selector) && /(^|;)\s*(color|background(-color|-image)?)\s*:/i.test(r.body));
+    return { theme, sitePaint, fonts, schemes, palettes, body: !repaints && bodyPaints(css) };
   };
   const out: Diagnostic[] = [];
   try {
     const context = keep ? keep.shared('elementContrast', shared) : shared();
+    if (!context) return out;
     // The shared header and footer, while a page or a collection's pages show them.
     const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
     const shown = (part: 'header' | 'footer') => Object.keys(state.collections ?? {}).length > 0 || pages.some((p) => showsPart(p, part));
@@ -382,7 +408,7 @@ function treeContrast(
   owner: OwnerRef,
   tree: NodeTree,
   label: string,
-  { theme, sizes, schemes, palettes, body }: { theme: ThemeLayoutRules; sizes: ThemeLayoutRules; schemes: PaletteScheme[]; palettes: Array<{ scheme: PaletteScheme; tokens: TokenDef[]; read: ReturnType<typeof colorReader> }>; body: boolean }
+  { theme, sitePaint, fonts, schemes, palettes, body }: Context
 ): Diagnostic[] {
   if (!tree || typeof tree !== 'object' || !tree.nodes || !Array.isArray(tree.rootIds)) return [];
   const found = new Map<string, Finding>();
@@ -410,6 +436,10 @@ function treeContrast(
    * Inside a placed component: nothing is known of what paints it but where it is hidden. Text placed in it keeps the
    * size it would have, since a component's stylesheet sizes its own text, not what is placed in its slots.
    */
+  /** Nodes read so far, bounded so no tree (lists inside lists, content shown in each of many items) slows validation. */
+  let work = 0;
+  /** How deep in code components' slots the walk is: what their code places may never show. */
+  let inCode = 0;
   const unknown = (p: Paint): Paint => ({ ...p, fg: null, ground: null, picture: null, chosen: false, fgProp: undefined, bgProp: undefined });
 
   /**
@@ -425,9 +455,12 @@ function treeContrast(
     const renders = typeof tag === 'string' ? [tag, ...(linked ? ['a'] : [])] : undefined;
     const runtime = acts ? ['so-card-link', 'so-action', 'so-action--image'] : linked ? ['so-card-link'] : [];
     const classes = [...(design ? design.classes : [pageNodeClass(n.id), ...detachedClasses(n)]), ...runtime];
-    if (theme.reaches(classes, renders)) return null;
-    // A rule of the theme's or the site's own that may size its text: how large the text is, is not known.
-    const sized = sizes.reaches(classes, renders);
+    // Rich text renders in the runtime's wrapper, which carries its class beside the node's: the theme's rules on it
+    // style what is inside (its links), the author's may paint the text.
+    if (theme.reaches(classes, renders) || sitePaint.reaches(n.kind === 'text' && n.rich ? [...classes, 'so-rich'] : classes, renders)) return null;
+    // Rules that may make its text larger or bolder than its own styles say: how large it is, is not known. A plain rule
+    // by tag does so only where its own styles set none.
+    const fontReach = { size: fonts.size.reaches(classes, renders), weight: fonts.weight.reaches(classes, renders), anySize: fonts.anySize.reaches(classes, renders), anyWeight: fonts.anyWeight.reaches(classes, renders) };
     const layers: StyleLayer[] = design ? design.layers : [{ styles: n.styles, strength: 1 }];
     /** The sizes custom CSS may paint at: nothing inside can be read there. */
     const custom = new Set<Size>();
@@ -527,7 +560,8 @@ function treeContrast(
             next.weight = Number.isFinite(w) ? w : 700;
           }
         }
-        if (sized) [next.px, next.weight] = [null, null];
+        if (fontReach.size || (fontReach.anySize && at.fontSize === undefined && at.textStyle === undefined)) next.px = null;
+        if (fontReach.weight || (fontReach.anyWeight && at.fontWeight === undefined && at.textStyle === undefined)) next.weight = null;
         out.set(key, next);
       }
     return out;
@@ -562,15 +596,21 @@ function treeContrast(
    * A page's placement of a managed component, its design read as the placement renders it (see the comment at the
    * top). False when it is a code component's, or its design can't be read.
    */
-  const placement = (inst: InstanceNode, around: Paints): boolean => {
+  const placement = (inst: InstanceNode, outside: Paints, pagePath: ReadonlySet<string>): boolean => {
+    // In a code component's slot, which its code may never show: not read, as below.
+    if (inCode > 0) return false;
     const def = Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
     const design = def?.kind === 'managed' ? def.tree : undefined;
     if (!def || !design || !design.nodes || !Array.isArray(design.rootIds) || design.rootIds.length !== 1) return false;
+    // A property around it (the placement whose slot this is) is another placement's to change.
+    const around: Paints = new Map([...outside].map(([key, p]) => [key, { ...p, fgProp: undefined, bgProp: undefined }]));
+    const slotPath = new Set(pagePath).add(inst.id);
     const rootId = design.rootIds[0];
     const label = inst.name ?? def.name;
     const start = placementStart(state, def, inst, owner.kind === 'page' ? owner.id : undefined);
     const chosen = selectedVariants(def, inst.variants);
-    const partNode = (pid: string) => (Object.hasOwn(def.parts ?? {}, pid) ? def.parts[pid]?.nodeId : pid === 'root' ? rootId : undefined);
+    // Only a declared part's changes reach the markup, as the class it is given (the generator's classExpr).
+    const partNode = (pid: string) => (Object.hasOwn(def.parts ?? {}, pid) ? def.parts[pid]?.nodeId : undefined);
     const overrides = Object.keys(inst.overrides ?? {});
     const itemParts = Object.keys(inst.itemOverrides ?? {});
     /** The token a site style property paints in this placement: the one it chose, or the property's default. */
@@ -579,13 +619,16 @@ function treeContrast(
       if (schema?.type !== 'token') return undefined;
       return linkOf(Object.hasOwn(start.scope.props, prop) ? start.scope.props[prop] : undefined) ?? linkOf(schema.default) ?? undefined;
     };
-    /** A design's rules, less those following a property they can't (the generator writes nothing for them). */
-    const followable = (node: GraphNode, rs: ResponsiveStyles | undefined): ResponsiveStyles | undefined => {
+    /**
+     * Rules, less those following a property they can't (the generator writes nothing for them): a design's own rule may
+     * follow one of its properties, a placement's change never.
+     */
+    const followable = (node: GraphNode, rs: ResponsiveStyles | undefined, designed = true): ResponsiveStyles | undefined => {
       if (!rs || typeof rs !== 'object') return rs;
       const out: Record<string, unknown> = {};
       for (const [key, rules] of Object.entries(rs)) {
         if (!rules || typeof rules !== 'object') continue;
-        out[key] = Object.fromEntries(Object.entries(rules as StyleProps).filter(([prop, v]) => !isStylePropRef(v) || !styleBindingProblem(def, node, prop, v)));
+        out[key] = Object.fromEntries(Object.entries(rules as StyleProps).filter(([prop, v]) => !isStylePropRef(v) || (designed && !styleBindingProblem(def, node, prop, v))));
       }
       return out as ResponsiveStyles;
     };
@@ -608,24 +651,24 @@ function treeContrast(
       for (const axis of root ? axesOf(def).map(([a]) => a) : nodeAxes(def, n.id)) classes.push(variantClass(def, axis, option(axis)));
       if (root) classes.push(...detachedClasses(inst));
       for (const pid of overrides)
-        if (partNode(pid) === n.id) layers.push({ styles: followable(n, inst.overrides![pid]), strength: 3, wideColumns: true, unhides: designed });
+        if (partNode(pid) === n.id) layers.push({ styles: followable(n, inst.overrides![pid], false), strength: 3, wideColumns: true, unhides: designed });
       for (const pid of itemParts) {
         if (partNode(pid) !== n.id) continue;
         const entry = liveItemStyles(def, inst, pid);
         const item = entry ? items[entry.list] : undefined;
         const mine = entry && item !== undefined && Object.hasOwn(entry.items, item) ? entry.items[item] : undefined;
         if (!mine || typeof mine !== 'object') continue;
-        layers.push({ styles: followable(n, keepWeakerHides(def, inst, pid, mine)), strength: 4, wideColumns: true, unhides: [...designed, inst.overrides?.[pid]] });
+        layers.push({ styles: followable(n, keepWeakerHides(def, inst, pid, mine), false), strength: 4, wideColumns: true, unhides: [...designed, inst.overrides?.[pid]] });
       }
       // A tag a property chooses, as it chooses it here: one that is not a text's tag is not known.
       const tag = isBinding(n.tag) ? evaluate(n.tag, scope) : n.tag;
       return { classes, tag: n.kind === 'text' && !TEXT_TAG_SET.has(tag as string) ? undefined : tag, layers, follow };
     };
     /** Whether a condition reads the design's UI state, which a visitor changes. */
-    const stateful = (c: unknown) => c !== undefined && JSON.stringify(c).includes('"$state"');
+    const stateful = (c: unknown) => c !== undefined && isStateRef(conditionRef(c));
     const walk = (id: string, paints: Paints, scope: Scope, items: Record<string, string>, path: string[], ancestors: Set<string>) => {
       const n = Object.hasOwn(design.nodes, id) ? design.nodes[id] : undefined;
-      if (!n || ancestors.has(id)) return;
+      if (!n || ancestors.has(id) || ++work > MAX_WORK) return;
       if (stateful((n as { when?: unknown }).when) || stateful((n as { unless?: unknown }).unless) || !rendersIn(state, design, scope, n)) return;
       const inner = new Set(ancestors).add(id);
       switch (n.kind) {
@@ -633,7 +676,8 @@ function treeContrast(
         case 'text': {
           const v = view(n, scope, items, path);
           const paints2 = inside(n, paints, v);
-          if (!paints2) return;
+          // Nothing inside shows, or can be read, anywhere: not walked.
+          if (!paints2 || [...paints2.values()].every((p) => p.off)) return;
           if (n.kind === 'element') return n.children.forEach((c) => walk(c, paints2, scope, items, path, inner));
           const words = evaluate(n.text, scope);
           return check(n, { text: words, rich: !!n.rich, tag: v.tag, name: n.name }, paints2, { inst, def, label, items: path });
@@ -645,6 +689,7 @@ function treeContrast(
           if (schema?.type !== 'list' || schema.feed || Object.hasOwn(inst.listSources ?? {}, list!)) return;
           const rows = evaluate(n.list, scope);
           for (const item of Array.isArray(rows) ? rows : []) {
+            if (work > MAX_WORK) return;
             if (!item || typeof item !== 'object' || typeof (item as { id?: unknown }).id !== 'string') continue;
             const itemId = (item as { id: string }).id;
             const at: Scope = { ...scope, item: item as Record<string, unknown>, fields: schema.fields, list };
@@ -655,7 +700,8 @@ function treeContrast(
         case 'slot': {
           // What the page placed in the slot sits where the design shows it; left empty, the design's own content does.
           const content = slotChildren(inst, n.slot);
-          if (content.length) content.forEach((c) => visit(c, paints));
+          // Each place the design shows it is read: the same content may sit on another background in the next.
+          if (content.length) content.forEach((c) => visit(c, paints, slotPath));
           else slotFallback(n).forEach((c) => walk(c, paints, scope, items, path, inner));
           return;
         }
@@ -669,22 +715,27 @@ function treeContrast(
   };
 
   const seen = new Set<string>();
-  const visit = (id: string, around: Paints) => {
+  /**
+   * A node of the tree inside the paints around it. `path` is the tree's nodes it is inside, for content a design shows
+   * through its slots, which is read at each place it shows; anything else is read once.
+   */
+  const visit = (id: string, around: Paints, path?: ReadonlySet<string>) => {
     const n = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
-    if (!n || seen.has(id)) return;
+    if (!n || (path ? path.has(id) : seen.has(id)) || ++work > MAX_WORK) return;
     seen.add(id);
+    const inner = path ? new Set(path).add(id) : undefined;
     // What renders only under a condition, or once per item of a list that may be empty, may never show.
     if (n.kind === 'repeat' || (n as { when?: unknown }).when !== undefined || (n as { unless?: unknown }).unless !== undefined) return;
     if (n.kind === 'element' || n.kind === 'text') {
       const paints = inside(n, around);
       if (!paints) return;
       if (n.kind === 'text') return check(n, pageText(n), paints);
-      return n.children.forEach((c) => visit(c, paints));
+      return n.children.forEach((c) => visit(c, paints, inner));
     }
     if (n.kind !== 'instance') return;
     // A managed design is read as the placement renders it. What the page placed in a slot the design does not show
     // where it can be read (one handed on to a component inside it, or not shown at all) is not read.
-    if (placement(n, around)) return;
+    if (placement(n, around, path ?? new Set())) return;
     // A placed code component's markup and stylesheet are its own: what is placed in its slots starts from nothing
     // known, though it stays hidden wherever the placement is. A part of it hidden at some size may hold the slot:
     // nothing placed in it is read then.
@@ -693,7 +744,12 @@ function treeContrast(
     if (Object.values(n.itemOverrides ?? {}).some((io) => Object.values(io?.items ?? {}).some(hides))) return;
     const root = cascadeStyles([{ styles: n.overrides?.root, strength: 1 }]);
     const fresh: Paints = new Map([...around].map(([key, p]) => [key, unknown({ ...p, off: p.off || root[key.split('|')[0] as Size]?.hidden === true })]));
-    for (const ids of Object.values(n.slots ?? {})) if (Array.isArray(ids)) ids.forEach((c) => visit(c, fresh));
+    inCode++;
+    try {
+      for (const ids of Object.values(n.slots ?? {})) if (Array.isArray(ids)) ids.forEach((c) => visit(c, fresh, inner));
+    } finally {
+      inCode--;
+    }
   };
   tree.rootIds.forEach((id) => visit(id, start));
 

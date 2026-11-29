@@ -21,6 +21,14 @@ export function firstInspectorControl(panel: ParentNode | null = document.getEle
 }
 
 /**
+ * The control a content field is worked in: its own input, text area, select or editable text before any button beside
+ * it (a description's info tip comes first in the row), or a button when that is all the field has (a picker).
+ */
+export function fieldControl(slot: ParentNode): HTMLElement | null {
+  return slot.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, select, [contenteditable="true"]') ?? slot.querySelector<HTMLElement>('button');
+}
+
+/**
  * Move focus into the Inspector once it has drawn the selection (it may have only just opened). Tries each
  * frame for up to `ms`, while `wanted` holds; returns a cancel function.
  */

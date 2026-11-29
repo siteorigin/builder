@@ -409,8 +409,12 @@ describe('text in a placed managed component’s own design (#1893)', () => {
 
   it('follows the property’s default, and a placement’s own colour beats it with no property to point to', () => {
     let s = issue();
-    // The default, the theme's text, is readable on the pale card.
+    // With no colour of its own, the placement shows the property's default: faint here, and named as its control.
     delete (home(s).nodes.n_weak as InstanceNode).props.headingColor;
+    (s.components.p_card.properties.headingColor as { default: { token: string } }).default = { token: 'color.accent' };
+    expect(contrast(s).map((d) => [d.nodeId, d.prop, d.message.match(/has ([\d.]+):1/)?.[1]])).toEqual([['n_weak', 'headingColor', '2.86']]);
+    // A readable default is fine.
+    (s.components.p_card.properties.headingColor as { default: { token: string } }).default = { token: 'color.text' };
     expect(contrast(s)).toEqual([]);
     // The placement's own text colour on the heading wins over the design's: the finding names no property.
     s = issue();
@@ -454,27 +458,32 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     (def.tree!.nodes.d_root as ElementNode).children.push('d_list');
     const inst = { ...makeInstance(def, {}), id: 'n_notes' };
     inst.props.notes = [
-      { id: 'i1', words: 'Closed Mondays' },
+      { id: 'i3', words: '' },
       { id: 'i2', words: 'Open late Fridays' },
-      { id: 'i3', words: '' }
+      { id: 'i1', words: 'Closed Mondays' },
+      { id: 'i4', words: 'Closed on holidays' }
     ];
     inst.itemOverrides = { note: { list: 'notes', items: { i2: { base: { color: '#333333' } } } } } as never;
     home(s).nodes.n_notes = inst;
     home(s).rootIds.push('n_notes');
     const found = contrast(s);
-    // The first item is faint; the second has a readable colour of its own; the third says nothing.
-    expect(found.map((d) => d.site)).toEqual([JSON.stringify(['n_notes', 'd_note', ['i1'], 'low'])]);
+    // Two items are faint; one has a readable colour of its own; one says nothing. Each finding is its item's, by ID.
+    const sites = [JSON.stringify(['n_notes', 'd_note', ['i1'], 'low']), JSON.stringify(['n_notes', 'd_note', ['i4'], 'low'])];
+    expect(found.map((d) => d.site)).toEqual(sites);
     expect(found[0].message).toContain('The text “Closed Mondays” in “Notice card”');
+    // Reordered, the items keep their findings.
+    (home(s).nodes.n_notes as InstanceNode).props.notes = [...(inst.props.notes as unknown[])].reverse();
+    expect(contrast(s).map((d) => d.site).sort()).toEqual(sites);
     // Its own colour is the design's, not a property's: nothing to point to but the placement.
     expect(found[0].prop).toBeUndefined();
     // A theme rule naming the class the first item's own styles give it may repaint it: not measured.
     (home(s).nodes.n_notes as InstanceNode).itemOverrides!.note.items.i1 = { base: { fontWeight: '400' } };
-    expect(contrast(s)).toHaveLength(1);
+    expect(contrast(s)).toHaveLength(2);
     const packs = listThemes();
     const theme = getTheme(s.site.themeId);
     registerPacks(packs.map((p) => (p.id === theme.id ? { ...p, baseCss: `${p.baseCss}\n.${itemOverrideClass('n_notes', 'note', 'i1')} { color: #111 !important; }` } : p)));
     try {
-      expect(contrast(s)).toEqual([]);
+      expect(contrast(s).map((d) => d.site)).toEqual([sites[1]]);
     } finally {
       registerPacks(packs);
     }
@@ -482,7 +491,7 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     expect(contrast(s)).toEqual([]);
   });
 
-  it('reads what the page put in its slot on the design’s background, and leaves code components and UI state alone', () => {
+  it('reads what the page put in its slot on the design’s background, at each place the design shows it', () => {
     let s = fresh();
     const def = managedCard(s);
     def.slots = { content: { label: 'Content' } } as never;
@@ -491,9 +500,29 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     const inst = { ...makeInstance(def, {}), id: 'n_holder' } as InstanceNode;
     s = page([text('n_t', undefined, { base: { color: '#c0c8d8' } })], s, inst);
     expect(contrast(s).map((d) => [d.nodeId, d.site])).toEqual([['n_t', JSON.stringify(['n_t', 'low'])]]);
+    // Shown first on a dark band, where it reads, then on the pale card, where it does not: still found.
+    s.components.p_card.tree!.nodes.d_band = el('d_band', { base: { background: '#111111' } }, ['d_slot2']);
+    s.components.p_card.tree!.nodes.d_slot2 = { id: 'd_slot2', kind: 'slot', slot: 'content' } as never;
+    (s.components.p_card.tree!.nodes.d_root as ElementNode).children.unshift('d_band');
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_t']);
+  });
+
+  it('leaves alone what UI state decides, and a design in a code component’s slot', () => {
     // Behind a state its buttons change, the heading may not be what shows: not read.
+    let s = issue();
+    s.components.p_card.tree!.nodes.d_title.unless = { $state: 'open' } as never;
+    expect(contrast(s)).toEqual([]);
+    // A comparison with the words "$state" reads a property, not the state: read.
     s = issue();
-    s.components.p_card.tree!.nodes.d_title.when = { $state: 'open' } as never;
+    s.components.p_card.properties.label = { type: 'string', label: 'Label', default: '$state' } as never;
+    s.components.p_card.tree!.nodes.d_title.when = { ref: { $prop: 'label' }, eq: '$state' } as never;
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']);
+    // In a code component's slot, which its code may never show, the design is not read.
+    s = fresh();
+    s.tokens.overrides['color.accent'] = '#d28226';
+    const card = { ...makeInstance(managedCard(s), { headingColor: { token: 'color.accent' } }), id: 'n_card' } as InstanceNode;
+    s = page([card], s, section(s));
+    expect(s.components[(home(s).nodes[home(s).rootIds.at(-1)!] as InstanceNode).definitionId].kind).toBe('code');
     expect(contrast(s)).toEqual([]);
   });
 
@@ -526,23 +555,32 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak', 'n_strong']);
   });
 
-  it('gives a theme rule the classes the markup carries, in its order, and an item’s own class', () => {
+  it('gives a theme rule the classes the markup carries, in their order, for the option chosen', () => {
     const packs = listThemes();
     const s = issue();
     const def = s.components.p_card;
     // Options of a first axis style only the root; the second's option styles the heading, which carries its class.
     def.variantAxes = {
       tone: { label: 'Tone', default: 'plain', options: { plain: { label: 'Plain', styles: { d_root: { base: { padding: '8px' } } } } } },
-      size: { label: 'Size', default: 'large', options: { large: { label: 'Large', styles: { d_title: { base: { letterSpacing: '0' } } } } } }
+      size: {
+        label: 'Size',
+        default: 'large',
+        options: { large: { label: 'Large', styles: { d_title: { base: { letterSpacing: '0' } } } }, small: { label: 'Small', styles: { d_title: { base: { letterSpacing: '1px' } } } } }
+      }
     } as never;
+    (home(s).nodes.n_weak as InstanceNode).variants = { size: 'small' };
     const theme = getTheme(s.site.themeId);
-    const withRule = (rule: string) => registerPacks(packs.map((p) => (p.id === theme.id ? { ...p, baseCss: `${p.baseCss}\n${rule}` } : p)));
-    try {
-      withRule('[class^="so-p-card__d_title so-p-card--size-large"] { color: #111 !important; }');
-      expect(contrast(s)).toEqual([]);
-    } finally {
-      registerPacks(packs);
-    }
+    const withRule = (rule: string, check: () => void) => {
+      registerPacks(packs.map((p) => (p.id === theme.id ? { ...p, baseCss: `${p.baseCss}\n${rule}` } : p)));
+      try {
+        check();
+      } finally {
+        registerPacks(packs);
+      }
+    };
+    withRule('[class^="so-p-card__d_title so-p-card--size-small"] { color: #111 !important; }', () => expect(contrast(s)).toEqual([]));
+    // The default option's class is not the one it carries.
+    withRule('[class^="so-p-card__d_title so-p-card--size-large"] { color: #111 !important; }', () => expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']));
     expect(contrast(s)).toHaveLength(1);
   });
 
@@ -550,7 +588,7 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     let s = fresh();
     const def = managedCard(s);
     def.slots = { content: { label: 'Content' } } as never;
-    const inner = { ...managedCard(s), id: 'p_inner', componentId: 'p_inner', name: 'Inner', slots: { content: { label: 'Content' } } } as ComponentDefinition;
+    const inner = { ...structuredClone(def), id: 'p_inner', componentId: 'p_inner', name: 'Inner' } as ComponentDefinition;
     inner.tree = { rootIds: ['i_root'], nodes: { i_root: el('i_root', undefined, ['i_slot']), i_slot: { id: 'i_slot', kind: 'slot', slot: 'content', when: { $prop: 'show' } } as never } };
     inner.properties = { show: { type: 'boolean', label: 'Show', default: false } } as never;
     s.components.p_inner = inner;
@@ -561,7 +599,12 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     (def.tree!.nodes.d_root as ElementNode).children.push('d_inner');
     const inst = { ...makeInstance(def, {}), id: 'n_holder' } as InstanceNode;
     s = page([text('n_t', undefined, { base: { color: '#ffffff', background: '#ffffff' } })], s, inst);
+    expect(s.components.p_card.tree!.nodes.d_inner).toBeDefined();
     expect(contrast(s)).toEqual([]);
+    // Shown by the design itself, the same text is found.
+    s.components.p_card.tree!.nodes.d_slot = { id: 'd_slot', kind: 'slot', slot: 'content' } as never;
+    (s.components.p_card.tree!.nodes.d_root as ElementNode).children.push('d_slot');
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_t']);
   });
 
   it('survives a project damaged by hand', () => {
@@ -587,15 +630,80 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     const nodes = s.components.p_card.tree!.nodes;
     (nodes.d_root as ElementNode).children.push('d_root', 'd_missing');
     nodes.d_title = { ...nodes.d_title, styles: { base: { color: { $prop: 'nothing' } } } } as never;
-    expect(() => contrast(s)).not.toThrow();
+    home(s).nodes.n_plain = text('n_plain', undefined, { base: { color: '#d28226' } });
+    home(s).rootIds.push('n_plain');
+    // The ordinary text beside it is still found.
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_plain']);
+  });
+
+  it('keeps to its own placement’s properties and to what reaches the markup', () => {
+    // A placement's change that names a property writes nothing; nor does one for a part the design never declared.
+    let s = issue();
+    s.components.p_card.parts = { title: { nodeId: 'd_title', label: 'Title' } } as never;
+    s.components.p_card.tree!.nodes.d_title.styles = { base: { color: '#333333', fontSize: '16px' } };
+    (home(s).nodes.n_weak as InstanceNode).overrides = { title: { base: { color: { $prop: 'headingColor' } } } } as never;
+    expect(contrast(s)).toEqual([]);
+    // #333 on an orange root would be too faint, but the design declares no root part to take the change.
+    (home(s).nodes.n_weak as InstanceNode).overrides = { root: { base: { background: '#d28226' } } } as never;
+    expect(contrast(s)).toEqual([]);
+    s.components.p_card.parts = { root: { nodeId: 'd_root', label: 'Card' } } as never;
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']);
+    // A placement in another's slot takes its colour from that one's property: it has nothing of its own to point to.
+    s = issue();
+    const outer = s.components.p_card;
+    const holder = structuredClone(outer);
+    Object.assign(holder, { id: 'p_holder', componentId: 'p_holder', name: 'Holder', slots: { content: { label: 'Content' } } });
+    holder.tree!.nodes = { h_root: el('h_root', { base: { color: { $prop: 'headingColor' } } }, ['h_slot']) as never, h_slot: { id: 'h_slot', kind: 'slot', slot: 'content' } as never };
+    holder.tree!.rootIds = ['h_root'];
+    s.components.p_holder = holder;
+    // The inner card's heading takes the holder's colour, on its own pale background.
+    delete (outer.tree!.nodes.d_title as TextNode).styles!.base!.color;
+    const h = { ...makeInstance(holder, { headingColor: { token: 'color.accent' } }), id: 'n_holder' } as InstanceNode;
+    const p = home(s);
+    p.rootIds = p.rootIds.filter((id) => id !== 'n_weak' && id !== 'n_strong');
+    p.nodes.n_holder = h;
+    p.rootIds.push('n_holder');
+    h.slots = { content: ['n_weak'] };
+    const found = contrast(s);
+    expect(found.map((d) => [d.nodeId, d.prop])).toEqual([['n_weak', undefined]]);
+  });
+
+  it('reads a long list inside lists within its bounds', () => {
+    const s = issue();
+    const def = s.components.p_card;
+    def.properties.rows = { type: 'list', label: 'Rows', itemLabel: 'Row', fields: {}, default: [] } as never;
+    // Four lists of the same 50 rows, one inside the other: 6.25 million headings, were each read.
+    Object.assign(def.tree!.nodes, {
+      d_r1: { id: 'd_r1', kind: 'repeat', list: { $prop: 'rows' }, children: ['d_r2'] },
+      d_r2: { id: 'd_r2', kind: 'repeat', list: { $prop: 'rows' }, children: ['d_r3'] },
+      d_r3: { id: 'd_r3', kind: 'repeat', list: { $prop: 'rows' }, children: ['d_r4'] },
+      d_r4: { id: 'd_r4', kind: 'repeat', list: { $prop: 'rows' }, children: ['d_title'] }
+    });
+    (def.tree!.nodes.d_root as ElementNode).children = ['d_r1'];
+    (home(s).nodes.n_weak as InstanceNode).props.rows = Array.from({ length: 50 }, (_, i) => ({ id: `r${i}` }));
+    const started = performance.now();
+    expect(elementContrastDiagnostics(s).length).toBeGreaterThan(0);
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+
+  it('leads a finding to its property only while that placement and property are there', () => {
+    const s = issue();
+    const [d] = contrast(s);
+    s.components.p_card.properties.headingColor = { type: 'string', label: 'Heading color', default: '' } as never;
+    expect(destinationForDiagnostic(s, d)).toBeNull();
+    delete home(s).nodes.n_weak;
+    expect(destinationForDiagnostic(s, d)).toBeNull();
   });
 
   it('gives the same measure as the placement detached', () => {
     let s = issue();
+    const measure = (d: Diagnostic) => [d.code, d.message.match(/has ([\d.]+):1/)?.[1], d.message.match(/needs at least ([\d.]+):1/)?.[1]];
+    const placed = contrast(s).map(measure);
     s = apply(s, [{ type: 'component.detachInstance', owner: owner(s), nodeId: 'n_weak' } as EditOperation]);
-    const found = contrast(s);
-    expect(found).toHaveLength(1);
-    expect(found[0].code).toBe(LOW);
-    expect(found[0].message).toContain('2.86:1');
+    const detached = contrast(s);
+    expect(detached).toHaveLength(1);
+    expect(detached[0].nodeId).not.toBe('n_weak');
+    expect(detached.map(measure)).toEqual(placed);
+    expect(placed).toEqual([[LOW, '2.86', '4.5']]);
   });
 });
