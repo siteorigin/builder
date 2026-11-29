@@ -1135,8 +1135,9 @@ function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, entriesA
   const recorded = publishedOwnerAt(state, was.from);
   const same = recorded && ('pageId' in recorded ? target.pageId === recorded.pageId : target.entryId === recorded.entryId);
   if (!same) dropAddress(state, was.from);
-  // Sent elsewhere, it is no old address of the entry it was for, for the rest of the batch either.
+  // For the rest of the batch it is an old address of the entry it now sends visitors to, or of none.
   if (target.entryId === undefined) forgetEntryAddress(entriesAtStart, was.from);
+  else entriesAtStart?.set(was.from.toLowerCase(), { entryId: target.entryId, old: true });
   refuseRedirectLoop(state, was.from);
   return { from: was.from, ...target };
 }

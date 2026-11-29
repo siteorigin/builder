@@ -338,6 +338,17 @@ describe('addresses exported for a post that has left them some other way (#1888
     expect(kept(after).map(([from]) => from)).not.toContain(newer);
   });
 
+  it('keeps an address sent away and back to the post in one batch working once the post passes through it', () => {
+    const { s, newer } = restoredMove();
+    const after = applyOperations(s, [
+      { type: 'redirect.update', from: newer, pageId: s.site.homePageId },
+      { type: 'redirect.update', from: newer, entryId: 'en_pier' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-service-hours' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-notice' }
+    ]).state;
+    expect(kept(after)).toContainEqual([newer, 'en_pier']);
+  });
+
   it('keeps one redirect when a moved post’s collection turns its pages off and on in one batch', () => {
     const { s, was } = restoredMove();
     const after = applyOperations(s, [
