@@ -87,7 +87,9 @@ function markedInMarkup(source: string): Marked[] {
     for (const [k, v] of Object.entries(node)) if (k !== 'attributes' && k !== 'metadata' && v && typeof v === 'object') walk(v, inner);
   };
   walk(ast.fragment, []);
-  return out;
+  // The same text marked on each branch of a choice of tags (a heading's level) is one text the section shows.
+  const same = (a: Marked, b: Marked) => a.path === b.path && a.parts.size === b.parts.size && [...a.parts].every((p) => b.parts.has(p));
+  return out.filter((m, i) => i === 0 || !same(m, out[i - 1]));
 }
 
 /** The texts a design shows, in tree order, each named as a marker names it, with the parts it sits in. */

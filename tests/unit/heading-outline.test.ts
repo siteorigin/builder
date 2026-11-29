@@ -581,10 +581,10 @@ describe('page outline rows and fixes', () => {
   // #1898: a page led by the release's contact form, search, table, video or signup can make its heading the page title.
   for (const [componentId, heading, level] of [
     ['contact.form', 'Book a demonstration', 2],
-    ['site.search', 'Search this site', 2],
+    ['site.search', 'Find a room', 2],
     ['data.table', 'Room rates', 2],
     ['media.video', 'Watch the tour', 2],
-    ['block.signup', 'Get our newsletter', 3]
+    ['block.signup', 'Hear about new rooms', 3]
   ] as const) {
     it(`fixes a page led by the release's ${componentId} with Heading 1 in one edit`, () => {
       const s = fresh();
@@ -601,6 +601,9 @@ describe('page outline rows and fixes', () => {
       const fixed = applyOperations(r, ops).state;
       expect(rows(fixed, contact.id)).toEqual([[1, heading]]);
       expect(headingWarnings(fixed)).toEqual([]);
+      // Any level the placement chooses is the one the outline reads.
+      const deeper = applyOperations(fixed, [{ type: 'instance.setProp', owner, nodeId, prop: 'headingLevel', value: 'h5' }]).state;
+      expect(rows(deeper, contact.id)).toEqual([[5, heading]]);
     });
   }
 

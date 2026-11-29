@@ -1482,7 +1482,8 @@ describe('page scope (#513)', () => {
   it.each([
     ['a large model', undefined],
     ['a small model', { toolCalling: 'constrained-json' as const }],
-    ['a native model with a small window', { contextWindowTokens: 24_000 }],
+    // Under the focused tools' 64,000-token window, with room for the theme catalogue's property signatures.
+    ['a native model with a small window', { contextWindowTokens: 26_000 }],
     ['a small model asked for Svelte by name', { toolCalling: 'constrained-json' as const }, 'Write a custom Svelte countdown']
   ])('lets %s write the code component a page run asked to widen for (#1143)', async (_, capabilities, asks = 'Create a countdown as a custom code component') => {
     const asked = (env: Awaited<ReturnType<typeof setup>>) => env.events.find((e) => e.message?.questions)?.message?.questions?.[0];
@@ -7454,7 +7455,7 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
         const declared = "\t\theading = 'Workshop timetable',\n";
         expect(last().source).toContain(declared);
         expect(last().source).toContain("so_text?.('heading')");
-        const source = last().source.replace(declared, "\t\ttitle: heading = 'Workshop timetable',\n").replace("so_text?.('heading')", "so_text?.('title')");
+        const source = last().source.replace(declared, "\t\ttitle: heading = 'Workshop timetable',\n").replaceAll("so_text?.('heading')", "so_text?.('title')");
         return [call('p4', 'apply_source_patch', patch(fork, last(), { source, properties: { ...rest, title: heading }, renames: [{ from: 'heading', to: 'title' }] }))];
       },
       () => [call('r2', 'read_source', { definitionId: fork })],
