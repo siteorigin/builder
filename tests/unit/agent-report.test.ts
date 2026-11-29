@@ -462,3 +462,97 @@ describe('check results', () => {
     expect(pagesTouched([{ type: 'token.set', tokenId: 'color.brand', value: '#000' }])).toBe('all');
   });
 });
+
+describe('changes to a collection, its layouts and its entries (#1963)', () => {
+  const LAYOUT = { kind: 'template' as const, id: 'journal' };
+  const INDEX = { kind: 'archive' as const, id: 'journal' };
+  /** A Journal collection with an index layout of its own and one entry. */
+  function journal() {
+    return applyOperations(createStarterState('business', 'Test', false), [
+      { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
+      { type: 'collection.update', collectionId: 'journal', archiveTemplate: 'start' },
+      { type: 'entry.create', collectionId: 'journal', entryId: 'en_first', title: 'First note' }
+    ]).state;
+  }
+
+  it('names the entry layout and the index layout, and links to the element in them', () => {
+    const start = journal();
+    const { changes } = run(start, [
+      () => [
+        { type: 'node.insert', newNodeId: 'n_intro', owner: INDEX, parentId: null, componentId: 'cta.banner' },
+        { type: 'node.insert', newNodeId: 'n_note', owner: LAYOUT, parentId: null, primitive: 'paragraph', text: 'Written by the studio' }
+      ]
+    ]);
+    const labels = changes.map((c) => c.label);
+    expect(labels[0]).toMatch(/ to the “Journal” index layout$/);
+    expect(labels[1]).toMatch(/ to the “Journal” entry layout$/);
+    expect(labels.join('\n')).not.toContain('component');
+    expect(changes[0]).toMatchObject({ owner: INDEX, collectionId: 'journal', nodeId: 'n_intro' });
+    expect(changes[1]).toMatchObject({ owner: LAYOUT, collectionId: 'journal', nodeId: 'n_note' });
+    expect(changes[0].definitionId).toBeUndefined();
+  });
+
+  it('says an entry binding connects to the entry, not to a property', () => {
+    const start = applyOperations(journal(), [{ type: 'node.insert', newNodeId: 'n_head', owner: LAYOUT, parentId: null, primitive: 'paragraph', text: 'Title here' }]).state;
+    const connected = run(start, [() => [{ type: 'node.setBinding', owner: LAYOUT, nodeId: 'n_head', field: 'text', binding: { $entry: 'title' } }]]);
+    expect(connected.changes[0].label).toMatch(/^Connected the text of .+ to the entry’s title in the “Journal” entry layout$/);
+    const cleared = run(connected.after, [() => [{ type: 'node.setBinding', owner: LAYOUT, nodeId: 'n_head', field: 'text', binding: null }]]);
+    expect(cleared.changes[0].label).toMatch(/^Disconnected the text of .+ from the entry’s title in the “Journal” entry layout$/);
+    // Connected and cleared in one run: what it read is the run's own binding, which the state before the run never had.
+    const both = run(journal(), [
+      () => [
+        { type: 'node.insert', newNodeId: 'n_head', owner: LAYOUT, parentId: null, primitive: 'paragraph', text: 'Title here' },
+        { type: 'node.setBinding', owner: LAYOUT, nodeId: 'n_head', field: 'text', binding: { $entry: 'excerpt' } },
+        { type: 'node.setBinding', owner: LAYOUT, nodeId: 'n_head', field: 'text', binding: null }
+      ]
+    ]);
+    expect(both.changes.at(-1)!.label).toMatch(/^Disconnected the text of .+ from the entry’s excerpt in the “Journal” entry layout$/);
+  });
+
+  it('names starting the index layout, and goes to it', () => {
+    const start = applyOperations(createStarterState('business', 'Test', false), [
+      { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } }
+    ]).state;
+    const { changes } = run(start, [() => [{ type: 'collection.update', collectionId: 'journal', archiveTemplate: 'start' }]]);
+    expect(changes[0]).toMatchObject({ label: 'Started the “Journal” index layout', owner: INDEX, collectionId: 'journal' });
+  });
+
+  it('leaves a link out when what it would open is gone by the end of the run', () => {
+    const { changes } = run(journal(), [
+      () => [
+        { type: 'node.insert', newNodeId: 'n_gone', owner: LAYOUT, parentId: null, primitive: 'paragraph', text: 'Brief' },
+        { type: 'entry.update', collectionId: 'journal', entryId: 'en_first', title: 'Renamed' },
+        { type: 'entry.remove', collectionId: 'journal', entryId: 'en_first' }
+      ],
+      () => [{ type: 'node.remove', owner: LAYOUT, nodeId: 'n_gone' }]
+    ]);
+    // The layout is still there, so its row opens it without the removed element.
+    const layoutRows = changes.filter((c) => c.owner?.kind === 'template');
+    expect(layoutRows.length).toBeGreaterThan(0);
+    for (const c of layoutRows) expect(c.nodeId).toBeUndefined();
+    // The removed entry's edit lists its collection, never the entry.
+    const edited = changes.find((c) => c.label.startsWith('Changed the entry'))!;
+    expect(edited).toMatchObject({ collectionId: 'journal' });
+    expect(edited.entryId).toBeUndefined();
+  });
+
+  it('links entry, collection and project component changes to what they changed', () => {
+    const start = journal();
+    const { changes } = run(start, [
+      () => [
+        { type: 'entry.create', collectionId: 'journal', title: 'Second note' },
+        { type: 'entry.update', collectionId: 'journal', entryId: 'en_first', title: 'First note, revised' },
+        { type: 'collection.update', collectionId: 'journal', name: 'Journal entries' },
+        { type: 'component.create', name: 'Promo', primitive: 'section' } as EditOperation
+      ]
+    ]);
+    const second = Object.values(changes).find((c) => c.label.includes('Second note'))!;
+    expect(second.collectionId).toBe('journal');
+    expect(second.entryId).toMatch(/^en_/);
+    expect(changes.find((c) => c.label.includes('First note'))).toMatchObject({ collectionId: 'journal', entryId: 'en_first' });
+    expect(changes.find((c) => c.label.startsWith('Changed the settings'))).toMatchObject({ collectionId: 'journal' });
+    const promo = changes.find((c) => c.label.includes('Promo'))!;
+    expect(promo.definitionId).toBeTruthy();
+    expect(promo.owner).toEqual({ kind: 'component', id: promo.definitionId });
+  });
+});

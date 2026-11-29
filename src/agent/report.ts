@@ -2,9 +2,10 @@ import type { ChatChange, ChatCheck } from '@shared/api';
 import { propBindingValue } from '@shared/bindings';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, ProjectState, PropSchema } from '@shared/types';
-import { isBinding } from '@shared/types';
+import { isBinding, isEntryBinding } from '@shared/types';
 import { pageArticle } from '@shared/articles';
 import { findEntry } from '@shared/collections';
+import { entryFieldLabel } from '@shared/entry-fields';
 import { STYLE_PROPS } from '@shared/styles';
 import { catalogueComponent, getTheme } from '@catalogue/index';
 import { declaredTokens } from '@engine/tokens';
@@ -65,14 +66,22 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   };
   const nodeIn = (state: ProjectState, o: OwnerRef, id: string | undefined): GraphNode | undefined => (id ? tree(state, o)?.nodes[id] : undefined);
   const componentName = (id: string) => after.components[id]?.name ?? before.components[id]?.name ?? 'component';
-  const where = (o: OwnerRef) =>
-    o.kind === 'page'
-      ? (after.pages[o.id]?.title ?? before.pages[o.id]?.title ?? 'a page')
-      : o.kind === 'shell'
-        ? o.id === 'header'
-          ? 'the shared header'
-          : 'the shared footer'
-        : `the ${quoted(componentName(o.id))} component`;
+  const collectionName = (id: string) => after.collections[id]?.settings.name ?? before.collections[id]?.settings.name ?? id;
+  const where = (o: OwnerRef) => {
+    switch (o.kind) {
+      case 'page':
+        return after.pages[o.id]?.title ?? before.pages[o.id]?.title ?? 'a page';
+      case 'shell':
+        return o.id === 'header' ? 'the shared header' : 'the shared footer';
+      // A layout's owner is its collection: each entry's page, or its index.
+      case 'template':
+        return `the ${quoted(collectionName(o.id))} entry layout`;
+      case 'archive':
+        return `the ${quoted(collectionName(o.id))} index layout`;
+      default:
+        return `the ${quoted(componentName(o.id))} component`;
+    }
+  };
   /** The element's name as the Layers panel shows it, from after the run or, for a removed one, before it. */
   const name = (o: OwnerRef, id: string) => {
     const now = nodeIn(after, o, id);
@@ -85,7 +94,17 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
     const exists = !!nodeIn(after, o, id);
     if (o.kind === 'page') return after.pages[o.id] ? { owner: o, pageId: o.id, ...(exists ? { nodeId: id } : {}) } : {};
     if (o.kind === 'shell') return exists ? { owner: o, nodeId: id } : {};
-    return after.components[o.id] ? { owner: o, definitionId: o.id, ...(exists ? { nodeId: id } : {}) } : {};
+    if (o.kind === 'template' || o.kind === 'archive') return after.collections[o.id] ? { owner: o, collectionId: o.id, ...(exists ? { nodeId: id } : {}) } : {};
+    return designLink(o.id, exists ? id : undefined);
+  };
+  /** A project component, opened in Component Studio while it is still in the site. */
+  const designLink = (definitionId: unknown, nodeId?: string): Draft['link'] =>
+    typeof definitionId === 'string' && after.components[definitionId]?.owner === 'project' ? { owner: { kind: 'component', id: definitionId }, definitionId, ...(nodeId ? { nodeId } : {}) } : {};
+  /** A collection, or one of its entries, while it is still in the site. */
+  const collectionLink = (collectionId: string, entryId?: unknown): Draft['link'] => {
+    const c = after.collections[collectionId];
+    if (!c) return {};
+    return typeof entryId === 'string' && Object.hasOwn(c.entries, entryId) ? { collectionId, entryId } : { collectionId };
   };
   const ownerKey = (o: OwnerRef) => `${o.kind}:${o.id}`;
   const propSchema = (o: OwnerRef, nodeId: string, prop: string): PropSchema | undefined => {
@@ -120,7 +139,6 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   };
   const tokenLabel = (id: string) => [...declaredTokens(after), ...declaredTokens(before)].find((t) => t.id === id)?.label ?? id;
   const assetName = (id: string | null | undefined) => (id ? (after.assets.assets[id]?.name ?? before.assets.assets[id]?.name ?? 'an image') : 'an image');
-  const collectionName = (id: string) => after.collections[id]?.settings.name ?? before.collections[id]?.settings.name ?? id;
   const entryTitle = (cid: string, id: string) => after.collections[cid]?.entries[id]?.title ?? before.collections[cid]?.entries[id]?.title ?? id;
   /** "Posts categories": a collection's grouping, by the names they had before the change. */
   const termGrouping = (cid: string, tax: string) => {
@@ -129,6 +147,20 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
     return `${collectionName(cid)} ${(t?.label ?? tax).toLowerCase()}`;
   };
   const termLabel = (cid: string, tax: string, id: string) => before.collections[cid]?.settings.taxonomies?.[tax]?.terms?.[id]?.label ?? id;
+  /**
+   * What a bound field reads, in words: UI state, the entry a layout or a collection loop is showing, one field of a
+   * repeated item, or (the rest) a property of the component it is in.
+   */
+  const bindingSource = (o: OwnerRef, b: unknown): string => {
+    if (!b || typeof b !== 'object') return 'what it read';
+    if ('$state' in b) return 'UI state';
+    if (isEntryBinding(b)) {
+      const c = o.kind === 'template' || o.kind === 'archive' ? (after.collections[o.id] ?? before.collections[o.id]) : undefined;
+      return `the entry’s ${c ? inSentence(entryFieldLabel(c, b.$entry)) : 'details'}`;
+    }
+    if ('$item' in b) return 'a field of the repeated item';
+    return 'a property';
+  };
   const plain = (op: EditOperation, label: string, link: Draft['link'] = {}) => add(op, `plain:${label}:${JSON.stringify(link)}`, () => label, link);
   const items = (n: number) => (n === 1 ? 'an item' : `${n} items`);
 
@@ -249,8 +281,10 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           return plain(op, `${op.binding ? 'Set' : 'Cleared'} ${rule} for ${name(op.owner, op.nodeId)} in ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
         }
         const field = op.field === 'prop' ? (op.prop ?? 'property') : (CONTENT_FIELDS[op.field] ?? op.field);
-        const source = op.binding && '$state' in op.binding ? 'to UI state' : 'to a property';
-        const label = `${op.binding ? 'Connected' : 'Disconnected'} the ${field} of ${name(op.owner, op.nodeId)} ${op.binding ? source : 'from its property'} in ${where(op.owner)}`;
+        // Disconnecting names what the field read before the run, as connecting names what it reads now.
+        const label = op.binding
+          ? `Connected the ${field} of ${name(op.owner, op.nodeId)} to ${bindingSource(op.owner, op.binding)} in ${where(op.owner)}`
+          : `Disconnected the ${field} of ${name(op.owner, op.nodeId)} from ${bindingSource(op.owner, (results[i] as { cleared?: unknown } | undefined)?.cleared)} in ${where(op.owner)}`;
         return plain(op, label, linkTo(op.owner, op.nodeId));
       }
       case 'instance.setProp': {
@@ -338,9 +372,9 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return fields.forEach((f) => add(op, 'site', render, {}, SITE_FIELDS[f]));
       }
       case 'component.create':
-        return plain(op, `Created the component ${quoted(op.name.trim())}`);
+        return plain(op, `Created the component ${quoted(op.name.trim())}`, designLink(res.definitionId));
       case 'component.upsert':
-        return plain(op, `${op.definitionId === undefined ? 'Built' : 'Rebuilt'} the component ${quoted(op.name.trim())}`);
+        return plain(op, `${op.definitionId === undefined ? 'Built' : 'Rebuilt'} the component ${quoted(op.name.trim())}`, designLink(res.definitionId ?? op.definitionId));
       case 'component.createFromNode':
         return plain(op, `Made ${name(op.owner, op.nodeId)} on ${where(op.owner)} into the reusable component ${quoted(op.name)}`, linkTo(op.owner, res.nodeId ?? op.nodeId));
       case 'component.makeUnique':
@@ -356,12 +390,12 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'component.detachInstance':
         return plain(op, `Detached ${typeof res.label === 'string' ? res.label : name(op.owner, op.nodeId)} on ${where(op.owner)} into its own elements`, linkTo(op.owner, res.nodeId ?? op.nodeId));
       case 'component.duplicate':
-        return plain(op, `Copied the ${quoted(componentName(op.definitionId))} component as ${quoted(op.name)}`);
+        return plain(op, `Copied the ${quoted(componentName(op.definitionId))} component as ${quoted(op.name)}`, designLink(res.definitionId));
       case 'component.rename':
-        return plain(op, `Renamed the ${quoted(before.components[op.definitionId]?.name ?? 'component')} component to ${quoted(op.name)}`);
+        return plain(op, `Renamed the ${quoted(before.components[op.definitionId]?.name ?? 'component')} component to ${quoted(op.name)}`, designLink(op.definitionId));
       case 'component.setInsertAs': {
         const name = quoted(before.components[op.definitionId]?.name ?? 'component');
-        return plain(op, op.insertAs === null ? `Let the editor choose where the ${name} component is inserted` : `Set the ${name} component to insert as ${op.insertAs === 'section' ? 'a page section' : 'a subcomponent'}`);
+        return plain(op, op.insertAs === null ? `Let the editor choose where the ${name} component is inserted` : `Set the ${name} component to insert as ${op.insertAs === 'section' ? 'a page section' : 'a subcomponent'}`, designLink(op.definitionId));
       }
       case 'component.fork': {
         const copy = typeof res.definitionId === 'string' ? res.definitionId : op.definitionId;
@@ -379,34 +413,34 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'component.convertToCode':
         return plain(op, `Converted ${name(op.owner, op.nodeId)} on ${where(op.owner)} to a code component`, linkTo(op.owner, res.nodeId ?? op.nodeId));
       case 'component.createCode':
-        return plain(op, `Created the code component ${quoted(op.name)}`);
+        return plain(op, `Created the code component ${quoted(op.name)}`, designLink(res.definitionId));
       case 'component.updateSource': {
         const renamed = op.renames?.length ? ` and renamed ${joinWords(op.renames.map((r) => `${quoted(r.from)} to ${quoted(r.to)}`))}` : '';
-        return plain(op, `Updated the code of the ${quoted(componentName(op.definitionId))} component${renamed}`);
+        return plain(op, `Updated the code of the ${quoted(componentName(op.definitionId))} component${renamed}`, designLink(op.definitionId));
       }
       case 'component.remove':
         return plain(op, `Removed the ${quoted(before.components[op.definitionId]?.name ?? 'component')} component`);
       case 'component.import':
-        return plain(op, `Imported the ${quoted(res.definitionId ? componentName(res.definitionId) : 'component')} component`);
+        return plain(op, `Imported the ${quoted(res.definitionId ? componentName(res.definitionId) : 'component')} component`, designLink(res.definitionId));
       case 'component.setPropSchema':
       case 'component.removePropSchema': {
         const had = before.components[op.definitionId]?.properties[op.prop];
         const label = (op.type === 'component.setPropSchema' ? (op.schema.label as string | undefined) : undefined) ?? had?.label ?? op.prop;
         const how = op.type === 'component.removePropSchema' ? 'Removed' : had ? 'Changed' : 'Added';
-        return plain(op, `${how} the property ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`);
+        return plain(op, `${how} the property ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
       }
       case 'component.orderProperties':
-        return plain(op, `Reordered the properties of the ${quoted(componentName(op.definitionId))} component`);
+        return plain(op, `Reordered the properties of the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
       case 'component.setPropDefault': {
         const label = before.components[op.definitionId]?.properties[op.prop]?.label ?? op.prop;
-        return plain(op, `Changed the default ${quoted(label)} of the ${quoted(componentName(op.definitionId))} component`);
+        return plain(op, `Changed the default ${quoted(label)} of the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
       }
       case 'component.setPart':
       case 'component.removePart': {
         const had = before.components[op.definitionId]?.parts[op.partId];
         const label = op.type === 'component.setPart' ? op.label : (had?.label ?? op.partId);
         const how = op.type === 'component.removePart' ? 'Removed' : had ? 'Changed' : 'Added';
-        return plain(op, `${how} the part ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`);
+        return plain(op, `${how} the part ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`, linkTo({ kind: 'component', id: op.definitionId }, op.type === 'component.setPart' ? op.nodeId : undefined));
       }
       case 'component.setVariant':
       case 'component.removeVariant': {
@@ -414,14 +448,14 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const had = Object.values(axes).find((a) => Object.hasOwn(a.options, op.variant))?.options[op.variant];
         const label = op.type === 'component.setVariant' ? op.label : (had?.label ?? op.variant);
         const how = op.type === 'component.removeVariant' ? 'Removed' : had ? 'Changed' : 'Added';
-        return plain(op, `${how} the option ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`);
+        return plain(op, `${how} the option ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
       }
       case 'component.setState':
       case 'component.removeState': {
         const had = before.components[op.definitionId]?.state?.[op.state];
         const label = (op.type === 'component.setState' ? op.schema.label : undefined) || had?.label || op.state;
         const how = op.type === 'component.removeState' ? 'Removed' : had ? 'Changed' : 'Added';
-        return plain(op, `${how} the UI state ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`);
+        return plain(op, `${how} the UI state ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
       }
       case 'node.setStateAction':
         return plain(op, `${op.action ? 'Set' : 'Cleared'} what ${name(op.owner, op.nodeId)} does to UI state in ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
@@ -430,11 +464,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const had = before.components[op.definitionId]?.slots?.[op.slot];
         const label = op.type === 'component.setSlot' ? op.label : (had?.label ?? op.slot);
         const how = op.type === 'component.removeSlot' ? 'Removed' : had ? 'Changed' : 'Added';
-        return plain(op, `${how} the content area ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`);
+        return plain(op, `${how} the content area ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
       }
       case 'component.containerToSlot': {
         const kept = op.keep === 'placements' ? ', moving what it held into each placement' : '';
-        return plain(op, `Turned ${name({ kind: 'component', id: op.definitionId }, op.nodeId)} into the content area ${quoted(op.label)} of the ${quoted(componentName(op.definitionId))} component${kept}`);
+        return plain(op, `Turned ${name({ kind: 'component', id: op.definitionId }, op.nodeId)} into the content area ${quoted(op.label)} of the ${quoted(componentName(op.definitionId))} component${kept}`, linkTo({ kind: 'component', id: op.definitionId }, res.nodeId));
       }
       case 'theme.apply': {
         let theme = op.themeId;
@@ -472,25 +506,27 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'asset.relink':
         return plain(op, `Gave ${quoted(assetName(op.assetId))} a new image file`);
       case 'collection.create':
-        return plain(op, `Added the ${quoted(after.collections[op.collectionId]?.settings.name ?? op.collectionId)} collection`);
+        return plain(op, `Added the ${quoted(after.collections[op.collectionId]?.settings.name ?? op.collectionId)} collection`, collectionLink(op.collectionId));
       case 'collection.update':
-        return plain(op, `Changed the settings of the ${quoted(collectionName(op.collectionId))} collection`);
+        // Starting the index layout is the first step of editing it, and goes to it.
+        if (op.archiveTemplate === 'start') return plain(op, `Started the ${quoted(collectionName(op.collectionId))} index layout`, linkTo({ kind: 'archive', id: op.collectionId }));
+        return plain(op, `Changed the settings of the ${quoted(collectionName(op.collectionId))} collection`, collectionLink(op.collectionId));
       case 'collection.remove':
         return plain(op, `Deleted the ${quoted(before.collections[op.collectionId]?.settings.name ?? op.collectionId)} collection and its entries`);
       case 'collection.createTerm':
-        return plain(op, `Added ${quoted(op.label.trim())} to the ${termGrouping(op.collectionId, op.taxonomyId)}`);
+        return plain(op, `Added ${quoted(op.label.trim())} to the ${termGrouping(op.collectionId, op.taxonomyId)}`, collectionLink(op.collectionId));
       case 'collection.renameTerm':
-        return plain(op, `Renamed ${quoted(termLabel(op.collectionId, op.taxonomyId, op.termId))} to ${quoted(op.label.trim())} in the ${termGrouping(op.collectionId, op.taxonomyId)}`);
+        return plain(op, `Renamed ${quoted(termLabel(op.collectionId, op.taxonomyId, op.termId))} to ${quoted(op.label.trim())} in the ${termGrouping(op.collectionId, op.taxonomyId)}`, collectionLink(op.collectionId));
       case 'collection.removeTerm':
-        return plain(op, `Deleted ${quoted(termLabel(op.collectionId, op.taxonomyId, op.termId))} from the ${termGrouping(op.collectionId, op.taxonomyId)}`);
+        return plain(op, `Deleted ${quoted(termLabel(op.collectionId, op.taxonomyId, op.termId))} from the ${termGrouping(op.collectionId, op.taxonomyId)}`, collectionLink(op.collectionId));
       case 'entry.create':
-        return plain(op, `Added the entry ${quoted(op.title)} to ${quoted(collectionName(op.collectionId))}`);
+        return plain(op, `Added the entry ${quoted(op.title)} to ${quoted(collectionName(op.collectionId))}`, collectionLink(op.collectionId, res.entryId ?? op.entryId));
       case 'entry.update':
-        return plain(op, `Changed the entry ${quoted(entryTitle(op.collectionId, op.entryId))}`);
+        return plain(op, `Changed the entry ${quoted(entryTitle(op.collectionId, op.entryId))}`, collectionLink(op.collectionId, op.entryId));
       case 'entry.reorder':
-        return plain(op, `Reordered the entries of ${quoted(collectionName(op.collectionId))}`);
+        return plain(op, `Reordered the entries of ${quoted(collectionName(op.collectionId))}`, collectionLink(op.collectionId));
       case 'entry.remove':
-        return plain(op, `Deleted the entry ${quoted(before.collections[op.collectionId]?.entries[op.entryId]?.title ?? op.entryId)}`);
+        return plain(op, `Deleted the entry ${quoted(before.collections[op.collectionId]?.entries[op.entryId]?.title ?? op.entryId)}`, collectionLink(op.collectionId));
       case 'brief.update':
         // Never what it says: the brief is the author's own.
         return plain(op, 'Changed the project brief');
