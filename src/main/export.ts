@@ -1814,7 +1814,7 @@ const STATIC_DEPLOYING = `The static website is written to \`build/\`. Upload th
 `;
 
 /** How it says a website built as a Node.js server is (shared/deploy-target.ts). */
-const NODE_DEPLOYING = `The website is built as a Node.js server with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node), chosen under Deployment in SiteOrigin Builder's Site settings and read from \`src/lib/siteorigin/paths.json\`. Its pages are prerendered; the server also answers the site's own API endpoints (\`src/routes/**/+server.js\` or \`.ts\`). Start it on any host with Node.js 22.17 or newer:
+const NODE_DEPLOYING = `The website is built as a Node.js server with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node), chosen under Deployment in SiteOrigin Builder's Site settings and read from \`src/lib/siteorigin/paths.json\`. Its pages are prerendered; the server also answers the site's own API endpoints (\`src/routes/**/+server.js\` or \`.ts\`), and each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301) to where it leads now, keeping the query of a move within the site, so the host needs no redirect rules. Start it on any host with Node.js 22.17 or newer:
 
 \`\`\`sh
 node build/index.js
@@ -2677,7 +2677,7 @@ const NODE_ENGINES = { node: '>=22.17.0' };
 export function nodeServerReadme(name: string, dependencies: false | 'locked' | 'unlocked' = false): string {
   return `# ${name}
 
-This folder is the website built as a Node.js server by [SiteOrigin Builder](https://siteorigin.com/) with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node). Its pages are prerendered; the server sends them, the site's files, and the answers of its own API endpoints.
+This folder is the website built as a Node.js server by [SiteOrigin Builder](https://siteorigin.com/) with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node). Its pages are prerendered; the server sends them, the site's files, and the answers of its own API endpoints. It answers each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301) to where it leads now, keeping the query of a move within the site, so the host needs no redirect rules.
 
 ## Starting it
 

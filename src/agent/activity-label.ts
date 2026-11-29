@@ -140,6 +140,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     return name ? `Reading the ${name} component` : 'Reading a component';
   },
   search_assets: () => 'Looking through assets',
+  search_site_content: (a) => (text(a.query, 40) ? `Searching the site for “${text(a.query, 40)}”` : 'Searching the site'),
+  replace_site_text: (a) => (text(a.query, 40) ? `Replacing “${text(a.query, 40)}”` : 'Replacing text'),
   apply_operations: (a) => {
     const ops = (Array.isArray(a.operations) ? a.operations.filter((o) => o && typeof o === 'object') : []) as Array<{ type: string; title?: unknown; owner?: { kind: string } }>;
     const created = ops.find((o) => o.type === 'page.create');
@@ -257,6 +259,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   update_theme_component: (a, { state }) => `Updating ${componentName(state, a.definitionId) ?? 'a component'} to the theme's newer version`,
   read_attached_file: () => 'Reading an attached file',
+  create_download: (a) => `Making ${typeof a.filename === 'string' && a.filename.trim() ? `“${a.filename.trim().slice(0, 60)}”` : 'a file to save'}`,
   set_preview: (a) => previewLabel(a),
   step_history: (a) => {
     const n = Number.isInteger(a.steps) && (a.steps as number) > 1 ? (a.steps as number) : 1;

@@ -7,7 +7,7 @@
  * It speaks to the page through the Chrome DevTools Protocol only (a session on one page), so the app's hidden window
  * (main/review-capture) and a test's headless Chromium run exactly the same steps.
  */
-import type { ReviewCaptureReason } from '@shared/review-edition';
+import { MAX_REVIEW_COPY_BLOCKS, MAX_REVIEW_COPY_CHARS, isReviewCopy, type ReviewCaptureReason, type ReviewCopy } from '@shared/review-edition';
 import { integrationRequest } from '@shared/integrations';
 
 /** A DevTools Protocol session attached to one page. */
@@ -17,7 +17,7 @@ export interface CdpPage {
   listen(listener: (method: string, params: Record<string, unknown>) => void): () => void;
 }
 
-export type ReviewShot = { ok: true; png: Buffer; height: number } | { ok: false; reason: ReviewCaptureReason; detail: string };
+export type ReviewShot = { ok: true; png: Buffer; height: number; copy: ReviewCopy | null } | { ok: false; reason: ReviewCaptureReason; detail: string };
 
 export interface ShotOptions {
   /** Ends the photograph under way (the project closed). */
@@ -111,6 +111,184 @@ const CHECK = `(async () => {
   await frame();
   await frame();
   return { broken, fontErrors, fonts: document.fonts.status };
+})()`;
+
+/**
+ * Run in the page as soon as it has been pictured (#1863): the text it shows, in its order, as blocks a reader can
+ * take in without the picture. It reads the page's main landmark (every page of a generated site has one; the whole
+ * body when a page has none), and only what is laid out: nothing hidden or transparent, nothing marked hidden from
+ * assistive technology, no script, style or form control's options. A heading, paragraph, list item or other block
+ * of text the page marks as one is read as the browser renders it (innerText: its line breaks, and the words of its
+ * links, buttons and boxes as they sit in it); any other run of text is grouped by the box it sits in. Past the
+ * limits it keeps the first blocks and says it stopped.
+ */
+const COPY = `(() => {
+  const root = document.querySelector('main#main') || document.querySelector('main') || document.body;
+  const none = { blocks: [], complete: true };
+  if (!root) return none;
+  for (let el = root; el; el = el.parentElement) if (el.getAttribute('aria-hidden') === 'true') return none;
+  // A box-less main still lays its children out.
+  if (getComputedStyle(root).display !== 'contents' && root.checkVisibility && !root.checkVisibility({ opacityProperty: true })) return none;
+  const SKIP = new Set(['script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'object', 'embed', 'select', 'textarea', 'datalist', 'option', 'audio', 'video', 'math']);
+  const TEXT = new Set(['p', 'blockquote', 'pre', 'dt', 'dd', 'figcaption', 'caption', 'th', 'td', 'address', 'summary', 'legend']);
+  const styles = new Map();
+  const style = (el) => {
+    let s = styles.get(el);
+    if (!s) styles.set(el, (s = getComputedStyle(el)));
+    return s;
+  };
+  // Laid out within a line: an inline-block (a button, a badge) too, whose words are set apart instead.
+  const inline = (el) => {
+    const d = style(el).display;
+    return d.startsWith('inline') || d === 'contents' || d.startsWith('ruby');
+  };
+  const lists = new Map();
+  const blocks = [];
+  let chars = 0;
+  let complete = true;
+  // Where a box laid out within the line (a button, a badge) meets the words beside it: a space between words, none
+  // before a stop, and one only where there is no space already.
+  const EDGE = '\\u0001';
+  const add = (block, raw) => {
+    const text = raw
+      .replace(/\\s+/g, ' ')
+      .replace(/ ?\\u0001[\\u0001 ]*/g, EDGE)
+      .replace(/^\\u0001|\\u0001(?=[.,;:!?)]|$)/g, '')
+      .replace(/\\u0001/g, ' ')
+      .trim();
+    if (!text || !complete) return;
+    if (blocks.length >= ${MAX_REVIEW_COPY_BLOCKS} || chars + text.length > ${MAX_REVIEW_COPY_CHARS}) return void (complete = false);
+    chars += text.length;
+    blocks.push({ ...block, text });
+  };
+  let run = null;
+  const flush = () => {
+    if (run) add({ type: 'text' }, run.parts.join(''));
+    run = null;
+  };
+  const range = document.createRange();
+  const accept = (n) => {
+    if (n.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+    if (SKIP.has(n.localName) || n.getAttribute('aria-hidden') === 'true') return NodeFilter.FILTER_REJECT;
+    // A box-less wrapper's children are laid out as its parent's.
+    if (style(n).display === 'contents') return NodeFilter.FILTER_SKIP;
+    // Not laid out at all (display: none, content-visibility: hidden) or see-through: nothing of it is in the picture.
+    if (n.checkVisibility && !n.checkVisibility({ opacityProperty: true })) return NodeFilter.FILTER_REJECT;
+    return NodeFilter.FILTER_ACCEPT;
+  };
+  /**
+   * The words of a block the page marks as one, as innerText puts them (a box of its own on a line of its own, except
+   * inside a box laid out within the line, such as a flex link), but leaving out what the walk below leaves out, and
+   * a list item's own lists when noLists says so (they are items of their own).
+   */
+  const LISTS = new Set(['ul', 'ol', 'menu']);
+  const textOf = (el, inLine, noLists) => {
+    let out = '';
+    for (const c of el.childNodes) {
+      if (c.nodeType === Node.TEXT_NODE) {
+        if (style(el).visibility === 'visible' && !(el.localName === 'details' && !el.open)) out += c.data;
+        continue;
+      }
+      if (c.nodeType !== Node.ELEMENT_NODE) continue;
+      // A list item's own list still ends the line it is on.
+      if (noLists && LISTS.has(c.localName)) {
+        out += '\\n';
+        continue;
+      }
+      const how = accept(c);
+      if (how === NodeFilter.FILTER_REJECT) continue;
+      if (how === NodeFilter.FILTER_SKIP) {
+        out += textOf(c, inLine, noLists);
+        continue;
+      }
+      if (c.localName === 'br') {
+        out += '\\n';
+        continue;
+      }
+      const own = !inLine && !inline(c);
+      const atom = !inLine && style(c).display.startsWith('inline-');
+      const edge = own ? '\\n' : atom ? EDGE : '';
+      out += edge + textOf(c, inLine || atom, noLists) + edge;
+    }
+    return out;
+  };
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: accept });
+  /** On past everything inside the node the walker is at. */
+  const past = () => {
+    for (;;) {
+      const next = walker.nextSibling();
+      if (next) return next;
+      if (!walker.parentNode()) return null;
+    }
+  };
+  /** Whether el holds a heading that is shown (a card of an archive's grid, a summary titled by one), or a list item. */
+  const holds = (el, sel) => [...el.querySelectorAll(sel)].some((h) => (!h.checkVisibility || h.checkVisibility({ opacityProperty: true })) && !h.closest('[aria-hidden="true"]'));
+  /** List items read already, whose own lists are still to be walked. */
+  const read = new Set();
+  /** Whether node is a part of a list item read already, outside the lists inside it. */
+  const readAlready = (node) => {
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    const li = el && el.closest('li');
+    // What holds one of its lists (a wrapper around it) is walked for that list.
+    if (!li || (li === node && node.nodeType === Node.ELEMENT_NODE) || !read.has(li) || (node.nodeType === Node.ELEMENT_NODE && node.querySelector('ul, ol, menu'))) return false;
+    const list = el.closest('ul, ol, menu');
+    return !(list && li.contains(list));
+  };
+  for (let n = walker.nextNode(); n && complete; ) {
+    if (readAlready(n)) {
+      n = n.nodeType === Node.ELEMENT_NODE ? past() : walker.nextNode();
+      continue;
+    }
+    if (n.nodeType === Node.ELEMENT_NODE) {
+      const tag = n.localName;
+      const heading = /^h[1-6]$/.test(tag);
+      // A block holding a heading, or a list (a card of an archive's grid, a summary titled by a heading) is walked
+      // into instead, so its headings and items stay so.
+      const whole = heading || (tag === 'li' ? !holds(n, 'h1, h2, h3, h4, h5, h6') : TEXT.has(tag) && !holds(n, 'h1, h2, h3, h4, h5, h6, li'));
+      if (whole) {
+        flush();
+        if (heading) add({ type: 'heading', level: Number(tag[1]) }, textOf(n, false, false));
+        else if (tag === 'li') {
+          const list = n.parentElement && LISTS.has(n.parentElement.localName) ? n.parentElement : n;
+          if (!lists.has(list)) lists.set(list, lists.size);
+          add({ type: 'item', list: lists.get(list), ordered: list.localName === 'ol' }, textOf(n, false, true));
+          // Its own lists are walked for their items.
+          if (n.querySelector('ul, ol, menu')) {
+            read.add(n);
+            n = walker.nextNode();
+            continue;
+          }
+        } else add({ type: 'text' }, textOf(n, false, false));
+        n = past();
+        continue;
+      }
+      // A box of its own ends the run of text before it; a line break inside a run is a space.
+      if (!inline(n)) flush();
+      else if (tag === 'br' && run) run.parts.push(' ');
+      n = walker.nextNode();
+      continue;
+    }
+    const parent = n.parentElement;
+    // Visibility is inherited and can be undone below, so it is asked of each piece of text; text that is laid out
+    // nowhere has no boxes, and a closed details shows only its summary.
+    range.selectNodeContents(n);
+    const shown = parent && style(parent).visibility === 'visible' && !(parent.localName === 'details' && !parent.open);
+    if (shown && (run || n.data.trim()) && range.getClientRects().length) {
+      // The box it sits in, and the innermost box of its own inside that (a button, a badge), set apart from the words beside it.
+      let block = parent;
+      while (block !== root && inline(block)) block = block.parentElement;
+      let atom = null;
+      for (let el = parent; el !== block && !atom; el = el.parentElement) if (style(el).display.startsWith('inline-')) atom = el;
+      if (run && run.block !== block) flush();
+      if (!run) run = { block, atom, parts: [] };
+      else if (run.atom !== atom) run.parts.push(EDGE);
+      run.atom = atom;
+      run.parts.push(n.data);
+    }
+    n = walker.nextNode();
+  }
+  flush();
+  return { blocks, complete };
 })()`;
 
 /** An address as a note names it: the path on the review server, the whole address elsewhere. */
@@ -296,7 +474,17 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
     assetsOk();
     // Something the page asked for before the picture and is still waiting for may be missing from it.
     if (pending.size) throw new Stop('assets', `The page was still loading: ${[...pending.values()].slice(0, 5).map((u) => shortUrl(u, origin)).join(', ')}.`);
-    return { ok: true, png, height };
+    // The words the picture shows, as text, read once the picture is known to be whole (so a page whose text cannot
+    // be read in the time left keeps its picture all the same, unless the capture was stopped).
+    let copy: ReviewCopy | null = null;
+    try {
+      const read = await evaluate<unknown>(COPY);
+      if (isReviewCopy(read)) copy = read;
+    } catch (e) {
+      if (opts.signal?.aborted) throw e;
+    }
+    if (opts.signal?.aborted) throw new Stop('failed', 'The capture was stopped.');
+    return { ok: true, png, height, copy };
   } catch (e) {
     if (e instanceof Stop) return { ok: false, reason: e.reason, detail: e.message };
     return { ok: false, reason: 'failed', detail: `The page could not be captured: ${e instanceof Error ? e.message : String(e)}` };

@@ -3,10 +3,18 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import type { ChatMessage } from '@shared/api';
 import type { InstanceNode, ListItem } from '@shared/types';
-import { saysUnchanged, answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, retryableId, standingNote, storedLocations, undoableId } from '../../src/renderer/src/lib/result';
+import { saysUnchanged, answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, ownChanges, resumableId, retryableId, standingNote, storedLocations, undoableId } from '../../src/renderer/src/lib/result';
 import { canCarryOn, resultAsSaid, runStanding, summaryNow, turnState, type TurnHistory } from '@shared/turns';
 
 describe('AI result card', () => {
+  it("lists a turn's own changes as undone without the History step it took for the author (#2012)", () => {
+    const step = { label: 'Undid "Rename Home to Welcome"', historyStep: 'undo' as const };
+    const edit = { label: 'Renamed Home to Start here', pageId: 'pg_home' };
+    expect(ownChanges([step, edit])).toEqual([edit]);
+    expect(ownChanges([step])).toEqual([]);
+    expect(ownChanges([edit])).toEqual([edit]);
+  });
+
   it('keeps every located field it can open, a table row or column named by one ID alone (#2028)', () => {
     const d = { kind: 'prop', owner: { kind: 'page', id: 'p_home' }, nodeId: 'n_table', prop: 'table' };
     const path = ['Home', 'Data table', 'Content', 'Table'];

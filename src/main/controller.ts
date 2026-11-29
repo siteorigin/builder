@@ -19,11 +19,12 @@ import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { STARTERS, createStarterState, starterProblem, starterTakesSamples } from '@catalogue/starters';
 import { findTheme, installedThemeNote, installedThemeRequirement } from '@catalogue/index';
 import { routeUrl, slugify } from '@shared/routes';
+import { isExternalRedirect } from '@shared/redirects';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/validate';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
-import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
+import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, nodeRedirectLocation, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
 import { laterWebsiteEdits } from './later-edits';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
@@ -76,7 +77,7 @@ import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from './p
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from './project/draft-assets';
 import { atomicWrite, readIfExists, safeJoin, sha, stageWrites, syncStaged, toJson } from './project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
-import { collectionRouteOwner, deliveredEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionRouteOwner, deliveredEntries } from '@shared/collections';
 import { fontCoverage } from './project/media';
 import { isValidFontAsset } from '@shared/fonts';
 import { LibraryImageReader } from './project/library-image';
@@ -85,11 +86,12 @@ import { importSamples, type SampleCache } from './project/starter-samples';
 import { DevServer, buildProject, dependenciesReady, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
 import { declaredTestScript, runProjectTests } from './runtime/project-tests';
-import { codeFilePath, listCodeFiles, projectFile, readCodeFile, saveCodeFile } from './project/code-files';
+import { codeFilePath, createCodeFile, deleteCodeFile, listCodeFiles, projectFile, readCodeFile, renameCodeFile, saveCodeFile, type CodeChangeOptions } from './project/code-files';
+import { shapesGeneration } from './project/page-module';
 import { checkEditorApp, desktopHandOff, openInEditor } from './external-editor';
 import { compileFile, type Compile } from './compile-file';
 import type { CompiledBatch } from './compile-client';
-import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileList, type CodeFileRead, type CodeFileSave, type EditorOpenResult, type EditorTarget, type PreviewLogLine, type ProjectCheckProblem, type ProjectCheckRun } from '@shared/code-workspace';
+import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileChange, type CodeFileList, type CodeFileRefusal, type CodeFileRead, type CodeFileSave, type EditorOpenResult, type EditorTarget, type PreviewLogLine, type ProjectCheckProblem, type ProjectCheckRun } from '@shared/code-workspace';
 import { NETWORK_CODES, ToolsDownloadError } from './runtime/availability';
 import { type BuildTools, createPreviewStage, KeptTools, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
 import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
@@ -136,6 +138,9 @@ import type { KeptPageStore } from './kept-page-store';
 import type { KeptShot } from './kept-page-shot';
 import { takeInputs } from './kept-page-inputs';
 import { readKeptFrame, readKeptPlace, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
+
+/** A refusal from the project's code files (code-files.ts), as the code workspace is told it. */
+type CodeFileRefused = { ok: false; reason: CodeFileRefusal; message: string; target?: true };
 
 /** Said with every editable project export: a statement, never a note to review, since nothing needs doing about it. */
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
@@ -449,6 +454,35 @@ function spelledExactly(root: string, file: string): boolean {
     at = join(at, part);
   }
   return true;
+}
+
+/**
+ * The first old address the Node.js server built from `live`, served at `origin`, does not answer with a permanent
+ * redirect (HTTP 301) to where it leads now, as generateRedirectModule has it, with what it answered instead. Each is
+ * asked as a bookmark has it and with a query, which a move within the site keeps. Null when every one answers, or the
+ * check is called off.
+ */
+export async function unredirectedAddress(live: ProjectState, origin: string, signal?: AbortSignal): Promise<{ from: string; to: string; answer: string } | null> {
+  const mount = basePath(live);
+  for (const { from, to } of liveRedirects(live)) {
+    const location = nodeRedirectLocation(live, to);
+    for (const query of ['', '?siteorigin-check=1']) {
+      const expected = location + (isExternalRedirect(to) ? '' : query);
+      let answer: string;
+      try {
+        const res = await fetch(origin + mount + routeUrl(from) + query, { redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
+        await res.body?.cancel();
+        const got = res.headers.get('location');
+        if (res.status === 301 && got === expected) continue;
+        answer = res.status !== 301 ? `HTTP ${res.status}` : got === location ? `a redirect to ${location} without the query` : `a redirect to ${got ?? 'nowhere'}`;
+      } catch (e) {
+        if (signal?.aborted) return null;
+        answer = `no answer (${e instanceof Error ? e.message : String(e)})`;
+      }
+      return { from, to: location, answer };
+    }
+  }
+  return null;
 }
 
 /** A built website served for the export's own look at it (Controller.serveBuild), at its base path, ending in "/". */
@@ -4726,9 +4760,12 @@ export class Controller {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    // A collection posts can't go into says so before a chooser opens.
+    // A collection posts can't go into says so before a chooser opens. An import into Posts brings a WordPress export's
+    // pages too (#1847), which need nothing of Posts: one of pages alone still comes in, and the review says why the
+    // posts of any other can't.
     const target = postImportTargetProblem(s.state, collectionId);
-    if (target) return { ok: false, message: target };
+    const pagesMayCome = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID) && Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
+    if (target && !pagesMayCome) return { ok: false, message: target };
     this.setPostImport(null);
     const generation = ++this.postReviews;
     let file = path;
@@ -4737,7 +4774,7 @@ export class Controller {
       const into = collectionId !== null && Object.hasOwn(s.state.collections, collectionId) ? ` into ${s.state.collections[collectionId].settings.name}` : '';
       const r =
         kind === 'wordpress'
-          ? await dialog.showOpenDialog(this.getWindow()!, { title: `Import posts${into} from WordPress`, buttonLabel: 'Read', properties: ['openFile'], filters: [{ name: 'WordPress export', extensions: ['xml'] }] })
+          ? await dialog.showOpenDialog(this.getWindow()!, { title: collectionId === null || collectionId === POSTS_COLLECTION_ID ? 'Import posts and pages from WordPress' : `Import posts${into} from WordPress`, buttonLabel: 'Read', properties: ['openFile'], filters: [{ name: 'WordPress export', extensions: ['xml'] }] })
           : await dialog.showOpenDialog(this.getWindow()!, { title: `Import a folder of Markdown posts${into}`, buttonLabel: 'Read', properties: ['openDirectory'] });
       if (r.canceled || !r.filePaths[0]) return { ok: false };
       file = r.filePaths[0];
@@ -4751,8 +4788,10 @@ export class Controller {
       let source: ParsedSource;
       const read = perf.span('posts.read', { kind });
       try {
-        // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519).
-        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined);
+        // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519). An import
+        // into Posts brings a WordPress export's pages too (#1847); one into another collection brings its posts alone.
+        const withPages = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID);
+        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined, withPages);
       } catch (e) {
         return { ok: false, message: (e as Error).message };
       } finally {
@@ -4857,8 +4896,9 @@ export class Controller {
     } catch {
       return { ok: false, message: 'The review could not be read back, so nothing was imported. Choose Import posts again.' };
     }
-    // Every post was already in the project, and they are skipped: there is nothing to do, still for the review it was.
-    if (!plan.posts.length) return !open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0 };
+    // Every post and page was already in the project, and they are skipped: there is nothing to do, still for the review it was.
+    const newPages = plan.pages.filter((p) => !p.existing).length;
+    if (!plan.posts.length && !newPages) return !open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0, importedPages: 0 };
     // The pictures are written before their records exist, so the session holds off sweeping meanwhile.
     return this.serialImport(() =>
       s.withImport(async (): Promise<PostImportResult> => {
@@ -4913,9 +4953,10 @@ export class Controller {
         if (this.aiBusy()) return busy;
         const updated = plan.posts.filter((p) => p.existing).length;
         const n = plan.posts.length - updated;
-        const imports = n === 1 ? 'Import a post' : `Import ${n} posts`;
-        // As the review's button says it: "Import 3 posts and update 2", "Update a post".
-        const label = !updated ? imports : !n ? (updated === 1 ? 'Update a post' : `Update ${updated} posts`) : `${imports} and update ${updated}`;
+        // As the review's button says it: "Import 3 posts and update 2", "Update a post", "Import 2 posts and 3 pages".
+        const brings = [n ? (n === 1 ? 'a post' : `${n} posts`) : '', newPages ? (newPages === 1 ? 'a page' : `${newPages} pages`) : ''].filter(Boolean).join(' and ');
+        const updates = updated === 1 ? 'a post' : `${updated} posts`;
+        const label = !updated ? `Import ${brings}` : !brings ? `Update ${updates}` : newPages ? `Import ${brings}, and update ${updates}` : `Import ${brings} and update ${updated}`;
         const operations = planOperations(plan, assetIds, added, { addToNavigation });
         const r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
         if (!r.ok) {
@@ -4927,7 +4968,7 @@ export class Controller {
         const joined = made?.addedToNavigation;
         const footer = made?.addedToFooter;
         const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
-        return { ok: true, imported: n, updated, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
+        return { ok: true, imported: n, updated, importedPages: newPages, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
       })
     );
   }
@@ -5811,6 +5852,60 @@ export class Controller {
       fence: this.writeFence(s),
       open: () => this.session === s && this.workspaceKey === opening && !this.closing && !s.readOnly && this.codeEpoch === epoch
     });
+  }
+
+  /**
+   * The checks a creation, rename or delete of the project's own code files at `paths` makes, as a save's (above), in
+   * the opening `opening` of `s`. One that changes which files the app generates (a server hook, a route file) brings
+   * them up to date in the same turn of the project; `warning` then says when that could not be done.
+   */
+  private codeChange(s: ProjectSession, opening: unknown, paths: unknown[]): { opts: CodeChangeOptions; finish: (r: { ok: true; path?: string } | CodeFileRefused) => CodeFileChange } {
+    const epoch = this.codeEpoch;
+    const fence = this.writeFence(s);
+    const shaping = paths.some((p) => typeof p === 'string' && shapesGeneration(p));
+    let warning: string | null = null;
+    let landed = false;
+    return {
+      opts: {
+        appWrites: (p) => s.appWrites()(p),
+        fence: (write) => fence(shaping ? async () => void (warning = await s.codeFilesChangedLocked(paths as string[], write, () => landed)) : write),
+        open: () => this.session === s && this.workspaceKey === opening && !this.closing && !s.readOnly && this.codeEpoch === epoch,
+        trash: (abs) => shell.trashItem(abs),
+        landed: () => void (landed = true)
+      },
+      // The change landed, perhaps with the generated files left behind; or it was refused, perhaps by the session.
+      finish: (r) => (r.ok ? { ok: true, ...(r.path ? { path: r.path } : {}), ...(warning ? { warning } : {}) } : !landed && warning ? { ok: false, reason: 'read-only', message: warning } : r)
+    };
+  }
+
+  /** Make a new code file of the project's own (see code-files' createCodeFile). */
+  async createCodeFile(opening: unknown, path: unknown): Promise<CodeFileChange> {
+    const at = await this.codeSession(opening);
+    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
+    const readOnly = this.codeReadOnly(at.session);
+    if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
+    const change = this.codeChange(at.session, opening, [path]);
+    return change.finish(await createCodeFile(at.session.dir, path, change.opts));
+  }
+
+  /** Rename one of the project's own code files, only while it holds what was read (see code-files' renameCodeFile). */
+  async renameCodeFile(opening: unknown, from: unknown, to: unknown, expectedHash: unknown): Promise<CodeFileChange> {
+    const at = await this.codeSession(opening);
+    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
+    const readOnly = this.codeReadOnly(at.session);
+    if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
+    const change = this.codeChange(at.session, opening, [from, to]);
+    return change.finish(await renameCodeFile(at.session.dir, from, to, expectedHash, change.opts));
+  }
+
+  /** Move one of the project's own code files to the Trash, only while it holds what was read (see code-files' deleteCodeFile). */
+  async deleteCodeFile(opening: unknown, path: unknown, expectedHash: unknown): Promise<CodeFileChange> {
+    const at = await this.codeSession(opening);
+    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
+    const readOnly = this.codeReadOnly(at.session);
+    if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
+    const change = this.codeChange(at.session, opening, [path]);
+    return change.finish(await deleteCodeFile(at.session.dir, path, expectedHash, change.opts));
   }
 
   /** Hand a file, a code component's file or the project's folder to the code editor chosen in Settings. */
@@ -6839,7 +6934,7 @@ export class Controller {
           while (await exists(named(i))) i++;
           file = named(i);
         }
-        const r = await writeReviewSheet(file, reviewSheet(edition.manifest, edition.picture), { fresh: !!typed, stillOpen: open });
+        const r = await writeReviewSheet(file, reviewSheet(edition.manifest, edition.picture, edition.copy), { fresh: !!typed, stillOpen: open });
         if (r === 'closed') return { ok: false, message: closed };
         if (r === 'written') break;
       }
@@ -7181,12 +7276,18 @@ export class Controller {
       if (shadow) return shadowStop(route, shadow);
       if ((await pageAtFile(file)).markup) return { ok: false, message: `Editor-only markup was found in ${route}. Export aborted.`, warnings: warnings() };
     }
-    // Old addresses kept working are pages of their own on a static host: each must be there to send visitors on.
+    // Old addresses kept working are pages of their own on a static host: each must be there to send visitors on. A
+    // Node.js server answers each with a permanent redirect instead (generateRedirectModule), which a prerendered
+    // page there would take the place of; the server's own answer is checked once it runs (openBuiltPages).
     for (const { from } of liveRedirects(live)) {
       const file = join(pagesRoot, from, 'index.html');
-      if (!existsSync(file)) return { ok: false, message: `The build is missing ${from}, an old address that should send visitors on.`, warnings: warnings() };
       const shadow = shadowing(from);
       if (shadow) return shadowStop(from, shadow);
+      if (node) {
+        if (existsSync(file)) return { ok: false, message: `The build has a page at ${from}, an old address the Node.js server should answer with a permanent redirect. Remove what puts the page there, then export again.`, warnings: warnings() };
+        continue;
+      }
+      if (!existsSync(file)) return { ok: false, message: `The build is missing ${from}, an old address that should send visitors on.`, warnings: warnings() };
       if ((await pageAtFile(file)).markup) return { ok: false, message: `Editor-only markup was found in ${from}. Export aborted.`, warnings: warnings() };
     }
     // Nothing may answer at a draft's address, or at an old address that leads to one: a file of the same name in
@@ -7337,6 +7438,10 @@ export class Controller {
         return { unchecked: pages.map((page) => checkedPage(page, 'the built website could not be served to open it')) };
       }
       if (gone()) return {};
+      // Each old address a Node.js server answers with a permanent redirect, not with a page (generateRedirectModule).
+      const unredirected = node ? await unredirectedAddress(live, new URL(served.url).origin, job.signal) : null;
+      if (gone()) return {};
+      if (unredirected) return { stop: { message: `The website’s Node.js server answers ${unredirected.from}, an old address, with ${unredirected.answer} instead of a permanent redirect to ${unredirected.to}. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.`, warnings: [], details: '' } };
       // How many have been opened so far, said as each finishes; one left unopened (out of time, or another failed) is not.
       let done = 0;
       parent?.stage({ phase: 'browser', done, total: pages.length });
@@ -7622,6 +7727,11 @@ export class Controller {
     this.recentExports = [];
     // A test request to the project's endpoints is the project's too.
     this.endpointRequest?.abort();
+  }
+
+  /** A file the author saved from the app outside the project (a generated chat file, #1926): it can be revealed. */
+  allowReveal(path: string) {
+    this.exportPaths.add(path);
   }
 
   /** Only the open project, files inside it, or folders this app exported can be revealed. */

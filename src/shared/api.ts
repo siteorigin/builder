@@ -10,7 +10,7 @@ import type { AltReview, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
-import type { CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
+import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
 import type { ShortcutSettings } from './shortcuts';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
@@ -853,7 +853,14 @@ export interface ChatContext {
   pageId: string;
   pageTitle: string;
   selection: ElementRef | null;
+  /** How the selection is named: the element's name, or for several layers selected together, "3 sections". */
   selectionLabel: string | null;
+  /**
+   * The other layers selected together with `selection` in Layers (#2064), in their list's order: siblings of it in one
+   * list of the same page or component design, each a whole layer (never a part, an item or a slot). The request is
+   * about all of them, and may change each one and what is inside it. Absent for one element.
+   */
+  additionalSelections?: ElementRef[];
   /**
    * The component the author was editing everywhere when the request was sent. The request is then about that
    * component's design and every placement of it: `selection` is null for the whole design or one of its own nodes,
@@ -935,6 +942,23 @@ export interface ChatImageRef {
   format?: string;
 }
 
+/**
+ * A file the assistant made for the author to save (#1926), as its turn names it: its stored copy is kept with the
+ * conversation by `id`, and offered under `name`.
+ */
+export interface ChatGeneratedFile {
+  /** `gf_` and a short random ID. */
+  id: string;
+  /** The name it is offered under, with its format's extension. */
+  name: string;
+  format: 'md' | 'csv' | 'json' | 'txt';
+  /** Its size in bytes. */
+  bytes: number;
+}
+
+/** What came of saving a generated file: where it went, or why it was not saved (nothing to say when the chooser was closed). */
+export type GeneratedFileSaveResult = { ok: true; path: string; message: string } | { ok: false; message?: string };
+
 /** A text file attached to a message as source copy (#1925): its name and its text as read when it was attached. */
 export interface ChatTextFile {
   /** `tf_` and a short random ID: two files with the same name are told apart by it. */
@@ -954,6 +978,11 @@ export interface ChatActivity {
 export interface ChatChange {
   /** What changed and where, in plain words. */
   label: string;
+  /**
+   * The History step the request took for the author (#1405): already in History as the author's own Undo or Redo,
+   * so it stays when the turn's own changes are undone or rolled back (#2012).
+   */
+  historyStep?: 'undo' | 'redo';
   pageId?: string;
   nodeId?: string;
   definitionId?: string;
@@ -1045,6 +1074,11 @@ export interface ChatMessage {
      * HTML review sheet…", which saves that edition by its ID. Kept however the turn's changes end, as the edition is.
      */
     reviewEdition?: ChatReviewEdition;
+    /**
+     * Files the turn made for the author to save (#1926): Markdown, CSV, JSON or plain text, kept privately with the
+     * conversation. Offered on the turn with "Save…" however it reads, as an answer or a card.
+     */
+    files?: ChatGeneratedFile[];
     error?: string;
     /** The run's tokens in all, and each answered model turn's in order: null where the provider did not report them. */
     usage?: TokenUsage & { turns?: Array<TokenUsage | null> };
@@ -1415,6 +1449,40 @@ export interface PostImportPreviewPost {
   notes: string[];
 }
 
+/** A WordPress page as the import brings it (#1847): a page of the site at `route`. */
+export interface PostImportPreviewPage {
+  title: string;
+  /** Its title in the export. */
+  from: string;
+  route: string;
+  draft: boolean;
+  /** Why a page published at the source arrives as a draft. */
+  draftReason?: string;
+  /** The address it had on the old site. */
+  oldPath?: string;
+  /** That old address, which `route` is not, kept working: it sends visitors to `route`. */
+  redirectFrom?: string;
+  /** That old address can't keep working (a note says why). */
+  lostAddress?: string;
+  /** It was imported before and is still in the project: left as it is. */
+  existing?: boolean;
+  /** What reading it left out or changed, in plain words. */
+  notes: string[];
+}
+
+/** An old site's address the imported text still links to (see PostImportPreview.oldSiteLinks). */
+export interface PostImportOldSiteLink {
+  url: string;
+  /** How many posts link to it, and how many pages. */
+  posts: number;
+  pages?: number;
+  /** Where the import keeps it working: an old category's or tag's archive, or with `post` a post's new address. */
+  to?: string;
+  post?: true;
+  /** `to` is not there yet: no published post is filed under the term, or the post is a draft. */
+  pending?: true;
+}
+
 /** What importing the chosen posts would do: shown to the author, who imports them or not (see commitPostImport). */
 export interface PostImportPreview {
   /** Names this review: only it can be imported, and only once. */
@@ -1427,6 +1495,13 @@ export interface PostImportPreview {
   /** The collection the posts go into: made by the import when `create`. */
   collection: { id: string; name: string; route: string; create: boolean };
   posts: PostImportPreviewPost[];
+  /** A WordPress export's ordinary pages (#1847), each becoming a page of the site; those imported before are left as they are. */
+  pages: PostImportPreviewPage[];
+  /**
+   * The new pages' old addresses: how many keep working (at the page itself, or sending visitors to it), of those how
+   * many only once their page is published, and how many can't (each page's note says why).
+   */
+  pageAddresses: { kept: number; pending: number; lost: number };
   /** How many of the posts are already in the project. The other counts are those of importing with them skipped. */
   existing: number;
   /** Pictures found, to be added to the library. */
@@ -1450,11 +1525,12 @@ export interface PostImportPreview {
   /** What is not imported at all. */
   skipped: string[];
   /**
-   * The old site's addresses the posts still link to, each with how many posts link to it, most linked first. `to` is
-   * the new address an old category's or tag's archive sends visitors to, when the import keeps it working; `pending`
-   * while no published post is filed under it, so the archive is not there yet.
+   * The old site's addresses the posts and new pages still link to, each with how many posts (and pages) link to it,
+   * most linked first. `to` is where the import keeps it working: an old category's or tag's archive (`pending` while
+   * no published post is filed under it, so the archive is not there yet), or an imported post's new address (`post`;
+   * `pending` while that post is a draft).
    */
-  oldSiteLinks: Array<{ url: string; posts: number; to?: string; pending?: true }>;
+  oldSiteLinks: PostImportOldSiteLink[];
   /** What stops the import: nothing can be imported while there is one. */
   problems: string[];
   /** With posts already in the project: what updating them as well brings (`posts` of them), and what stops that. */
@@ -1492,6 +1568,8 @@ export interface PostImportResult {
   imported?: number;
   /** Posts already in the project updated from the source. */
   updated?: number;
+  /** New pages made from the export's pages (#1847). */
+  importedPages?: number;
   /** The history entry that undoes the import. */
   entryId?: string;
   revision?: number;
@@ -2128,6 +2206,12 @@ export interface BuilderApi {
     readCodeFile(opening: string, path: string): Promise<CodeFileRead>;
     /** Save over a file only while it still holds what was read (`expectedHash`, CodeFileRead.hash). */
     saveCodeFile(opening: string, path: string, text: string, expectedHash: string): Promise<CodeFileSave>;
+    /** Create a code file of the project's own at `path`, never over anything there (src/hooks.server.ts and tests start with a starter). */
+    createCodeFile(opening: string, path: string): Promise<CodeFileChange>;
+    /** Move a file to `to`, never over anything there, only while it still holds what was read (`expectedHash`). */
+    renameCodeFile(opening: string, from: string, to: string, expectedHash: string): Promise<CodeFileChange>;
+    /** Move a file to the system's Trash, only while it still holds what was read (`expectedHash`). */
+    deleteCodeFile(opening: string, path: string, expectedHash: string): Promise<CodeFileChange>;
     /** Hand a file, a code component's file or the project's folder to the code editor chosen in Settings. */
     openInEditor(opening: string, target: EditorTarget): Promise<EditorOpenResult>;
     /**
@@ -2181,6 +2265,12 @@ export interface BuilderApi {
      * other one can't be. Null when nothing was chosen.
      */
     chooseTextFiles(): Promise<{ files: Array<{ name: string; text: string }>; refused: string[] } | null>;
+    /**
+     * Save a copy of file `fileId`, which a turn of conversation `conversationId` made (#1926), where the author
+     * chooses: the chooser offers its name in Documents. `workspaceKey` is the opening of the project it was made in;
+     * main refuses any other.
+     */
+    saveGeneratedFile(conversationId: string, fileId: string, workspaceKey: string): Promise<GeneratedFileSaveResult>;
     /** Stop the AI. Given the request's ID, resolves once that request has ended and its changes are
      *  rolled back; `stopped` is false when it had already ended (or another request is running). */
     stop(): Promise<void>;

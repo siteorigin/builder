@@ -80,6 +80,8 @@ const preview = (create: boolean, more: Partial<PostImportPreview> = {}): PostIm
   archiveRedirects: { kept: 0, pending: 0, lost: [] },
   skipped: [],
   oldSiteLinks: [],
+  pages: [],
+  pageAddresses: { kept: 0, pending: 0, lost: 0 },
   problems: [],
   ...more
 });

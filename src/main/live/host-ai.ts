@@ -37,6 +37,8 @@ export function liveHostAi(deps: LiveHostAiDeps): LiveHostAi {
         pageTitle: page.title,
         selection: context.selection,
         selectionLabel: context.selectionLabel ?? null,
+        // The layers selected together with it (#2064), which the assistant checks are still beside it.
+        ...(context.additionalSelections?.length ? { additionalSelections: context.additionalSelections } : {}),
         viewport: context.viewport,
         mode: ask ? 'ask' : 'edit',
         ...(ask ? {} : { scope: context.scope })

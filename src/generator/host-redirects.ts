@@ -22,7 +22,8 @@
  * it, and a responsive copy shares its original's hash, so those addresses keep the host's own caching.
  *
  * A website built as a Node.js server (SiteDoc.deployTarget) is not served by these hosts' own static serving, so it
- * gets neither redirect file: each old address keeps its page, which sends visitors on.
+ * gets neither redirect file: the server answers each old address with the same HTTP 301 itself, from a route module
+ * beside the old address's page (generateRedirectModule).
  */
 import { routeUrl } from '@shared/routes';
 import { siteMount } from '@shared/crawler-policy';
@@ -68,7 +69,7 @@ const withoutSlash = (path: string) => path.replace(/\/$/, '');
  * Rules keep the order the old addresses were kept in.
  */
 export function generateHostRedirects(state: ProjectState): string | null {
-  // A Node.js server reads no host's rules: its old addresses are their pages alone (shared/deploy-target.ts).
+  // A Node.js server reads no host's rules: it answers its old addresses itself (generateRedirectModule).
   if (runsOnNode(state.site)) return null;
   const pairs = redirectPairs(state);
   if (!pairs.length) return null;

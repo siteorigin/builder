@@ -54,6 +54,17 @@
   /* Plain text with folder names in it, so it flows as a paragraph rather than as the alert's icon-and-text row. */
   .cw-files-empty { display: block; }
   .cw-group > .btn { margin: 0 6px; }
+  /* A path to type, for a new file (under the files' head) or a rename (above the open file's editor). */
+  .cw-path-form { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
+  .cw-path-form > label { font-weight: 600; color: var(--text-2); }
+  .cw-path-form > .input { width: 100%; min-width: 0; font-family: var(--mono); font-size: 12px; }
+  .cw-path-suggestions { display: flex; flex-wrap: wrap; gap: 4px; }
+  .cw-path-suggestion { max-width: 100%; padding: 2px 6px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); color: var(--text-2); font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cw-path-suggestion:hover { background: var(--hover); color: var(--text); }
+  .cw-path-error { margin: 0; color: var(--red); line-height: 1.45; overflow-wrap: anywhere; }
+  .cw-path-buttons { display: flex; justify-content: flex-end; gap: 6px; }
+  .code-dialog > .cw-path-form { flex: none; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--panel-2); margin-bottom: 8px; }
+  .code-dialog > .cw-path-form > .input { max-width: 520px; }
 
   /* The preview: an address (or what it shows) and Reload above a frame of the site. */
   .cw-preview { width: clamp(320px, 34%, 560px); flex: 0 1 auto; min-width: 160px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }

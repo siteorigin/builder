@@ -107,6 +107,13 @@ const ENTRY = [
   "  model: (id) => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, ai: { ...useStore.getState().settings.ai, models: { local: id } } } })),",
   // A request handed over from elsewhere in the editor (Build with AI).
   "  hand: () => flushSync(() => useStore.setState({ chatRequest: { id: 'req1', text: 'Build a card', context: { pageId: window.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 }, workspaceKey: 'w' } })),",
+  // The run made a file to save (#1926): as a question's answer, or with a change on an edit's card.
+  "  madeFile: (edit) => flushSync(() => {",
+  "    const text = edit ? 'Renamed the site, and made a launch checklist.' : 'Here is a CSV of every page.';",
+  "    const files = edit ? [{ id: 'gf_check1', name: 'checklist.md', format: 'md', bytes: 620 }] : [{ id: 'gf_seo1', name: 'seo.csv', format: 'csv', bytes: 2048 }];",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: edit ? 'completed' : 'no-changes', summary: text, changes: edit ? [{ label: 'Renamed the site' }] : [], validation: [], checks: [], canUndo: !!edit, ...(edit ? {} : { ask: true }), files } } });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: edit ? 'completed' : 'no-changes', mode: edit ? 'edit' : 'ask' });",
+  '  }),',
   "  modal: () => useStore.getState().modal,",
   "  chatMode: () => useStore.getState().chatMode,",
   "  scope: () => useStore.getState().chatContextEnabled.scope,",
@@ -132,7 +139,7 @@ const BRIDGE = `
   window.perfRecords = [];
   window.calls = [];
   window.builderPerf = { send: (record) => window.perfRecords.push(record) };
-  const answers = { 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.newConversation': { id: 'c_new', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'project.stagePastedImages': { ok: true, batch: 'b1', paths: ['/tmp/paste/Pasted image.png'] }, 'project.exportReviewSheet': { ok: true, path: '/tmp/review.html', message: 'Saved the review pages as one file.' }, 'ai.send': { ok: true, runId: 'run_next' }, 'ai.clearHistory': { id: 'c_clear', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'ai.conversations': { active: { id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, list: [{ id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z', prompts: ['Question 0'], replies: [] }] } };
+  const answers = { 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.newConversation': { id: 'c_new', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'project.stagePastedImages': { ok: true, batch: 'b1', paths: ['/tmp/paste/Pasted image.png'] }, 'project.exportReviewSheet': { ok: true, path: '/tmp/review.html', message: 'Saved the review pages as one file.' }, 'ai.send': { ok: true, runId: 'run_next' }, 'ai.clearHistory': { id: 'c_clear', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'ai.conversations': { active: { id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, list: [{ id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z', prompts: ['Question 0'], replies: [] }] }, 'ai.saveGeneratedFile': { ok: true, path: '/tmp/seo.csv', message: 'Saved “seo.csv”.' } };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : path === 'pathForFile' ? '' : Promise.resolve(path === 'ai.openConversation' ? structuredClone(window.liveConv) : answers[path]))
@@ -229,6 +236,23 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await save.click();
     await expect.poll(() => page.evaluate('so.toasts()')).toContain('Saved the review pages as one file.');
     expect(await page.evaluate('so.calls("project.exportReviewSheet")')).toEqual([['2026-11-29T10-00-00Z-0a1b2c3d']]);
+  });
+
+  it('offers each file a turn made with its name, format, size and Save…, as an answer and on a card (#1926)', async () => {
+    await page.evaluate('so.madeFile(false)');
+    const live = page.locator('[data-message-id="m_live"]');
+    const files = live.getByRole('list', { name: 'Files to save' });
+    await files.waitFor();
+    // A question that made a file reads as its answer, with the file offered under it.
+    expect(await live.locator('.reply').count()).toBe(1);
+    expect(await files.getByRole('listitem').innerText()).toMatch(/seo\.csv\s+CSV · 2 KB/);
+    await live.getByRole('button', { name: 'Save seo.csv…' }).click();
+    await expect.poll(() => page.evaluate('so.toasts()')).toContain('Saved “seo.csv”.');
+    expect(await page.evaluate('so.calls("ai.saveGeneratedFile")')).toEqual([['c_r', 'gf_seo1', 'w']]);
+    // An edit's card offers its file beside its change.
+    await page.evaluate('so.madeFile(true)');
+    await live.locator('.result-body').getByRole('button', { name: 'Save checklist.md…' }).waitFor();
+    expect(await live.getByRole('list', { name: 'Files to save' }).getByRole('listitem').innerText()).toMatch(/checklist\.md\s+Markdown · 620 bytes/);
   });
 
   it('renders no message while the composer is typed in', async () => {

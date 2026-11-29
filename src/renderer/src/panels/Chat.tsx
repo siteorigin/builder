@@ -1,7 +1,7 @@
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
-import { answeredImage, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
+import { answeredImage, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel } from '../lib/model';
@@ -17,10 +17,11 @@ import { chatContextFor, codeDesign, composerScope, editScope, layoutName, reque
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
 import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
-import { readTextFile } from '@shared/chat-text-files';
+import { readTextFile, sizeLabel } from '@shared/chat-text-files';
+import { downloadFormatLabel, storedGeneratedFiles } from '@shared/chat-downloads';
 import { auditOnce } from '../lib/seo-health';
 import { headroomWarning, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
-import { contentChoiceCount, openCollectionList, openComponentStudio, openFromChat, openLayout, openPost, selectPage, showArchiveLayout } from '../lib/actions';
+import { contentChoiceCount, groupName, liveGroup, openCollectionList, openComponentStudio, openFromChat, openLayout, openPost, selectPage, showArchiveLayout } from '../lib/actions';
 import { openChangeView, openEditorDestination } from '../lib/open-destination';
 import { listedCollection, postShown, postWorkspace } from '../lib/posts';
 import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '../lib/content';
@@ -28,7 +29,7 @@ import { activeWorkspace } from '../lib/workspace';
 import { seoDocument } from '../lib/seo-view';
 import { compactSidePanels } from '../lib/layout';
 import { saveOpenPost } from '../lib/post-draft';
-import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, storedLocations, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
+import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, ownChanges as turnOwnChanges, resumableId, storedLocations, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
 import { summaryNow, turnState } from '@shared/turns';
 import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
@@ -441,6 +442,8 @@ export function Chat() {
   // ...and the text files attached to it as source copy (#1925), whole.
   const textFiles = useStore((s) => textFilesFor(s.chatTextFiles, s.conversation?.id));
   const selection = useStore((s) => s.selection);
+  // The layers selected together with it in Layers (#2064): the next message limited to the selection is about them all.
+  const layerSet = useStore((s) => s.layerSet);
   const pageId = useStore((s) => s.pageId);
   const definitionMode = useStore((s) => s.definitionMode);
   const templateMode = useStore((s) => s.templateMode);
@@ -890,9 +893,12 @@ export function Chat() {
   const seoChosen = seoPicked?.kind === 'archive' ? undefined : seoPicked;
   const seoPage = seoChosen?.kind === 'page' ? seoChosen.pageId : null;
   const seoView = workspace === 'seo' ? seoChatView(seoDoc) : null;
+  // As Layers has them now: the selection's siblings still beside it, on the page or design it shows.
+  const together = workspace ? null : liveGroup({ snapshot: snap, selection, layerSet, pageId, definitionMode, templateMode });
   const scope = composerScope(st, {
     pageId: seoPage ?? (shownPost?.kind === 'page' ? shownPost.pageId : pageId),
     selection: workspace ? null : selection,
+    group: together ? { ids: together.ids, label: groupName(st, together) } : null,
     definitionMode: workspace ? null : definitionMode,
     writer: workspace === 'write',
     seo: seoView,
@@ -920,7 +926,7 @@ export function Chat() {
   const localModel = configured && provider?.id === 'local';
   const headroom =
     localModel && !asking && settings
-      ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && (wide || (!component && !scope.post && !scope.template && !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection)))) })
+      ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && !(toSelection && !wide && !!scope.additionalSelections) && (wide || (!component && !scope.post && !scope.template && !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection)))) })
       : null;
   // Starters come from what this project holds: the page, the selection, the pages and the images that exist. With a
   // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
@@ -940,11 +946,14 @@ export function Chat() {
       ? // A question's strongest use is finding where something is edited, so its starters ask that about what is here.
         page
         ? [
-            selLabel && toSelection ? `Where do I change the ${sel} in the Inspector?` : `What can I change on the “${page.title}” page, and where?`,
+            selLabel && toSelection && !scope.additionalSelections ? `Where do I change the ${sel} in the Inspector?` : `What can I change on the “${page.title}” page, and where?`,
             `Which parts of the “${page.title}” page are shared with other pages?`
           ].map((text) => ({ text, kind: 'ask' }))
         : []
-      : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: page?.id ?? null, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }))));
+      : // Starters are about the page or one element: layers selected together have none of their own (#2064).
+        toSelection && scope.additionalSelections
+        ? []
+        : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: page?.id ?? null, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }))));
   const stepNow = currentStep(working?.activities);
   // The run strip is the one place that says what a run is doing now: an edit's current step, or its phase. A question
   // says its current step, or "Reading the site" as the dock tab and the canvas say it; that it changes nothing is said
@@ -1094,6 +1103,10 @@ export function Chat() {
   type ScopeChoice = { value: ChatEditScope | 'wide'; label: string; description: string; icon: ReactNode; title: string; chip: string; where?: string; keepWhere?: boolean };
   // An edit is limited by the containing placement; a question is about the element itself.
   const selName = askMode ? selLabel : (boundary ?? selLabel);
+  // Layers selected together (#2064): the chip names them as Layers does ("3 sections"), and its title by the one
+  // selected and how many more, as the canvas toolbar does ("Steps with pictures and 2 more").
+  const more = scope.additionalSelections?.length ?? 0;
+  const groupWho = more > 1 && scope.selection ? `${refLabel(st, scope.selection)} and ${more} more` : selLabel;
   // An entry is called by its collection's own noun (an essay, an advisor): the open one's, or with none open, that of
   // the collection the Content list shows.
   const listedNow = listedCollection(st, listed, openPostRef);
@@ -1122,14 +1135,14 @@ export function Chat() {
       [{ value: 'page' as const, label: 'This layout', description: askMode ? 'The layout you have open' : 'Every entry shown through it', icon: <LayoutTemplate />, title: askMode ? `The ${layoutName(scope.template)}` : `Only the ${layoutName(scope.template)}, for every entry`, chip: layoutName(scope.template), where: scope.template.archive ? 'the index' : 'every entry', keepWhere: true }, ...wholeFrom]
     : component
     ? [
-        ...(selLabel ? [{ value: 'selection' as const, label: selLabel, description: 'Only this element', icon: <MousePointerClick />, title: askMode ? `${selLabel}, in ${component.name}` : `Only ${selLabel}, in ${component.name} everywhere it is used`, chip: selLabel, where: `${component.name} everywhere` }] : []),
+        ...(selLabel ? [{ value: 'selection' as const, label: selLabel, description: more ? 'Only these layers' : 'Only this element', icon: <MousePointerClick />, title: askMode ? `${groupWho}, in ${component.name}` : `Only ${groupWho}, in ${component.name} everywhere it is used`, chip: selLabel, where: `${component.name} everywhere` }] : []),
         { value: 'site' as const, label: `All of ${component.name}`, description: 'Everywhere it is used', icon: <Component />, title: askMode ? `${component.name}, the component you are editing everywhere` : `All of ${component.name}, everywhere it is used`, chip: component.name, where: 'everywhere' },
         ...wholeFrom
       ]
     : page
       ? [
           ...(selLabel && selName
-            ? [{ value: 'selection' as const, label: selName, description: askMode ? 'The selected element' : boundary ? `The component that holds ${selLabel}` : 'Only this element', icon: <MousePointerClick />, title: askMode ? `${selLabel} on ${page.title}` : scope.selection?.instancePath.length ? `Only ${boundary ?? 'the component'}, the component containing ${selLabel}` : `Only ${selLabel}`, chip: selName, where: page.title }]
+            ? [{ value: 'selection' as const, label: selName, description: more ? (askMode ? 'The selected layers' : 'Only these layers') : askMode ? 'The selected element' : boundary ? `The component that holds ${selLabel}` : 'Only this element', icon: <MousePointerClick />, title: askMode ? `${groupWho} on ${page.title}` : scope.selection?.instancePath.length ? `Only ${boundary ?? 'the component'}, the component containing ${selLabel}` : `Only ${groupWho}`, chip: selName, where: page.title }]
             : []),
           { value: 'page' as const, label: 'This page', description: askMode ? `${page.title}, as a whole` : `${page.title}: its sections and settings`, icon: <FileText />, title: `This page · ${page.title}`, chip: page.title },
           ...(askMode ? [] : [{ value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, and styles', icon: <Globe />, title: `Whole site · from ${page.title}`, chip: 'Whole site', where: `from ${page.title}` }])
@@ -2906,6 +2919,7 @@ function Reply({ m, recipient, latest = false, canCompose = false, children }: {
   const steps = m.activities ?? [];
   const { passes } = checksOf(r);
   const locations = storedLocations(r.locations);
+  const files = storedGeneratedFiles(r.files);
   const head = outcome(r);
   const hasDetails = steps.length > 0 || passes.length > 0 || !!recipient;
   const replyText = summaryOf({ ...r, summary: summaryNow(turn) });
@@ -2925,6 +2939,7 @@ function Reply({ m, recipient, latest = false, canCompose = false, children }: {
         <Md text={replyText} />
       </div>
       {locations.length > 0 && <Locations list={locations} />}
+      {files.length > 0 && <GeneratedFiles files={files} />}
       {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} onRetry={canCompose ? () => void putRequestBack(m, true) : undefined} />}
       <div className="reply-foot">
         {hasDetails ? (
@@ -2962,6 +2977,73 @@ function Reply({ m, recipient, latest = false, canCompose = false, children }: {
         </div>
       )}
     </div>
+  );
+}
+
+/** The generated files being saved now, by opening, conversation and file, and the rows showing them (see GeneratedFileRow). */
+const savingFiles = new Set<string>();
+const savingRows = new Set<() => void>();
+const watchSaving = (row: () => void) => {
+  savingRows.add(row);
+  return () => void savingRows.delete(row);
+};
+const markSaving = (key: string, on: boolean) => {
+  if (on) savingFiles.add(key);
+  else savingFiles.delete(key);
+  for (const row of savingRows) row();
+};
+
+/** The files a turn made for the author to save (#1926), each with its name, format, size and Save…. */
+function GeneratedFiles({ files }: { files: ChatGeneratedFile[] }) {
+  return (
+    <ul className="generated-files" aria-label="Files to save">
+      {files.map((f) => (
+        <GeneratedFileRow key={f.id} file={f} />
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * One generated file and its Save…: the chooser offers its name with its format's extension. Closing the chooser says
+ * nothing; what came of it is said in a toast.
+ */
+function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
+  const conversationId = useStore((s) => s.conversation?.id ?? null);
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
+  const key = `${opening}\n${conversationId}\n${file.id}`;
+  // Held across the row going and coming back (another thread opened meanwhile): one save of a file at a time.
+  const saving = useSyncExternalStore(watchSaving, () => savingFiles.has(key));
+  const save = async () => {
+    if (savingFiles.has(key) || !conversationId || !opening) return;
+    markSaving(key, true);
+    try {
+      const r = await api.ai.saveGeneratedFile(conversationId, file.id, opening);
+      // Another project opened meanwhile: what came of it is not this one's to say.
+      if (getState().snapshot?.workspaceKey !== opening) return;
+      if (r.ok) toast(r.message, 'success', { label: 'Show file', run: () => void api.projects.reveal(r.path) });
+      else if (r.message) toast(r.message, 'error');
+    } catch (e) {
+      if (getState().snapshot?.workspaceKey === opening) toast(`“${file.name}” was not saved: ${(e as Error).message}`, 'error');
+    } finally {
+      markSaving(key, false);
+    }
+  };
+  const format = downloadFormatLabel(file.format);
+  return (
+    <li>
+      <FileText className="generated-file-icon" aria-hidden="true" />
+      <span className="generated-file-text">
+        <span className="generated-file-name">{file.name}</span>{' '}
+        <span className="generated-file-meta">
+          {format} · {sizeLabel(file.bytes)}
+        </span>
+      </span>
+      {/* Held, not disabled, while the chooser is open: the button keeps focus for when it closes. */}
+      <button className="btn btn-sm" onClick={() => void save()} aria-disabled={saving || undefined} aria-busy={saving || undefined} aria-label={`Save ${file.name}…`} title={`Save this ${format} file`}>
+        <Download aria-hidden="true" /> Save…
+      </button>
+    </li>
   );
 }
 
@@ -3247,6 +3329,8 @@ async function putBackRequest(conversationId: string, request: Pick<ChatMessage,
       // Editing a component everywhere happens in Edit, never in Preview.
       ...(view ? { ...(view.pageId ? { pageId: view.pageId } : {}), definitionMode: view.definitionMode, ...(view.definitionMode ? { mode: 'edit' as const } : {}) } : {}),
       selection: view?.selection ?? null,
+      // With the layers it was sent about together with it (#2064).
+      layerSet: view?.layerSet ?? null,
       // As far as it reached when it was sent: its element, its page, or the whole site. A question says no scope, so one
       // put back as an edit keeps to its page rather than reaching the whole site unasked.
       chatContextEnabled: { page: true, scope: asEdit && ctx?.mode === 'ask' && ctx.scope === undefined && view?.scope === 'site' && view.pageId ? 'page' : (view?.scope ?? 'selection') },
@@ -3326,6 +3410,8 @@ function ResultCard({
   const failedOrStopped = r.status === 'failed' || r.status === 'cancelled';
   // A turn undone from project history keeps its record, with its changes listed as undone.
   const undone = failedOrStopped || reverted;
+  /** The turn's own changes: a History step it took for the author (#2012) stays in History when they are undone. */
+  const ownChanges = turnOwnChanges(r.changes);
   // Results saved before `repair` existed name a rejected key only in their wording.
   // Only the latest turn asks for a repair: once a later request has gone through, the setup it named works again.
   const repair = latest ? (r.repair ?? (r.error && /API key/i.test(r.summary) ? 'key' : undefined)) : undefined;
@@ -3334,6 +3420,8 @@ function ResultCard({
   const locations = storedLocations(r.locations);
   /** The client review edition the turn captured (#1984), offered to be saved however its changes ended. */
   const edition = typeof r.reviewEdition?.editionId === 'string' ? r.reviewEdition.editionId : null;
+  /** The files the turn made (#1926): kept however its changes ended, so offered whatever became of them. */
+  const files = storedGeneratedFiles(r.files);
   const [showPasses, setShowPasses] = useState(false);
   const [showReport, setShowReport] = useState(false);
   // What the final checks found, said beside the outcome so a finished turn never reads cleaner than it was.
@@ -3408,11 +3496,11 @@ function ResultCard({
             success or warning is never read as describing the site now. */}
         {reverted && (
           <>
-            {r.changes.length > 0 && (
+            {ownChanges.length > 0 && (
               <div className="result-section">
                 <span className="result-label">Reverted</span>
                 <ul aria-label="Changes that were reverted">
-                  {r.changes.map((c, i) => (
+                  {ownChanges.map((c, i) => (
                     <li key={i} className="faint">
                       {changeText(c).label}
                     </li>
@@ -3462,11 +3550,11 @@ function ResultCard({
         )}
         {r.changes.length > 0 &&
           !reverted &&
-          (undone ? (
+          (undone && ownChanges.length > 0 ? (
             <div className="result-section">
               <span className="result-label">Undone</span>
               <ul aria-label="Changes that were undone">
-                {r.changes.map((c, i) => (
+                {ownChanges.map((c, i) => (
                   <li key={i} className="faint">
                     {changeText(c).label}
                   </li>
@@ -3525,6 +3613,7 @@ function ResultCard({
         )}
         </>
         )}
+        {files.length > 0 && <GeneratedFiles files={files} />}
         {children && <div className="result-answers">{children}</div>}
       </div>
       {/* A turn the foot already offers to edit and try again puts its request back from there alone. */}

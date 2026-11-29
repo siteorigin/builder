@@ -1,9 +1,9 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
-import type { BaseWindow, KeyboardEvent, MenuItem } from 'electron';
+import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions } from 'electron';
 import { join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, release } from 'node:os';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
@@ -13,7 +13,7 @@ import type { PreviewControlRequest, PreviewControlResult, PreviewControlSetting
 import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
 import { parseImageEdit } from '@shared/image-edit';
-import { Controller, resourcesDir, suggestedProjectsFolder } from './controller';
+import { Controller, isInside, resourcesDir, suggestedProjectsFolder } from './controller';
 import { installedCatalogue, loadInstalledPacks, packPreview, packRoots } from './packs/installed';
 import { createPacksGate } from './packs/gate';
 import { createCloudProviders } from './cloud-providers';
@@ -59,6 +59,8 @@ import { setEditorHandOff } from './external-editor';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
 import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
+import { saveGeneratedFile } from './chat-downloads';
+import { atomicWrite } from './project/fsutil';
 import { installSourceTestHosts } from './sources/test-hosts';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
@@ -1079,6 +1081,9 @@ function registerIpc() {
   handle('project:codeFiles', (opening: string) => controller.codeFiles(opening));
   handle('project:readCodeFile', (opening: string, path: string) => controller.readCodeFile(opening, path));
   handle('project:saveCodeFile', (opening: string, path: string, text: string, expectedHash: string) => controller.saveCodeFile(opening, path, text, expectedHash));
+  handle('project:createCodeFile', (opening: unknown, path: unknown) => controller.createCodeFile(opening, path));
+  handle('project:renameCodeFile', (opening: unknown, from: unknown, to: unknown, expectedHash: unknown) => controller.renameCodeFile(opening, from, to, expectedHash));
+  handle('project:deleteCodeFile', (opening: unknown, path: unknown, expectedHash: unknown) => controller.deleteCodeFile(opening, path, expectedHash));
   handle('project:openInEditor', (opening: string, target: unknown) => controller.openInEditor(opening, target));
   handle('project:runCheck', (opening: string, task: unknown) => controller.runProjectCheck(opening, task));
   handle('project:stopCheck', (opening: string, runId: string) => controller.stopProjectCheck(opening, runId));
@@ -1242,6 +1247,46 @@ function registerIpc() {
   handle('ai:chooseTextFiles', async () => {
     const r = await dialog.showOpenDialog(win!, { title: 'Attach text files', properties: ['openFile', 'multiSelections'], filters: TEXT_FILE_FILTERS });
     return r.canceled || !r.filePaths.length ? null : readChosenTextFiles(r.filePaths);
+  });
+  // A copy of a file a turn made (#1926), found by its conversation and ID, saved where the author chooses; only in the
+  // opening it was asked from. Saving reads the project, so a read-only view can save one too.
+  handle('ai:saveGeneratedFile', async (conversationId: unknown, fileId: unknown, key?: unknown) => {
+    const session = controller.session;
+    if (typeof key !== 'string' || key !== controller.openingKey || !session) return { ok: false, message: 'The project changed, so the file was not saved.' };
+    return saveGeneratedFile({
+      find: () => orchestrator.generatedFile(conversationId, fileId),
+      choose: async (options) => {
+        const r = await dialog.showSaveDialog(win!, options as SaveDialogOptions);
+        return r.canceled || !r.filePath ? null : r.filePath;
+      },
+      documents: app.getPath('documents'),
+      projectDir: session.dir,
+      isInside,
+      stillOpen: () => controller.openingKey === key && controller.session === session,
+      write: async (path, data, fresh) => {
+        const open = () => controller.openingKey === key && controller.session === session;
+        if (!fresh) return (await atomicWrite(path, data, { beforeReplace: async () => open(), retryCheck: async () => open() })) ? 'written' : 'closed';
+        if (!open()) return 'closed';
+        let handle: Awaited<ReturnType<typeof fsOpen>>;
+        try {
+          handle = await fsOpen(path, 'wx');
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === 'EEXIST') return 'exists';
+          throw e;
+        }
+        // The file created here is this save's: one it could not finish is taken back, never left half written.
+        try {
+          await handle.writeFile(data);
+          await handle.close();
+        } catch (e) {
+          await handle.close().catch(() => undefined);
+          await rm(path, { force: true }).catch(() => undefined);
+          throw e;
+        }
+        return 'written';
+      },
+      saved: (path) => controller.allowReveal(path)
+    });
   });
   handle('ai:send', (text: string, ctx, conversationId?: string, recipient?: unknown) => sendAi(text, ctx, typeof conversationId === 'string' ? conversationId : undefined, recipient));
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
