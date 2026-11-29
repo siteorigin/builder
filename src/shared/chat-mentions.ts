@@ -44,7 +44,7 @@ function idsOf(m: ChatMention): string[] {
 }
 
 /** An ID as a token holds it: encoded, brackets too, so no ID can end the token early. A lone surrogate is never a real ID. */
-const encodeId = (id: string): string => encodeURIComponent(id.replace(/[\uD800-\uDFFF]/g, '\uFFFD')).replace(/[()!*']/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+const encodeId = (id: string): string => encodeURIComponent(id.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')).replace(/[()!*']/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 /** The token a mention is written into a message as. */
 export function mentionToken(m: ChatMention): string {

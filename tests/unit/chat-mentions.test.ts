@@ -90,6 +90,10 @@ describe('mention tokens', () => {
     // The longest ID a message can carry, in any script, still makes a token that reads back.
     const long: ChatMention = { kind: 'asset', assetId: '图'.repeat(200), label: 'Wide' };
     expect(messageMentions(mentionToken(long))).toEqual([long]);
+    // An emoji in an ID is kept whole; only a half of one, which no real ID has, is replaced.
+    const emojiId: ChatMention = { kind: 'asset', assetId: 'a_😀', label: 'Smile' };
+    expect(messageMentions(mentionToken(emojiId))).toEqual([emojiId]);
+    expect(messageMentions(mentionToken({ kind: 'asset', assetId: 'a_\uD83D', label: 'Half' }))).toEqual([{ kind: 'asset', assetId: 'a_\uFFFD', label: 'Half' }]);
   });
 
   it('leaves a broken or mismatched token as the words it is', () => {
