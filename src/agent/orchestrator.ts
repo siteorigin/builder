@@ -1994,7 +1994,8 @@ export class Orchestrator {
       // A review edition queued by a request that never reached its capture (failed, stopped, out of steps) says so (#1984).
       const reviewLeft: ChatCheck[] = reviewQueued ? [{ status: 'issue', text: 'The client review edition was not captured, because this request did not finish. Ask for it again.' }] : [];
       reviewQueued = null;
-      const kept = await publishDownloads(status);
+      // A run that made no file ends exactly as before: nothing is waited on.
+      const kept = downloads.length ? await publishDownloads(status) : { files: [] as ChatGeneratedFile[], checks: [] as ChatCheck[] };
       const checks = [...(extra.checks ?? []), ...reviewLeft, ...kept.checks, ...drafts.lost.map((text): ChatCheck => ({ status: 'issue', text })), ...versionsSaved.map((n): ChatCheck => ({ status: 'pass', text: `Saved the version "${n}" (History, Versions).` }))];
       // A turn its model never answered (stopped before a reply, refused, never delivered) still says which model it
       // was for, and that it went unanswered: that model may not have its messages, so the next one still warns.
