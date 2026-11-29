@@ -36,7 +36,7 @@ import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
-import { planRouteMove, routeFolder, type RouteMove } from '@shared/page-tree';
+import { pageParents, planRouteMove, routeFolder, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { LANGUAGE_CODE_ERROR, isLanguageCode, linkedGroup, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
 import { newId } from '@shared/ids';
@@ -79,11 +79,11 @@ import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
-import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuRoom, headerMenuSlot, instancesOf, shellMenu, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
+import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuSlot, instancesOf, shellMenu, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
-import { carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
+import { TAGLINE_PROP, carrySiteDescription, carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
 import { BUSINESS_DETAILS, carryBusinessDetails, detailTexts, fillBusinessDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
 import { briefFilled, briefText } from '@shared/brief';
 import { MAX_TASKS, projectTasks } from '@shared/tasks';
@@ -498,7 +498,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     }
     case 'collection.create': {
       const made = collectionCreate(state, op);
-      return op.addToNavigation ? { ...made, addedToNavigation: addIndexToHeaderNavigation(state, op.collectionId) } : made;
+      return op.addToNavigation ? { ...made, ...addIndexToMenus(state, op.collectionId) } : made;
     }
     case 'collection.update': {
       const before = own(state.collections, op.collectionId)?.settings.name;
@@ -1218,55 +1218,104 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
   const after = op.afterPageId ? state.site.pageOrder.indexOf(op.afterPageId) : -1;
   if (after >= 0) state.site.pageOrder.splice(after + 1, 0, id);
   else state.site.pageOrder.push(id);
-  const nav = op.addToNavigation ? { addedToNavigation: addToHeaderNavigation(state, page) } : {};
+  const nav = op.addToNavigation ? addPageToMenus(state, page) : {};
   return { pageId: id, route, ...nav };
 }
 
 /**
+ * A shared menu a new link can join: the header's or footer's own `links` list (a copy of its design's while it has
+ * none), while that list is the menu's own and has room. Null when there is no such menu, it is filled from somewhere
+ * else (a binding, or a list connected to a collection), or it is full.
+ */
+function openMenu(state: ProjectState, part: 'header' | 'footer'): { node: InstanceNode; schema: NonNullable<ReturnType<typeof shellMenu>>['schema']; list: Array<Record<string, unknown>> } | null {
+  const menu = shellMenu(state, part);
+  if (!menu) return null;
+  const { node, schema } = menu;
+  if (isBinding(node.props.links) || (node.listSources && Object.hasOwn(node.listSources, 'links'))) return null;
+  const list = node.props.links ?? structuredClone(schema.default);
+  if (!Array.isArray(list) || (schema.max !== undefined && list.length >= schema.max)) return null;
+  return { node, schema, list: list as Array<Record<string, unknown>> };
+}
+
+/** A new row of a menu, normalized as its list's rows are; null when its rows can't hold it (a short label limit, say). */
+function menuRow(state: ProjectState, schema: NonNullable<ReturnType<typeof shellMenu>>['schema'], row: Record<string, unknown>): Record<string, unknown> | null {
+  try {
+    return normalizeItem(schema, row, state, schema.label) as Record<string, unknown>;
+  } catch (e) {
+    if (e instanceof EngineError) return null;
+    throw e;
+  }
+}
+
+/**
+ * Append a top-level link to the shared footer's links (#1882), after the others: a page or a collection's index the
+ * author asked to add to the site's menus. The footer keeps its own order. False (and nothing changed) when there is
+ * no such list, it is full or filled from somewhere else, or its rows can't hold the link.
+ */
+function addToFooterLinks(state: ProjectState, label: string, link: LinkValue): boolean {
+  const menu = openMenu(state, 'footer');
+  if (!menu) return false;
+  const { node, schema, list } = menu;
+  // A top-level link, whatever a new row of a list that groups links starts as.
+  const item = menuRow(state, schema, { label, link, ...(schema.fields.sub?.type === 'boolean' ? { sub: false } : {}) });
+  if (!item) return false;
+  node.props.links = [...list, item];
+  return true;
+}
+
+/**
+ * Add a new page to the site's menus: the header's, where its place in the menu says (a page inside another under
+ * that page's link), and the footer's links for a page at the top level of Pages. Each menu takes it on its own, so a
+ * full header still lets the footer take it; `addedToFooter` is left out for a page inside another, which the footer's
+ * flat list doesn't take.
+ */
+function addPageToMenus(state: ProjectState, page: PageDoc): { addedToNavigation: boolean; addedToFooter?: boolean } {
+  const addedToNavigation = addToHeaderNavigation(state, page);
+  if (pageParents(Object.values(state.pages)).get(page.id)) return { addedToNavigation };
+  return { addedToNavigation, addedToFooter: addToFooterLinks(state, page.navLabel || page.title, { type: 'page', target: page.id }) };
+}
+
+/**
  * Append a link to a page to the shared header's navigation list: its `links` list whose items are a label and
- * a link. Returns false (and changes nothing) when there is no such list or it is full.
+ * a link. Returns false (and changes nothing) when there is no such list, it is full or filled from somewhere else,
+ * or its rows can't hold the link.
  */
 function addToHeaderNavigation(state: ProjectState, page: PageDoc): boolean {
-  const menu = headerMenu(state);
+  const menu = openMenu(state, 'header');
   if (!menu) return false;
-  const { node, schema } = menu;
-  if (headerMenuRoom(state)?.full) return false;
-  const list = (node.props.links ?? structuredClone(schema.default)) as Array<Record<string, unknown>>;
+  const { node, schema, list } = menu;
   // A page inside another goes under the link to that page, when the menu has one and groups links.
   const slot = headerMenuSlot(state, list, page.id);
   // A menu that follows the pages takes it at its place in their order, at that level.
   const at = followsPageOrder(state) ? followingSlot(state, list, page.id, slot) : slot.index;
-  const item = normalizeItem(schema, { label: page.navLabel || page.title, link: { type: 'page', target: page.id }, ...(slot.sub ? { sub: true } : {}) }, state, schema.label);
+  const item = menuRow(state, schema, { label: page.navLabel || page.title, link: { type: 'page', target: page.id }, ...(slot.sub ? { sub: true } : {}) });
+  if (!item) return false;
   node.props.links = [...list.slice(0, at), item, ...list.slice(at)];
   return true;
 }
 
 /**
- * Append a link to a collection's index to the shared header's navigation list, as a top-level link after the others,
- * named by the collection's name, or "Blog" for the blog still under its ready-made name ("Posts"). False (and nothing changed) when there
- * is no such list, it is full, or the collection has no index for the link to go to.
+ * Add a link to a collection's index to the shared header's navigation list and to the footer's links, each as a
+ * top-level link after the others, named by the collection's name, or "Blog" for the blog still under its ready-made
+ * name ("Posts"). Each menu takes it on its own; false for one (and it unchanged) when it has no such list, it is
+ * full or filled from somewhere else, or the collection has no index for the link to go to.
  */
-function addIndexToHeaderNavigation(state: ProjectState, collectionId: string): boolean {
-  const menu = headerMenu(state);
+function addIndexToMenus(state: ProjectState, collectionId: string): { addedToNavigation: boolean; addedToFooter: boolean } {
   const c = own(state.collections, collectionId);
-  if (!menu || !c || !hasArchivePages(c.settings)) return false;
-  const { node, schema } = menu;
-  // A menu filled from somewhere else (a binding, or a list connected to a collection) shows no links of its own.
-  if (isBinding(node.props.links) || (node.listSources && Object.hasOwn(node.listSources, 'links'))) return false;
-  const list = (node.props.links ?? structuredClone(schema.default)) as Array<Record<string, unknown>>;
-  if (!Array.isArray(list) || (schema.max !== undefined && list.length >= schema.max)) return false;
+  if (!c || !hasArchivePages(c.settings)) return { addedToNavigation: false, addedToFooter: false };
   // A renamed blog ("Journal") keeps its own name in the menu (#1311).
   const label = indexNavLabel(collectionId, c.settings.name);
+  const link: LinkValue = { type: 'collection', target: collectionId };
+  return { addedToNavigation: addIndexToHeaderNavigation(state, label, link), addedToFooter: addToFooterLinks(state, label, link) };
+}
+
+function addIndexToHeaderNavigation(state: ProjectState, label: string, link: LinkValue): boolean {
+  const menu = openMenu(state, 'header');
+  if (!menu) return false;
+  const { node, schema, list } = menu;
   // A top-level link, whatever a new row of a menu that groups links starts as.
-  const top = schema.fields.sub?.type === 'boolean' ? { sub: false } : {};
-  let item: ReturnType<typeof normalizeItem>;
-  try {
-    item = normalizeItem(schema, { label, link: { type: 'collection', target: collectionId }, ...top }, state, schema.label);
-  } catch (e) {
-    // A menu whose rows can't hold this link (a short label limit, say) takes none; the collection is still made.
-    if (e instanceof EngineError) return false;
-    throw e;
-  }
+  const item = menuRow(state, schema, { label, link, ...(schema.fields.sub?.type === 'boolean' ? { sub: false } : {}) });
+  if (!item) return false;
   node.props.links = [...list, item];
   return true;
 }
@@ -3616,7 +3665,18 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.direction === 'auto') delete s.direction;
     else s.direction = op.direction;
   }
-  if (op.description !== undefined) s.description = op.description;
+  if (op.description !== undefined) {
+    // The footer's tagline that showed the old description shows the new one; a tagline of the author's own stays.
+    carrySiteDescription(state, s.description, op.description, (def, node, text) => {
+      try {
+        return normalizeScalar(def.properties[TAGLINE_PROP], text, state, `${def.name} → ${def.properties[TAGLINE_PROP].label}`, node.props[TAGLINE_PROP]) as string;
+      } catch (e) {
+        if (e instanceof EngineError) return null;
+        throw e;
+      }
+    });
+    s.description = op.description;
+  }
   if (op.baseUrl !== undefined) {
     // Checked and stored the way browsers and the site build read it, so every generated link agrees with it.
     const check = checkPublicUrl(op.baseUrl);

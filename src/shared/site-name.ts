@@ -174,6 +174,7 @@ export function carrySiteName(state: ProjectState, previous: string, next: strin
 
 /** What a brand field says about the site's name: whether it follows it, and so changes with a rename. */
 export function followNote(state: ProjectState, node: InstanceNode, prop: string): { follows: boolean; text: string } | undefined {
+  if (prop === TAGLINE_PROP) return taglineNote(state, node);
   const follows = followsSiteName(state, node, prop);
   if (follows === undefined) return undefined;
   if (prop === BRAND_PROP) return { follows, text: follows ? 'Follows the site name: renaming the site changes it too.' : 'Its own name: renaming the site leaves it as it is.' };
@@ -196,4 +197,77 @@ export function siteNameNote(state: ProjectState): string | undefined {
   if (following.length) out.push(`The ${parts(following)} ${following.length === 1 ? 'shows' : 'show'} it too.`);
   for (const p of own) out.push(`The ${p.part} keeps its own name: “${brandLabel(p)}”`);
   return out.join(' ');
+}
+
+// ---------------------------------------------------------------------------
+// The footer's tagline and the site's description (#1882)
+// ---------------------------------------------------------------------------
+
+/** The shared footer property that holds its tagline, which follows the site's description while it says it. */
+export const TAGLINE_PROP = 'tagline';
+
+/** The shared footer itself: its top-level placements whose design has a plain-text tagline. */
+export function taglinePlacements(state: ProjectState): Array<{ node: InstanceNode; def: ComponentDefinition }> {
+  const out: Array<{ node: InstanceNode; def: ComponentDefinition }> = [];
+  const tree = state.site.shell.footer;
+  for (const id of tree?.rootIds ?? []) {
+    const node = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
+    if (node?.kind !== 'instance') continue;
+    const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    if (def && textProp(def, TAGLINE_PROP)) out.push({ node, def });
+  }
+  return out;
+}
+
+/** A description and a tagline say the same thing when their words match, line breaks and spacing aside. */
+const words = (t: string) => t.replace(/\s+/g, ' ').trim();
+/** Whether a tagline says the description `description`: an empty one never does, so a hidden tagline stays hidden. */
+const saysDescription = (text: string, description: string) => !!words(description) && words(text) === words(description);
+
+/**
+ * Whether a placement's tagline follows the site's description: `true` or `false` for the shared footer's tagline,
+ * `undefined` for any other property or placement.
+ */
+export function followsSiteDescription(state: ProjectState, node: InstanceNode, prop: string): boolean | undefined {
+  const placed = prop === TAGLINE_PROP ? taglinePlacements(state).find((p) => p.node === node) : undefined;
+  if (!placed) return undefined;
+  const text = shown(placed.def, node, TAGLINE_PROP);
+  return text !== undefined && !kept(node).includes(TAGLINE_PROP) && saysDescription(text, state.site.description);
+}
+
+/** Under the footer's tagline: whether it follows the site's description. Nothing for an empty one. */
+function taglineNote(state: ProjectState, node: InstanceNode): { follows: boolean; text: string } | undefined {
+  const follows = followsSiteDescription(state, node, TAGLINE_PROP);
+  if (follows === undefined) return undefined;
+  if (follows) return { follows, text: 'Shows the site’s description, so changing it in Site details changes this too.' };
+  const placed = taglinePlacements(state).find((p) => p.node === node)!;
+  return words(shown(placed.def, node, TAGLINE_PROP) ?? '') ? { follows, text: 'Its own wording: changing the site’s description leaves it as it is.' } : undefined;
+}
+
+/** What the site's description field says about the footer: its tagline shows the description too. */
+export function siteDescriptionNote(state: ProjectState): string | undefined {
+  return taglinePlacements(state).some((p) => followsSiteDescription(state, p.node, TAGLINE_PROP)) ? 'The footer’s tagline shows it too.' : undefined;
+}
+
+/**
+ * Carries a change of the site's description from `previous` to `next` into the shared footer's tagline (#1882): a
+ * tagline that says the old description says the new one, written as the field holds text (`fit`, which gives null
+ * when the field can't hold it: the tagline then keeps its words, and stops following). A tagline of the author's own
+ * is kept, and so is any tagline when the description is cleared, so clearing it never empties the footer. An
+ * author's tagline the new description happens to match is marked to stay as it is, as a brand label is.
+ */
+export function carrySiteDescription(state: ProjectState, previous: string, next: string, fit: (def: ComponentDefinition, node: InstanceNode, text: string) => string | null): void {
+  if (previous === next) return;
+  for (const { node, def } of taglinePlacements(state)) {
+    const keep = new Set(kept(node));
+    const text = shown(def, node, TAGLINE_PROP);
+    // Kept until now: it keeps its text, which differs from the description from here on.
+    const wasKept = keep.delete(TAGLINE_PROP);
+    if (text === undefined) continue;
+    if (!wasKept && saysDescription(text, previous)) {
+      const written = words(next) ? fit(def, node, next) : null;
+      if (written !== null) node.props[TAGLINE_PROP] = written;
+    } else if (saysDescription(text, next)) keep.add(TAGLINE_PROP);
+    setKept(node, keep);
+  }
 }
