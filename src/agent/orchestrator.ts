@@ -24,7 +24,7 @@ import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, updateBriefTool, withoutB
 import type { BriefWriteGrant } from '@shared/brief';
 import { asksForThisPage, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
 import { openingInSite } from '@shared/editor-opening';
-import { asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, slots } from './preview-check';
@@ -297,22 +297,23 @@ interface RunTranscript {
 }
 
 
-/** The most library images one request can carry. */
+/** The most library images and documents one request can carry. */
 export const MAX_ATTACHED_IMAGES = 4;
 
 /**
- * The images a request attaches, checked against the project: distinct asset IDs of images that are in its library
- * now. A missing image is named, so the author can remove it from the message and send again.
+ * The images and documents a request attaches, checked against the project: distinct asset IDs of images or
+ * downloadable documents that are in its library now. A missing one is named, so the author can remove it from the
+ * message and send again.
  */
 function attachedImages(state: ProjectState, ids: unknown): { images: ChatImageRef[] } | { error: string } {
   if (ids === undefined || ids === null) return { images: [] };
-  if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) return { error: 'The attached images could not be read. Remove them and attach them again.' };
-  if (new Set(ids).size !== ids.length) return { error: 'The same image is attached twice. Remove one and send again.' };
-  if (ids.length > MAX_ATTACHED_IMAGES) return { error: `A message can carry up to ${MAX_ATTACHED_IMAGES} images. Remove some and send again.` };
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) return { error: 'The attached files could not be read. Remove them and attach them again.' };
+  if (new Set(ids).size !== ids.length) return { error: 'The same file is attached twice. Remove one and send again.' };
+  if (ids.length > MAX_ATTACHED_IMAGES) return { error: `A message can carry up to ${MAX_ATTACHED_IMAGES} images and documents. Remove some and send again.` };
   const images: ChatImageRef[] = [];
   for (const id of ids as string[]) {
-    const a = libraryImage(state, id);
-    if (!a) return { error: 'An attached image is no longer in Assets, so your message was not sent. Remove it from the message and send again.' };
+    const a = libraryAttachment(state, id);
+    if (!a) return { error: 'An attached file is no longer in Assets, so your message was not sent. Remove it from the message and send again.' };
     images.push(imageRef(a));
   }
   return { images };
@@ -373,12 +374,12 @@ function readableSelection(sel: unknown): boolean {
   );
 }
 
-/** Image references read back from a saved conversation: anything malformed is left out. */
+/** Image and document references read back from a saved conversation: anything malformed is left out. */
 function savedImages(raw: unknown): ChatImageRef[] {
   return Array.isArray(raw) ? raw.filter((i): i is ChatImageRef => !!i && typeof i.assetId === 'string' && typeof i.name === 'string') : [];
 }
 
-/** An earlier request as the model hears it again: its words, then the images it attached. */
+/** An earlier request as the model hears it again: its words, then the images and documents it attached. */
 function withAttachments(text: string, raw: unknown): string {
   const images = savedImages(raw);
   return images.length ? `${text}\n(Attached ${images.map(imageLabel).join(', ')})` : text;
@@ -539,7 +540,8 @@ ${themeGuidance(theme)}`;
 - request_wider_scope asks the user first, when the request needs changes outside this element.${
       images
         ? `
-- An image is set by its assetId; you cannot see images. search_assets lists the library (two images can share a name), an image the user attached is in <editor_context>, and request_clarification with assetIds lets the user choose between images by sight. An image's description is a private note: never write it as alt text (start from altSuggestion).`
+- An image is set by its assetId; you cannot see images. search_assets lists the library (two images can share a name), an image the user attached is in <editor_context>, and request_clarification with assetIds lets the user choose between images by sight. An image's description is a private note: never write it as alt text (start from altSuggestion).
+- A downloadable document (a PDF, a spreadsheet) from search_assets or attached in <editor_context> is linked to as document:<assetId> in a link field.`
         : ''
     }
 ${shared}`;
@@ -2099,9 +2101,9 @@ export class Orchestrator {
           // What Undo and Redo would step, by History's labels (#1405): data like the rest, which a guest's edit may
           // have named, so it is never put in the tool's instructions.
           ...(current.tools.some((t) => t.name === 'step_history') ? { history: historyNext() } : {}),
-          // The library images the user attached: their names and asset IDs only, never the pictures (#679);
-          // search_assets reads what the library says about them.
-          ...(userMsg.images?.length ? { attachedImages: userMsg.images.map((i) => { const live = libraryImage(session.state, i.assetId); return live ? imageRef(live) : { ...i, removed: true }; }) } : {}),
+          // The library images and documents the user attached: their names, a document's format, and asset IDs only,
+          // never the files (#679, #1924); search_assets reads what the library says about them.
+          ...(userMsg.images?.length ? { attachedImages: userMsg.images.map((i) => { const live = libraryAttachment(session.state, i.assetId); return live ? imageRef(live) : { ...i, removed: true }; }) } : {}),
           // A constrained edit run without code has no code tool to steer away from; a question may still be about code.
           ...(constrainedJson && !ask && !codeEnabled ? {} : { customCode: codeEnabled ? 'allowed (code is checked before saving)' : `not available for components: use theme components, primitives and styles only (a source's converter is not component code)${delegation ? '' : '. Developer mode is off: when what the user asks needs code, say that it needs Developer mode, which they can turn on in Settings > General (you cannot)'}` }),
           allowedScope: ask
@@ -3421,7 +3423,7 @@ function labelFrom(call: ToolCall, args: Record<string, unknown>, state: Project
     case 'read_component':
       return 'Reading a component';
     case 'search_assets':
-      return 'Looking through images';
+      return 'Looking through assets';
     case 'apply_operations': {
       const ops = (Array.isArray(args.operations) ? args.operations.filter((o) => o && typeof o === 'object') : []) as Array<{ type: string; title?: string; owner?: { kind: string } }>;
       if (ops.some((o) => o.type === 'page.create')) return `Adding ${ops.find((o) => o.type === 'page.create')?.title ?? 'a'} page`;

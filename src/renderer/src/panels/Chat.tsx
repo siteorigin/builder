@@ -6,7 +6,7 @@ import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel } from '../lib/model';
 import { api, getState, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, inspectorFocusRequest, openThread, openRunThread, replaceThread } from '../store';
-import { afterSendMessage, draftFor, imagesFor, lastSentText, moveDraft, moveImages, unsentDrafts, withDraft, withImages } from '../lib/chatDrafts';
+import { afterSendMessage, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, unsentDrafts, withDraft, withImages } from '../lib/chatDrafts';
 import { importIntoChat, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-model';
@@ -910,28 +910,37 @@ export function Chat() {
   // waits, when the composer's answer box has no model to show; otherwise the composer names both, and the model menu
   // says what the running request went to.
   const runModelShown = !!inFlight && (!next || !sameRecipient(inFlight, next) || !!asking);
-  const hasLibraryImages = Object.values(st.assets.assets).some((a) => a?.kind === 'image');
-  /** Add a library image to the message, or take it out again; the draft stays as it is. */
+  // What a message can attach from Assets: its images and downloadable documents (#1924), never its fonts.
+  const attachable = Object.values(st.assets.assets)
+    .flatMap((a) => {
+      const ref = typeof a?.name === 'string' ? attachableRef(a) : null;
+      return ref ? [{ ...ref, name: a.name }] : [];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  /** Add a library image or document to the message (while there is room), or take it out again; the draft stays as it is. */
   const toggleImage = (id: string) => {
     if (!conversation) return;
-    const now = imagesFor(getState().chatImages, conversation.id);
-    setState({ chatImages: withImages(getState().chatImages, conversation.id, now.includes(id) ? now.filter((x) => x !== id) : [...now, id]) });
+    const all = getState().chatImages;
+    const now = imagesFor(all, conversation.id);
+    if (now.includes(id)) setState({ chatImages: withImages(all, conversation.id, now.filter((x) => x !== id)) });
+    else {
+      const r = attachImage(all, conversation.id, id);
+      if (r.outcome === 'full') toast(`A message can carry up to ${MAX_CHAT_IMAGES} images and documents. Remove one from the message first.`, 'info');
+      else setState({ chatImages: r.images });
+    }
     focusComposer();
   };
   const addImages = (el: HTMLElement, focusLast = false) => {
-    const library = Object.values(st.assets.assets)
-      .flatMap((a) => (a?.kind === 'image' && typeof a.name === 'string' ? [{ assetId: a.id, name: a.name }] : []))
-      .sort((a, b) => a.name.localeCompare(b.name));
     attachMenu.openAt(
       el,
       [
         { heading: 'Add to your message' },
-        // Two images with the same name are told apart by their IDs, as the message names them.
-        ...imageLabels(library).map((i) => ({ label: i.label, checked: images.includes(i.assetId), toggle: true, onSelect: () => toggleImage(i.assetId) })),
+        // Two with the same name are told apart by their IDs, as the message names them; a document says what it is.
+        ...imageLabels(attachable).map((i) => ({ label: i.kind === 'document' ? `${i.label} (${i.format})` : i.label, checked: images.includes(i.assetId), toggle: true, onSelect: () => toggleImage(i.assetId) })),
         { separator: true },
         { label: 'Browse in Assets…', onSelect: () => setState({ leftTab: 'assets' }) }
       ],
-      'Images',
+      'Images and documents',
       { focusLast, above: true }
     );
   };
@@ -2061,10 +2070,10 @@ export function Chat() {
               )}
               <ImageChips
                 images={images.map((id) => {
-                  const a = st.assets.assets[id];
-                  return { assetId: id, name: (a?.kind === 'image' && typeof a.name === 'string' && a.name.trim()) || id };
+                  const ref = Object.hasOwn(st.assets.assets, id) ? attachableRef(st.assets.assets[id]) : null;
+                  return ref ? { ...ref, name: (typeof st.assets.assets[id].name === 'string' && st.assets.assets[id].name.trim()) || id } : { assetId: id, name: id };
                 })}
-                label="Images in your next message"
+                label="Images and documents in your next message"
                 onRemove={(id) => {
                   if (!conversation) return;
                   setState({ chatImages: withImages(getState().chatImages, conversation.id, imagesFor(getState().chatImages, conversation.id).filter((x) => x !== id)) });
@@ -2096,9 +2105,9 @@ export function Chat() {
             )}
             {!asking && modelButton}
             <span className="grow" />
-            {!asking && hasLibraryImages && (
-              // Library images join the message in one click, by name and ID; Assets is a click further for browsing.
-              <button type="button" className="icon-btn sm composer-attach" title="Add images from Assets" aria-label="Add images from Assets" {...attachMenu.triggerProps()}
+            {!asking && attachable.length > 0 && (
+              // Library images and documents join the message in one click, by name and ID; Assets is a click further for browsing.
+              <button type="button" className="icon-btn sm composer-attach" title="Add images or documents from Assets" aria-label="Add images or documents from Assets" {...attachMenu.triggerProps()}
                 onClick={(e) => addImages(e.currentTarget)}
                 onKeyDown={(e) => {
                   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;

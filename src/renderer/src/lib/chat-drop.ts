@@ -1,12 +1,12 @@
 /**
- * Image files dropped on the AI Chat composer (#679): imported into Assets by the verified importer (with the import
- * review first, for a HEIC or large photo), then attached to the unsent message of the conversation they were dropped
- * on, as the chips an image chosen from Assets gets. The AI is told only each image's name and asset ID, as for any
- * attached image, never the picture.
+ * Image files dropped on the AI Chat composer (#679), and downloadable documents (#1924): imported into Assets by the
+ * verified importer (with the import review first, for a HEIC or large photo), then attached to the unsent message of
+ * the conversation they were dropped on, as the chips one chosen from Assets gets. The AI is told only each one's name
+ * (and a document's format) and asset ID, as for anything attached, never the file.
  */
 import { api, getState, setState, toast } from '../store';
 import { assetArrived, reviewImport } from './import-review';
-import { attachImages, droppedImagesNote } from './chatDrafts';
+import { attachImages, droppedImagesNote, isDroppedDocument } from './chatDrafts';
 import { plural } from './storage';
 
 export { isFileDrag, pastedImageFiles } from './chatDrafts';
@@ -83,38 +83,59 @@ export async function importPastedIntoChat(files: File[], conversationId: string
   }
 }
 
+/** One kind of dropped file imported through the verified importer, after its review: null when nothing was imported. */
+async function importDropped(paths: string[], kind: 'image' | 'document'): Promise<{ opening: string; assetIds: string[]; message?: string; note?: string } | null> {
+  const what = kind === 'image' ? 'images' : 'documents';
+  const plan = await reviewImport(paths, kind).catch((e: Error) => (toast(`The ${what} couldn’t be added: ${e.message}`, 'error'), null));
+  if (!plan) return null;
+  const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(plan.paths, kind, plan.choices).catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The ${what} couldn’t be added: ${e.message}` }));
+  return { opening: plan.choices.opening, assetIds: r.assetIds, message: r.message, note: r.note };
+}
+
 async function attachDropped(paths: string[], target: () => string | null): Promise<string[]> {
   if (!paths.length) return [];
-  const plan = await reviewImport(paths, 'image').catch((e: Error) => (toast(`The images couldn’t be added: ${e.message}`, 'error'), null));
-  if (!plan) return [];
-  const { opening } = plan.choices;
-  const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(plan.paths, 'image', plan.choices).catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The images couldn’t be added: ${e.message}` }));
+  // Downloadable documents (a PDF, a spreadsheet) are imported as documents (#1924); everything else as images, which
+  // says why a file that is neither can't be added.
+  const documents = paths.filter(isDroppedDocument);
+  const pictures = paths.filter((p) => !isDroppedDocument(p));
+  const results = [];
+  for (const [kind, list] of [['image', pictures], ['document', documents]] as const) {
+    if (!list.length) continue;
+    const r = await importDropped(list, kind);
+    if (r) results.push(r);
+  }
+  if (!results.length) return [];
+  const { opening } = results[0];
   const here = () => getState().snapshot?.workspaceKey === opening;
-  if (!here()) return [];
-  if (!r.assetIds.length) {
-    if (r.message || r.note) toast([r.note, r.message].filter(Boolean).join(' '), r.message ? 'error' : 'info');
+  if (!here() || results.some((r) => r.opening !== opening)) return [];
+  const message = results.flatMap((r) => (r.message ? [r.message] : [])).join(' ');
+  const note = results.flatMap((r) => (r.note ? [r.note] : [])).join(' ');
+  const assetIds = results.flatMap((r) => r.assetIds);
+  const noun = documents.length ? 'file' : 'image';
+  if (!assetIds.length) {
+    if (message || note) toast([note, message].filter(Boolean).join(' '), message ? 'error' : 'info');
     return [];
   }
-  // Only images were imported, so every ID returned is one. The new records reach this window with the next snapshot,
-  // which the chips wait for to name them; one that has not arrived by then is looked for in the project itself, and
-  // one it does not have either is never attached (the message would be refused for it).
-  const arrived = await Promise.all(r.assetIds.map((id) => assetArrived(id, opening)));
-  let ids = r.assetIds;
+  // Only images and documents were imported, so every ID returned is one. The new records reach this window with the
+  // next snapshot, which the chips wait for to name them; one that has not arrived by then is looked for in the project
+  // itself, and one it does not have either is never attached (the message would be refused for it).
+  const arrived = await Promise.all(assetIds.map((id) => assetArrived(id, opening)));
+  let ids = assetIds;
   if (arrived.includes(false)) {
     const snap = await api.project.snapshot().catch(() => null);
     const listed = snap?.workspaceKey === opening ? snap.state.assets.assets : {};
-    ids = r.assetIds.filter((id, i) => arrived[i] || Object.hasOwn(listed, id));
+    ids = assetIds.filter((id, i) => arrived[i] || Object.hasOwn(listed, id));
   }
   if (!here()) return [];
-  const lost = r.assetIds.length - ids.length;
+  const lost = assetIds.length - ids.length;
   const conversationId = target();
   if (!conversationId) {
-    toast(`${plural(ids.length, 'image is', 'images are')} in Assets, but the message ${ids.length === 1 ? 'it was' : 'they were'} for has gone.`, 'info');
+    toast(`${plural(ids.length, `${noun} is`, `${noun}s are`)} in Assets, but the message ${ids.length === 1 ? 'it was' : 'they were'} for has gone.`, 'info');
     return [];
   }
   const done = attachImages(getState().chatImages, conversationId, ids);
   if (done.images !== getState().chatImages) setState({ chatImages: done.images });
-  const said = [droppedImagesNote({ added: done.added.length, already: done.already, full: done.full }), lost ? `${plural(lost, 'image', 'images')} could not be attached: add ${lost === 1 ? 'it' : 'them'} from Assets.` : '', r.note ?? '', r.message ?? ''].filter(Boolean).join(' ');
-  if (said) toast(said, r.message && !done.added.length ? 'error' : 'info');
+  const said = [droppedImagesNote({ added: done.added.length, already: done.already, full: done.full }, noun), lost ? `${plural(lost, noun, `${noun}s`)} could not be attached: add ${lost === 1 ? 'it' : 'them'} from Assets.` : '', note, message].filter(Boolean).join(' ');
+  if (said) toast(said, message && !done.added.length ? 'error' : 'info');
   return done.added;
 }

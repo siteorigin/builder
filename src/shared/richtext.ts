@@ -257,6 +257,9 @@ export function entryTarget(text: string): { target: string; query?: string } {
 /** How a link to a collection's index is written as text: `collection:` and the collection's ID, which never changes. */
 export const COLLECTION_LINK_PREFIX = 'collection:';
 
+/** How a download of a library document is written where a link is text (a focused tool's link field): `document:` and its asset ID. */
+export const DOCUMENT_LINK_PREFIX = 'document:';
+
 // ---------------------------------------------------------------------------
 // Text input
 // ---------------------------------------------------------------------------
