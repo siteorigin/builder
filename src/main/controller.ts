@@ -19,11 +19,12 @@ import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { STARTERS, createStarterState, starterProblem, starterTakesSamples } from '@catalogue/starters';
 import { findTheme, installedThemeNote, installedThemeRequirement } from '@catalogue/index';
 import { routeUrl, slugify } from '@shared/routes';
+import { isExternalRedirect } from '@shared/redirects';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/validate';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
-import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
+import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, nodeRedirectLocation, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
 import { laterWebsiteEdits } from './later-edits';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
@@ -453,6 +454,35 @@ function spelledExactly(root: string, file: string): boolean {
     at = join(at, part);
   }
   return true;
+}
+
+/**
+ * The first old address the Node.js server built from `live`, served at `origin`, does not answer with a permanent
+ * redirect (HTTP 301) to where it leads now, as generateRedirectModule has it, with what it answered instead. Each is
+ * asked as a bookmark has it and with a query, which a move within the site keeps. Null when every one answers, or the
+ * check is called off.
+ */
+export async function unredirectedAddress(live: ProjectState, origin: string, signal?: AbortSignal): Promise<{ from: string; to: string; answer: string } | null> {
+  const mount = basePath(live);
+  for (const { from, to } of liveRedirects(live)) {
+    const location = nodeRedirectLocation(live, to);
+    for (const query of ['', '?siteorigin-check=1']) {
+      const expected = location + (isExternalRedirect(to) ? '' : query);
+      let answer: string;
+      try {
+        const res = await fetch(origin + mount + routeUrl(from) + query, { redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
+        await res.body?.cancel();
+        const got = res.headers.get('location');
+        if (res.status === 301 && got === expected) continue;
+        answer = res.status !== 301 ? `HTTP ${res.status}` : got === location ? `a redirect to ${location} without the query` : `a redirect to ${got ?? 'nowhere'}`;
+      } catch (e) {
+        if (signal?.aborted) return null;
+        answer = `no answer (${e instanceof Error ? e.message : String(e)})`;
+      }
+      return { from, to: location, answer };
+    }
+  }
+  return null;
 }
 
 /** A built website served for the export's own look at it (Controller.serveBuild), at its base path, ending in "/". */
@@ -7246,12 +7276,18 @@ export class Controller {
       if (shadow) return shadowStop(route, shadow);
       if ((await pageAtFile(file)).markup) return { ok: false, message: `Editor-only markup was found in ${route}. Export aborted.`, warnings: warnings() };
     }
-    // Old addresses kept working are pages of their own on a static host: each must be there to send visitors on.
+    // Old addresses kept working are pages of their own on a static host: each must be there to send visitors on. A
+    // Node.js server answers each with a permanent redirect instead (generateRedirectModule), which a prerendered
+    // page there would take the place of; the server's own answer is checked once it runs (openBuiltPages).
     for (const { from } of liveRedirects(live)) {
       const file = join(pagesRoot, from, 'index.html');
-      if (!existsSync(file)) return { ok: false, message: `The build is missing ${from}, an old address that should send visitors on.`, warnings: warnings() };
       const shadow = shadowing(from);
       if (shadow) return shadowStop(from, shadow);
+      if (node) {
+        if (existsSync(file)) return { ok: false, message: `The build has a page at ${from}, an old address the Node.js server should answer with a permanent redirect. Remove what puts the page there, then export again.`, warnings: warnings() };
+        continue;
+      }
+      if (!existsSync(file)) return { ok: false, message: `The build is missing ${from}, an old address that should send visitors on.`, warnings: warnings() };
       if ((await pageAtFile(file)).markup) return { ok: false, message: `Editor-only markup was found in ${from}. Export aborted.`, warnings: warnings() };
     }
     // Nothing may answer at a draft's address, or at an old address that leads to one: a file of the same name in
@@ -7402,6 +7438,10 @@ export class Controller {
         return { unchecked: pages.map((page) => checkedPage(page, 'the built website could not be served to open it')) };
       }
       if (gone()) return {};
+      // Each old address a Node.js server answers with a permanent redirect, not with a page (generateRedirectModule).
+      const unredirected = node ? await unredirectedAddress(live, new URL(served.url).origin, job.signal) : null;
+      if (gone()) return {};
+      if (unredirected) return { stop: { message: `The website’s Node.js server answers ${unredirected.from}, an old address, with ${unredirected.answer} instead of a permanent redirect to ${unredirected.to}. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.`, warnings: [], details: '' } };
       // How many have been opened so far, said as each finishes; one left unopened (out of time, or another failed) is not.
       let done = 0;
       parent?.stage({ phase: 'browser', done, total: pages.length });
