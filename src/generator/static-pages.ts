@@ -13,7 +13,7 @@
  * the website (a tab that never opens, a form that never sends), never in the editor, so it is never guessed at.
  */
 import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
-import { isAppearPreset, slotFallback } from '@shared/types';
+import { isAppearPreset, isBinding, slotFallback } from '@shared/types';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
@@ -160,22 +160,37 @@ function headerMenu(state: ProjectState, def: ComponentDefinition, node: Instanc
  * Whether a placement of the checked header sticks with a notice above its brand row. Only its script measures the
  * notice and pins the header that far above the window's top edge, so the notice scrolls away and jump links land below
  * the brand row; without it the whole header, notice and all, stays over the top of the page, taller than the scroll
- * margin the theme gives every anchor (#1839). A value it cannot read as stored (bound, damaged) is one it cannot vouch
- * for.
+ * margin the theme gives every anchor (#1839). Each value is read as the generator writes it (a missing or empty one
+ * takes the property's default); a bound notice, or one of another kind, is one it cannot vouch for. A header told not
+ * to stick still pins when its own style places it (a position, or custom CSS that may set one).
  */
 function headerNotice(def: ComponentDefinition, node: InstanceNode): 'none' | 'notice' | 'unknown' {
   const props: unknown = node.props;
   const value = (key: string): unknown => {
-    if (props && typeof props === 'object' && Object.hasOwn(props, key)) return (props as Record<string, unknown>)[key];
+    const own: unknown = props && typeof props === 'object' && Object.hasOwn(props, key) ? (props as Record<string, unknown>)[key] : undefined;
+    if (own !== undefined && own !== null) return own;
     return Object.hasOwn(def.properties ?? {}, key) ? def.properties[key].default : undefined;
   };
   const notice = value('notice');
   if (notice !== undefined && notice !== null && typeof notice !== 'string') return 'unknown';
   if (!notice?.trim()) return 'none';
   const sticky = value('sticky');
-  if (sticky !== undefined && sticky !== null && typeof sticky !== 'boolean') return 'unknown';
+  if (isBinding(sticky)) return 'unknown';
   // The header sticks unless told not to, as its code does with no value.
-  return sticky === false ? 'none' : 'notice';
+  if (sticky !== false) return 'notice';
+  const overrides: unknown = node.overrides;
+  if (overrides === undefined || overrides === null) return 'none';
+  if (typeof overrides !== 'object') return 'unknown';
+  const root: unknown = Object.hasOwn(overrides, 'root') ? (overrides as Record<string, unknown>).root : undefined;
+  if (root === undefined || root === null) return 'none';
+  if (typeof root !== 'object') return 'unknown';
+  for (const styles of Object.values(root)) {
+    if (!styles || typeof styles !== 'object') return 'unknown';
+    const { position, customCss } = styles as Record<string, unknown>;
+    if (position !== undefined && position !== null && position !== 'static' && position !== 'relative') return 'notice';
+    if (typeof customCss === 'string' && /position/i.test(customCss)) return 'notice';
+  }
+  return 'none';
 }
 
 /** What keeps a page's scripts, the first found in the order the page shows things. */
