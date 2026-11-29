@@ -289,7 +289,7 @@ describe('the to-do list in a project session', () => {
     expect(Object.keys(v.media)).not.toContain('static/downloads/proposal.pdf');
 
     // Ticked, added to and reordered since: the version's list comes back as it was saved.
-    expect((await s.apply({ operations: [{ type: 'task.setDone', taskId: A, done: true }, add(C, 'Added later'), { type: 'task.move', taskId: B, anchorId: A, side: 'before' }] }, { label: 'Edit project tasks' })).ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'task.move', taskId: B, anchorId: A, side: 'before' }, { type: 'task.setDone', taskId: A, done: true }, add(C, 'Added later')] }, { label: 'Edit project tasks' })).ok).toBe(true);
     const review = await s.reviewVersion(saved.id!);
     expect(review.review?.tasks).toBe(true);
     expect(review.review?.unchanged).toBe(false);
