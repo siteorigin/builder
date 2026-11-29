@@ -1,9 +1,10 @@
 /**
  * Text a code component shows that the canvas lets the author type over (#1074). The code marks the element that
- * shows a text property, or one field of the list item it is showing, through a hook its placement is given only in
- * the editor's preview:
+ * shows a text property, one field of an object property, or one field of the list item it is showing, through a hook
+ * its placement is given only in the editor's preview:
  *
  *   <h2 data-so-text={so_text?.('heading')}>{heading}</h2>
+ *   <h3 data-so-text={so_text?.('featured.title')}>{featured.title}</h3>
  *   {#each features as feature (feature.id)}<h3 data-so-text={so_text?.('features.title', feature.id)}>…{/each}
  *   <RichText value={body} data-so-text={so_text?.('body')} />
  *
@@ -11,7 +12,7 @@
  * none, whoever owns the code, and both exports take the hook out of $props() with the markers. A component placed by the code (not by the editor) is given no hook either, so text it
  * marks never names its parent's properties.
  */
-import type { ComponentDefinition, ListProp, PropSchema } from './types';
+import type { ComponentDefinition, ListProp, ObjectProp, PropSchema } from './types';
 
 /** The prop a code placement takes its text hook through. */
 export const CODE_TEXT_HOOK = 'so_text';
@@ -26,19 +27,22 @@ export const CODE_TEXT_HOOK_JS = "(path, item) => (item == null ? path : path + 
 /** A property or field ID as a component may declare one (a theme's may hold underscores). */
 const ID = /^[A-Za-z][A-Za-z0-9_]*$/;
 
-/** What a marker's path names: a property, or one field of a list property's items. Null when it is not one. */
+/** What a marker's path names: a property, or one field of an object property or of a list property's items. Null when it is not one. */
 export function parseCodeTextPath(path: string): { prop: string; field?: string } | null {
   const [prop, field, ...rest] = path.split('.');
   if (rest.length || !ID.test(prop) || (field !== undefined && !ID.test(field))) return null;
   return field === undefined ? { prop } : { prop, field };
 }
 
-/** A marker's value as the preview writes it: its path, and the item it names, if any. Null when it names nothing. */
+/**
+ * A marker's value as the preview writes it: its path, and the item it names, if any. Null when it names nothing. A
+ * field with no item is an object's; whether the property is one is for codeTextField to say.
+ */
 export function parseCodeText(value: string): { prop: string; field?: string; itemId?: string } | null {
   const at = value.indexOf('#');
   const path = parseCodeTextPath(at < 0 ? value : value.slice(0, at));
   if (!path) return null;
-  if (at < 0) return path.field === undefined ? path : null;
+  if (at < 0) return path;
   const itemId = value.slice(at + 1);
   return path.field !== undefined && itemId ? { ...path, itemId } : null;
 }
@@ -48,12 +52,13 @@ export function codeTextValue(path: string, itemId?: string): string {
   return itemId === undefined ? path : `${path}#${itemId}`;
 }
 
-export type CodeTextField = { rich: boolean; label: string; list?: ListProp & { id: string } };
+export type CodeTextField = { rich: boolean; label: string; list?: ListProp & { id: string }; object?: ObjectProp & { id: string } };
 
 /**
  * What a marker's path names in a code component's properties, when that is text the canvas can be typed into: a
- * string, or rich text the code receives as blocks (which RichText.svelte shows as it is edited); for a list item's
- * field, a list that stores its items (not one worked out from the site's pages). Otherwise why it is not.
+ * string, or rich text the code receives as blocks (which RichText.svelte shows as it is edited); for a field, one of
+ * an object property, or of the items of a list that stores them (not one worked out from the site's pages), which
+ * the marker names by its item. Otherwise why it is not.
  */
 export function codeTextField(properties: ComponentDefinition['properties'], path: { prop: string; field?: string }): CodeTextField | { problem: string } {
   const own = <T>(map: Record<string, T> | undefined, k: string): T | undefined => (map && Object.hasOwn(map, k) ? map[k] : undefined);
@@ -63,7 +68,13 @@ export function codeTextField(properties: ComponentDefinition['properties'], pat
     if (schema.type === 'list') return { problem: `“${path.prop}” is a list: mark the text of each item’s field (so_text?.('${path.prop}.title', item.id)).` };
     return textOf(schema, `“${path.prop}”`);
   }
-  if (schema.type !== 'list') return { problem: `“${path.prop}” is not a list, so it has no “${path.field}” field to show.` };
+  if (schema.type === 'object') {
+    const field = own(schema.fields, path.field);
+    if (!field) return { problem: `“${path.prop}” has no “${path.field}” field.` };
+    const text = textOf(field, `The “${path.field}” field of “${path.prop}”`);
+    return 'problem' in text ? text : { ...text, label: `${schema.label} ${text.label.toLowerCase()}`, object: { ...schema, id: path.prop } };
+  }
+  if (schema.type !== 'list') return { problem: `“${path.prop}” is not a list or an object, so it has no “${path.field}” field to show.` };
   if (schema.feed) return { problem: `“${path.prop}” is worked out from the site’s pages, so its words are changed there, not typed on the page.` };
   const field = own(schema.fields, path.field);
   if (!field) return { problem: `“${path.prop}” items have no “${path.field}” field.` };

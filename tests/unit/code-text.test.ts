@@ -27,12 +27,13 @@ import { codeTextShown, codeTextTarget, type CodeTextTarget } from '../../src/re
 
 const SOURCE = `<script>
 \timport SoRichText from '../runtime/RichText.svelte';
-\tlet { heading = '', body = [], features = [], so_text } = $props();
+\tlet { heading = '', body = [], features = [], featured = {}, so_text } = $props();
 </script>
 
 <section class="services">
 \t<h2 class="services__heading" data-so-text={so_text?.('heading')}>{heading}</h2>
 \t<SoRichText value={body} data-so-text={so_text?.('body')} />
+\t<p class="services__featured" data-so-text={so_text?.('featured.title')}>{featured.title}</p>
 \t<ul>
 \t\t{#each features as feature (feature.id)}
 \t\t\t<li><h3 data-so-text={so_text?.('features.title', feature.id)}>{feature.title}</h3></li>
@@ -55,7 +56,13 @@ const PROPERTIES: Record<string, PropSchema> = {
     ]
   },
   size: { type: 'number', label: 'Size', default: 3 },
-  notes: { type: 'richtext', label: 'Notes', default: [] }
+  notes: { type: 'richtext', label: 'Notes', default: [] },
+  featured: {
+    type: 'object',
+    label: 'Featured card',
+    fields: { title: { type: 'string', label: 'Title', default: 'A highlight' }, count: { type: 'number', label: 'Count', default: 1 } },
+    default: { title: 'Planning first', count: 3 }
+  }
 };
 
 /** Home with a placed code component that marks its heading, its intro and each feature's title. */
@@ -126,6 +133,7 @@ describe('only the editor’s preview carries text markers', () => {
     const dev = await renderHome(s, true);
     expect(dev).toMatch(/<h2 class="services__heading[^"]*" data-so-text="heading">Our services<\/h2>/);
     expect(dev).toMatch(/<div class="so-rich[^"]*" data-so-text="body">/);
+    expect(dev).toContain(`<p class="services__featured" data-so-text="featured.title">Planning first</p>`);
     expect(dev).toContain(`<h3 data-so-text="features.title#${ids[0]}">Planning</h3>`);
     expect(dev).toContain(`<h3 data-so-text="features.title#${ids[1]}">Building</h3>`);
     const site = await renderHome(s, false);
@@ -155,6 +163,21 @@ describe('the editor names the text a marked element shows', () => {
     const body = codeTextTarget(s, desc(owner, node, 'body'));
     expect(body).toMatchObject({ prop: 'body', rich: true });
     expect(codeTextShown(s, body!)).toEqual(PROPERTIES.body.default);
+
+    // One field of an object, named by no item (#1776): the object's default for it, then the placement's own.
+    const featured = codeTextTarget(s, desc(owner, node, 'featured.title'));
+    expect(featured).toEqual({ owner, nodeId: node, prop: 'featured', field: 'title', rich: false, label: 'Featured card title' });
+    expect(codeTextShown(s, featured!)).toBe('Planning first');
+    const objectOwn = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: node, prop: 'featured', field: 'title', value: 'Design first' }]).state;
+    expect(codeTextShown(objectOwn, featured!)).toBe('Design first');
+    // An object the placement stores without the field shows the object's default for it, as the site fills it in, or
+    // else the field's.
+    const partial = structuredClone(s);
+    (partial.pages[owner.id].nodes[node] as InstanceNode).props.featured = { count: 2 };
+    expect(codeTextShown(partial, featured!)).toBe('Planning first');
+    const def = partial.components[(partial.pages[owner.id].nodes[node] as InstanceNode).definitionId];
+    (def.properties.featured as { default: Record<string, unknown> }).default = { count: 3 };
+    expect(codeTextShown(partial, featured!)).toBe('A highlight');
   });
 
   it('names nothing the page cannot be typed into', () => {
@@ -163,6 +186,9 @@ describe('the editor names the text a marked element shows', () => {
     // Not declared, not text, rich text given as paragraphs, a list itself, an item it does not have, a field without
     // its item and a property with one.
     for (const bind of ['subtitle', 'size', 'notes', 'features', 'features.title#gone', `features.count#${ids[0]}`, 'features.title', `heading#${ids[0]}`, `features.title.x#${ids[0]}`, '']) none(bind);
+    // An object itself, a field of it that is not text or that it lacks, an object's field named with an item, and a
+    // field of a property that is neither a list nor an object.
+    for (const bind of ['featured', 'featured.count', 'featured.subtitle', `featured.title#${ids[0]}`, 'heading.title']) none(bind);
     // A placement inside another component's design.
     none('heading', s, `page:${owner.id}|${node}`);
     // A value read from a collection entry.
@@ -181,6 +207,8 @@ describe('the editor names the text a marked element shows', () => {
   it('reads a marker’s value as the preview writes it, an item ID with any character in it included', () => {
     expect(parseCodeText('heading')).toEqual({ prop: 'heading' });
     expect(parseCodeText('features.title#a#b c')).toEqual({ prop: 'features', field: 'title', itemId: 'a#b c' });
+    // A field with no item is an object's, as far as the value says.
+    expect(parseCodeText('featured.title')).toEqual({ prop: 'featured', field: 'title' });
     // A theme's property may hold underscores.
     expect(parseCodeText('hero_title')).toEqual({ prop: 'hero_title' });
     for (const bad of ['', '#x', 'features.title#', 'a.b.c#x', 'bad-name', 'heading#x', 'features.bad-name#x', '_x']) expect(parseCodeText(bad), bad).toBeNull();
@@ -200,7 +228,7 @@ describe('the website’s build takes text markers out of the code too', () => {
   it('takes the hook out of $props() with them, however the code lists it, and leaves ordinary Svelte (#1538)', async () => {
     const clean = await withoutCodeMarkers(SOURCE);
     expect(clean).not.toContain('so_text');
-    expect(clean).toContain("let { heading = '', body = [], features = [] } = $props();");
+    expect(clean).toContain("let { heading = '', body = [], features = [], featured = {} } = $props();");
     const code = (pattern: string, markup = '') => `<script>\n\tlet ${pattern} = $props();\n</script>\n<p data-so-text={so_text?.('heading')}>a</p>${markup}\n`;
     for (const [written, shipped] of [
       ['{ so_text, heading }', '{ heading }'],
@@ -266,7 +294,7 @@ describe('the code check holds text markers to the hook and to the component’s
     (await checkSvelteSource(source, { contract: known ? contract : { parts: contract.parts } })).filter((p) => p.severity === 'error').map((p) => p.message);
   const mark = (attr: string) => SOURCE.replace(`data-so-text={so_text?.('heading')}`, attr);
 
-  it('accepts text marked through the hook, a list item’s field with its item', async () => {
+  it('accepts text marked through the hook, a list item’s field with its item, an object’s field without one', async () => {
     expect(await errors(SOURCE)).toEqual([]);
   });
 
@@ -315,10 +343,16 @@ describe('the code check holds text markers to the hook and to the component’s
     expect(await errors(mark(`data-so-text={so_text?.('heading.title', 'x')}`))).toEqual([expect.stringContaining('“heading” is not a list')]);
     expect(await errors(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title')`))).toEqual([expect.stringContaining("item's ID")]);
     expect(await errors(mark(`data-so-text={so_text?.('heading', 'x')}`))).toEqual([expect.stringContaining('without an item')]);
+    // An object's field names no item, and a field it lacks or that is not text is named as for a list (#1776).
+    expect(await errors(mark(`data-so-text={so_text?.('featured.title', 'x')}`))).toEqual([expect.stringContaining('“featured” is an object, not a list')]);
+    expect(await errors(mark(`data-so-text={so_text?.('featured.subtitle')}`))).toEqual([expect.stringContaining('“featured” has no “subtitle” field')]);
+    expect(await errors(mark(`data-so-text={so_text?.('featured.count')}`))).toEqual([expect.stringContaining('is not text')]);
     for (const extra of [`feature.id, 2`, `null`, `undefined`]) expect(await errors(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title', ${extra})`)), extra).toEqual([expect.stringContaining("item's ID")]);
     expect(await errors(mark(`data-so-text={so_text?.(which)}`))).toEqual([expect.stringContaining('written out')]);
-    // Without the component's properties, only how each marker is written is checked.
+    // Without the component's properties, only how each marker is written is checked: a field with or without an item.
     expect(await errors(mark(`data-so-text={so_text?.('subtitle')}`), false)).toEqual([]);
+    expect(await errors(mark(`data-so-text={so_text?.('extra.title')}`), false)).toEqual([]);
+    expect(await errors(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title', null)`), false)).toEqual([expect.stringContaining("item's ID")]);
   });
 });
 
@@ -405,6 +439,20 @@ describe('typing over a code component’s marked text', () => {
     expect(props().heading).toBe('What we offer');
     await bridge.project.undo();
     expect(props().heading).toBe('Our services');
+  });
+
+  it('sets one field of an object as the inspector does, keeping its other fields, one step that Undo takes back (#1776)', async () => {
+    const before = entries().length;
+    const was = props().featured;
+    const t = target('featured.title');
+    expect(actions.canInlineEditCode(t)).toBe(true);
+    expect(await actions.commitCodeText(t, 'Planning first')).toBe('restore');
+    await actions.commitCodeText(t, 'Design first');
+    expect(props().featured).toEqual({ title: 'Design first', count: 3 });
+    expect(entries().at(-1)!.label).toBe('Edit Featured card title in Services on Home');
+    expect(entries().length).toBe(before + 1);
+    await bridge.project.undo();
+    expect(props().featured).toEqual(was);
   });
 
   it('stores rich text as blocks, and makes no edit when the text is left as it was', async () => {

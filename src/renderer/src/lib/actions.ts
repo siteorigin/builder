@@ -1138,7 +1138,7 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
   if (!codeTextIn(snapshot, t)) return 'restore';
   // A list connected to a collection since the edit began keeps its stored items, which the engine would still
   // write, but shows the collection's entries: the words typed would change items no one sees.
-  if (t.field !== undefined && connectedNow(t)) {
+  if (t.itemId !== undefined && connectedNow(t)) {
     toast('This list now shows entries from a collection, so its words are changed in the collection.', 'info');
     return 'restore';
   }
@@ -1148,10 +1148,14 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
     toast('This card shows its page’s text while it has none of its own. Type different text to show it here instead.', 'info');
     return 'restore';
   }
-  // Named as the inspector names the same change: a list item's field by its item and list.
+  // Named as the inspector names the same change: a list item's field by its item and list. An object's field is set
+  // alone, the object's other fields kept as they are.
   const placement = { owner: t.owner, instancePath: [], nodeId: t.nodeId };
-  const label = t.field === undefined ? fieldLabel(snapshot.state, t.label, placement) : listEditLabel(snapshot.state, t.owner, t.nodeId, t.prop, { kind: 'field', itemId: t.itemId!, field: t.field }, fieldLabel(snapshot.state, t.label, placement));
-  const op: EditOperation = t.field === undefined ? { type: 'instance.setProp', owner: t.owner, nodeId: t.nodeId, prop: t.prop, value: text } : { type: 'instance.setProp', owner: t.owner, nodeId: t.nodeId, prop: t.prop, itemId: t.itemId, field: t.field, value: text };
+  const label = t.itemId === undefined ? fieldLabel(snapshot.state, t.label, placement) : listEditLabel(snapshot.state, t.owner, t.nodeId, t.prop, { kind: 'field', itemId: t.itemId, field: t.field! }, fieldLabel(snapshot.state, t.label, placement));
+  const op: EditOperation =
+    t.field === undefined
+      ? { type: 'instance.setProp', owner: t.owner, nodeId: t.nodeId, prop: t.prop, value: text }
+      : { type: 'instance.setProp', owner: t.owner, nodeId: t.nodeId, prop: t.prop, ...(t.itemId !== undefined ? { itemId: t.itemId } : {}), field: t.field, value: text };
   if (!(await applyTyped([op], label, text, snapshot.state))) return 'restore';
 }
 

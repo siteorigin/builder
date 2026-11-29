@@ -183,7 +183,9 @@ export function codePartReach(def: ComponentDefinition, part: { partId?: string;
   const itemFields = new Map<string, Set<string>>();
   for (const written of texts.paths) {
     const path = parseCodeTextPath(written);
-    if (!path || 'problem' in codeTextField(def.properties, path)) continue;
+    const field = path ? codeTextField(def.properties, path) : undefined;
+    // An object's field is no list item's, and grants nothing here.
+    if (!path || !field || 'problem' in field || field.object) continue;
     // A list the placement fills from a collection shows the entries' text, which changes in the collection.
     if (path.field !== undefined && inst?.kind === 'instance' && Object.hasOwn(inst.listSources ?? {}, path.prop)) continue;
     // A part shown once per item, picked with no item to say which: no one item's text is the selection's.

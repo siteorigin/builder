@@ -273,6 +273,34 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
     expect(row.map((d) => (placeOf(d) as { field?: string }).field).sort()).toEqual(['answer', 'question']);
   });
 
+  it('names the sample copy a bento’s featured card and a comparison’s plans keep in an object, field by field (#1776)', () => {
+    const { s, placed } = withFoundation('features.bento', 'pricing.compare');
+    const bento = placed['features.bento'];
+    const compare = placed['pricing.compare'];
+    // Each sample field of the object, beside the lists' rows; never one its design does not mark (its link label, the
+    // second plan's period, the third plan's price).
+    expect(namedFields(s, bento)).toEqual(expect.arrayContaining(['featured.title', 'featured.description', 'items.title']));
+    expect(namedFields(s, bento).filter((f) => f.startsWith('featured.')).sort()).toEqual(['featured.description', 'featured.title']);
+    const planFields = namedFields(s, compare).filter((f) => f.startsWith('plan'));
+    expect(planFields.sort()).toEqual(['planOne.name', 'planOne.period', 'planOne.price', 'planThree.name', 'planThree.period', 'planTwo.name', 'planTwo.price']);
+    // Writing one field stops naming that field alone.
+    const plan = (s.components[compare.definitionId].properties.planOne as { default: Record<string, unknown> }).default;
+    const written = run(s, { type: 'instance.setProp', owner: home(s), nodeId: compare.id, prop: 'planOne', field: 'name', value: 'Studio' });
+    expect(namedFields(written, compare)).not.toContain('planOne.name');
+    expect(namedFields(written, compare)).toEqual(expect.arrayContaining(['planOne.price', 'planOne.period']));
+    expect(plan.name).not.toBe('Studio');
+    // The third plan shows nothing without a name, and so names nothing.
+    const unnamed = run(s, { type: 'instance.setProp', owner: home(s), nodeId: compare.id, prop: 'planThree', field: 'name', value: '  ' });
+    expect(namedFields(unnamed, compare).filter((f) => f.startsWith('planThree.'))).toEqual([]);
+    // Prices the placement hides at every size are not on the page.
+    const hidden = run(s, { type: 'node.setStyle', owner: home(s), nodeId: compare.id, partId: 'price', scope: 'base', property: 'hidden', value: true });
+    expect(namedFields(hidden, compare).filter((f) => f.endsWith('.price'))).toEqual([]);
+    expect(namedFields(hidden, compare)).toContain('planOne.period');
+    // Nor is a featured card the placement hides.
+    const noFeature = run(s, { type: 'node.setStyle', owner: home(s), nodeId: bento.id, partId: 'featured', scope: 'base', property: 'hidden', value: true });
+    expect(namedFields(noFeature, bento).filter((f) => f.startsWith('featured.'))).toEqual([]);
+  });
+
   it('names none of the reusable words of search, a contact form’s fields and button, or a feed', () => {
     const { s, placed } = withFoundation('site.search', 'contact.form', 'content.news', 'blog.grid', 'blog.list', 'content.pages');
     for (const id of ['site.search', 'content.news', 'blog.grid', 'blog.list', 'content.pages']) expect(namedFields(s, placed[id]), id).toEqual([]);
