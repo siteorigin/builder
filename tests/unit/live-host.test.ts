@@ -762,7 +762,7 @@ describe('guests’ editor calls', () => {
     h.env.snapshot = { ...SNAPSHOT, revision: 10, diagnostics: small };
     call(socket, 'q2', 'project.snapshot');
     expect(await answerTo(socket, 'q2')).toMatchObject({ ok: true, result: { revision: 10, diagnostics: small } });
-    // No findings to leave out: a project too large is said to be, never sent as one whose findings were withheld.
+    // A project too large without its findings is said to be.
     h.env.snapshot = { ...SNAPSHOT, revision: 11, state: { pad: 'x'.repeat(800 * 1024) } as never, diagnostics: [] };
     call(socket, 'q3', 'project.snapshot');
     expect(await answerTo(socket, 'q3')).toMatchObject({ ok: false, error: { code: 'TOO_LARGE' } });

@@ -167,8 +167,17 @@ function forGuests(findings: readonly Diagnostic[]): Diagnostic[] {
   );
 }
 
-/** Text with case, escapes and separators set aside: a path reads the same however it was written into it. */
-const plain = (text: string) => text.toLowerCase().replace(/\\+"/g, '"').replace(/[\\/]+/g, '/');
+/**
+ * Text with case, escapes and separators set aside: a path reads the same however it was written into it. JSON's
+ * escapes for a line break or a tab (however often escaped) read as the space they stand for; a host path is set
+ * aside the same way, so one holding such a pair still matches.
+ */
+const plain = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/\\+"/g, '"')
+    .replace(/\\+[nrtbf]/g, ' ')
+    .replace(/[\\/]+/g, '/');
 
 /**
  * Findings as guests are sent them, with every host path in their text replaced (JSON's doubled backslashes too: a
@@ -180,11 +189,9 @@ function shareFindings(findings: readonly Diagnostic[], hostPaths: readonly stri
   const shared = forGuests(findings);
   const pattern = hostPathPattern([...hostPaths, ...hostPaths.map((p) => p.replace(/[\\/]/g, '\\\\'))]);
   if (!pattern) return shared;
-  const paths = [...hostPathForms(hostPaths)].map(plain);
-  return shared.map((d) => scrub(d, pattern) as Diagnostic).filter((d) => {
-    const text = plain(JSON.stringify(d));
-    return !paths.some((p) => text.includes(p));
-  });
+  // As a path of its own, as hostPathPattern finds one: never inside a longer folder's name or a web address.
+  const left = new RegExp(`(?<![\\w.~%-])(?:${[...new Set([...hostPathForms(hostPaths)].map(plain))].map(escape).join('|')})(?![\\w-]|\\.\\w)`);
+  return shared.map((d) => scrub(d, pattern) as Diagnostic).filter((d) => !left.test(plain(JSON.stringify(d))));
 }
 
 /** A snapshot without its findings: what is sent when it would not fit in one frame with them. */

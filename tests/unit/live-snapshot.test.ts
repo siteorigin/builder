@@ -137,6 +137,12 @@ describe('the project as guests are given it', () => {
     // A POSIX home folder cut short the same way.
     const posix = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [{ ...found[1], message: `Home: the heading “See ${HOME}…” is skipped.` }, found[2]] }, [DIR, HOME]);
     expect(posix.diagnostics).toEqual([found[2]]);
+    // Never a finding that only names a longer folder, or a web address holding the same words.
+    const others = [at('n4', 'Home: the “/Users/anna” link goes to #plans.'), at(JSON.stringify(['n5', 'https://example.org/Users/ann/plans'])), at('n6', `Home: see ${HOME.toUpperCase()}-archive.`)];
+    expect(liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: others }, [DIR, HOME]).diagnostics).toEqual(others);
+    // A host folder named as Windows writes it in any case is still found.
+    const upper = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [{ ...found[1], message: `Home: the heading “NOTES IN C:\\USERS\\ANN…” is skipped.` }] }, [win]);
+    expect(upper.diagnostics).toEqual([]);
   });
 
   it('leaves web addresses and other people’s folders as they are', () => {
