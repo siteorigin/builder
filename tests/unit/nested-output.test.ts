@@ -10,6 +10,7 @@ import { render } from 'svelte/server';
 import type { Component } from 'svelte';
 import { chromium, type Browser } from 'playwright';
 import type { ComponentDefinition, GraphNode, InstanceNode, ListItem, ListProp, PageDoc, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
