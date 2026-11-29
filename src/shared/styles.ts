@@ -293,9 +293,10 @@ const CODE_PHOTO_SECTIONS = ['layout.section', 'hero.centered'];
 
 /**
  * The style controls a component part offers: the part's own list, plus Image focus on an image it lets authors
- * crop to an aspect ratio, and Background image on a box whose background it lets authors change. A box is an
- * element of a design, or the whole of one of CODE_PHOTO_SECTIONS: no tree says what other code draws. Derived
- * rather than stored, so components already in a project offer them too.
+ * crop to an aspect ratio, and Background image on a box whose background it lets authors change. An image is an
+ * image node of a design, or any part of a release section written in code that offers an aspect ratio: the release
+ * crops only pictures that way. A box is an element of a design, or the whole of one of CODE_PHOTO_SECTIONS: no tree
+ * says what other code draws. Derived rather than stored, so components already in a project offer them too.
  */
 export function partStyleControls(def: StyleControlsDef, partId: string): string[] | undefined {
   const part = Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
@@ -306,8 +307,9 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
     const at = list.indexOf(prop);
     return at < 0 || list.includes(add) ? list : [...list.slice(0, at + 1), add, ...list.slice(at + 1)];
   };
-  if (node?.kind === 'image') return after(list, 'aspectRatio', 'objectPosition');
-  const photoSection = partId === 'root' && def.kind === 'code' && def.owner === 'theme' && CODE_PHOTO_SECTIONS.includes(def.componentId ?? '');
+  const release = def.kind === 'code' && def.owner === 'theme';
+  if (node?.kind === 'image' || (release && !node)) return after(list, 'aspectRatio', 'objectPosition');
+  const photoSection = partId === 'root' && release && CODE_PHOTO_SECTIONS.includes(def.componentId ?? '');
   if (node?.kind === 'element' || photoSection) return after(list, 'background', 'backgroundImage');
   return list;
 }
