@@ -380,6 +380,8 @@ describe('locate', () => {
     expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'body' })).toMatchObject({ ok: true, value: 'Hello there.' });
     post.body = [{ type: 'p', spans: [{ text: 'x'.repeat(500) }] }] as never;
     expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'body' })).toMatchObject({ ok: true, value: `${'x'.repeat(400)}…` });
+    post.body = [{ type: 'p', spans: [{ text: '🙂'.repeat(400) }] }] as never;
+    expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'body' })).toMatchObject({ ok: true, value: '🙂'.repeat(400) });
     post.body = [{ type: 'p' }] as never;
     expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'body' }).ok).toBe(false);
     expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'title' })).toMatchObject({ ok: true, value: 'First post' });

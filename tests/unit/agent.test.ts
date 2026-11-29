@@ -1046,7 +1046,11 @@ describe('read-only questions (#203)', () => {
       }
     ]);
     orchRef = stopped.orch;
-    expect((await stopped.run('Where do I set the favicon?', { mode: 'ask' })).result).toMatchObject({ status: 'no-changes', summary: first });
+    // Stopped stays stopped, and says the answer it had.
+    expect((await stopped.run('Where do I set the favicon?', { mode: 'ask' })).result).toMatchObject({ status: 'cancelled', summary: first });
+    // A failure the AI setup must fix keeps its way to Settings.
+    const rejected = await setup([() => finish(first), () => [{ type: 'error', code: 'auth', message: 'Invalid API key' }]]);
+    expect((await rejected.run('Where do I set the favicon?', { mode: 'ask' })).result).toMatchObject({ status: 'failed', repair: 'key' });
     const linked = await setup([() => finish(first), () => [call('l1', 'locate_field', { target: { kind: 'site', field: 'favicon' } })], () => finish('')]);
     const { result } = await linked.run('Where do I set the favicon?', { mode: 'ask' });
     expect(result).toMatchObject({ status: 'no-changes', summary: first, locations: [{ destination: { kind: 'site', field: 'favicon' } }] });

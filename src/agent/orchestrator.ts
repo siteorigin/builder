@@ -1761,9 +1761,11 @@ export class Orchestrator {
     /** The versions this request saved (#1406), by name: the same one asked for twice is saved once. */
     const savedVersions = new Map<string, { ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>();
     const finish = async (status: RunStatus, summary: string, extra: Partial<NonNullable<ChatMessage['result']>> = {}) => {
-      // A question whose label check is stopped, cut off or fails still has the answer it gave before the check.
-      if (ask && unlinked && (status === 'failed' || status === 'cancelled')) {
-        status = 'no-changes';
+      // A question whose label check is cut off or fails still has the answer it gave before the check; one stopped
+      // stays stopped (a live session's host withholds it when it takes the AI away) and says that answer. A failure
+      // the AI setup must fix keeps its error and its way to Settings.
+      if (ask && unlinked && (status === 'cancelled' || (status === 'failed' && !extra.repair))) {
+        if (status === 'failed') status = 'no-changes';
         summary = msg.text = unlinked;
         extra = { usage: extra.usage, ...(locations.size ? { locations: [...locations.values()] } : {}) };
       }

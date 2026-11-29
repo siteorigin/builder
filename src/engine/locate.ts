@@ -218,7 +218,10 @@ export const ENTRY_FIELDS: readonly EntryField[] = ['title', 'excerpt', 'seoTitl
 
 /** The longest text value a located field reports: a post's whole text is not what the author asked to find. */
 const VALUE_CHARS = 400;
-const clipped = (v: string) => (v.length > VALUE_CHARS ? `${Array.from(v).slice(0, VALUE_CHARS).join('')}…` : v);
+const clipped = (v: string) => {
+  const chars = Array.from(v);
+  return chars.length > VALUE_CHARS ? `${chars.slice(0, VALUE_CHARS).join('')}…` : v;
+};
 
 /**
  * Find any place the AI can point the author to, by the labels the editor shows on the way to it: a site setting or
@@ -276,7 +279,7 @@ export function locate(state: ProjectState, dest: LocatedDestination, currentPag
     // collection without pages of its own has no search settings.
     const noun = entryNoun(collection);
     // An entry without a title is listed in Content as Untitled.
-    const head = ['Content', name, typeof entry.title === 'string' && entry.title.trim() ? entry.title : 'Untitled'];
+    const head = ['Content', name, typeof entry.title === 'string' && entry.title ? entry.title : 'Untitled'];
     const paged = hasDetailPages(collection.settings);
     const fields: Record<EntryField, string[] | string> = {
       title: [`${noun} title`],
