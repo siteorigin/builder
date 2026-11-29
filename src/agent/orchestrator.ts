@@ -3,14 +3,14 @@ import { installedFonts } from '@catalogue/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
+import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceWriteGrant } from '@shared/sources';
 import type { SourceToolHost } from './source-tools';
-import type { GraphNode, ProjectState } from '@shared/types';
+import type { AssetRecord, GraphNode, ProjectState } from '@shared/types';
 import type { PerformanceStatus } from '@shared/performance';
 import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
 import { autoTitle, byRecentActivity, cleanTitle, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
@@ -23,13 +23,13 @@ import { diagnosticKey, stopsExportOnly, type Diagnostic } from '@engine/validat
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelEvent, ToolCall, ToolDefinition } from './types';
 import { describeOps, InspectionLog, pagesTouched, type Viewport } from './report';
 import { narrowedInspection } from './layout-targets';
-import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, updateBriefTool, withoutBriefAsks } from './brief-tools';
+import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, readsBriefNotes, updateBriefTool, withoutBriefAsks } from './brief-tools';
 import type { BriefWriteGrant } from '@shared/brief';
 import { activityLabel } from './activity-label';
 import { asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -829,6 +829,17 @@ function entryGuidance(run: RunTools): string {
   }. A feed of posts on a page ("Latest news") is a section the page tool places, such as blog.grid with collection, category and count: it fills itself, so give it no items.${collections}`;
 }
 
+/** Whether a call can change the project: a mutating tool's, except update_project_brief only reading the notes (#1981). */
+function mutatingCall(call: { name: string; arguments: string }): boolean {
+  if (!MUTATING_TOOLS.has(call.name as never)) return false;
+  if (call.name !== 'update_project_brief') return true;
+  try {
+    return !readsBriefNotes(call.name, JSON.parse(call.arguments));
+  } catch {
+    return true;
+  }
+}
+
 /**
  * `constrained`: the model answers in grammar-constrained JSON, reading each tool's signature in the prompt. Every run,
  * a question included, reads the project brief after its instructions when the project has one (#519), unless `brief`
@@ -1497,6 +1508,29 @@ export class Orchestrator {
   admitSave(runId: string): { done: (edit: AuthorSave | null) => void } | null {
     const run = this.run;
     if (!run || run.id !== runId || !this.saveable(run)) return null;
+    return this.admitted(run);
+  }
+
+  /**
+   * Admit an image the author is adding as their answer to question `questionId` of request `runId` (#1968), or null
+   * when that question is not the one waiting: answered, replaced by another, stopped, or one a picture never answers
+   * (about scope or where forms send). Never for a live-session guest's request, whose model the host's library would
+   * reach. `edit` says the image is saved beside the request, as a held edit is; otherwise (an Ask, or an edit request
+   * that let the project go with a History step) it is an ordinary import.
+   */
+  admitAnswerImage(runId: string, questionId: string): { edit: boolean; done: () => void } | null {
+    const run = this.run;
+    const pending = run && run.id === runId ? run.pendingQuestion : null;
+    if (!run || !pending || pending.id !== questionId || run.delegation || run.status !== 'awaiting-input' || run.abort.signal.aborted) return null;
+    const q = run.message.questions?.find((x) => x.id === questionId);
+    if (!q || q.widen || q.formRouting) return null;
+    const edit = this.saveable(run);
+    const admitted = this.admitted(run);
+    return { edit, done: () => admitted.done(null) };
+  }
+
+  /** Hold the answer to `run`'s waiting question until the save admitted now is done. */
+  private admitted(run: ActiveRun): { done: (edit: AuthorSave | null) => void } {
     const pending = run.pendingQuestion!;
     let finish!: () => void;
     const finished = new Promise<void>((r) => (finish = r));
@@ -1746,14 +1780,23 @@ export class Orchestrator {
     const pending = run && run.id === runId ? run.pendingQuestion : null;
     if (!run || !pending || pending.id !== questionId || run.abort.signal.aborted) return false;
     const q = run.message.questions?.find((x) => x.id === questionId);
-    // An image answer must be one the question offered, and still in the project; a refused one leaves the question
-    // waiting. Typed text is the user's own answer, even if it reads like an asset ID.
+    // An image answer is a library image still in the project: one the question offered, or the author's own (picked
+    // from Assets or added just now, #1968), which the turn keeps by name since the question never listed it. A refused
+    // one leaves the question waiting. Typed text is the user's own answer, even if it reads like an asset ID.
     let chosen: ChatImageRef | undefined;
+    let own: AssetRecord | null = null;
     if (typeof answer !== 'string') {
+      // A question about scope or where forms send is answered in words or by its own choices, never with a picture.
+      if (q?.widen || q?.formRouting) return false;
       const id = answer && typeof answer === 'object' ? (answer as { assetId?: unknown }).assetId : undefined;
-      chosen = q?.images?.find((i) => i.assetId === id);
       const session = this.deps.session();
-      if (!chosen || !session || !libraryImage(session.state, chosen.assetId)) return false;
+      const record = session ? libraryImage(session.state, id) : null;
+      if (!record) return false;
+      chosen = q?.images?.find((i) => i.assetId === record.id);
+      if (!chosen) {
+        own = record;
+        chosen = imageRef(record);
+      }
     }
     const text = chosen ? chosen.name : typeof answer === 'string' ? answer.trim() : '';
     if (!text) return false;
@@ -1761,6 +1804,7 @@ export class Orchestrator {
     if (q) {
       q.answered = text;
       if (chosen) q.answeredAssetId = chosen.assetId;
+      if (chosen && own) q.answeredImage = chosen;
     }
     // The author's answer, as it was taken: a stop while it waits for a save to land still leaves it given.
     run.learn?.({ type: 'answer', questionId, answer: text, ...(chosen ? { assetId: chosen.assetId } : {}) });
@@ -1769,11 +1813,14 @@ export class Orchestrator {
     // Meanwhile no other save is admitted, and the editor hears so at once.
     const reply = () => {
       run.authorEdits = pending.edits;
-      pending.resolve(chosen ? imageAnswer(chosen) : text);
+      pending.resolve(own ? ownImageAnswer(own) : chosen ? imageAnswer(chosen) : text);
     };
     if (pending.saving.size) {
       this.setStatus(run.status);
-      void Promise.all(pending.saving).then(reply);
+      // A stop meanwhile ends the request at once rather than after a slow save (an image being imported, #1968): the
+      // session's own order decides whether that save lands before the rollback.
+      const stopped = new Promise<void>((r) => (run.abort.signal.aborted ? r() : run.abort.signal.addEventListener('abort', () => r(), { once: true })));
+      void Promise.race([Promise.all(pending.saving), stopped]).then(() => (run.abort.signal.aborted ? pending.resolve(STOPPED_ANSWER) : reply()));
     } else reply();
     return true;
   }
@@ -2173,7 +2220,7 @@ export class Orchestrator {
             items.push({ kind: 'assistant', text: choices.length ? `${q.text}\nChoices: ${choices.join(' | ')}` : q.text, toolCalls: [] });
             // An image answer names the image it chose; a very long pasted answer is replayed in part, as a live tool
             // result would be.
-            const picked = images.find((i) => i.assetId === q.answeredAssetId);
+            const picked = answeredImage(q, images);
             items.push({ kind: 'user', text: picked ? imageAnswer(picked) : q.answered.length > MAX_REPLAYED_ANSWER ? `${q.answered.slice(0, MAX_REPLAYED_ANSWER)}…` : q.answered });
           }
           // The turn as it was said, with where its change stands now: History's to say, not the summary's.
@@ -2395,7 +2442,7 @@ export class Orchestrator {
       if (MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief') editRefused = outcome.ok ? editRefused && !outcome.mutated : true;
       return resultItemOf(call, outcome);
     };
-    const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && MUTATING_TOOLS.has(call.name as never)), isError: !outcome.ok });
+    const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && mutatingCall(call)), isError: !outcome.ok });
     /**
      * A tool call's result for learning mode: the item the model is sent, and what it did beside that (the edits it
      * applied, or its error whole, which the item may shorten).
@@ -3531,7 +3578,7 @@ export class Orchestrator {
         for (const [index, call] of done.toolCalls.entries()) {
           if (signal.aborted) throw new Error('Canceled');
           if (QUESTION_TOOLS.has(call.name)) planned = readState();
-          const mutating = MUTATING_TOOLS.has(call.name as never);
+          const mutating = mutatingCall(call);
           // Page and selection tools work from the current project, so several can safely run in one turn.
           const revisionBound = REVISION_BOUND_TOOLS.has(call.name as never);
           if (mutating && authorEdited && tools.some((t) => t.name === call.name)) {
@@ -3672,7 +3719,7 @@ export class Orchestrator {
           }
           this.emitMessage(msg, runId);
           items.push(resultItem(call, outcome));
-          if (MUTATING_TOOLS.has(call.name as never)) msg.text = '';
+          if (mutatingCall(call)) msg.text = '';
         }
         endTurn();
       }

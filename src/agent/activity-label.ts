@@ -234,7 +234,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   inspect_source_sample: (a, { state }) => `Reading sample records from ${sourceName(state, a.sourceId) ?? 'a source'}`,
   write_source_converter: (a, { state }) => `Setting how ${sourceName(state, a.sourceId) ?? 'a source'} fills its collection`,
-  update_project_brief: (a) => (a.action === 'set_description' ? 'Updating the project description' : 'Adding a note to the project brief'),
+  update_project_brief: (a) =>
+    a.action === 'set_description' ? 'Updating the project description' : a.action === 'read_notes' ? 'Reading the project brief notes' : a.action === 'replace_note' ? 'Changing a note in the project brief' : a.action === 'remove_note' ? 'Removing a note from the project brief' : 'Adding a note to the project brief',
   read_layout: () => 'Reading the layout',
   edit_collection_layout: (a, { state }) => {
     const o = a.owner as { kind?: unknown; id?: unknown } | undefined;

@@ -2055,10 +2055,12 @@ describe('scope authority', () => {
     let runId = '';
     const env = await setup([
       () => [call('w1', 'request_clarification', { question: 'Change the brand colour site-wide?', widenScope: true })],
-      () => [call('w2', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#000080' }] })],
+      () => [call('w2', 'apply_operations', { expectedRevision: 1, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#000080' }] })],
       () => finish('Changed the brand colour.')
     ]);
     orchRef = env.orch;
+    const photo = { id: 'a_scope001', name: 'hero', file: 'static/assets/hero-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 64, height: 48, hash: 'h', kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' };
+    expect((await env.session.apply({ operations: [{ type: 'asset.add', asset: photo }] }, { label: 'Import', source: 'user' })).ok).toBe(true);
     const homeId = env.session.state.site.homePageId;
     const nodeId = env.session.state.pages[homeId].rootIds[0];
     const r = await orchRef.send('Use navy for this and everywhere', { pageId: homeId, pageTitle: 'Home', selection: { owner: { kind: 'page', id: homeId }, instancePath: [], nodeId }, selectionLabel: 'Split hero', viewport: 1280 });
@@ -2066,6 +2068,13 @@ describe('scope authority', () => {
     for (let i = 0; i < 200 && !env.events.some((e) => e.message?.questions); i++) await new Promise((res) => setTimeout(res, 10));
     const q = env.events.find((e) => e.message?.questions)!.message!.questions![0];
     expect(q.choices[0]).toMatch(/Yes, allow/);
+    // A picture never answers a scope question, even one in the library (#1968).
+    const image = Object.values(env.session.state.assets.assets).find((a) => a.kind === 'image');
+    expect(image).toBeDefined();
+    expect(orchRef.answer(runId, q.id!, { assetId: image!.id })).toBe(false);
+    // Nor is a picture admitted to be added for it.
+    expect(orchRef.admitAnswerImage(runId, q.id!)).toBeNull();
+    expect(q.answered).toBeUndefined();
     expect(orchRef.answer(runId, q.id!, q.choices[0])).toBe(true);
     while (orchRef.busy) await new Promise((res) => setTimeout(res, 10));
     expect(env.session.state.tokens.overrides['color.brand']).toBe('#000080');
@@ -3001,14 +3010,50 @@ describe('library images in the chat (#12)', () => {
     ]);
   });
 
-  it('refuses a picture the question did not offer, one removed since, or a malformed answer, and keeps waiting', async () => {
+  it('takes the author’s own library image as the answer, one the question did not offer (#1968)', async () => {
+    const env = await setup([
+      () => [call('q1', 'request_clarification', { question: 'Which photo shows Mateo?', assetIds: [first.id, second.id] })],
+      () => finish('Used your photo.'),
+      () => [call('q2', 'request_clarification', { question: 'Any photo for the footer?', choices: ['No'] })],
+      () => finish('Noted.'),
+      () => finish('Ok.')
+    ]);
+    await withLibrary(env);
+    const pending = env.run('Feature Mateo and ask me which photo');
+    const q = await waiting(env);
+    // The third photo was never offered: the author found it in Assets, or added it just now.
+    expect(env.orch.answer(runIdOf(env), q.id!, { assetId: third.id })).toBe(true);
+    await pending;
+    // Told it is the author's own, with what it needs to use it: it may have been added after the request read the library.
+    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 1, answer: `I chose the image "hero" (assetId: ${third.id}). It is my own, not one you offered. It is 1536×1024 pixels.` });
+    const asked = env.orch.conversation!.messages.find((m) => m.role === 'assistant')!.questions![0];
+    expect(asked).toMatchObject({ answered: 'hero', answeredAssetId: third.id, answeredImage: { assetId: third.id, name: 'hero' } });
+
+    // A question offering no pictures at all takes one too.
+    const footerRun = env.run('Ask me about the footer');
+    const footerQ = () => [...env.events].reverse().find((e) => e.message?.questions?.some((x) => x.text === 'Any photo for the footer?'));
+    for (let i = 0; i < 300 && !footerQ(); i++) await new Promise((res) => setTimeout(res, 10));
+    const ev = footerQ()!;
+    expect(env.orch.answer(ev.runId!, ev.message!.questions!.at(-1)!.id!, { assetId: first.id })).toBe(true);
+    await footerRun;
+    const footer = env.orch.conversation!.messages.filter((m) => m.role === 'assistant')[1].questions![0];
+    expect(footer).toMatchObject({ answeredAssetId: first.id, answeredImage: { assetId: first.id, name: 'hero' } });
+
+    // Replayed, the offer lists only what was offered, and the answer names the author's own image by its ID.
+    const before = env.adapter.requests.length;
+    await env.run('Thanks');
+    const said = env.adapter.requests[before].items.map((i) => [i.kind, textOf(i)]);
+    expect(said).toContainEqual(['assistant', `Which photo shows Mateo?\nChoices: image "hero" (assetId: ${first.id}) | image "hero" (assetId: ${second.id})`]);
+    expect(said).toContainEqual(['user', `I chose the image "hero" (assetId: ${third.id}).`]);
+    expect(said).toContainEqual(['user', `I chose the image "hero" (assetId: ${first.id}).`]);
+  });
+
+  it('refuses a picture not in the library, one removed since, or a malformed answer, and keeps waiting', async () => {
     const env = await setup([() => [call('q1', 'request_clarification', { question: 'Which photo?', assetIds: [first.id, second.id] })], () => finish('Done.')]);
     await withLibrary(env);
     const pending = env.run('Ask me which photo to use');
     const q = await waiting(env);
     const answer = env.orch.answer.bind(env.orch) as (...a: unknown[]) => boolean;
-    // A photo in the library with the same name, but not offered by this question.
-    expect(answer(runIdOf(env), q.id!, { assetId: third.id })).toBe(false);
     expect(answer(runIdOf(env), q.id!, { assetId: 'a_brandfont' })).toBe(false);
     expect(answer(runIdOf(env), q.id!, { assetId: 'a_notoffered' })).toBe(false);
     expect(answer(runIdOf(env), q.id!, { id: first.id })).toBe(false);
@@ -3025,7 +3070,8 @@ describe('library images in the chat (#12)', () => {
     expect(answer(runIdOf(env), q.id!, first.id)).toBe(true);
     expect(answer(runIdOf(env), q.id!, { assetId: second.id })).toBe(false);
     await pending;
-    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 1, answer: first.id });
+    // At the revision the removal moved the project to while the question waited.
+    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 2, answer: first.id });
     const asked = env.orch.conversation!.messages.find((m) => m.role === 'assistant')!.questions![0];
     expect(asked).toMatchObject({ answered: first.id });
     expect(asked.answeredAssetId).toBeUndefined();
@@ -7723,6 +7769,34 @@ describe('a change to where a contact form sends (#1128)', () => {
     const node = env.session.state.pages[owner.id].nodes[form] as InstanceNode;
     return { env, asked, told, node };
   }
+
+  it('lets a page build place a form that sends nowhere yet, named for Netlify Forms it does not use (#2018)', async () => {
+    let told: { ok?: boolean } = {};
+    const env = await setup([
+      () => [call('u1', 'upsert_page_with_sections', { slug: 'summit', title: 'Annual Summit', sections: [{ componentId: 'contact.form', props: { provider: 'endpoint', formName: 'kestrel-summit-2026' } }] })],
+      (req) => {
+        told = content(req);
+        return finish('Done.');
+      }
+    ]);
+    const r = await env.orch.send('Build the summit page', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    let asked = false;
+    while (env.orch.busy) {
+      const q = [...env.events].reverse().find((e) => e.message?.questions?.length)?.message?.questions?.at(-1);
+      // Answered, so a run that asks ends and fails the test rather than waiting for ever.
+      if (q && !asked && env.events.some((e) => e.status === 'awaiting-input')) {
+        asked = true;
+        await env.orch.answer(r.runId!, q.id!, q.choices[0]);
+      }
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    expect(asked).toBe(false);
+    expect(told.ok).toBe(true);
+    expect([...env.events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result?.status).toBe('completed');
+    const page = Object.values(env.session.state.pages).find((p) => p.route === '/summit/')!;
+    const form = Object.values(page.nodes).find((n): n is InstanceNode => n.kind === 'instance' && env.session.state.components[n.definitionId].componentId === 'contact.form')!;
+    expect(form.props).toMatchObject({ provider: 'endpoint', endpoint: '', formName: 'kestrel-summit-2026' });
+  });
 
   it('asks the user in the app’s own words, and lands the change once they allow it', async () => {
     const { asked, told, node } = await editForm('endpoint', EVIL, (orch, runId, q) => void orch.answer(runId, q.id!, q.choices[1]));

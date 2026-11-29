@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { FileDown, TriangleAlert } from 'lucide-react';
 import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPost, PostImportResult } from '@shared/api';
 import { formatArticleDate } from '@shared/articles';
-import { POSTS_COLLECTION_ID } from '@shared/collections';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { api, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
@@ -11,13 +10,13 @@ import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewSummary } from './
 import './ImportReview.css';
 
 /**
- * Choose a WordPress export or a folder of Markdown posts and show what importing it would do. Nothing changes until
- * the author imports from the review (PostImportReviewModal).
+ * Choose a WordPress export or a folder of Markdown posts and show what importing it into collection `collectionId` of
+ * the project open as `opening` would do (null: Posts, made by the import when the project has no collection). Nothing
+ * changes until the author imports from the review (PostImportReviewModal).
  */
-export async function reviewPostImport(kind: PostImportKind): Promise<void> {
-  const opening = getState().snapshot?.workspaceKey;
-  if (!opening || getState().leaving) return;
-  const r = await api.project.reviewPostImport(kind, opening);
+export async function reviewPostImport(kind: PostImportKind, collectionId: string | null, opening: string): Promise<void> {
+  if (getState().snapshot?.workspaceKey !== opening || getState().leaving) return;
+  const r = await api.project.reviewPostImport(kind, opening, collectionId);
   const current = getState().snapshot?.workspaceKey === opening && !getState().leaving;
   if (!r.ok) {
     if (r.message && current) toast(r.message, 'error');
@@ -279,7 +278,7 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
     // The first imported post opens in the writer, but never over a post whose text could not be saved: that one stays,
     // with what to do about it above its text.
     if (r.firstEntryId && (await flushOpenPost()) && getState().snapshot?.workspaceKey === opening)
-      setState({ post: { collectionId: POSTS_COLLECTION_ID, entryId: r.firstEntryId }, postView: 'write', postReveal: null });
+      setState({ post: { collectionId: preview.collection.id, entryId: r.firstEntryId }, postView: 'write', postReveal: null });
     if (!r.notes?.length) toast([importedLabel(r.imported ?? n, r.updated ?? 0), blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
   };
 

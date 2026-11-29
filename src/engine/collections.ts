@@ -517,7 +517,7 @@ function galleryValue(state: ProjectState, v: unknown, label: string, stored?: u
  * it is unchanged (see normalizeScalar). Its links may go to entries, as the entry's own text's may; its rich text is
  * not an article (no section headings or pictures).
  */
-function fieldValue(state: ProjectState, schema: CollectionFieldSchema, v: unknown, label: string, stored?: unknown): CollectionFieldValue {
+export function fieldValue(state: ProjectState, schema: CollectionFieldSchema, v: unknown, label: string, stored?: unknown): CollectionFieldValue {
   const unchanged = stored !== undefined && JSON.stringify(v) === JSON.stringify(stored);
   switch (schema.type) {
     case 'date':
