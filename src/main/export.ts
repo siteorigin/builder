@@ -689,9 +689,10 @@ export async function pruneWebsiteAssets(project: string, state: ProjectState): 
  * website names (as pruneWebsiteAssets finds one) is never held. Of the rest, an asset record any of whose files the
  * drafts name, in that text or in a file of a component only drafts place that the website never reaches, is held
  * whole: its original and every copy, so a draft's photo goes with whichever copies its page shows; so is one the
- * drafts use by its ID where the published pages and entries do not, whether or not they show it. Only records' own
- * files are held, as only those does an opening put back (restoreDraftAssets). Files nothing names stay, as the
- * editable project keeps its whole library.
+ * drafts use by its ID where the published pages and entries do not, whether or not they show it. A cropped or turned
+ * picture's source (#1932) goes with it, unless the website names it. Only records' own files are held, as only those
+ * does an opening put back (restoreDraftAssets). Files nothing names stay, as the editable project keeps its whole
+ * library.
  */
 export async function draftOnlyAssetFiles(project: string, state: ProjectState, drafts: ReadonlyMap<string, string>): Promise<string[]> {
   const live = publishedState(state);
@@ -720,7 +721,7 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
   const exact = new Set(candidates);
   const library = new Set<string>();
   for (const a of Object.values(state.assets.assets)) {
-    const own = [a.file, ...(a.variants ?? []).map((v) => v.file)].flatMap((f) => (typeof f !== 'string' ? [] : exact.has(f) ? (unshipped.has(f) ? [f] : []) : (spelled.get(f.toLowerCase()) ?? [])));
+    const own = [a.file, ...(a.variants ?? []).map((v) => v.file), a.edit?.source?.file].flatMap((f) => (typeof f !== 'string' ? [] : exact.has(f) ? (unshipped.has(f) ? [f] : []) : (spelled.get(f.toLowerCase()) ?? [])));
     for (const f of own) library.add(f);
     if (drafted.has(a.id) || own.some((f) => held.has(f))) for (const f of own) held.add(f);
   }

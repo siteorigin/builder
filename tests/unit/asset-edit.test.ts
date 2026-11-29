@@ -264,6 +264,24 @@ describe('making the edited picture', () => {
   });
 });
 
+describe('naming the edited picture', () => {
+  it('never writes over another file where the edited picture would go', async () => {
+    const dir = temp('project');
+    const { record } = await importAsset(dir, sourceFile('team.jpg', await sidewaysJpeg()), []);
+    const edit = { rotate: 90 as const, crop: { x: 32, y: 0, width: 32, height: 32 } };
+    const first = await storeImageEdit(dir, record, edit);
+    // Changed by hand since, for a page of the author's own that names it.
+    writeFileSync(join(dir, first.file), 'retouched');
+    const again = await storeImageEdit(dir, record, edit);
+    expect(again.file).toBe(first.file.replace(/-([a-f0-9]{8})\.jpg$/, '-2-$1.jpg'));
+    expect(again.hash).toBe(first.hash);
+    expect(readFileSync(join(dir, first.file), 'utf8')).toBe('retouched');
+    expect(sha(readFileSync(join(dir, again.file)))).toBe(again.hash);
+    // The very bytes there already are this picture: the same name, nothing written.
+    expect((await storeImageEdit(dir, record, edit)).file).toBe(again.file);
+  });
+});
+
 describe('the source stays with the project', () => {
   /** A project whose image was cropped: its source, the edited picture, and an old copy of the source, all written. */
   async function editedProject() {
@@ -390,6 +408,19 @@ describe('cropping and turning in Assets', () => {
     expect(second.ok).toBe(true);
     const recropped = s.state.assets.assets.a_hero;
     expect(recropped).toMatchObject({ width: 1024, height: 640, edit: { rotate: 0, crop: { x: 0, y: 0, width: 1024, height: 640 }, source: edited.edit!.source } });
+
+    // An original that has left the project folder can't be cropped from, until it is located: only its very bytes.
+    const kept = join(temp('kept'), 'hero.jpg');
+    writeFileSync(kept, readFileSync(join(dir, hero.file)));
+    rmSync(join(dir, hero.file));
+    const missing = await c.editImage('a_hero', { edit: { rotate: 180 }, expected: { hash: recropped.hash, edit: recropped.edit! }, opening });
+    expect(missing).toEqual({ ok: false, message: "The original picture of Hero interior is missing from the project folder, so it can't be cropped or turned. Locate the original in Crop and rotate first." });
+    const other = sourceFile('other.jpg', await sidewaysJpeg());
+    expect(await c.locateEditSource('a_hero', other)).toEqual({ ok: false, message: 'other.jpg can\'t be used because it is not the original picture of Hero interior. Choose the file the image was added from.' });
+    expect(existsSync(join(dir, hero.file))).toBe(false);
+    expect(await c.locateEditSource('a_hero', kept)).toEqual({ ok: true, message: 'The original of Hero interior is back in the project folder.' });
+    expect(sha(readFileSync(join(dir, hero.file)))).toBe(hero.hash);
+    expect(await c.locateEditSource('a_hero', kept)).toEqual({ ok: true, message: 'The original of Hero interior is already in the project folder.' });
 
     // Shown as it was: exactly the picture it was added as, with its copies made again.
     const back = await c.editImage('a_hero', { edit: null, expected: { hash: recropped.hash, edit: recropped.edit! }, opening });

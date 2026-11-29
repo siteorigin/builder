@@ -1029,6 +1029,15 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     }
   };
 
+  /** Put back an edited image's original from a file the author locates (#1932): true once it is back. */
+  const locateSource = async (a: AssetRecord): Promise<boolean> => {
+    const opening = getState().snapshot?.workspaceKey;
+    const r = await api.project.locateEditSource(a.id).catch((e: Error) => ({ ok: false, message: e.message }));
+    if (getState().snapshot?.workspaceKey !== opening) return false;
+    if (r.message) toast(r.message, r.ok ? 'info' : 'error');
+    return r.ok;
+  };
+
   const addDocuments = async () => {
     if (importing) return;
     await importFiles(undefined, 'document');
@@ -2102,7 +2111,17 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           />
         )}
         {freeing && storage.info && <FreeSpaceDialog info={storage.info} onClose={() => setFreeing(false)} refresh={storage.refresh} />}
-        {cropping && <CropRotateDialog asset={cropping.asset} devUrl={devUrl} busy={editing} onApply={(edit) => void applyEdit(cropping, edit)} onClose={() => setCropping(null)} />}
+        {cropping && (
+          <CropRotateDialog
+            asset={cropping.asset}
+            devUrl={devUrl}
+            busy={editing}
+            onApply={(edit) => void applyEdit(cropping, edit)}
+            // Only an edited image has an original of its own to locate; any other's file is located in its details.
+            onLocate={cropping.asset.edit ? () => locateSource(cropping.asset) : undefined}
+            onClose={() => setCropping(null)}
+          />
+        )}
         {over && (assets.length > 0 || section !== 'images' || !!sel) && (
           <div className="asset-drop-overlay" aria-hidden="true">
             <div>

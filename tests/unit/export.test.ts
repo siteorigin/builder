@@ -545,6 +545,41 @@ describe('website export assets', () => {
     );
     expect(heldDraftAssetsNote(state, [])).toBeNull();
   });
+
+  it('#1932: holds a draft photo’s uncropped source with it, never one the website shows', async () => {
+    let state = createStarterState('business', 'Test', false);
+    state.site.baseUrl = 'https://example.com';
+    // Cropped from its source, and shown only on the draft: a build of the handoff must not serve the uncropped picture.
+    const cropped: AssetRecord = {
+      ...image('cropped', 'static/assets/team-5e6f7a8b.jpg', ['static/assets/team-5e6f7a8b-480w.webp']),
+      edit: { rotate: 0, crop: { x: 0, y: 0, width: 500, height: 250 }, source: { file: 'static/assets/team-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1, hash: 'y', width: 1000, height: 500 } }
+    };
+    // Cropped too, and on the published home page: its source stays where it is, for the project to go back to.
+    const shown: AssetRecord = {
+      ...image('shown', 'static/assets/hall-9a9a9a9a.jpg'),
+      edit: { rotate: 90, source: { file: 'static/assets/hall-0b0b0b0b.jpg', mime: 'image/jpeg', bytes: 1, hash: 'z', width: 500, height: 1000 } }
+    };
+    const draft = { kind: 'page' as const, id: 'pg_draft01' };
+    const home = { kind: 'page' as const, id: state.site.homePageId };
+    state = applyOperations(state, [
+      ...[cropped, shown].map((asset) => ({ type: 'asset.add' as const, asset })),
+      { type: 'page.create', pageId: 'pg_draft01', title: 'Soon' },
+      { type: 'page.update', pageId: 'pg_draft01', draft: true },
+      { type: 'node.insert', owner: draft, primitive: 'image', newNodeId: 'n_team' },
+      { type: 'node.setContent', owner: draft, nodeId: 'n_team', field: 'image', value: { assetId: 'cropped', alt: 'Team' } },
+      { type: 'node.insert', owner: home, primitive: 'image', newNodeId: 'n_hall' },
+      { type: 'node.setContent', owner: home, nodeId: 'n_hall', field: 'image', value: { assetId: 'shown', alt: 'Hall' } }
+    ] as EditOperation[]).state;
+    const dir = temp();
+    const full = generateProject(state, { instrument: false });
+    for (const [path, text] of full) write(dir, path, text);
+    write(dir, 'siteorigin/generated-manifest.json', JSON.stringify({ files: Object.fromEntries([...full].map(([path, text]) => [path, sha(text)])) }));
+    for (const a of [cropped, shown]) for (const f of [a.file, ...(a.variants ?? []).map((v) => v.file), a.edit!.source.file]) write(dir, f, 'x');
+    write(dir, 'siteorigin/assets.json', JSON.stringify(state.assets));
+    const drafts = new Map<string, string>();
+    await leaveOutDrafts(dir, state, undefined, drafts);
+    expect(await draftOnlyAssetFiles(dir, state, drafts)).toEqual(['static/assets/team-1a2b3c4d.jpg', 'static/assets/team-5e6f7a8b-480w.webp', 'static/assets/team-5e6f7a8b.jpg']);
+  });
 });
 
 describe('website photo privacy', () => {

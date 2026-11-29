@@ -1792,6 +1792,8 @@ export interface BuilderApi {
      * hash and edit): one changed since is left as it is. ok without an entry: it already was that picture.
      */
     editImage(assetId: string, opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null }; opening: string }): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }>;
+    /** Put back the original of a cropped or turned image that has left the project folder, from a file the author locates: only its very bytes. */
+    locateEditSource(assetId: string): Promise<{ ok: boolean; message?: string }>;
     /** What private metadata an image asset's original carries, which website exports leave out. Null when it cannot be read. */
     photoMetadata(assetId: string): Promise<{ location: boolean; device: boolean } | null>;
     /**

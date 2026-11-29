@@ -1161,7 +1161,7 @@ export async function storeImageEdit(projectDir: string, record: AssetRecord, ed
   const at = safeJoin(projectDir, source.file);
   const buf = (await isFile(at)) ? await readRegularFile(at, CONVERT_MAX_BYTES).catch(() => null) : null;
   const which = record.edit ? 'The original picture' : 'The file';
-  if (!buf) throw new Error(`${which} of ${name} is missing from the project folder, so it can't be ${settled ? 'cropped or turned' : 'shown as it was'}. ${record.edit ? 'Locate the original first.' : 'Locate it first.'}`);
+  if (!buf) throw new Error(`${which} of ${name} is missing from the project folder, so it can't be ${settled ? 'cropped or turned' : 'shown as it was'}. ${record.edit ? 'Locate the original in Crop and rotate first.' : 'Locate it first.'}`);
   if (sha(buf) !== source.hash) throw new Error(`${which} of ${name} is not the picture the library recorded, so it can't be ${settled ? 'cropped or turned' : 'shown as it was'}.`);
   const copies = !overPixelLimit(source.mime, source.width, source.height) ? { copiesPending: true as const } : {};
   if (!settled) return { file: source.file, mime: source.mime, bytes: source.bytes, hash: source.hash, width: source.width, height: source.height, ...copies };
@@ -1178,8 +1178,47 @@ export async function storeImageEdit(projectDir: string, record: AssetRecord, ed
   const ext = `.${COPY_EXTENSIONS[source.mime]}`;
   const p: PreparedFile = { source: source.file, stem, ext, mime: source.mime, buf: data, hash: sha(data), made: true };
   const { stored, files, copiesPending } = await planStore(p, refusal(`${name}${ext}`, "couldn't be cropped or turned"), true);
-  if (!(await fence(async () => void (await writeFiles(projectDir, files))))) throw new Error(`${name} was not cropped or turned because ${NOT_WRITTEN}.`);
+  const written = await fence(async () => {
+    // A file already at that name with other bytes (an earlier edit's picture, changed by hand since) is never written
+    // over: the edit takes the next free numbered name. One with these very bytes is this picture, there already.
+    for (let n = 1; ; n++) {
+      const rel = n === 1 ? stored.file : stored.file.replace(/-([a-f0-9]{8})(\.[a-z0-9]+)$/, `-${n}-$1$2`);
+      const at = safeJoin(projectDir, rel);
+      if (!(await fs.lstat(at).then(() => true, () => false))) {
+        await writeFiles(projectDir, [{ ...files[0], rel }]);
+        stored.file = rel;
+        return;
+      }
+      if ((await isFile(at)) && (await fs.readFile(at).catch(() => null))?.equals(data)) {
+        stored.file = rel;
+        return;
+      }
+      if (n >= 50) throw new Error(`${name} was not cropped or turned because every name for its picture is taken in the assets folder.`);
+    }
+  });
+  if (!written) throw new Error(`${name} was not cropped or turned because ${NOT_WRITTEN}.`);
   return { file: stored.file, mime: stored.mime, bytes: stored.bytes, hash: stored.hash, width: made.picture.width, height: made.picture.height, ...(copiesPending ? { copiesPending } : {}) };
+}
+
+/**
+ * Put back the source of a cropped or turned library image (#1932) that has left the project folder, from the file an
+ * author located: only its very bytes, written where its edit names it while `fence` allows. True when it was written;
+ * false when it was there already. A different file in its place is never written over.
+ */
+export async function restoreEditSource(projectDir: string, record: AssetRecord, sourcePath: string, fence: WriteFence = unfenced): Promise<boolean> {
+  const name = record.name.trim() || 'this image';
+  const source = record.edit?.source;
+  if (record.kind !== 'image' || !source || !LIBRARY_FILE.test(source.file)) throw new Error(`${name} has not been cropped or turned, so it has no original to locate.`);
+  const refuse = refusal(sourcePath, "can't be used");
+  const p = await prepareFile(sourcePath, refuse);
+  if (p.hash !== source.hash || p.mime !== source.mime) throw refuse(`it is not the original picture of ${name}. Choose the file the image was added from.`);
+  const at = safeJoin(projectDir, source.file);
+  const there = (await isFile(at)) ? await fs.readFile(at).catch(() => null) : null;
+  if (there?.equals(p.buf)) return false;
+  if (there) throw new Error(`Another file is where the original of ${name} belongs, ${source.file}. Move it away, then locate the original again.`);
+  let written: string[] = [];
+  if (!(await fence(async () => void (written = await writeFiles(projectDir, [{ rel: source.file, data: p.buf }], true))))) throw new Error(`The original of ${name} was not put back because ${NOT_WRITTEN}.`);
+  return written.length > 0;
 }
 
 const WEIGHT_NAMES: Record<string, string> = { '100': 'Thin', '200': 'Extra Light', '300': 'Light', '400': 'Regular', '500': 'Medium', '600': 'Semibold', '700': 'Bold', '800': 'Extra Bold', '900': 'Black' };

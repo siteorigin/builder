@@ -30,7 +30,13 @@ export function imageInfo(buf: Buffer, mime: string): ImageInfo | null {
     if (mime === 'image/jpeg' && buf[0] === 0xff && buf[1] === 0xd8) return jpegInfo(buf);
     if (mime === 'image/webp' && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') {
       const chunk = buf.toString('ascii', 12, 16);
-      if (chunk === 'VP8X') return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3), orientation: 1 };
+      if (chunk === 'VP8X') {
+        // Shown turned as its EXIF says, as a JPEG is: a browser and the decoder both turn it.
+        const width = 1 + buf.readUIntLE(24, 3);
+        const height = 1 + buf.readUIntLE(27, 3);
+        const orientation = webpOrientation(buf);
+        return orientation >= 5 ? { width: height, height: width, orientation } : { width, height, orientation };
+      }
       if (chunk === 'VP8 ') return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff, orientation: 1 };
       if (chunk === 'VP8L') {
         const b = buf.readUInt32LE(21);
@@ -284,6 +290,28 @@ function jpegInfo(buf: Buffer): ImageInfo | null {
     i += 2 + len;
   }
   return null;
+}
+
+/** The orientation in an extended WebP's EXIF chunk, which its header flags; 1 when it has none. */
+function webpOrientation(buf: Buffer): number {
+  if (!(buf[20] & 0x08)) return 1;
+  for (let p = 12; p + 8 <= buf.length; ) {
+    const size = buf.readUInt32LE(p + 4);
+    if (buf.toString('ascii', p, p + 4) === 'EXIF') {
+      let tiff = buf.subarray(p + 8, Math.min(buf.length, p + 8 + size));
+      // Some writers keep JPEG's "Exif\0\0" before the TIFF block.
+      if (tiff.toString('latin1', 0, 6) === 'Exif\0\0') tiff = tiff.subarray(6);
+      try {
+        return exifOrientation(tiff) ?? 1;
+      } catch {
+        // Damaged metadata does not make the picture unreadable.
+        return 1;
+      }
+    }
+    // Chunks are padded to an even length.
+    p += 8 + size + (size & 1);
+  }
+  return 1;
 }
 
 function exifOrientation(tiff: Buffer): number | null {

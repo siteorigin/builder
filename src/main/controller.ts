@@ -42,7 +42,7 @@ import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
-import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
+import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
@@ -5247,6 +5247,39 @@ export class Controller {
           return { ok: true, entryId: r.entryId, revision: r.revision };
         } catch (e) {
           if (e instanceof AssetChanged) return changed;
+          return { ok: false, message: (e as Error).message };
+        }
+      })
+    );
+  }
+
+  /**
+   * Put back the original of a cropped or turned image (#1932) that has left the project folder, from the file the
+   * author locates: only its very bytes are taken, and the project itself does not change. `path` skips the dialog.
+   */
+  async locateEditSource(assetId: string, path?: string): Promise<{ ok: boolean; message?: string }> {
+    const s = this.session;
+    if (!s) return { ok: false };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    const before = s.state.assets.assets[assetId];
+    if (before?.kind !== 'image' || !before.edit) return { ok: false, message: 'That image has no original to locate.' };
+    const name = before.name.trim() || 'the image';
+    let file = path;
+    if (!file) {
+      const r = await dialog.showOpenDialog(this.getWindow()!, { title: `Locate the original of ${name}`, buttonLabel: 'Use this file', properties: ['openFile'], filters: [{ name: 'Images', extensions: IMAGE_EXTENSIONS }] });
+      if (r.canceled || !r.filePaths[0]) return { ok: false };
+      file = r.filePaths[0];
+    }
+    if (this.session !== s) return { ok: false, message: 'The project was closed before the original could be put back.' };
+    // The file is written while no sweep can find it unnamed, after any import in progress.
+    return this.serialImport(() =>
+      s.withImport(async () => {
+        const source = s.state.assets.assets[assetId]?.edit?.source;
+        if (!source || source.file !== before.edit!.source.file || source.hash !== before.edit!.source.hash) return { ok: false, message: `${before.name.trim() || 'The image'} changed while the file was being chosen. Look at it again in Assets.` };
+        try {
+          const written = await restoreEditSource(s.dir, s.state.assets.assets[assetId], file, this.writeFence(s));
+          return { ok: true, message: written ? `The original of ${name} is back in the project folder.` : `The original of ${name} is already in the project folder.` };
+        } catch (e) {
           return { ok: false, message: (e as Error).message };
         }
       })

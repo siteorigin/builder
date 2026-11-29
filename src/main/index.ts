@@ -984,6 +984,7 @@ function registerIpc() {
     if (typeof assetId !== 'string' || typeof o.opening !== 'string' || edit === undefined || !expected || typeof expected.hash !== 'string' || expected.edit === undefined) return { ok: false };
     return controller.editImage(assetId, { edit, expected: { hash: expected.hash, edit: expected.edit }, opening: o.opening });
   });
+  handle('project:locateEditSource', (assetId: unknown) => (typeof assetId === 'string' ? controller.locateEditSource(assetId) : { ok: false }));
   handle('project:photoMetadata', (assetId: unknown) => (typeof assetId === 'string' ? controller.photoMetadata(assetId) : null));
   handle('project:locateAsset', (assetId: string, path?: string) => controller.locateAsset(String(assetId), typeof path === 'string' && path ? path : undefined));
   handle('project:regenerateAssetCopies', (assetId: string) => controller.regenerateAssetCopies(String(assetId)));

@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Crop, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
+import { Crop, FileSearch, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
 import type { AssetRecord } from '@shared/types';
 import { CROP_SHAPES, cropHandles, dragRect, editSourceOf, nextTurn, roundRect, sameEdit, settleEdit, shapeCrop, turnRect, turnedSize, wholeRect, type CropHandle, type CropRect, type ImageEdit, type QuarterTurn } from '@shared/image-edit';
 import { assetUrl } from '../lib/model';
@@ -29,10 +29,28 @@ export const currentEdit = (a: AssetRecord): ImageEdit | null => (a.edit ? { rot
  * crop to it. Apply sends the edit, made of the source again whatever was shown before; Restore original shows the
  * picture as it was added. Nothing changes until one of them is chosen.
  */
-export function CropRotateDialog({ asset, devUrl, busy, onApply, onClose }: { asset: AssetRecord; devUrl: string | null; busy: boolean; onApply: (edit: ImageEdit | null) => void; onClose: () => void }) {
+export function CropRotateDialog({
+  asset,
+  devUrl,
+  busy,
+  onApply,
+  onLocate,
+  onClose
+}: {
+  asset: AssetRecord;
+  devUrl: string | null;
+  busy: boolean;
+  onApply: (edit: ImageEdit | null) => void;
+  /** Put back an edited image's original that has left the project folder: true once it is back. */
+  onLocate?: () => Promise<boolean>;
+  onClose: () => void;
+}) {
   const hintId = useId();
   const source = editSourceOf(asset);
-  const src = assetUrl(devUrl, source.file);
+  // Asked for again, past any cache, once a missing original has been put back.
+  const [tries, setTries] = useState(0);
+  const file = assetUrl(devUrl, source.file);
+  const src = file && tries ? `${file}?v=${tries}` : file;
   const was = currentEdit(asset);
   const [rotate, setRotate] = useState<QuarterTurn>(was?.rotate ?? 0);
   const [crop, setCrop] = useState<CropRect>(was?.crop ?? wholeRect(turnedSize(source, was?.rotate ?? 0)));
@@ -169,7 +187,7 @@ export function CropRotateDialog({ asset, devUrl, busy, onApply, onClose }: { as
       }
     >
       <div className="crop-dialog">
-        <div className="crop-dialog-tools" role="toolbar" aria-label="Crop and rotate">
+        <div className="crop-dialog-tools" role="group" aria-label="Turn and shape">
           <button className="btn btn-sm" disabled={busy} onClick={() => turn(-1)} title="Turn a quarter turn anticlockwise">
             <RotateCcw /> Rotate left
           </button>
@@ -203,7 +221,24 @@ export function CropRotateDialog({ asset, devUrl, busy, onApply, onClose }: { as
           {!src ? (
             <p className="crop-dialog-off">The picture appears once the site preview is running.</p>
           ) : shown === 'failed' ? (
-            <p className="crop-dialog-off">The original picture couldn’t be shown. It may be missing from the project folder: locate it in Assets first.</p>
+            <div className="crop-dialog-off">
+              <p>The original picture couldn’t be shown. It may be missing from the project folder.</p>
+              {onLocate && (
+                <button
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() =>
+                    void onLocate().then((back) => {
+                      if (!back) return;
+                      setShown('loading');
+                      setTries((n) => n + 1);
+                    })
+                  }
+                >
+                  <FileSearch /> Locate the original…
+                </button>
+              )}
+            </div>
           ) : null}
           {src && shown !== 'failed' && (
             <div className="crop-dialog-stage" style={{ width: stage.width, height: stage.height }} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onLostPointerCapture={onPointerEnd}>

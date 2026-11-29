@@ -7,7 +7,8 @@
   .crop-dialog-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .crop-dialog-sep { width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
   .crop-dialog-frame { position: relative; display: flex; align-items: center; justify-content: center; min-height: 200px; padding: 12px; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); }
-  .crop-dialog-off { margin: 0; max-width: 360px; text-align: center; font-size: 12px; color: var(--text-3); }
+  .crop-dialog-off { display: flex; margin: 0; flex-direction: column; align-items: center; gap: 8px; max-width: 360px; text-align: center; font-size: 12px; color: var(--text-3); }
+  .crop-dialog-off p { margin: 0; }
   .crop-dialog-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--text-3); pointer-events: none; }
   .crop-dialog-stage { position: relative; touch-action: none; user-select: none; }
   /* The picture clips the shade the crop casts over the rest of it. A picture with see-through pixels shows them on the
