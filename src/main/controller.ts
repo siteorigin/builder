@@ -5764,7 +5764,10 @@ export class Controller {
       job?.commit();
     };
     try {
-      if (format === 'zip') await zipDirectory(from, dest, zipFolder, stillOwned);
+      // A ZIP file of a large site takes a while to write: called off meanwhile, it stops at the next file (#1891).
+      if (format === 'zip') await zipDirectory(from, dest, zipFolder, stillOwned, () => {
+        if (job?.signal.aborted) throw new ExportStopped(this.calledOff(job.signal).message);
+      });
       // The staged export is thrown away once it is in place: it is moved there rather than copied when it can be.
       else await publishFolder(from, dest, stillOwned, { move: true });
       return null;
@@ -6716,7 +6719,7 @@ export class Controller {
           if (rel === notFoundRel) notFoundSeen = html;
           netlifyForms ||= netlifyFormMarkup(html);
         } else if (rel.endsWith('.js')) scripts.set(rel, editorScript(bytes.toString('utf8')));
-      }, node ? { unrewritten } : {}).catch((error: unknown) => {
+      }, { ...(node ? { unrewritten } : {}), ...(job ? { signal: job.signal } : {}) }).catch((error: unknown) => {
         cleaningFailed = { error };
         return [] as string[];
       })

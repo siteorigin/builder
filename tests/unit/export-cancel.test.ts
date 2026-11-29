@@ -65,6 +65,8 @@ const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
 const { reviewPages } = await import('@shared/review-edition');
 const { publishedState } = await import('@generator/index');
+const { zipDirectory } = await import('../../src/main/zip');
+const { cleanBuiltSite } = await import('../../src/main/export');
 type PageCheck = import('../../src/main/page-check').PageCheck;
 type ExportProgress = import('@shared/api').ExportProgress;
 
@@ -328,5 +330,35 @@ describe('calling a website export off (#1891)', () => {
     await vi.waitFor(() => expect(env.signals).toHaveLength(1));
     c.cancelSiteExports();
     expect(await exporting).toMatchObject({ ok: false, message: 'The project was closed before the export finished.' });
+  });
+});
+
+describe('the long steps a website export can be called off in (#1891)', () => {
+  it('stops writing a ZIP file at the next file, leaving no part of it and an existing one as it was', async () => {
+    const src = temp('site');
+    for (let i = 0; i < 5; i++) writeFileSync(join(src, `page-${i}.html`), `<p>${i}</p>`);
+    const out = temp('out');
+    const zip = join(out, 'site.zip');
+    writeFileSync(zip, 'the export delivered before');
+    let added = 0;
+    const committed = vi.fn(async () => undefined);
+    await expect(
+      zipDirectory(src, zip, '', committed, () => {
+        if (++added > 2) throw new Error('called off');
+      })
+    ).rejects.toThrow('called off');
+    expect(added).toBe(3);
+    expect(committed).not.toHaveBeenCalled();
+    expect(readdirSync(out)).toEqual(['site.zip']);
+    expect(readFileSync(zip, 'utf8')).toBe('the export delivered before');
+  });
+
+  it('looks at no more built files once called off', async () => {
+    const dir = temp('built');
+    for (let i = 0; i < 3; i++) writeFileSync(join(dir, `page-${i}.html`), `<p>${i}</p>`);
+    const abort = new AbortController();
+    const seen: string[] = [];
+    await cleanBuiltSite(dir, (rel) => (seen.push(rel), abort.abort()), { signal: abort.signal });
+    expect(seen).toHaveLength(1);
   });
 });

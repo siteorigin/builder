@@ -1058,9 +1058,9 @@ function inlineBytes(params: string, payload: string): Buffer {
  *
  * Each file is read once. `inspect` is given every file read whole (every HTML file and script among them), as the
  * build wrote it, before it is cleaned. With `unrewritten`, nothing is written: the files that would have been cleaned
- * are listed there instead.
+ * are listed there instead. Once `signal` calls it off, no more files are looked at: what it returns then is not to be used.
  */
-export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes: Buffer) => void, opts: { unrewritten?: string[] } = {}): Promise<string[]> {
+export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes: Buffer) => void, opts: { unrewritten?: string[]; signal?: AbortSignal } = {}): Promise<string[]> {
   const failed: string[] = [];
   // A Node.js server's build records each file's size and hash as it is built (adapter-node), so nothing is rewritten
   // in it: a file that would be is listed instead, and the export stops on it.
@@ -1070,6 +1070,8 @@ export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes:
   };
   const inlineFailed: string[] = [];
   for (const rel of (await listFiles(dir)).map((f) => f.split(sep).join('/'))) {
+    // Called off (#1891): the rest is left as it is, and nothing of it is used.
+    if (opts.signal?.aborted) break;
     const path = join(dir, rel);
     const host = INLINE_HOST.test(rel);
     // A file read whole anyway shows its first bytes; any other is looked at by them alone (rasterFiles).
