@@ -97,9 +97,10 @@ describe('collection tools for every model', () => {
     const page = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, page: { route: '/' } });
     const ask = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, ask: true });
     expect(site.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['upsert_collection_entry', 'list_collection_entries', 'read_collection_entry', 'upsert_page_with_sections']));
-    // One post: its read and write, and the question that asks for more. Nothing else, for every model.
+    // One post: its read and write, the library its pictures come from, and the question that asks for more or lets
+    // the author choose between pictures (#1960). Nothing else, for every model.
     expect(pinned).toMatchObject({ mode: 'entry' });
-    expect(pinned.tools.map((t) => t.name)).toEqual(['read_collection_entry', 'upsert_collection_entry', 'request_clarification']);
+    expect(pinned.tools.map((t) => t.name)).toEqual(['read_collection_entry', 'upsert_collection_entry', 'search_assets', 'request_clarification']);
     // A page or a question reads posts; neither writes one.
     expect(page.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['list_collection_entries', 'read_collection_entry']));
     expect(page.tools.map((t) => t.name)).not.toContain('upsert_collection_entry');
@@ -212,11 +213,41 @@ describe('collection tools for every model', () => {
     expect(entry(now(), 'en_spring').author).toBe('Ana Ruiz');
     // A picture the post does not have, a bad date, a missing title and an empty edit are refused, applying nothing.
     const still = structuredClone(now());
-    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', body: ['![Other](asset:a_other)'] })).content).toMatchObject({ error: { message: expect.stringMatching(/body\[0\]: the entry has no picture "a_other"/) } });
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', body: ['![Other](asset:a_other)'] })).content).toMatchObject({ error: { message: expect.stringMatching(/body\[0\]: no library image has the assetId "a_other"/) } });
     expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', publishedAt: 'April 1st' })).content).toMatchObject({ error: { message: expect.stringMatching(/publishedAt/) } });
     expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', body: ['Hello'] })).content).toMatchObject({ error: { message: expect.stringMatching(/title: a new entry needs a title/) } });
     expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content).toMatchObject({ error: { message: expect.stringMatching(/send at least one field/) } });
     expect(now()).toEqual(still);
+  });
+
+  it('adds a library picture to the text on a line of its own, keeping the pictures already there (#1960)', async () => {
+    const s = blog();
+    s.assets.assets.a_wheel = { ...PHOTO, id: 'a_wheel', name: 'Wheel', altSuggestion: 'A potter at the wheel' };
+    s.assets.assets.a_price = { ...PHOTO, id: 'a_price', name: 'Price list', kind: 'document' } as AssetRecord;
+    const { h, now } = host(s);
+    const write = (body: string[], entryId = 'en_spring') => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId, body });
+    const was = entry(s, 'en_spring').body[2];
+    // A new picture, alone or captioned, even the kept one's image placed again before it: the kept one is unchanged.
+    expect((await write(['![A \\[new\\] kiln](asset:a_kiln "Lit")', '![The kiln](asset:a_kiln "Our kiln")', '  ![](asset:a_wheel)  '])).ok).toBe(true);
+    expect(entry(now(), 'en_spring').body).toEqual([{ type: 'image', assetId: 'a_kiln', alt: 'A [new] kiln', caption: 'Lit' }, was, { type: 'image', assetId: 'a_wheel', alt: 'A potter at the wheel' }]);
+    // What was written reads back as lines the next rewrite keeps as they are.
+    const body = structuredClone(entry(now(), 'en_spring').body);
+    expect((await write(richTextToMarkdown(body, now().pages).split('\n\n'))).ok).toBe(true);
+    expect(entry(now(), 'en_spring').body).toEqual(body);
+    // Not a library image, no words for it, or not a line of its own: refused, applying nothing.
+    const still = structuredClone(now());
+    for (const [line, why] of [
+      ['![Prices](asset:a_price)', /no library image has the assetId "a_price"/],
+      ['![Gone](asset:a_gone)', /no library image has the assetId "a_gone"/],
+      ['![ ](asset:a_kiln)', /describe this picture/],
+      ['See ![Wheel](asset:a_wheel)', /body line of its own/],
+      ['![Wheel](asset:a_wheel) and ![Kiln](asset:a_kiln)', /body line of its own/]
+    ] as const)
+      expect((await write([line], 'en_winter')).content, line).toMatchObject({ error: { message: expect.stringMatching(why) } });
+    expect(now()).toEqual(still);
+    // A new entry takes one too.
+    const made = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', title: 'Wheel class', body: ['![](asset:a_wheel)'] });
+    expect(made.ok).toBe(true);
   });
 
   it('tells two placements of one picture apart by their lines, writes a paragraph of any length, and refuses a blank category', async () => {
@@ -427,7 +458,7 @@ describe('one block of an entry’s text (#1120)', () => {
     const refused = async (blockEdit: Record<string, unknown>, pattern: RegExp, more: Record<string, unknown> = {}, entryId?: string) =>
       expect((await edit(h, { revision: p.revision, ...blockEdit }, more, entryId)).content, JSON.stringify(blockEdit)).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringMatching(pattern) } });
     await refused({ block: 2, hash: 'whatever', text: 'A new caption' }, /blockEdit\.block: block 2 of posts\/en_winter is a picture/);
-    await refused({ block: 1, hash: at(1).hash, text: '![The kiln](asset:a_kiln "Our kiln, fired")' }, /blockEdit\.text: a picture is placed by the author/);
+    await refused({ block: 1, hash: at(1).hash, text: '![The kiln](asset:a_kiln "Our kiln, fired")' }, /blockEdit\.text: blockEdit changes text alone/);
     await refused({ block: 1, hash: at(1).hash, text: 'One paragraph.\n\nAnd another.' }, /makes 2 blocks, and blockEdit changes one/);
     await refused({ block: 1, hash: at(1).hash, text: '   ' }, /blockEdit\.text: the block is empty/);
     await refused({ block: 1, hash: at(1).hash, text: 'See [the shop](/no-such-page/).' }, /blockEdit\.text: the block: no page or entry has the route/);
@@ -601,10 +632,10 @@ describe('posts in an AI turn', () => {
     for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
     dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
   });
-  async function setup(turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}) {
+  async function setup(turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}, start = blog()) {
     const dir = mkdtempSync(join(tmpdir(), 'so-posts-turn-'));
     dirs.push(dir);
-    const session = await ProjectSession.create(dir, blog());
+    const session = await ProjectSession.create(dir, start);
     sessions.push(session);
     const adapter = new FakeAdapter(turns, caps);
     const events: AiEvent[] = [];
@@ -681,7 +712,7 @@ describe('posts in an AI turn', () => {
     await env.send('Proofread this post and file it under Events too.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, ['No, only change the post “Spring open studio”']);
     const first = env.adapter.requests[0];
     // History is the author's whole project's, so its Undo and Redo are offered beside the post's own tools (#1405).
-    expect(first.tools.map((t) => t.name)).toEqual(['read_collection_entry', 'upsert_collection_entry', 'request_clarification', 'step_history']);
+    expect(first.tools.map((t) => t.name)).toEqual(['read_collection_entry', 'upsert_collection_entry', 'search_assets', 'request_clarification', 'step_history']);
     expect(first.system).toMatch(/one post/);
     const context = JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((first.items.at(-1) as { text: string }).text)![1]);
     expect(context.currentPost).toEqual({ collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' });
@@ -705,6 +736,24 @@ describe('posts in an AI turn', () => {
     expect(entry(env.session.state, 'en_winter')).toEqual(entry(before, 'en_winter'));
     expect(env.session.state.collections.posts.settings).toEqual(before.collections.posts.settings);
     expect(env.session.state.pages).toEqual(before.pages);
+  });
+
+  it('finds library images from an open post with none attached, and sets the one the author picks (#1960)', async () => {
+    const start = blog();
+    start.assets.assets.a_kiln_door = { ...PHOTO, id: 'a_kiln_door', name: 'Kiln door', file: 'static/assets/kiln-door-5e6f7a8b.jpg', hash: 'i' };
+    const env = await setup([
+      () => [call('s1', 'search_assets', { query: 'kiln' })],
+      () => [call('c1', 'request_clarification', { question: 'Which picture?', assetIds: ['a_kiln', 'a_kiln_door'] })],
+      () => [call('u1', 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', featuredImage: 'a_kiln_door', body: ['![The kiln door](asset:a_kiln_door)', '![The kiln](asset:a_kiln "Our kiln")'] })],
+      () => finish('Set the picture.')
+    ], {}, start);
+    await env.send('Use a kiln photo for this post.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, ['a_kiln_door']);
+    expect(env.adapter.requests[0].system).toMatch(/search_assets/);
+    expect(result(env.adapter.requests[1])).toContain('a_kiln_door');
+    const after = entry(env.session.state, 'en_spring');
+    expect(after.featuredImage).toBe('a_kiln_door');
+    expect(after.body[0]).toEqual({ type: 'image', assetId: 'a_kiln_door', alt: 'The kiln door' });
+    await env.session.close();
   });
 
   it('places a feed of posts on a page from a request limited to that page, with no items of its own', async () => {
