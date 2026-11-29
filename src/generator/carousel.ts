@@ -16,6 +16,21 @@ export const CAROUSEL_JS = String.raw`/**
  * how much of it shows (size) and how far it can scroll (max), all in the list's own units, as it scrolls.
  */
 export function measure(list) {
+	const f = frame(list);
+	const slides = [];
+	for (const el of list.children) {
+		const r = el.getBoundingClientRect();
+		if (r.width > 0) slides.push(along(f, r));
+	}
+	return { rtl: f.rtl, at: f.at, size: list.clientWidth, max: Math.max(0, list.scrollWidth - list.clientWidth), slides };
+}
+
+/** Where an element inside the list is along it, as measure() places a slide: where it starts and how wide it is. */
+export function place(list, el) {
+	return along(frame(list), el.getBoundingClientRect());
+}
+
+function frame(list) {
 	const rtl = getComputedStyle(list).direction === 'rtl';
 	const box = list.getBoundingClientRect();
 	// A list drawn larger or smaller than it is laid out (a scale on it or around it) is measured as it is laid out.
@@ -25,13 +40,11 @@ export function measure(list) {
 	const left = box.left + list.clientLeft * k;
 	const right = left + list.clientWidth * k;
 	// A right-to-left list scrolls to negative positions.
-	const at = Math.abs(list.scrollLeft);
-	const slides = [];
-	for (const el of list.children) {
-		const r = el.getBoundingClientRect();
-		if (r.width > 0) slides.push({ start: (rtl ? right - r.right : r.left - left) / k + at, size: r.width / k });
-	}
-	return { rtl, at, size: list.clientWidth, max: Math.max(0, list.scrollWidth - list.clientWidth), slides };
+	return { rtl, k, left, right, at: Math.abs(list.scrollLeft) };
+}
+
+function along(f, r) {
+	return { start: (f.rtl ? f.right - r.right : r.left - f.left) / f.k + f.at, size: r.width / f.k };
 }
 
 /**
@@ -84,6 +97,19 @@ export function step(m, dir) {
 	if (dir > 0) return stops.filter((s) => s > m.at + 1).reduce((a, b) => Math.min(a, b), m.max);
 	return stops.filter((s) => s < m.at - 1).reduce((a, b) => Math.max(a, b), 0);
 }
+
+/**
+ * Where the list goes to show the whole of what has focus inside a slide (target), so its focus ring and words show:
+ * to the start of its slide when the slide fits, as a step would, or else to the start of the target itself. Null
+ * when all of it already shows. A pixel either way is rounding.
+ */
+export function reveal(m, slide, target) {
+	const fits = (at, box) => box.start >= at - 1 && box.start + box.size <= at + m.size + 1;
+	if (fits(m.at, target)) return null;
+	const to = (start) => Math.min(m.max, Math.max(0, start));
+	if (fits(to(slide.start), target)) return to(slide.start);
+	return to(target.start);
+}
 `;
 
 /**
@@ -95,11 +121,12 @@ export const CAROUSEL_SVELTE = String.raw`<script>
 	 * A carousel (ElementNode.carousel): a list that scrolls sideways and stops at each slide, by touch, trackpad,
 	 * scroll bar or keyboard, with or without the page's script. Once the script runs it adds Previous and Next
 	 * buttons and says which slides show. The buttons, and the arrow keys, Home and End while the list has focus,
-	 * move a slide at a time, at once for a visitor who asks for reduced motion. Printed, the slides stack down the page.
+	 * move a slide at a time, at once for a visitor who asks for reduced motion. Tab onto a slide brings all of it into
+	 * view. Printed, the slides stack down the page.
 	 * What it says (the buttons, the count and the list's name when it has none) is in the language of the page.
 	 */
 	import { onMount } from 'svelte';
-	import { measure, status, step, view } from './carousel.js';
+	import { measure, place, reveal, status, step, view } from './carousel.js';
 	import { fill, visitorText } from './visitor-text.js';
 
 	let { children, class: className = '', id = undefined, 'aria-label': label = undefined, ...rest } = $props();
@@ -116,6 +143,9 @@ export const CAROUSEL_SVELTE = String.raw`<script>
 	let settle = 0;
 	// Where the step under way is going, so a second press before it arrives goes on from there.
 	let aim = null;
+	// The element inside the list that keyboard focus has just reached, brought into view on the next frame.
+	let focused = null;
+	let reach = 0;
 
 	function update() {
 		frame = 0;
@@ -154,6 +184,34 @@ export const CAROUSEL_SVELTE = String.raw`<script>
 		if (aim !== null) scrolled();
 	}
 
+	// A browser scrolls a focused link into view only when none of it shows, so Tab onto the slide peeking in at the
+	// edge would leave most of it, its focus ring and its caption, out of view. Focus from the keyboard brings all of it
+	// into view at once, as the browser's own focus scroll does, after the browser has had its turn; a click on the edge
+	// of a slide leaves the list where it is.
+	function focusin(event) {
+		if (event.target === list || !event.target.matches(':focus-visible')) return;
+		focused = event.target;
+		if (!reach) reach = requestAnimationFrame(bring);
+	}
+
+	function bring() {
+		reach = 0;
+		const target = focused;
+		focused = null;
+		// Focus has moved on, or out of the list, since.
+		if (!list || !target || document.activeElement !== target || !list.contains(target)) return;
+		const slide = [...list.children].find((el) => el.contains(target));
+		if (!slide) return;
+		const m = measure(list);
+		const box = place(list, slide);
+		const own = place(list, target);
+		// Where a step still under way is going counts too: focus wins over a step that would take it out of view.
+		const to = reveal(m, box, own) ?? (aim === null ? null : reveal({ ...m, at: aim }, box, own));
+		if (to === null) return;
+		list.scrollTo({ left: m.rtl ? -to : to, behavior: 'instant' });
+		aim = null;
+	}
+
 	// The arrow keys on the list itself; on a link inside it they keep doing what they do there.
 	function keydown(event) {
 		if (event.target !== list || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -188,8 +246,10 @@ export const CAROUSEL_SVELTE = String.raw`<script>
 			slides.disconnect();
 			window.removeEventListener('resize', schedule);
 			cancelAnimationFrame(frame);
+			cancelAnimationFrame(reach);
 			clearTimeout(settle);
 			frame = 0;
+			reach = 0;
 			settle = 0;
 		};
 	});
@@ -206,6 +266,7 @@ export const CAROUSEL_SVELTE = String.raw`<script>
 		tabindex={shown.scrolls ? 0 : undefined}
 		onscroll={scrolled}
 		onkeydown={keydown}
+		onfocusin={focusin}
 	>
 		{@render children?.()}
 	</ul>
