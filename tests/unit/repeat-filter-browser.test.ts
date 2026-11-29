@@ -4,7 +4,8 @@
  * pressed and announce how many cards show; All shows every card again. Printed, every card shows and the pills do not.
  * A category no card names any more shows every card. In the editor, with the real preview bridge, a click on a pill in
  * Edit selects instead of filtering, while Preview filters, and a card the filter hides is shown again when the
- * inspector opens it.
+ * inspector opens it. Back and Forward bring each placement's category back as the visitor left it in that history entry,
+ * a Foundation Page list's too (#1912).
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
@@ -16,8 +17,8 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ComponentDefinition, ListItem, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { makeInstance } from '@engine/install';
-import { defFile, generateProject } from '@generator/index';
+import { installComponent, makeInstance } from '@engine/install';
+import { RUNTIME_DIR, defFile, generateProject } from '@generator/index';
 import { P } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR as FOUNDATION } from './fixtures/packs';
 
@@ -70,6 +71,23 @@ function project(): { s: ProjectState; def: ComponentDefinition } {
   return { s, def };
 }
 
+/** A blank project whose Home places a Foundation Page list: two Care cards and a Build card, each linking Home. */
+function pageListProject(): { s: ProjectState; def: ComponentDefinition } {
+  const s = createStarterState('blank', 'Test Studio', false);
+  const def = s.components[installComponent(s, 'content.pages')];
+  const pageLink = { type: 'page', target: s.site.homePageId };
+  const items = [
+    { id: 'p1', pageLink, title: 'Garden care', group: 'Care' },
+    { id: 'p2', pageLink, title: 'New build', group: 'Build' },
+    { id: 'p3', pageLink, title: 'Roof care', group: 'Care' }
+  ];
+  const home = s.pages[s.site.homePageId];
+  const node = makeInstance(def, { items });
+  home.nodes[node.id] = node;
+  home.rootIds.push(node.id);
+  return { s, def };
+}
+
 const roots: string[] = [];
 afterAll(() => roots.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -114,6 +132,9 @@ async function bundle(clean: Map<string, string>, dev: Map<string, string>, file
   ]);
   const entry = [
     "import { hydrate, mount } from 'svelte';",
+    `import { keptSearches } from ${JSON.stringify(GEN + 'clean/' + RUNTIME_DIR + '/search-history.js')};`,
+    // The snapshot the root layout hands SvelteKit, which captures it as an entry is left and restores it on Back.
+    'window.siteHistory = keptSearches;',
     `import Clean from ${JSON.stringify(GEN + 'clean/src/routes/+page.svelte')};`,
     `import Dev from ${JSON.stringify(GEN + 'dev/src/routes/+page.svelte')};`,
     `import Wrapper from ${JSON.stringify(GEN + 'test/Wrapper.svelte')};`,
@@ -154,19 +175,27 @@ async function bundle(clean: Map<string, string>, dev: Map<string, string>, file
   return chunk.code;
 }
 
+/** A project's exported Home as the browser gets it: the server's markup, the site's stylesheets and the bundled script. */
+interface Built {
+  ssr: string;
+  css: string;
+  script: string;
+}
+
+async function built({ s, def }: { s: ProjectState; def: ComponentDefinition }): Promise<Built> {
+  const clean = generateProject(s);
+  const dev = generateProject(s, { instrument: true });
+  const css = ['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? '').join('\n');
+  const [ssr, script] = await Promise.all([serverHtml(clean), bundle(clean, dev, defFile(def))]);
+  return { ssr, css, script };
+}
+
 describe.skipIf(!browserInstalled)('generated category filters in a browser', () => {
   let browser: Browser;
-  let script: string;
-  let ssr: string;
-  let css: string;
+  let designs: Built;
+  let pageList: Built;
   beforeAll(async () => {
-    const { s, def } = project();
-    const clean = generateProject(s);
-    const dev = generateProject(s, { instrument: true });
-    ssr = await serverHtml(clean);
-    css = ['tokens', 'theme', 'components', 'site'].map((f) => clean.get(`src/lib/siteorigin/styles/${f}.css`) ?? '').join('\n');
-    script = await bundle(clean, dev, defFile(def));
-    browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+    [designs, pageList, browser] = await Promise.all([built(project()), built(pageListProject()), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
   }, 120_000);
   afterAll(async () => {
     await browser?.close();
@@ -184,7 +213,7 @@ describe.skipIf(!browserInstalled)('generated category filters in a browser', ()
    * The site: the server-rendered page hydrated (`clean`), the design alone with a list the test changes (`wrapper`),
    * or the editor's variant mounted in a frame of a stand-in editor with the real preview bridge (`dev`), in Edit.
    */
-  async function open(variant: 'clean' | 'dev' | 'wrapper'): Promise<Opened> {
+  async function open(variant: 'clean' | 'dev' | 'wrapper', { ssr, css, script }: Built = designs): Promise<Opened> {
     const page = await browser.newPage();
     const problems: string[] = [];
     // A hydration mismatch or a script error shows here. The theme's font files are not served here: those misses are not.
@@ -349,6 +378,59 @@ describe.skipIf(!browserInstalled)('generated category filters in a browser', ()
       expect(await lake.isVisible()).toBe(true);
     } finally {
       await page.close();
+    }
+  });
+
+  /** What the root layout's snapshot keeps of the page as it is, as SvelteKit captures it when the visitor leaves. */
+  const capture = (site: Frame) => site.evaluate('JSON.stringify(window.siteHistory.capture())') as Promise<string>;
+  /** Puts what was kept back, as SvelteKit does when the visitor comes Back to that entry. */
+  const restore = (site: Frame, kept: string) => site.evaluate(`window.siteHistory.restore(JSON.parse(${JSON.stringify(kept)}))`);
+
+  it('brings each placement’s category back with Back, All where All was left, and All for a category gone', async () => {
+    const left = await open('clean');
+    const back = await open('clean');
+    try {
+      const atAll = await capture(left.site);
+      await left.site.locator('.so-filter').first().getByRole('button', { name: 'Residential' }).click();
+      await left.site.locator('.so-filter').nth(1).getByRole('button', { name: 'Restoration' }).click();
+      await expect.poll(async () => (await state(left.site)).map((p) => p.shown)).toEqual([['Hill house', 'Lake house'], ['Old chapel']]);
+      const kept = await capture(left.site);
+      // Each placement takes its own category back, pressed, with its cards and count.
+      await restore(back.site, kept);
+      await expect.poll(() => state(back.site)).toEqual([
+        { pills: LABELS.map((l) => [l, String(l === 'Residential')]), shown: ['Hill house', 'Lake house'], status: '2 items showing' },
+        { pills: LABELS.map((l) => [l, String(l === 'Restoration')]), shown: ['Old chapel'], status: '1 item showing' }
+      ]);
+      // An entry left at All comes back at All.
+      await restore(back.site, atAll);
+      await expect.poll(async () => (await state(back.site)).map((p) => [pressed(p.pills), p.status])).toEqual([[['All'], '4 items showing'], [['All'], '4 items showing']]);
+      // A category no card names any more shows every card, All pressed.
+      await restore(back.site, kept.replace('"restoration"', '"gone"'));
+      await expect.poll(async () => (await state(back.site))[1]).toEqual({ pills: LABELS.map((l) => [l, String(l === 'All')]), shown: ALL, status: '4 items showing' });
+      expect(left.problems).toEqual([]);
+      expect(back.problems).toEqual([]);
+    } finally {
+      await left.page.close();
+      await back.page.close();
+    }
+  });
+
+  it('brings a Foundation Page list’s category back with Back (#1912)', async () => {
+    const left = await open('clean', pageList);
+    const back = await open('clean', pageList);
+    try {
+      const care = { pills: [['All', 'false'], ['Care', 'true'], ['Build', 'false']], shown: ['Garden care', 'Roof care'], status: '2 items showing' };
+      // A fresh visit begins at All.
+      expect(await state(back.site)).toEqual([{ pills: [['All', 'true'], ['Care', 'false'], ['Build', 'false']], shown: ['Garden care', 'New build', 'Roof care'], status: '3 items showing' }]);
+      await left.site.getByRole('button', { name: 'Care' }).click();
+      await expect.poll(() => state(left.site)).toEqual([care]);
+      await restore(back.site, await capture(left.site));
+      await expect.poll(() => state(back.site)).toEqual([care]);
+      expect(left.problems).toEqual([]);
+      expect(back.problems).toEqual([]);
+    } finally {
+      await left.page.close();
+      await back.page.close();
     }
   });
 });

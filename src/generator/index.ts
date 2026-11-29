@@ -243,7 +243,7 @@ const RESERVED_WORDS = new Set(
   ).split(' ')
 );
 /** Names a generated managed component declares itself. Properties never use them as local variables. */
-const INTERNAL_LOCALS = new Set(['variant', 'className', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_stagger', 'so_eager', 'so_pages', 'so_editing', 'globalThis', '__so', '__so_at', 'has', 'isDate', 'uid', 'children', 'SoImage', 'SoLink', 'SoRichText', 'SoIcon', 'SoAction', 'SoCarousel', 'richParagraphs', 'richList', 'thumbnail', 'stepState', 'tabKey', 'activeItem', 'stepItem', 'itemKey', 'filterKey', 'filterCategories', 'so_text', 'so_fill', 'so_visitorText', 'overlayOpen', 'overlayDismissal', 'overlayClosed', 'beforeNavigate', 'so_previewing', 'SoBrowse', 'so_bar', 'so_more', 'so_matches', 'so_m', 'so_e']);
+const INTERNAL_LOCALS = new Set(['variant', 'className', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_stagger', 'so_eager', 'so_pages', 'so_editing', 'globalThis', '__so', '__so_at', 'has', 'isDate', 'uid', 'children', 'SoImage', 'SoLink', 'SoRichText', 'SoIcon', 'SoAction', 'SoCarousel', 'richParagraphs', 'richList', 'thumbnail', 'stepState', 'tabKey', 'activeItem', 'stepItem', 'itemKey', 'filterKey', 'filterCategories', 'so_text', 'so_fill', 'so_visitorText', 'so_rememberSearch', 'overlayOpen', 'overlayDismissal', 'overlayClosed', 'beforeNavigate', 'so_previewing', 'SoBrowse', 'so_bar', 'so_more', 'so_matches', 'so_m', 'so_e']);
 /**
  * Svelte's runes, by the name a local would hide them under: a property local named `state` would make `$state(...)`
  * read it as a store, so properties never take these names as locals either.
@@ -2488,20 +2488,23 @@ function filterScript(ctx: EmitCtx): string {
 /**
  * The row of category pills a filter shows just above the element holding its repeat: All, then each category its
  * items name, as buttons that say whether they are pressed, and a status saying how many items show, which screen
- * readers announce when it changes. Printed, the row is left out (see generateComponentsCss). In the editor the row
- * also takes the bridge's request to show every item again, so an item the filter hides can be revealed.
+ * readers announce when it changes. Printed, the row is left out (see generateComponentsCss). Back and Forward bring
+ * the category back as the visitor left it in that history entry. In the editor the row also takes the bridge's
+ * request to show every item again, so an item the filter hides can be revealed.
  */
 function filterBar(ctx: EmitCtx, f: FilterGen, hidden: string | null): string {
   const p = pad(ctx);
   useImport(ctx, '{ fill as so_fill }', `${RUNTIME_DIR}/${VISITOR_TEXT_FILE}`);
   const cls = hidden ? `{['so-filter', ${hidden}]}` : '"so-filter"';
   const editor = ctx.instrument ? ` data-so-filter onsofilterreset={() => (${f.local} = null)}` : '';
+  useImport(ctx, '{ rememberSearch as so_rememberSearch }', `${RUNTIME_DIR}/search-history.js`);
+  const keep = ` {@attach (bar) => so_rememberSearch(bar, { capture: () => ({ category: ${f.local} }), restore: (saved) => (${f.local} = typeof saved.category === 'string' ? saved.category : null) })}`;
   const pill = (pressed: string, set: string, label: string) =>
     `<button type="button" class="so-filter__pill" aria-pressed={${pressed}} disabled={!so_filter_ready} onclick={() => (${f.local} = ${set})}>{${label}}</button>`;
   const option = `${f.local}_option`;
   return [
     `${p}{#if ${f.local}_on}`,
-    `${p}\t<div class=${cls} role="group" aria-label={so_text().filterLabel}${editor}>`,
+    `${p}\t<div class=${cls} role="group" aria-label={so_text().filterLabel}${editor}${keep}>`,
     `${p}\t\t${pill(`${f.local}_active === null`, 'null', 'so_text().filterAll')}`,
     `${p}\t\t{#each ${f.local}_options as ${option} (${option}.key)}`,
     `${p}\t\t\t${pill(`${f.local}_active === ${option}.key`, `${option}.key`, `${option}.label`)}`,

@@ -1276,8 +1276,8 @@ export function keepDrafts(text) {
 `;
 
 /**
- * Brings Site search and collection browsing controls back as the visitor left them in that history entry.
- * The root layout registers the snapshot once; each set of controls adds itself while it is on the page.
+ * Brings Site search, collection browsing controls and category filters back as the visitor left them in that history
+ * entry. The root layout registers the snapshot once; each set of controls adds itself while it is on the page.
  */
 export const SEARCH_HISTORY_JS = `/**
  * Back and Forward bring the page's searches and filters back as the visitor left them, ready to open another
@@ -1290,13 +1290,15 @@ export const SEARCH_HISTORY_JS = `/**
  * is here to restore. Nothing here imports SvelteKit, so a search shows wherever its component does.
  */
 
-// The searches on screen, by their Site search input or their collection browsing region.
+// The searches on screen, by their Site search input, their collection browsing region or their row of category pills.
 const searches = new Map();
 
 /** Which search this is, the same each time its entry is shown: where it is on the page, and its name. */
 function keyOf(control) {
 	const where = control.closest('header, footer, nav, aside, main')?.localName ?? '';
 	if (control.getAttribute('role') === 'search') return ['collection', where, control.getAttribute('aria-label') ?? ''].join('\\n');
+	// A list's row of category pills, by the name the row reads out.
+	if (control.classList.contains('so-filter')) return ['filter', where, control.getAttribute('aria-label') ?? ''].join('\\n');
 	const form = control.form;
 	const named = form?.getAttribute('aria-labelledby');
 	const name = (named && control.ownerDocument.getElementById(named)?.textContent) || form?.getAttribute('aria-label') || '';
@@ -1325,7 +1327,7 @@ export const keptSearches = {
 	}
 };
 
-/** Register a search by its input or region. Returns the cleanup for when the control leaves the page. */
+/** Register a search by its input, region or row of pills. Returns the cleanup for when the control leaves the page. */
 export function rememberSearch(control, search) {
 	searches.set(control, search);
 	return () => {
