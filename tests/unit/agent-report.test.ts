@@ -213,6 +213,17 @@ describe('change descriptions', () => {
     expect(changes.map((c) => c.view)).toEqual([{ kind: 'assets', assetId: 'as_new' }, { kind: 'assets', assetId: 'as_new' }, { kind: 'assets' }]);
   });
 
+  it('links a cropped or turned library image to it in Assets', () => {
+    const { state } = project();
+    const office = state.assets.assets.as_office;
+    const edit = (e: { rotate: 90 } | null): EditOperation => ({ type: 'asset.edit', assetId: 'as_office', edit: e, file: office.file, mime: 'image/jpeg', bytes: 800, hash: '2'.repeat(64), width: 200, height: 100 });
+    const changes = describeOps([edit({ rotate: 90 }), edit(null)], state, state, [{}, {}]);
+    expect(changes.map((c) => [c.label, c.view])).toEqual([
+      ['Cropped or turned “Office photo”', { kind: 'assets', assetId: 'as_office' }],
+      ['Showed “Office photo” as it was before it was cropped or turned', { kind: 'assets', assetId: 'as_office' }]
+    ]);
+  });
+
   it('names the shared header once when the edit is to the header itself', () => {
     const { state } = project();
     const header = { kind: 'shell' as const, id: 'header' };
