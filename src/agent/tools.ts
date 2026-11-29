@@ -11,6 +11,7 @@ import { catalogueComponent, searchCatalogue } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
 import { sourceHash } from '@engine/apply';
 import { documentTypeLabel } from '@shared/document-files';
+import { LINK_HELP_MARK } from './propschema';
 import type { Diagnostic } from '@engine/validate';
 import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode } from '@shared/color-scheme';
@@ -206,7 +207,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'Inspect one node: full props, the component property schema, public parts with allowed style controls, variants, slots and its position in the tree. With prop, read one content field whole instead (long rich text as Markdown), a part at a time: call again with the offset each part returns until next is null.',
   search_components: 'Search the theme catalog and project components by keywords. Returns componentIds or definitionIds you can insert with node.insert.',
   read_component: `${CONTRACT_READ} structure adds how its design is built.`,
-  search_assets: 'List imported images and downloadable documents (PDFs, spreadsheets, ZIP archives) by name, file name and description, with the kind and the assetId that identifies each one (two can share a name). A document is linked to, never shown: a link to it is { type: "document", target: assetId }, or "document:<assetId>" where a link is written as text. You cannot see image contents.',
+  search_assets: 'List imported images and downloadable documents (PDFs, spreadsheets) by name, file name and description, with the kind and assetId of each (names can repeat). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
   apply_operations:
     'Apply a batch of typed edit operations atomically. Every operation is validated; on error nothing in the batch is applied and you get the exact problem. Operations refer to pages by ID: to fill a page you create, use the pageId this call returns in your next step. Call it at most once per step (one response of yours); the request carries on in your next step without the user replying.',
   read_source: "Read a component's Svelte source, with the properties of one that can be patched. Generated managed sources are read-only; a theme's code is patched on a project copy (component.fork); project code components can be patched.",
@@ -265,7 +266,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: 'Theme and project components by keywords, with their IDs.',
   read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component.",
-  search_assets: 'Images and downloadable documents (link one as document:<assetId>) by name, file name and description, each with its kind and assetId (names can repeat). You cannot see images.',
+  search_assets: 'Images and documents (link one as document:<assetId>) by name, each with its kind and assetId (names can repeat). You cannot see images.',
   read_source: "A component's Svelte source. Only project code components can be patched: a theme's code on a project copy (component.fork).",
   apply_source_patch: 'Change a project code component (never generated files, config or dependencies) and its properties, with the revision and hash from read_source.',
   inspect_layout: 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots. refs (findings\' refs): just those elements, each\'s box in report.targets.',
@@ -566,10 +567,13 @@ export interface RunTools {
   code?: boolean;
 }
 
-/** Whether a selection's tool takes an asset: an image by its assetId, or a link that can go to a library document. */
-const usesImage = (tools: ToolDefinition[]) => {
+/**
+ * Whether a selection's tool takes an asset: an image by its assetId, or, while the library holds a downloadable
+ * document, a link that can go to one (#1924).
+ */
+const usesAsset = (state: ProjectState, tools: ToolDefinition[]) => {
   const schema = JSON.stringify(tools[0].parameters);
-  return schema.includes('"assetId"') || schema.includes('document:<assetId>');
+  return schema.includes('"assetId"') || (schema.includes(LINK_HELP_MARK) && Object.values(state.assets.assets).some((a) => a?.kind === 'document'));
 };
 
 /** The tools of a read-only question: the same small set for every model, with or without a selection. A project with
@@ -856,7 +860,7 @@ function runTools(opts: {
     if (!micro) return { tools: [...mine(false), ...general, ...lists], mode: 'general', focused: false };
     // An image can only be chosen by its asset ID, so a selection with one (a background image included), or a request that attached images, can
     // also look them up and ask the user to choose between them by sight.
-    const assets = usesImage(micro) || selectionTakesBackground(state, selection) || opts.attachedImages ? general.filter((t) => t.name === 'search_assets' || t.name === 'request_clarification') : [];
+    const assets = usesAsset(state, micro) || selectionTakesBackground(state, selection) || opts.attachedImages ? general.filter((t) => t.name === 'search_assets' || t.name === 'request_clarification') : [];
     // Content too long to show whole in the selection can still be read whole, a part at a time, before it is changed.
     const reads = selectionAbridged(state, selection) ? general.filter((t) => t.name === 'inspect_element') : [];
     return { tools: focused ? [...micro, ...mine(true), ...reads, ...assets] : [...micro, ...mine(false), ...general, ...lists], mode: 'selection', focused };

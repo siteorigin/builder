@@ -12,7 +12,9 @@ import { requiredHint } from '@shared/required';
 
 export type JsonSchema = Record<string, unknown>;
 
-const LINK_HELP = 'An internal route such as /about/, an https:// URL, mailto:, tel:, #anchor, document:<assetId> for a download of a library document (from search_assets), or "" for no link.';
+const LINK_HELP = 'An internal route such as /about/, an https:// URL, mailto:, tel:, #anchor, or "" for no link.';
+/** Text every link property's description holds, which tells a link field from other text. */
+export const LINK_HELP_MARK = 'an https:// URL, mailto:, tel:, #anchor';
 
 /** The same image shape, shared by reference where one schema covers many components. */
 export const IMAGE_SCHEMA: JsonSchema = {
