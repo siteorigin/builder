@@ -213,6 +213,10 @@ describe('linking to a document', () => {
     expect((home.nodes[nodeId] as { props: Record<string, unknown> }).props.primaryLink).toEqual({ type: 'document', target: 'a_guide' });
     expect(() => linkHero(s, { type: 'document', target: 'a_missing' })).toThrow(/document "a_missing" is not in the library/);
     expect(() => linkHero(s, { type: 'document', target: 'a_pic' })).toThrow(/document "a_pic" is not in the library/);
+    // Written as text, as a focused tool's link field takes it (#1924): the same download, checked the same way.
+    expect((linkHero(s, 'document:a_guide').state.pages[s.site.homePageId].nodes[nodeId] as { props: Record<string, unknown> }).props.primaryLink).toEqual({ type: 'document', target: 'a_guide' });
+    expect(() => linkHero(s, 'document:a_pic')).toThrow(/document "a_pic" is not in the library/);
+    expect(() => linkHero(s, 'document:a_missing')).toThrow(/document "a_missing" is not in the library/);
     // A web address is still a full URL: a relative path is not a way round the library.
     expect(() => linkHero(s, { type: 'url', target: './exhibitor-guide.pdf' })).toThrow(/external links must be full http\(s\) URLs/);
   });
@@ -309,6 +313,8 @@ describe('linking to a document', () => {
     const prop = Object.entries(s.components[(node as { definitionId: string }).definitionId].properties).find(([, p]) => p.type === 'richtext')![0];
     const value = [{ type: 'p', spans: [{ text: 'Get the guide', link: { type: 'document', target: 'a_guide' } }] }];
     expect(() => applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: node.id, prop, value }])).toThrow(/a link in text cannot go to a document yet/);
+    // Nor as Markdown with the link-field spelling (#1924): it is refused, never kept as its markup.
+    expect(() => applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: node.id, prop, value: '[Get the guide](document:a_guide)' }])).toThrow(/a link in text cannot go to a document yet/);
   });
 
   it('reports a link to a document that has left the library, and pastes nothing that links to one', () => {

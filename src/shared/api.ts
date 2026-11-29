@@ -806,10 +806,17 @@ export interface FieldLocation {
   path: string[];
 }
 
-/** A library image named in a conversation, as it was then: its asset ID tells same-named images apart. */
+/**
+ * A library image, or a downloadable document attached to a message (#1924), named in a conversation as it was then:
+ * its asset ID tells same-named ones apart. A question's choices are only ever images.
+ */
 export interface ChatImageRef {
   assetId: string;
   name: string;
+  /** Absent for an image. */
+  kind?: 'document';
+  /** What a document is ("PDF", "Excel spreadsheet"). */
+  format?: string;
 }
 
 export interface ChatActivity {

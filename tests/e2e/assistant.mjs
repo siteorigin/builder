@@ -126,7 +126,7 @@ try {
   await click('button', 'What your next message does: Edit');
   await click('menuitemradio', 'Ask', { exact: false });
   assert.equal((await shown()).composer.placeholder, 'What would you like to know?', 'the composer asks a question now');
-  await click('button', 'Add images from Assets');
+  await click('button', 'Add images or documents from Assets');
   await click('menuitemcheckbox', assetName);
   await eventually(async () => assert.deepEqual((await shown()).composer.images, [assetId], 'the image goes with the message'));
   if ((await call('ui.locate', { role: 'menu', scope: 'editor' })).ok) await press('Escape');

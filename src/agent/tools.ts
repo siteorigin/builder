@@ -10,6 +10,8 @@ import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { catalogueComponent, searchCatalogue } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
 import { sourceHash } from '@engine/apply';
+import { documentTypeLabel } from '@shared/document-files';
+import { LINK_HELP_MARK } from './propschema';
 import type { Diagnostic } from '@engine/validate';
 import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode } from '@shared/color-scheme';
@@ -205,7 +207,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'Inspect one node: full props, the component property schema, public parts with allowed style controls, variants, slots and its position in the tree. With prop, read one content field whole instead (long rich text as Markdown), a part at a time: call again with the offset each part returns until next is null.',
   search_components: 'Search the theme catalog and project components by keywords. Returns componentIds or definitionIds you can insert with node.insert.',
   read_component: `${CONTRACT_READ} structure adds how its design is built.`,
-  search_assets: 'List imported images by name and description, with the assetId that identifies each one (two images can share a name). You cannot see image contents.',
+  search_assets: 'List imported images and downloadable documents (PDFs, spreadsheets) by name, file name and description, with the kind and assetId of each (names can repeat). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
   apply_operations:
     'Apply a batch of typed edit operations atomically. Every operation is validated; on error nothing in the batch is applied and you get the exact problem. Operations refer to pages by ID: to fill a page you create, use the pageId this call returns in your next step. Call it at most once per step (one response of yours); the request carries on in your next step without the user replying.',
   read_source: "Read a component's Svelte source, with the properties of one that can be patched. Generated managed sources are read-only; a theme's code is patched on a project copy (component.fork); project code components can be patched.",
@@ -264,7 +266,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: 'Theme and project components by keywords, with their IDs.',
   read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component.",
-  search_assets: 'Images by name and description, each with its assetId (names can repeat). You cannot see images.',
+  search_assets: 'Images and documents (link one as document:<assetId>) by name, each with its kind and assetId (names can repeat). You cannot see images.',
   read_source: "A component's Svelte source. Only project code components can be patched: a theme's code on a project copy (component.fork).",
   apply_source_patch: 'Change a project code component (never generated files, config or dependencies) and its properties, with the revision and hash from read_source.',
   inspect_layout: 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots. refs (findings\' refs): just those elements, each\'s box in report.targets.',
@@ -565,7 +567,14 @@ export interface RunTools {
   code?: boolean;
 }
 
-const usesImage = (tools: ToolDefinition[]) => JSON.stringify(tools[0].parameters).includes('"assetId"');
+/**
+ * Whether a selection's tool takes an asset: an image by its assetId, or, while the library holds a downloadable
+ * document, a link that can go to one (#1924).
+ */
+const usesAsset = (state: ProjectState, tools: ToolDefinition[]) =>
+  JSON.stringify(tools[0].parameters).includes('"assetId"') ||
+  // Any of its content tools (a list item's link too), while there is a document to link to.
+  (Object.values(state.assets.assets).some((a) => a?.kind === 'document') && tools.some((t) => JSON.stringify(t.parameters).includes(LINK_HELP_MARK)));
 
 /** The tools of a read-only question: the same small set for every model, with or without a selection. A project with
  *  collections can also have its posts read. */
@@ -851,7 +860,7 @@ function runTools(opts: {
     if (!micro) return { tools: [...mine(false), ...general, ...lists], mode: 'general', focused: false };
     // An image can only be chosen by its asset ID, so a selection with one (a background image included), or a request that attached images, can
     // also look them up and ask the user to choose between them by sight.
-    const assets = usesImage(micro) || selectionTakesBackground(state, selection) || opts.attachedImages ? general.filter((t) => t.name === 'search_assets' || t.name === 'request_clarification') : [];
+    const assets = usesAsset(state, micro) || selectionTakesBackground(state, selection) || opts.attachedImages ? general.filter((t) => t.name === 'search_assets' || t.name === 'request_clarification') : [];
     // Content too long to show whole in the selection can still be read whole, a part at a time, before it is changed.
     const reads = selectionAbridged(state, selection) ? general.filter((t) => t.name === 'inspect_element') : [];
     return { tools: focused ? [...micro, ...mine(true), ...reads, ...assets] : [...micro, ...mine(false), ...general, ...lists], mode: 'selection', focused };
@@ -1060,27 +1069,46 @@ function sourceTools(definitionId: string): ToolDefinition[] {
   });
 }
 
-/** An image in the project's library, or null for an unknown ID or a font. */
-export function libraryImage(state: ProjectState, assetId: unknown): AssetRecord | null {
+/** A record of the project's library filed under `assetId`, of one of `kinds`: null for an unknown ID or another kind. */
+function libraryRecord(state: ProjectState, assetId: unknown, kinds: readonly AssetRecord['kind'][]): AssetRecord | null {
   if (typeof assetId !== 'string' || !Object.hasOwn(state.assets.assets, assetId)) return null;
   const a = state.assets.assets[assetId];
-  // A record filed under another ID (a hand-edited library) is not that image.
-  return a?.kind === 'image' && a.id === assetId ? a : null;
+  // A record filed under another ID (a hand-edited library) is not that asset.
+  return a && kinds.includes(a.kind) && a.id === assetId ? a : null;
 }
 
-/** What the AI is told about a library image: its identity and text, never its pixels, file or location data. */
+/** What a message can attach and search_assets lists: a library image or a downloadable document, never a font. */
+export const libraryAttachment = (state: ProjectState, assetId: unknown): AssetRecord | null => libraryRecord(state, assetId, ['image', 'document']);
+
+/** An image in the project's library, or null for an unknown ID, a font or a document. */
+export function libraryImage(state: ProjectState, assetId: unknown): AssetRecord | null {
+  return libraryRecord(state, assetId, ['image']);
+}
+
+/** What a document is ("PDF", "Excel spreadsheet"), as the AI and the composer name it. */
+const documentLabel = (a: AssetRecord) => documentTypeLabel(a.mime, typeof a.originalName === 'string' ? a.originalName : a.file);
+
+/**
+ * What the AI is told about a library asset: its kind, identity and text, never its pixels, file or location data. A
+ * document says what it is and the name of the file it was added from, which is what a download is saved as.
+ */
 export function assetSummary(a: AssetRecord) {
-  return { assetId: a.id, name: a.name, width: a.width, height: a.height, description: a.description, altSuggestion: a.altSuggestion };
+  const originalName = typeof a.originalName === 'string' ? { originalName: a.originalName } : {};
+  if (a.kind === 'document') return { kind: 'document' as const, assetId: a.id, name: a.name, ...originalName, format: documentLabel(a), description: a.description };
+  return { kind: 'image' as const, assetId: a.id, name: a.name, ...originalName, width: a.width, height: a.height, description: a.description, altSuggestion: a.altSuggestion };
 }
 
-/** How a conversation names an image: an empty name still reads as something. */
-export const imageRef = (a: AssetRecord): ChatImageRef => ({ assetId: a.id, name: (typeof a.name === 'string' && a.name.trim()) || 'Untitled image' });
+/** How a conversation names an image or a document: an empty name still reads as something. */
+export const imageRef = (a: AssetRecord): ChatImageRef => {
+  const name = typeof a.name === 'string' && a.name.trim();
+  return a.kind === 'document' ? { assetId: a.id, name: name || 'Untitled document', kind: 'document', format: documentLabel(a) } : { assetId: a.id, name: name || 'Untitled image' };
+};
 
 /** What the AI hears when the user picks an offered image, live and when the conversation is replayed. */
 export const imageAnswer = (img: ChatImageRef) => `I chose the image "${img.name}" (assetId: ${img.assetId}).`;
 
-/** A library image as it is listed for the AI among choices or attachments. */
-export const imageLabel = (img: ChatImageRef) => `image "${img.name}" (assetId: ${img.assetId})`;
+/** A library image or document as it is listed for the AI among choices or attachments. */
+export const imageLabel = (img: ChatImageRef) => (img.kind === 'document' ? `document "${img.name}" (${img.format || 'Document'}, assetId: ${img.assetId})` : `image "${img.name}" (assetId: ${img.assetId})`);
 
 export interface ToolHost {
   state(): ProjectState;
@@ -1303,22 +1331,28 @@ export function fitInspection<R>(envelope: Record<string, unknown>, report: R): 
   return r as R;
 }
 
+type AssetSummary = ReturnType<typeof assetSummary>;
+
 /**
- * Images found by search_assets, cut when they must be to fit one result, so every one keeps what tells it apart (its
- * ID, name and size): descriptions and alt suggestions are shortened first, then left out.
+ * Assets found by search_assets, cut when they must be to fit one result, so every one listed keeps what tells it
+ * apart (its kind, ID, name, file name, and an image's size or a document's format): descriptions and alt suggestions
+ * are shortened first, then left out, and only then are assets left off the end (`omitted` says how many).
  */
-function fitAssets(list: Array<ReturnType<typeof assetSummary>>): Array<Partial<ReturnType<typeof assetSummary>>> {
-  const room = MAX_RESULT_CHARS - 400;
+function fitAssets(list: AssetSummary[]): { assets: AssetSummary[]; omitted: number } {
+  const room = MAX_RESULT_CHARS - 1000;
   const fits = (l: unknown[]) => JSON.stringify(l).length <= room;
-  if (fits(list)) return list;
+  if (fits(list)) return { assets: list, omitted: 0 };
   const cut = (t: string | undefined) => (t && t.length > 80 ? `${t.slice(0, 80)}…` : t);
-  const short = list.map((x) => ({ ...x, description: cut(x.description), altSuggestion: cut(x.altSuggestion) }));
-  if (fits(short)) return short;
-  return list.map(({ assetId, name, width, height }) => ({ assetId, name, width, height }));
+  const short = list.map((x): AssetSummary => (x.kind === 'document' ? { ...x, description: cut(x.description) } : { ...x, description: cut(x.description), altSuggestion: cut(x.altSuggestion) }));
+  if (fits(short)) return { assets: short, omitted: 0 };
+  const bare = list.map((x): AssetSummary => ({ ...x, description: undefined, ...(x.kind === 'image' ? { altSuggestion: undefined } : {}) }));
+  let n = bare.length;
+  while (n > 0 && !fits(bare.slice(0, n))) n--;
+  return { assets: bare.slice(0, n), omitted: bare.length - n };
 }
 
 /** What search_assets says beside images whose descriptions it had to shorten or leave out. */
-const SHORTENED_ASSETS = ' Descriptions and alt suggestions were shortened or left out to fit every image: search with narrower words, or a lower limit, to see them whole.';
+const SHORTENED_ASSETS = ' Descriptions and alt suggestions were shortened or left out to fit every asset: search with narrower words, or a lower limit, to see them whole.';
 
 /**
  * A component check cut, when it must be, to fit a tool result whole, so it keeps the fields that say what it is
@@ -1521,13 +1555,17 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
     case 'search_assets': {
       const a = args as z.infer<(typeof TOOL_ARGS)['search_assets']>;
       const q = (a.query ?? '').toLowerCase();
-      // Fonts are assets too, but never images: they are left out before the limit.
+      // Fonts are assets too, but never linked or shown as content: they are left out before the limit. Words match a
+      // document by its format too ("pdf", "spreadsheet"), and anything by the name of the file it was added from.
       const list = Object.values(state.assets.assets)
-        .filter((x) => !!x && libraryImage(state, x.id) === x && (!q || `${x.name} ${x.description ?? ''} ${x.altSuggestion ?? ''}`.toLowerCase().includes(q)))
-        .slice(0, a.limit ?? 20)
-        .map(assetSummary);
-      const assets = fitAssets(list);
-      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${assets !== list ? SHORTENED_ASSETS : ''}` } };
+        .filter((x) => !!x && libraryAttachment(state, x.id) === x)
+        .map(assetSummary)
+        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' ? x.format : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q))
+        .slice(0, a.limit ?? 20);
+      const { assets, omitted } = fitAssets(list);
+      const documents = list.some((x) => x.kind === 'document') ? ' A document is a file visitors download: link a button, a menu item or another link field to it with { type: "document", target: assetId } (written as text: "document:<assetId>"). Text links cannot go to a document.' : '';
+      const left = omitted ? ` ${omitted} more matched but did not fit: search with narrower words, or a lower limit.` : '';
+      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}` } };
     }
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;

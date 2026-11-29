@@ -2262,7 +2262,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Show the assistant a particular photo from my library',
     start: 'Two different photos both named hero in the library',
-    routes: ['chat:Images', 'item:Chat:Browse in Assets…', 'panel:Assets › Use in AI chat', 'item:Chat:<data>'],
+    routes: ['chat:Images', 'item:Chat:Browse in Assets…', 'panel:Assets › Use in AI chat', 'item:Chat:<data>', 'item:Chat:* (*)'],
     outcome: 'The photo goes to the chat from its details and stays across a page switch; removed before sending, nothing is sent; sent, the model gets its asset ID and name and never the picture; a question shows both photos told apart by ID and the choice answers with that exact one',
     scenario: 'Blank starter · scripted model server',
     proof: [
@@ -2270,7 +2270,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/ai-images.mjs', kind: 'e2e', step: 'attached again and sent: the model gets the asset ID and name, never the picture' },
       { test: 'tests/e2e/ai-images.mjs', kind: 'e2e', step: 'choosing the other photo from its preview answers with that exact photo' },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'with the image attached from the composer’s picker' },
-      { test: 'tests/unit/chat-drafts.test.ts', kind: 'unit', step: 'attaches an image once per message, up to four, and takes one out again' }
+      { test: 'tests/unit/chat-drafts.test.ts', kind: 'unit', step: 'attaches an image once per message, up to four, and takes one out again' },
+      { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'offers the picker when Assets holds only documents' }
     ],
     gaps: [{ missing: 'Browse in Assets… in the composer’s image menu is never chosen by a test', owner: 'assistant' }]
   },

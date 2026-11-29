@@ -198,11 +198,13 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
     }
     if (!found) return { error: `${ctx.selectionLabel ?? 'The selected element'} is no longer in the site. ${choose}` };
   }
-  // The images the request was about go with it; one removed since cannot.
-  const gone = (Array.isArray(ctx.assetIds) ? ctx.assetIds : []).filter((id) => typeof id !== 'string' || state.assets.assets[id]?.kind !== 'image');
+  // The images and documents the request was about go with it; one removed since cannot.
+  const kept = (id: string) => Object.hasOwn(state.assets.assets, id) && (state.assets.assets[id]?.kind === 'image' || state.assets.assets[id]?.kind === 'document');
+  const gone = (Array.isArray(ctx.assetIds) ? ctx.assetIds : []).filter((id) => typeof id !== 'string' || !kept(id));
   if (gone.length) {
-    const name = user.images?.find((i) => i.assetId === gone[0])?.name;
-    return { error: `${name ? `The image “${name}”` : 'An image attached to that request'} is no longer in Assets. Attach the images you want, then ${next}.` };
+    const ref = user.images?.find((i) => i.assetId === gone[0]);
+    if (ref?.kind === 'document') return { error: `The document “${ref.name}” is no longer in Assets. Attach the files you want, then ${next}.` };
+    return { error: `${ref?.name ? `The image “${ref.name}”` : 'An image attached to that request'} is no longer in Assets. Attach the images you want, then ${next}.` };
   }
   return { ctx: { ...structuredClone(ctx), ...page } };
 }

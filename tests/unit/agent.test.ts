@@ -2327,7 +2327,10 @@ describe('library images in the chat (#12)', () => {
     await refused(['a_missing'], /no longer in Assets/);
     await refused([font.id], /no longer in Assets/);
     await refused([first.id, first.id], /attached twice/);
-    await refused([first.id, second.id, third.id, fourth.id, fifth.id], /up to 4 images/);
+    await refused([first.id, second.id, third.id, fourth.id, fifth.id], /up to 4 images and documents/);
+    // A document counts toward the four as an image does.
+    expect((await env.session.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_guide2026', name: 'Guide', file: 'static/assets/guide.pdf', mime: 'application/pdf', bytes: 1, hash: 'g', kind: 'document', createdAt: '2026-01-01T00:00:00Z' } }] }, { label: 'Import', source: 'user' })).ok).toBe(true);
+    await refused([first.id, second.id, third.id, fourth.id, 'a_guide2026'], /up to 4 images and documents/);
     await refused('a_yca1j3rh', /could not be read/);
     await refused([7], /could not be read/);
     // A message that cannot be read at all.
@@ -2395,6 +2398,70 @@ describe('library images in the chat (#12)', () => {
     await env.run('What photos do I have?');
     const listed = toolResult(env.adapter.requests[1], 's1').assets;
     expect(listed.map((a: { assetId: string }) => a.assetId)).toEqual([first.id, second.id]);
+  });
+
+  it('lists downloadable documents beside images, by kind, file name and format, never fonts (#1924)', async () => {
+    const guide = { id: 'a_guide2026', name: 'Exhibitor guide', file: 'static/assets/exhibitor-guide-1a2b.pdf', mime: 'application/pdf', bytes: 1000, hash: 'g', kind: 'document' as const, originalName: 'Guide 2026.pdf', createdAt: '2026-01-01T00:00:00Z' };
+    const prices = { id: 'a_prices01', name: 'Prices', file: 'static/assets/prices-3c4d.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: 1000, hash: 'p', kind: 'document' as const, createdAt: '2026-01-01T00:00:00Z' };
+    const env = await setup([
+      () => [call('s1', 'search_assets', {})],
+      () => [call('s2', 'search_assets', { query: 'guide 2026' })],
+      () => [call('s3', 'search_assets', { query: 'spreadsheet' })],
+      () => finish('Found them.')
+    ]);
+    const r = await env.session.apply({ operations: [font, guide, first, prices].map((asset) => ({ type: 'asset.add' as const, asset })) }, { label: 'Import', source: 'user' });
+    expect(r.ok).toBe(true);
+    await env.run('Which files can I link to?');
+    const all = toolResult(env.adapter.requests[1], 's1');
+    expect(all.assets).toEqual([
+      { kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF' },
+      { kind: 'image', assetId: first.id, name: 'hero', width: 1536, height: 1024, description: 'Reading nook by the window', altSuggestion: 'An armchair by a sunny window' },
+      { kind: 'document', assetId: prices.id, name: 'Prices', format: 'Excel spreadsheet' }
+    ]);
+    expect(all.note).toContain('{ type: "document", target: assetId }');
+    // The name of the file it was added from finds it, and so does what kind of document it is.
+    expect(toolResult(env.adapter.requests[2], 's2').assets.map((a: { assetId: string }) => a.assetId)).toEqual([guide.id]);
+    expect(toolResult(env.adapter.requests[3], 's3').assets.map((a: { assetId: string }) => a.assetId)).toEqual([prices.id]);
+  });
+
+  it('lists as many whole assets as fit one result, and says how many more matched (#1924)', async () => {
+    const docs = Array.from({ length: 50 }, (_, i) => {
+      // As long as a name may be (200 characters), and the file it came from as long again.
+      const name = `${String(i).padStart(2, '0')} ${'Exhibitor information pack for the annual trade fair '.repeat(4)}`.slice(0, 196);
+      return { id: `a_doc${String(i).padStart(4, '0')}`, name, file: `static/assets/doc-${i}.pdf`, mime: 'application/pdf', bytes: 1000, hash: `d${i}`, kind: 'document' as const, originalName: `${name}.pdf`, createdAt: '2026-01-01T00:00:00Z' };
+    });
+    const env = await setup([() => [call('s1', 'search_assets', { limit: 50 })], () => finish('Found them.')]);
+    const imported = await env.session.apply({ operations: docs.map((asset) => ({ type: 'asset.add' as const, asset })) }, { label: 'Import', source: 'user' });
+    expect(imported.ok, JSON.stringify(imported).slice(0, 300)).toBe(true);
+    await env.run('Which documents do I have?');
+    const found = toolResult(env.adapter.requests[1], 's1');
+    expect(Array.isArray(found.assets)).toBe(true);
+    expect(found.assets.length).toBeGreaterThan(0);
+    expect(found.assets.length).toBeLessThan(50);
+    for (const a of found.assets) expect(Object.keys(a).sort()).toEqual(['assetId', 'format', 'kind', 'name', 'originalName']);
+    expect(found.note).toContain(`${50 - found.assets.length} more matched but did not fit`);
+  });
+
+  it('attaches a downloadable document to a message by name, format and ID, and names it again later (#1924)', async () => {
+    const guide = { id: 'a_guide2026', name: 'Exhibitor guide', file: 'static/assets/exhibitor-guide-1a2b.pdf', mime: 'application/pdf', bytes: 1000, hash: 'g', kind: 'document' as const, originalName: 'Guide 2026.pdf', createdAt: '2026-01-01T00:00:00Z' };
+    const env = await setup([() => finish('Linked.'), () => finish('Again.')]);
+    await withLibrary(env);
+    expect((await env.session.apply({ operations: [{ type: 'asset.add', asset: guide }] }, { label: 'Import', source: 'user' })).ok).toBe(true);
+    expect((await env.orch.send('Link the hero button to this', { ...base(env), assetIds: [guide.id, first.id] })).ok).toBe(true);
+    await settle(env);
+    expect(editorContext(env.adapter.requests[0]).attachedImages).toEqual([
+      { assetId: guide.id, name: 'Exhibitor guide', kind: 'document', format: 'PDF' },
+      { assetId: first.id, name: 'hero' }
+    ]);
+    const user = env.orch.conversation!.messages.find((m) => m.role === 'user')!;
+    expect(user.images).toEqual([
+      { assetId: guide.id, name: 'Exhibitor guide', kind: 'document', format: 'PDF' },
+      { assetId: first.id, name: 'hero' }
+    ]);
+    await env.run('And the footer?');
+    expect(env.adapter.requests[1].items[0]).toMatchObject({ kind: 'user', text: `Link the hero button to this\n(Attached document "Exhibitor guide" (PDF, assetId: ${guide.id}), image "hero" (assetId: ${first.id}))` });
+    // A question's choices are pictures: a document is never offered as one.
+    expect(libraryImage(env.session.state, guide.id)).toBeNull();
   });
 
   it('never takes a library record filed under another ID for that image', () => {

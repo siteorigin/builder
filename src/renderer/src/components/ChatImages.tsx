@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Check, Expand, X } from 'lucide-react';
+import { Check, Expand, FileText, X } from 'lucide-react';
 import type { ChatImageRef } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { useStore } from '../store';
 import { imageLabels } from '../lib/chatQuestions';
+import { attachableRef } from '../lib/chatDrafts';
 import { Picture, Thumb } from './AssetPicture';
 import { Modal } from './ui';
 
@@ -20,10 +21,18 @@ export function useLibraryImage(assetId: string): AssetRecord | null {
   });
 }
 
-/** Every image in the library by ID and name, so a name shared with any of them is told apart. */
+/** A library document as the project has it now: null once it has been removed (or for anything else). */
+function useLibraryDocument(assetId: string): AssetRecord | null {
+  return useStore((s) => {
+    const a = s.snapshot && Object.hasOwn(s.snapshot.state.assets.assets, assetId) ? s.snapshot.state.assets.assets[assetId] : null;
+    return a?.kind === 'document' ? a : null;
+  });
+}
+
+/** Every image and document in the library by ID and name, so a name shared with any of them is told apart. */
 function useLibraryRefs(): ChatImageRef[] {
   const doc = useStore((s) => s.snapshot?.state.assets.assets);
-  return useMemo(() => Object.values(doc ?? {}).flatMap((a) => (a?.kind === 'image' && typeof a.name === 'string' ? [{ assetId: a.id, name: a.name }] : [])), [doc]);
+  return useMemo(() => Object.values(doc ?? {}).flatMap((a) => (attachableRef(a) && typeof a.name === 'string' ? [{ assetId: a.id, name: a.name }] : [])), [doc]);
 }
 
 /**
@@ -65,6 +74,36 @@ const sizeOf = (a: AssetRecord | null) => (a?.width && a.height ? `${a.width} ×
  * with its size and description, so those are never only in a tooltip. One no longer in Assets says so in words.
  */
 export function ImageChip({ image, label, sharedName, onRemove }: { image: ChatImageRef; label: string; sharedName: boolean; onRemove?: () => void }) {
+  if (image.kind === 'document') return <DocumentChip image={image} label={label} sharedName={sharedName} onRemove={onRemove} />;
+  return <PictureChip image={image} label={label} sharedName={sharedName} onRemove={onRemove} />;
+}
+
+/**
+ * A downloadable document named in a message (#1924): a file glyph, its name and format, the asset ID when another
+ * shown with it has the same name, and the remove button. It has nothing to show larger.
+ */
+function DocumentChip({ image, label, sharedName, onRemove }: { image: ChatImageRef; label: string; sharedName: boolean; onRemove?: () => void }) {
+  const live = useLibraryDocument(image.assetId);
+  const format = (live ? attachableRef(live)?.format : image.format) || 'Document';
+  return (
+    <span className={`image-chip document-chip${live ? '' : ' missing'}${onRemove ? ' removable' : ''}`} data-asset-id={image.assetId}>
+      <span className="image-chip-open" title={live ? `${image.name} (${format})` : `${image.name} is no longer in Assets`}>
+        <FileText className="document-chip-icon" aria-hidden="true" />
+        <span className="image-chip-text">
+          <span className={live ? 'ellipsis' : 'image-chip-name'}>{image.name}</span>
+          <span className="image-chip-id">{live ? (sharedName ? `${format} · ${image.assetId}` : format) : 'Not in Assets'}</span>
+        </span>
+      </span>
+      {onRemove && (
+        <button type="button" className="image-chip-remove" aria-label={`Remove ${label} from the message`} title="Remove from the message" onClick={onRemove}>
+          <X />
+        </button>
+      )}
+    </span>
+  );
+}
+
+function PictureChip({ image, label, sharedName, onRemove }: { image: ChatImageRef; label: string; sharedName: boolean; onRemove?: () => void }) {
   const live = useLibraryImage(image.assetId);
   const [open, setOpen] = useState(false);
   const name = image.name;
@@ -99,7 +138,7 @@ export function ImageChip({ image, label, sharedName, onRemove }: { image: ChatI
   );
 }
 
-/** Images named in a message, in order, each told apart from the others. */
+/** Images and documents named in a message, in order, each told apart from the others. */
 export function ImageChips({ images, onRemove, label, among }: { images: ChatImageRef[]; onRemove?: (assetId: string) => void; label: string; among?: ChatImageRef[] }) {
   const labelled = useLabelled(images, among);
   if (!images.length) return null;

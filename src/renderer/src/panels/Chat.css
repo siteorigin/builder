@@ -254,6 +254,8 @@
   .image-chip.removable .image-chip-open { padding-right: 2px; }
   .image-chip .asset-thumb { width: 26px; border-radius: var(--r-xs); }
   .image-chip .asset-noimg { width: 14px; height: 14px; }
+  /* A document has no picture: a file glyph in the thumbnail's place. */
+  .document-chip-icon { width: 16px; height: 16px; flex: none; margin: 0 4px; color: var(--text-2); }
   .image-chip-text { display: flex; flex-direction: column; min-width: 0; max-width: 180px; line-height: 1.25; }
   /* No longer in Assets: the placeholder glyph and the words say it; the name stays whole and legible. */
   .image-chip-name { overflow-wrap: anywhere; }

@@ -1609,6 +1609,50 @@ describe('selection tools', () => {
     expect((pageAt(session.state, '/')!.nodes[textId] as { text: string }).text).toBe('Hello there');
   });
 
+  it('links a selected button to a library document it finds, while the library has one (#1924)', async () => {
+    const guide = { id: 'a_guide2026', name: 'Exhibitor guide', file: 'static/assets/exhibitor-guide-1a2b.pdf', mime: 'application/pdf', bytes: 1000, hash: 'g', kind: 'document' as const, originalName: 'Guide 2026.pdf', createdAt: '2026-01-01T00:00:00Z' };
+    const button = (s: ProjectState) => {
+      const home = s.pages[s.site.homePageId];
+      home.nodes.n_btn = { id: 'n_btn', kind: 'link', link: { type: 'none', target: '' }, label: 'Download the guide', appearance: 'primary' };
+      home.rootIds.push('n_btn');
+    };
+    const { session, adapter, run } = await setup(
+      [
+        (req) => {
+          expect(req.tools.map((t) => t.name)).toContain('search_assets');
+          return [call('s1', 'search_assets', { query: 'guide 2026' })];
+        },
+        (req) => {
+          const found = lastResult(req).assets;
+          expect(found).toEqual([{ kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF' }]);
+          return [call('p1', 'update_selected_props', { props: { link: `document:${found[0].assetId}` } })];
+        },
+        () => finish()
+      ],
+      focused,
+      'blank',
+      (s) => {
+        button(s);
+        s.assets.assets[guide.id] = guide;
+      }
+    );
+    const { result } = await run('Link this button to the exhibitor guide PDF', { owner: { kind: 'page', id: session.state.site.homePageId }, instancePath: [], nodeId: 'n_btn' });
+    expect(result?.status).toBe('completed');
+    expect((pageAt(session.state, '/')!.nodes.n_btn as { link: LinkValue }).link).toEqual({ type: 'document', target: guide.id });
+    expect(adapter.requests[0].system).toContain('document:<assetId>');
+    // With no document in the library, a button's selection stays as small as before: nothing to look up.
+    const plain = await setup([() => finish()], focused, 'blank', button);
+    await plain.run('Change this', { owner: { kind: 'page', id: plain.session.state.site.homePageId }, instancePath: [], nodeId: 'n_btn' });
+    expect(plain.adapter.requests[0].tools.map((t) => t.name)).not.toContain('search_assets');
+    // Nor does plain text with no link, even with a document in the library.
+    const text = await setup([() => finish()], focused, 'blank', (s) => {
+      inSection(s, { id: 'n_text', kind: 'text', tag: 'p', text: 'Opening soon' });
+      s.assets.assets[guide.id] = guide;
+    });
+    await text.run('Change this', { owner: { kind: 'page', id: text.session.state.site.homePageId }, instancePath: [], nodeId: 'n_text' });
+    expect(text.adapter.requests[0].tools.map((t) => t.name)).not.toContain('search_assets');
+  });
+
   it('changes a selected heading’s level and a selected button’s style (#195)', async () => {
     const { session, adapter, run } = await setup(
       [

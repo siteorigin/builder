@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
-import { afterSend, afterSendMessage, attachImage, attachImages, chatStatePatch, droppedImagesNote, isFileDrag, lastSentText, pastedImageFiles, cleanDrafts, cleanImages, draftFor, imagesFor, moveDraft, moveImages, restorePlan, unsentDrafts, withDraft, withImages, cleanGrants, type PastedData, type ChatDrafts, type ChatImages } from '../../src/renderer/src/lib/chatDrafts';
+import { afterSend, afterSendMessage, attachableRef, attachImage, attachImages, isDroppedDocument, chatStatePatch, droppedImagesNote, isFileDrag, lastSentText, pastedImageFiles, cleanDrafts, cleanImages, draftFor, imagesFor, moveDraft, moveImages, restorePlan, unsentDrafts, withDraft, withImages, cleanGrants, type PastedData, type ChatDrafts, type ChatImages } from '../../src/renderer/src/lib/chatDrafts';
 
 describe('drafts per conversation', () => {
   it('a new conversation starts empty, and returning to the first restores its draft', () => {
@@ -572,6 +572,24 @@ describe('image files dropped on the composer (#679)', () => {
     expect(imagesFor(other, 'c_other')).toEqual(['a_ana']);
     expect(attachImages(images, 'c_home', []).images).toBe(images);
     expect(droppedImagesNote({ added: 1, already: 0, full: 0 })).toBe('Attached 1 image to your message. It is in Assets too.');
+  });
+
+  it('imports a dropped PDF, Office file or ZIP as a document, and nothing else (#1924)', () => {
+    for (const ext of ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'zip']) expect(isDroppedDocument(`/Users/me/Downloads/Price list.${ext}`), ext).toBe(true);
+    expect(isDroppedDocument('C:\\Users\\me\\GUIDE.PDF')).toBe(true);
+    // Text files are documents in Assets, but a drop of one is not taken for one; pictures and fonts are not documents.
+    for (const name of ['notes.txt', 'prices.csv', 'photo.png', 'IMG_4821.HEIC', 'brand.ttf', 'archive.pdf.exe', 'pdf']) expect(isDroppedDocument(`/tmp/${name}`), name).toBe(false);
+  });
+
+  it('names a library image or document as a message attaches it, never a font (#1924)', () => {
+    const record = { file: 'static/assets/x', bytes: 1, hash: 'h', createdAt: '2026-01-01T00:00:00Z' };
+    expect(attachableRef({ ...record, id: 'a_pic', name: ' Hero ', mime: 'image/jpeg', kind: 'image' })).toEqual({ assetId: 'a_pic', name: 'Hero' });
+    expect(attachableRef({ ...record, id: 'a_doc', name: 'Guide', mime: 'application/pdf', kind: 'document', originalName: 'Guide 2026.pdf' })).toEqual({ assetId: 'a_doc', name: 'Guide', kind: 'document', format: 'PDF' });
+    expect(attachableRef({ ...record, id: 'a_xls', name: '', mime: 'application/octet-stream', kind: 'document', file: 'static/assets/prices.xlsx' })).toEqual({ assetId: 'a_xls', name: 'Untitled document', kind: 'document', format: 'Excel spreadsheet' });
+    expect(attachableRef({ ...record, id: 'a_font', name: 'Brand', mime: 'font/woff2', kind: 'font' })).toBeNull();
+    expect(attachableRef(undefined)).toBeNull();
+    // Dropped files with a document among them are files, not images.
+    expect(droppedImagesNote({ added: 2, already: 0, full: 1 }, 'file')).toBe('Attached 2 files to your message. They are in Assets too. 1 file is in Assets but not in your message: a message carries at most 4 images and documents.');
   });
 
   it('takes only a drag of files from the desktop', () => {

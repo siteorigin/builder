@@ -126,6 +126,13 @@ describe('continuing an unfinished request (#88)', () => {
     // A font, or an ID the library never had, is not an image either.
     expect(continueContext(user('u', { ...ctx, assetIds: [nook.id, font.id] }), both, 1280)).toEqual({ error: 'An image attached to that request is no longer in Assets. Attach the images you want, then send "Continue".' });
     expect(continueContext(user('u', { ...ctx, assetIds: ['a_unknown'] }), both, 1280)).toEqual({ error: 'An image attached to that request is no longer in Assets. Attach the images you want, then send "Continue".' });
+    // A downloadable document goes with it too (#1924), and one removed since is named as a document.
+    const guide = { id: 'a_guide', name: 'Guide', file: 'static/assets/guide.pdf', mime: 'application/pdf', bytes: 1000, hash: 'g', kind: 'document' as const, createdAt: '2026-01-01T00:00:00Z' };
+    const { state: withGuide } = applyOperations(both, [{ type: 'asset.add', asset: guide }]);
+    const docCtx = { ...ctx, assetIds: [guide.id, nook.id] };
+    const docRequest = { ...user('u', docCtx), images: [{ assetId: guide.id, name: 'Guide', kind: 'document' as const, format: 'PDF' }, { assetId: nook.id, name: 'Reading nook' }] };
+    expect(continueContext(docRequest, withGuide, 1280)).toEqual({ ctx: docCtx });
+    expect(continueContext(docRequest, both, 1280)).toEqual({ error: 'The document “Guide” is no longer in Assets. Attach the files you want, then send "Continue".' });
   });
 });
 

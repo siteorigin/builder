@@ -6,7 +6,7 @@ import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel } from '../lib/model';
 import { api, getState, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, inspectorFocusRequest, openThread, openRunThread, replaceThread } from '../store';
-import { afterSendMessage, draftFor, imagesFor, lastSentText, moveDraft, moveImages, unsentDrafts, withDraft, withImages } from '../lib/chatDrafts';
+import { afterSendMessage, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, unsentDrafts, withDraft, withImages } from '../lib/chatDrafts';
 import { importIntoChat, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-model';
@@ -910,28 +910,37 @@ export function Chat() {
   // waits, when the composer's answer box has no model to show; otherwise the composer names both, and the model menu
   // says what the running request went to.
   const runModelShown = !!inFlight && (!next || !sameRecipient(inFlight, next) || !!asking);
-  const hasLibraryImages = Object.values(st.assets.assets).some((a) => a?.kind === 'image');
-  /** Add a library image to the message, or take it out again; the draft stays as it is. */
+  // What a message can attach from Assets: its images and downloadable documents (#1924), never its fonts.
+  const attachable = Object.values(st.assets.assets)
+    .flatMap((a) => {
+      const ref = typeof a?.name === 'string' ? attachableRef(a) : null;
+      return ref ? [{ ...ref, name: a.name }] : [];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  /** Add a library image or document to the message (while there is room), or take it out again; the draft stays as it is. */
   const toggleImage = (id: string) => {
     if (!conversation) return;
-    const now = imagesFor(getState().chatImages, conversation.id);
-    setState({ chatImages: withImages(getState().chatImages, conversation.id, now.includes(id) ? now.filter((x) => x !== id) : [...now, id]) });
+    const all = getState().chatImages;
+    const now = imagesFor(all, conversation.id);
+    if (now.includes(id)) setState({ chatImages: withImages(all, conversation.id, now.filter((x) => x !== id)) });
+    else {
+      const r = attachImage(all, conversation.id, id);
+      if (r.outcome === 'full') toast(`A message can carry up to ${MAX_CHAT_IMAGES} images and documents. Remove one from the message first.`, 'info');
+      else setState({ chatImages: r.images });
+    }
     focusComposer();
   };
   const addImages = (el: HTMLElement, focusLast = false) => {
-    const library = Object.values(st.assets.assets)
-      .flatMap((a) => (a?.kind === 'image' && typeof a.name === 'string' ? [{ assetId: a.id, name: a.name }] : []))
-      .sort((a, b) => a.name.localeCompare(b.name));
     attachMenu.openAt(
       el,
       [
         { heading: 'Add to your message' },
-        // Two images with the same name are told apart by their IDs, as the message names them.
-        ...imageLabels(library).map((i) => ({ label: i.label, checked: images.includes(i.assetId), toggle: true, onSelect: () => toggleImage(i.assetId) })),
+        // Two with the same name are told apart by their IDs, as the message names them; a document says what it is.
+        ...imageLabels(attachable).map((i) => ({ label: i.kind === 'document' ? `${i.label} (${i.format})` : i.label, checked: images.includes(i.assetId), toggle: true, onSelect: () => toggleImage(i.assetId) })),
         { separator: true },
         { label: 'Browse in Assets…', onSelect: () => setState({ leftTab: 'assets' }) }
       ],
-      'Images',
+      'Images and documents',
       { focusLast, above: true }
     );
   };
@@ -1218,10 +1227,10 @@ export function Chat() {
     if (!text.trim() || running || sending || !conversation) return false;
     if (!configured) return (openSettings(), false);
     if (getState().settingsSaving) return false;
-    // Image files dropped on the composer are still being added: an edit started now would miss them, and would hold the
+    // Image and document files dropped on the composer are still being added: an edit started now would miss them, and would hold the
     // project while their records are saved (#679). Continue and Try again wait for them too.
     // A question asked now would go without them too; only one put back with its own images (Try again) need not wait.
-    if (dropping && !(context && context.mode === 'ask')) return (toast('The images are still being added. Send once they show under your message.', 'info'), false);
+    if (dropping && !(context && context.mode === 'ask')) return (toast('The dropped files are still being added. Send once they show under your message.', 'info'), false);
     // A code component open in Component Studio is edited through its source, which only Developer mode lets the AI
     // change (#1410): without it the draft stays, and says how. A question changes nothing, so it is still asked.
     // Continue and Try again send the context they were written with, which is checked the same way.
@@ -1387,7 +1396,7 @@ export function Chat() {
         ...(unsent.length
           ? [
               { heading: 'Not sent yet' },
-              ...unsent.map((d) => ({ label: d.text.trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 image' : `${d.images} images`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 image' : `${d.images} images`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id) })) }))
+              ...unsent.map((d) => ({ label: d.text.trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id) })) }))
             ]
           : []),
         // Listed by their latest activity, so a conversation continued today is near the top.
@@ -2061,10 +2070,10 @@ export function Chat() {
               )}
               <ImageChips
                 images={images.map((id) => {
-                  const a = st.assets.assets[id];
-                  return { assetId: id, name: (a?.kind === 'image' && typeof a.name === 'string' && a.name.trim()) || id };
+                  const ref = Object.hasOwn(st.assets.assets, id) ? attachableRef(st.assets.assets[id]) : null;
+                  return ref ? { ...ref, name: (typeof st.assets.assets[id].name === 'string' && st.assets.assets[id].name.trim()) || id } : { assetId: id, name: id };
                 })}
-                label="Images in your next message"
+                label="Images and documents in your next message"
                 onRemove={(id) => {
                   if (!conversation) return;
                   setState({ chatImages: withImages(getState().chatImages, conversation.id, imagesFor(getState().chatImages, conversation.id).filter((x) => x !== id)) });
@@ -2096,9 +2105,9 @@ export function Chat() {
             )}
             {!asking && modelButton}
             <span className="grow" />
-            {!asking && hasLibraryImages && (
-              // Library images join the message in one click, by name and ID; Assets is a click further for browsing.
-              <button type="button" className="icon-btn sm composer-attach" title="Add images from Assets" aria-label="Add images from Assets" {...attachMenu.triggerProps()}
+            {!asking && attachable.length > 0 && (
+              // Library images and documents join the message in one click, by name and ID; Assets is a click further for browsing.
+              <button type="button" className="icon-btn sm composer-attach" title="Add images or documents from Assets" aria-label="Add images or documents from Assets" {...attachMenu.triggerProps()}
                 onClick={(e) => addImages(e.currentTarget)}
                 onKeyDown={(e) => {
                   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -2186,7 +2195,7 @@ const UserMessage = memo(function UserMessage({ m, previous }: { m: ChatMessage;
       {guest ? <span className="msg-guest">{guest} (guest)</span> : <span className="sr-only">You: </span>}
       {guest && <span className="sr-only">: </span>}
       {typeof m.text === 'string' ? m.text : ''}
-      {images.length > 0 && <ImageChips images={images} label="Attached images" />}
+      {images.length > 0 && <ImageChips images={images} label="Attached images and documents" />}
       {caption && <span className={repeated ? 'sr-only' : 'ctx'}>{repeated ? ` (${caption})` : caption}</span>}
     </div>
   );
