@@ -719,6 +719,8 @@ export function asksForCollection(text: string, state?: ProjectState): boolean {
     return w.length > 1 && new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(s)?($|[^\\p{L}\\p{N}])`, 'u').test(words);
   };
   if (Object.entries(state?.collections ?? {}).some(([id, c]) => named(id) || named(id.replace(/-/g, ' ')) || named(c?.settings?.name) || named(c?.settings?.singularName))) return true;
+  // A field, choice or grouping of one, named as such ("Remove the Fax field", #1909).
+  if (/\b(?:fields?|choices?|options?|groupings?)\b/i.test(text) && Object.values(state?.collections ?? {}).some((c) => [...Object.entries(c?.settings?.fields ?? {}).flatMap(([n, f]) => [n, f?.label]), ...Object.entries(c?.settings?.taxonomies ?? {}).flatMap(([n, t]) => [n, t?.label])].some(named))) return true;
   // An address one of them holds: its index, an entry's page or an archive page ("/properties/", #1408).
   return !!state && [...text.matchAll(/(?:^|[\s"'(“‘`*[<])(\/[^\s"'()”’,;!?`*<>\]]+)/gu)].some((m) => {
     // An address as written, without its #fragment or ?query; //host/... names another site.

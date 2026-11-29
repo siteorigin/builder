@@ -19,14 +19,14 @@ const page = (what: string) => z.string().min(1).max(600).describe(what);
 export const DELETE_PAGE_ARGS = z
   .object({
     pageId: page('The page to delete: its ID or route, from read_project.'),
-    replacementPageId: page("Another page (ID or route) that links to the deleted one go to instead, which its old address then sends visitors on to. Needed while anything links to it.").optional(),
+    replacementPageId: page('Another page (ID or route) that links to the deleted one go to instead. Needed while anything links to it. For Home: the page that moves to "/".').optional(),
     newHome: z.boolean().optional().describe('Home only, in place of replacementPageId: true leaves a new, empty Home at "/" in its place.')
   })
   .strict();
 export type DeletePageArgs = z.infer<typeof DELETE_PAGE_ARGS>;
 
 export const DELETE_PAGE_DESCRIPTION =
-  'Delete a page of the site. Links to it are pointed to replacementPageId, which is needed while anything links to it (the error names where); its own menu items and page list cards go with it. Home is deleted only with newHome: true (a new, empty Home takes its place) or a replacementPageId, which moves to "/". Undo brings it back.';
+  'Delete a page of the site. Links to it are pointed to replacementPageId, which is needed while anything links to it (the error names where); its own menu items and page list cards go with it. Home is deleted only with newHome: true (a new, empty Home takes its place) or a replacementPageId, which moves to "/". Its address then shows the not-found page: to send visitors on, add a redirect from it with manage_redirects. Undo brings it back.';
 export const DELETE_PAGE_BRIEF = 'Delete a page (ID or route). replacementPageId: where links to it go, needed while anything links to it. Home: newHome true, or a replacement that moves to "/".';
 
 export const MANAGE_REDIRECTS_ARGS = z
@@ -41,7 +41,7 @@ export const MANAGE_REDIRECTS_ARGS = z
 export type ManageRedirectsArgs = z.infer<typeof MANAGE_REDIRECTS_ARGS>;
 
 export const MANAGE_REDIRECTS_DESCRIPTION =
-  'Keep an old address of the site working, sending visitors and search engines on with a permanent redirect (add), send one somewhere else (update), or stop keeping one (remove, with only from). add and update name exactly one of pageId, entryId or to. Deleting or moving a page already keeps its old address working.';
+  'Keep an old address of the site working, sending visitors and search engines on with a permanent redirect (add), send one somewhere else (update), or stop keeping one (remove, with only from). add and update name exactly one of pageId, entryId or to. Moving a page already keeps its old address working; deleting one does not.';
 export const MANAGE_REDIRECTS_BRIEF = 'Redirect an old address: add or update with exactly one of pageId, entryId or to; remove with only from.';
 
 const pagesListed = (host: ToolHost) => {
@@ -89,7 +89,9 @@ export async function runManageRedirects(args: ManageRedirectsArgs, host: ToolHo
   // An old address the site does not keep: say which it does, so the next call can name one.
   const content = out.content as { revision?: number; error?: { message: string } };
   if (!content.error || !/not an old address the site keeps/.test(content.error.message)) return out;
-  const kept = redirectRecords(state).map((r) => r.from);
+  // Each with where it sends visitors, so the next call can tell which one the user meant.
+  const where = (r: { pageId?: string; entryId?: string; to?: string }) => (r.pageId ? (state.pages[r.pageId]?.route ?? r.pageId) : (r.to ?? r.entryId ?? '?'));
+  const kept = redirectRecords(state).map((r) => `${r.from} → ${where(r)}`);
   const known = kept.length ? `Old addresses it keeps: ${kept.slice(0, 30).join(', ')}${kept.length > 30 ? ', …' : ''}.` : 'It keeps none.';
   return { ...out, content: { ...content, error: { ...content.error, message: `${content.error.message} ${known}` } } };
 }

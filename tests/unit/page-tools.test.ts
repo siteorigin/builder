@@ -59,8 +59,10 @@ describe('the page and redirect tools a small model is offered', () => {
     expect(names(small)).toEqual(expect.arrayContaining(['delete_page', 'manage_redirects']));
     expect(names(small)).not.toContain('apply_operations');
     // A large model sends page.remove and redirect.* as operations; a page run asks to widen first.
-    expect(names(toolsForRun({ state, selection: null, capabilities: native, codeEnabled: false, definitionOps: true }))).not.toContain('delete_page');
-    expect(names(toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, page: { route: '/about/' } }))).not.toContain('delete_page');
+    for (const other of [toolsForRun({ state, selection: null, capabilities: native, codeEnabled: false, definitionOps: true }), toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, page: { route: '/about/' } })]) {
+      expect(names(other)).not.toContain('delete_page');
+      expect(names(other)).not.toContain('manage_redirects');
+    }
     for (const t of small.tools.filter((x) => x.name === 'delete_page' || x.name === 'manage_redirects')) {
       expect(findForbiddenShapes(toStrictSchema(t.parameters)), t.name).toEqual([]);
       expect(t.brief, t.name).toBeTruthy();
@@ -96,6 +98,7 @@ describe('delete_page', () => {
     await refused({ pageId: '/services/' }, /there is no page "\/services\/"\. Pages: .*\/about\//);
     await refused({ pageId: '/about/', replacementPageId: '/about/' }, /links go to another page than the one deleted/);
     await refused({ pageId: '/about/', newHome: true }, /only Home is replaced by a new, empty Home/);
+    await refused({ pageId: '/', newHome: true, replacementPageId: '/about/' }, /send newHome or replacementPageId, not both/);
     await refused({ pageId: '/' }, /Home is deleted only with the page that moves to "\/" in its place/);
     expect(session.state).toBe(start);
     // With a new, empty Home in its place, it goes.
@@ -126,6 +129,10 @@ describe('manage_redirects', () => {
     expect(redirectRecords(session.state).find((r) => r.from === '/old-services/')).toMatchObject({ pageId: contact });
     expect((await tool(h, 'manage_redirects', { action: 'remove', from: '/old-services/' })).content).toMatchObject({ ok: true });
     expect(redirectRecords(session.state).some((r) => r.from === '/old-services/')).toBe(false);
+    // To an entry, which it follows wherever it moves.
+    await session.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false }], expectedRevision: session.revision }, { label: 'Add a post' });
+    expect((await tool(h, 'manage_redirects', { action: 'add', from: '/kiln/', entryId: 'en_kiln' })).content).toMatchObject({ ok: true });
+    expect(redirectRecords(session.state).find((r) => r.from === '/kiln/')).toMatchObject({ entryId: 'en_kiln' });
   });
 
   it('refuses a target it cannot send to as asked, and names the old addresses it keeps for one it does not', async () => {
@@ -138,7 +145,7 @@ describe('manage_redirects', () => {
     await refused({ action: 'add', from: '/old-team/', to: '/about/', pageId: '/contact/' }, /add names exactly one of pageId, entryId or to/);
     await refused({ action: 'update', from: '/old-home/', pageId: '/services/' }, /there is no page "\/services\/"/);
     await refused({ action: 'remove', from: '/old-home/', to: '/' }, /remove takes only from/);
-    await refused({ action: 'remove', from: '/never-kept/' }, /not an old address the site keeps\. Old addresses it keeps: \/old-home\//);
+    await refused({ action: 'remove', from: '/never-kept/' }, /not an old address the site keeps\. Old addresses it keeps: \/old-home\/ → \//);
     expect(session.revision).toBe(at);
   });
 });

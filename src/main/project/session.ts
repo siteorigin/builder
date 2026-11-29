@@ -618,6 +618,9 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
     case 'entry.create':
     case 'entry.remove':
       return true;
+    // A page's removal points every link to it elsewhere, or is refused by one, in files it may not otherwise write.
+    case 'page.remove':
+      return true;
     // A source's settings are checked against every collection and source, which one added outside the app changes.
     case 'source.upsert':
     case 'source.remove':

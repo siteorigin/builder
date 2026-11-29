@@ -15,6 +15,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import type { EditOperation } from '@shared/ops';
 import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
+import { termFeedUses } from '@engine/terms';
 import { ENTRY_LINK_PREFIX, entryTarget, isImageBlock, isListBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
 import { sha256Hex } from '@shared/sha256';
 import { libraryAlt } from '@shared/asset-alt';
@@ -610,6 +611,9 @@ const given = <T extends object>(v: T): Partial<T> => Object.fromEntries(Object.
 const entryNoun = (collection: Collection) => (collection.settings.singularName?.trim() || (collectionKind(collection.settings) === 'structured' ? 'entry' : 'post')).toLowerCase();
 
 export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  // A run limited to one post changes it and never deletes it, nor says what else there is to delete.
+  const pinned = args.action === 'delete' ? (host.entryLimit?.() ?? null) : null;
+  if (pinned) return toolError('SCOPE_MISMATCH', `Deleting an entry is more than this request may change (${pinned.label}). Nothing was applied. Ask with request_clarification (widenScope: true) first.`);
   // A block edit in a run limited to one post names that post, before anything says whether another has such a block.
   const outside = args.blockEdit ? outsidePost(host, args.collectionId, args.entryId, 'changed') : null;
   if (outside) return toolError('SCOPE_MISMATCH', `${outside.field}: ${outside.message}. Nothing was applied. Change this post's blocks, or ask with request_clarification (widenScope: true) to change another.`);
@@ -921,7 +925,11 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
       if (!Object.hasOwn(have, tid)) issues.push({ field: at, message: Object.keys(have).length ? `${collection.settings.name} has no grouping "${tid}". Its groupings: ${Object.keys(have).join(', ')}` : `${collection.settings.name} has no groupings` });
       else if (named.has(tid)) issues.push({ field: at, message: `“${tid}” is also in taxonomies: keep it or remove it` });
       else if (gone.includes(tid)) issues.push({ field: at, message: `“${tid}” is listed twice` });
-      else {
+      else if (feedsBy(state, id, tid, have[tid]).length) {
+        // A feed of posts choosing one of its terms would list nothing once it goes, as deleting the term alone is refused.
+        const where = feedsBy(state, id, tid, have[tid]);
+        issues.push({ field: at, message: `${where.slice(0, 3).join(', ')}${where.length > 3 ? ` and ${where.length - 3} more` : ''} list${where.length === 1 ? 's' : ''} entries by “${have[tid].label}”. Choose something else there before removing it` });
+      } else {
         gone.push(tid);
         delete taxonomies[tid];
       }
@@ -1007,11 +1015,16 @@ function removeFields(collection: Collection, fields: Record<string, Record<stri
       continue;
     }
     const current = fields[field] as { options: Array<{ value: string; label: string }>; default: string };
-    // A choice by its value as read_project lists it, or by its label when no value matches.
+    // Choices the same call adds to the field: one also removed is a contradiction, never silently dropped.
+    const adding = new Set((args.fields ?? []).find((r) => r.name.trim() === field)?.options?.map((o) => o.trim()) ?? []);
+    // A choice by its value as read_project lists it, or by its label when no value matches and one choice alone has it.
     const values: string[] = [];
     for (const [j, option] of row.options.entries()) {
-      const hit = was.options.find((o) => o.value === option) ?? was.options.find((o) => o.label === option);
-      if (!hit) issues.push({ field: `${at}.options[${j}]`, message: `“${field}” has no choice "${option}". Its choices: ${was.options.map((o) => o.value).join(', ')}` });
+      const labelled = was.options.filter((o) => o.label === option);
+      const hit = was.options.find((o) => o.value === option) ?? (labelled.length === 1 ? labelled[0] : undefined);
+      if (!hit)
+        issues.push({ field: `${at}.options[${j}]`, message: labelled.length > 1 ? `several choices of “${field}” are labelled "${option}": name one by its value (${labelled.map((o) => o.value).join(', ')})` : `“${field}” has no choice "${option}". Its choices: ${was.options.map((o) => o.value).join(', ')}` });
+      else if (adding.has(hit.value)) issues.push({ field: `${at}.options[${j}]`, message: `"${hit.value}" is also added in fields: keep it or remove it` });
       else if (!values.includes(hit.value)) values.push(hit.value);
     }
     const left = current.options.filter((o) => !values.includes(o.value));
@@ -1021,12 +1034,20 @@ function removeFields(collection: Collection, fields: Record<string, Record<stri
     }
     current.options = left;
     if (values.includes(was.default)) {
-      current.default = left[0].value;
-      moved.push({ field, default: left[0].value });
+      // The first choice it keeps, as a new choice field's default is its first; a required one never defaults to nothing.
+      const next = (was.required ? left.find((o) => o.value !== '') : undefined) ?? left[0];
+      current.default = next.value;
+      moved.push({ field, default: next.value });
     }
     options.push({ field, values });
   }
   if (options.length) remove.options = options;
+}
+
+/** The places that list entries by a grouping's terms (or by the grouping), which removing it would leave listing nothing. */
+function feedsBy(state: ProjectState, collectionId: string, taxonomyId: string, taxonomy: { terms?: Record<string, unknown> }): string[] {
+  const ids = ['', ...Object.keys(taxonomy.terms ?? {})];
+  return [...new Set(ids.flatMap((termId) => termFeedUses(state, collectionId, taxonomyId, termId).map((u) => u.where)))];
 }
 
 /** The fields in the order named: every field the update leaves, each once, or null with the issue said. */
