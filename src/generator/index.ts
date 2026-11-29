@@ -5085,19 +5085,30 @@ export function fillParts(text, values) {
  * page without translations, and for a set whose pages clash on language (which the editor never lets happen).
  */
 function translationVersions(state: ProjectState, page: PageDoc): Array<{ language: string; route: string; pageId: string }> {
+  return distinctVersions(publishedVersions(state, page));
+}
+
+/** Every published version of a page in its translation set, itself among them, in page order, clashing or not. */
+function publishedVersions(state: ProjectState, page: PageDoc): Array<{ language: string; route: string; pageId: string }> {
   const group = translationGroup(page);
   if (!group || isDraftPage(state, page)) return [];
-  const members = translationMembers(state, group)
+  return translationMembers(state, group)
     .filter((p) => state.site.pageOrder.includes(p.id) && !isDraftPage(state, p))
     .map((p) => ({ language: pageLanguage(state.site, p), route: p.route, pageId: p.id }));
+}
+
+/** Versions that can name each other: at least two, no two in the same language. Otherwise none. */
+function distinctVersions<T extends { language: string }>(members: T[]): T[] {
   const languages = new Set(members.map((m) => languageKey(m.language)));
   return members.length < 2 || languages.size < members.length ? [] : members;
 }
 
 /**
- * The versions a page's alternate-language links name, as the sitemap's do: the published versions that search engines
- * may list. A version hidden from search engines or a copy of another address is named by none, and a page that is one
- * lists none, so a set left with one version has no links.
+ * The versions a page's alternate-language links name, in its head and in the sitemap alike: the published versions
+ * that search engines may list, each naming the same set (itself among them), then `x-default` naming the version in
+ * the site's language when that one is among them. A version hidden from search engines or a copy of another address
+ * is named by none, and a page that is one lists none, so a set left with one version has no links, and a set whose
+ * listed versions clash on language has none either.
  */
 export function pageAlternates(state: ProjectState, page: PageDoc): Array<{ language: string; route: string; pageId: string }> {
   const searchable = (id: string) => {
@@ -5105,8 +5116,9 @@ export function pageAlternates(state: ProjectState, page: PageDoc): Array<{ lang
     return !!meta && !meta.noindex && (!meta.url || sameAddress(meta.canonical, meta.url));
   };
   if (!searchable(page.id)) return [];
-  const members = translationVersions(state, page).filter((m) => searchable(m.pageId));
-  return members.length < 2 ? [] : members;
+  const members = distinctVersions(publishedVersions(state, page).filter((m) => searchable(m.pageId)));
+  const fallback = members.find((m) => languageKey(m.language) === languageKey(siteLanguage(state.site)));
+  return fallback ? [...members, { ...fallback, language: 'x-default' }] : members;
 }
 
 export type { LiveRedirect } from '@shared/redirects';
@@ -5442,28 +5454,17 @@ export function generateSitemap(state: ProjectState): string | null {
 }
 
 /**
- * The alternate-language links each listed page carries in the sitemap, by page ID: every version of a translation
- * set that the sitemap lists itself, each naming the same set (its own address among them, as search engines ask),
- * then `x-default` naming the version in the site's language when that one is listed. A version the sitemap leaves out
- * (a draft, one hidden from search engines, a copy of another address) is named by none, so a set left with one
- * version has no links, and a set whose listed versions clash on language has none either.
+ * The alternate-language links each listed page carries in the sitemap, by page ID: the ones its head carries
+ * (see pageAlternates), at their full addresses, so the two never disagree.
  */
 function sitemapAlternates(state: ProjectState, listed: Array<EffectiveSeo & { url: string }>): Map<string, Array<{ language: string; url: string }>> {
-  const groups = new Map<string, Array<{ pageId: string; language: string; url: string }>>();
+  const base = publicUrl(state.site);
+  const out = new Map<string, Array<{ language: string; url: string }>>();
+  if (!base) return out;
   for (const meta of listed) {
     if (meta.subject.kind !== 'page') continue;
-    const group = translationGroup(state.pages[meta.subject.pageId]);
-    if (!group) continue;
-    if (!groups.has(group)) groups.set(group, []);
-    groups.get(group)!.push({ pageId: meta.subject.pageId, language: meta.language, url: meta.url });
-  }
-  const out = new Map<string, Array<{ language: string; url: string }>>();
-  for (const members of groups.values()) {
-    const languages = new Set(members.map((m) => languageKey(m.language)));
-    if (members.length < 2 || languages.size < members.length) continue;
-    const fallback = members.find((m) => languageKey(m.language) === languageKey(siteLanguage(state.site)));
-    const links = [...members.map(({ language, url }) => ({ language, url })), ...(fallback ? [{ language: 'x-default', url: fallback.url }] : [])];
-    for (const m of members) out.set(m.pageId, links);
+    const links = pageAlternates(state, state.pages[meta.subject.pageId]).map((a) => ({ language: a.language, url: base + routeUrl(a.route) }));
+    if (links.length) out.set(meta.subject.pageId, links);
   }
   return out;
 }

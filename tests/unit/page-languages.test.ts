@@ -677,6 +677,32 @@ describe('page languages in the website', () => {
     expect(generateProject(reordered).get('src/routes/+layout.svelte')).toBe(generateProject(s).get('src/routes/+layout.svelte'));
   });
 
+  it('names the same versions in each page head as the sitemap does, x-default among them (#1872)', () => {
+    const { s, en, fr, de } = trilingual();
+    const published = apply(s, { type: 'site.update', baseUrl: 'https://example.com' });
+    // The alternates the sitemap gives the address, in the order it gives them.
+    const sitemapLinks = (files: Map<string, string>, url: string) => {
+      const block = (files.get('static/sitemap.xml') ?? '').split('<url>').find((b) => b.includes(`<loc>${url}</loc>`)) ?? '';
+      return [...block.matchAll(/<xhtml:link rel="alternate" hreflang="([^"]+)" href="([^"]+)"\/>/g)].map((m) => [m[1], m[2]]);
+    };
+    const check = (state: ProjectState, ids: string[]) => {
+      const files = generateProject(state);
+      for (const id of ids) {
+        const head = alternatesIn(files.get(pageFile(state.pages[id]))!);
+        expect(head).toEqual(sitemapLinks(files, `https://example.com${state.pages[id].route}`));
+        expect(head).toContainEqual(['x-default', 'https://example.com/about/']);
+      }
+    };
+    check(published, [en, fr, de]);
+    // A version hidden from search engines that clashes on language with another is named by neither list, and the
+    // versions both list are the rest, x-default still among them.
+    const extra = create(published, 'Extra');
+    const hand = structuredClone(apply(extra.s, { type: 'page.update', pageId: extra.id, route: '/fr/extra/', language: 'fr', noindex: true }));
+    hand.pages[extra.id].translationGroup = hand.pages[en].translationGroup;
+    check(hand, [en, fr, de]);
+    expect(alternatesIn(generateProject(hand).get(pageFile(hand.pages[fr]))!).map(([language]) => language)).toEqual(['en', 'fr', 'de', 'x-default']);
+  });
+
   it('lists every version, itself included, on each version, only at full addresses', () => {
     const { s, en, fr, de } = trilingual();
     // Without a public address there are no full addresses, and search engines take no others, so the versions list
@@ -687,14 +713,15 @@ describe('page languages in the website', () => {
         expect(files.get(pageFile(s.pages[id]))).not.toContain('$app/paths');
         expect(() => compile(files.get(pageFile(s.pages[id]))!, { generate: 'server', filename: pageFile(s.pages[id]), runes: true })).not.toThrow();
       }
-    expect(pageAlternates(s, s.pages[fr]).map((a) => a.language)).toEqual(['en', 'fr', 'de']);
+    expect(pageAlternates(s, s.pages[fr]).map((a) => a.language)).toEqual(['en', 'fr', 'de', 'x-default']);
     // With a public address (under a sub-path here), the addresses are complete.
     const published = apply(s, { type: 'site.update', baseUrl: 'https://example.com/studio/' });
     const pub = generateProject(published);
     const full = [
       ['en', 'https://example.com/studio/about/'],
       ['fr', 'https://example.com/studio/fr/a-propos/'],
-      ['de', 'https://example.com/studio/de/ueber-uns/']
+      ['de', 'https://example.com/studio/de/ueber-uns/'],
+      ['x-default', 'https://example.com/studio/about/']
     ];
     for (const id of [en, fr, de]) {
       expect(alternatesIn(pub.get(pageFile(s.pages[id]))!)).toEqual(full);
@@ -719,7 +746,7 @@ describe('page languages in the website', () => {
     // versions search engines read leave it out, as the sitemap does, and it lists none itself.
     const hiddenState = apply(published, { type: 'page.update', pageId: fr, noindex: true });
     const hidden = generateProject(hiddenState);
-    const rest = [full[0], full[2]];
+    const rest = [full[0], full[2], full[3]];
     expect(alternatesIn(hidden.get(pageFile(s.pages[en]))!)).toEqual(rest);
     expect(alternatesIn(hidden.get(pageFile(s.pages[de]))!)).toEqual(rest);
     expect(alternatesIn(hidden.get(pageFile(s.pages[fr]))!)).toEqual([]);
@@ -728,6 +755,10 @@ describe('page languages in the website', () => {
     expect(hidden.get(pageFile(s.pages[en]))).toContain('fr_FR');
     expect(hidden.get(pageFile(s.pages[fr]))).toContain('noindex');
     expect(ld(hidden.get(pageFile(s.pages[fr]))!)).toEqual([]);
+    // With the version in the site's language hidden, the rest name no default, in the HTML as in the sitemap.
+    const noDefault = generateProject(apply(published, { type: 'page.update', pageId: en, noindex: true }));
+    expect(alternatesIn(noDefault.get(pageFile(s.pages[fr]))!)).toEqual([full[1], full[2]]);
+    expect(noDefault.get('static/sitemap.xml')).not.toContain('x-default');
     // With one eligible version left, it has no alternates in the HTML or the sitemap.
     const one = generateProject(apply(hiddenState, { type: 'page.update', pageId: de, noindex: true }));
     expect(alternatesIn(one.get(pageFile(s.pages[en]))!)).toEqual([]);
@@ -749,7 +780,8 @@ describe('page languages in the website', () => {
       for (const id of [en, fr])
         expect(alternatesIn(files.get(pageFile(published.pages[id]))!)).toEqual([
           ['en', 'https://example.com/about/'],
-          ['fr', 'https://example.com/fr/a-propos/']
+          ['fr', 'https://example.com/fr/a-propos/'],
+          ['x-default', 'https://example.com/about/']
         ]);
     }
     // Cleared again, the cached pages drop them.
@@ -764,13 +796,15 @@ describe('page languages in the website', () => {
     const moved = apply(s, { type: 'page.update', pageId: fr, route: '/fr/studio/' });
     expect(alternatesIn(generateProject(moved).get(pageFile(moved.pages[en]))!)).toEqual([
       ['en', 'https://example.com/about/'],
-      ['fr', 'https://example.com/fr/studio/']
+      ['fr', 'https://example.com/fr/studio/'],
+      ['x-default', 'https://example.com/about/']
     ]);
     const home = apply(s, { type: 'page.setHome', pageId: fr });
     const files = generateProject(home);
     const both = [
       ['en', 'https://example.com/about/'],
-      ['fr', 'https://example.com/']
+      ['fr', 'https://example.com/'],
+      ['x-default', 'https://example.com/about/']
     ];
     expect(alternatesIn(files.get(pageFile(home.pages[en]))!)).toEqual(both);
     expect(alternatesIn(files.get(pageFile(home.pages[fr]))!)).toEqual(both);
@@ -785,7 +819,8 @@ describe('page languages in the website', () => {
     expect((await loadHook(preview))('/de/ueber-uns', ['<!doctype html><html lang="en">'])[0]).toBe('<!doctype html><html lang="de">');
     const pair = [
       ['en', 'https://example.com/about/'],
-      ['fr', 'https://example.com/fr/a-propos/']
+      ['fr', 'https://example.com/fr/a-propos/'],
+      ['x-default', 'https://example.com/about/']
     ];
     expect(alternatesIn(preview.get(pageFile(drafted.pages[en]))!)).toEqual(pair);
     expect(alternatesIn(preview.get(pageFile(drafted.pages[fr]))!)).toEqual(pair);
