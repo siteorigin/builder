@@ -458,7 +458,8 @@ export function websiteShellMarks(state: ProjectState, part: 'header' | 'footer'
   const showing = pages.filter((p) => (part === 'header' ? p.showHeader !== false : p.showFooter !== false));
   const languages = showing.map((p) => pageLanguage(state.site, p));
   if (elsewhere || showing.length) languages.push(site);
-  if (showing.length) for (const p of pages) if (isHomeVersion(state, p.id)) languages.push(pageLanguage(state.site, p));
+  // A translated Home's alone: the default Home has no section of its own, whatever its language.
+  if (showing.length) for (const p of pages) if (p.id !== state.site.homePageId && isHomeVersion(state, p.id)) languages.push(pageLanguage(state.site, p));
   return new Set(languages.map((l) => shellMarkFor(marks, l, site)));
 }
 

@@ -360,6 +360,11 @@ describe('what the website takes of each version', () => {
     const homeHides = apply(half, { type: 'page.update', pageId: home2, showHeader: false });
     expect(publishedState(homeHides).site.shell.header.rootIds).toContain(kept2);
     expect(publishedState(half).site.shell.header.rootIds).toContain(kept2);
+    // The default Home has no section: in a language of its own with its header hidden, it keeps no version.
+    const english = createStarterState('business', 'Test Studio', false);
+    const homeSpanish = apply(english, { type: 'page.update', pageId: english.site.homePageId, language: 'es' });
+    const localized = apply(homeSpanish, { type: 'shell.localize', part: 'header', language: 'es' }, { type: 'page.update', pageId: homeSpanish.site.homePageId, showHeader: false });
+    expect(publishedState(localized).site.shell.header.rootIds).toEqual([headerOf(localized).id]);
     // A footer's own versions go the same way.
     const footed = apply(s, { type: 'shell.localize', part: 'footer', language: 'es' });
     expect(publishedState(footed).site.shell.footer.rootIds).toEqual([footed.site.shell.footer.rootIds[0]]);
