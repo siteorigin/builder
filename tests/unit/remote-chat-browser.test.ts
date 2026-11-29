@@ -174,6 +174,18 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     expect(await box().inputValue()).toBe('Also make it red');
   });
 
+  it('keeps the same words when what they are about was changed while the request was on its way', async () => {
+    await open();
+    await select();
+    await sendDraft('Make the heading bigger');
+    await page!.getByRole('radio', { name: /Selection/ }).check();
+    await answerSend('run-1');
+    await running('run-1');
+    await page!.waitForTimeout(100);
+    expect(await box().inputValue()).toBe('Make the heading bigger');
+    expect(await page!.getByRole('radio', { name: /Selection/ }).isChecked()).toBe(true);
+  });
+
   it('empties the box for a request that ended another way before the host’s answer came', async () => {
     await open();
     await sendDraft('Make the heading bigger');

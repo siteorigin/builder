@@ -41,6 +41,8 @@ export function RemoteChat() {
    * and selection it was then. Until then, the selection when there is one, else the page. A fresh draft starts again.
    */
   const [pinned, setPinned] = useState<Pin | null>(null);
+  const pinnedNow = useRef(pinned);
+  pinnedNow.current = pinned;
   /**
    * The request last sent, its words and what it was about, until its turn ends: one the host's AI setup stopped is
    * offered back to send again, into an empty box only, never over words written since (#1805).
@@ -108,8 +110,9 @@ export function RemoteChat() {
         const outcome = sentDraftOutcome(early);
         if (outcome !== 'restore') {
           sentDraft.current = outcome === 'wait' ? { joinId: remote.joinId, runId: sent.runId, text, pinned: pinned ?? { scope: target, pageId, selection: target === 'selection' ? selectionKey : null } } : null;
-          // Words written while it was on its way are not the request sent, and stay in the box.
-          if (unsentText.current.text === text) {
+          // Words written, or a choice of what they are about made, while it was on its way are not the request sent:
+          // they stay in the box.
+          if (unsentText.current.text === text && pinnedNow.current === pinned) {
             setText('');
             setPinned(null);
           }
