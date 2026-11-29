@@ -14,7 +14,7 @@ import { GALLERY_CAPTION_MAX, galleryRows } from '@shared/gallery-field';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import type { EditOperation } from '@shared/ops';
 import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
-import { syncedRefusal } from '@shared/collection-grant';
+import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
 import { ENTRY_LINK_PREFIX, entryTarget, isImageBlock, isListBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
 import { sha256Hex } from '@shared/sha256';
 import { libraryAlt } from '@shared/asset-alt';
@@ -752,7 +752,7 @@ const FIELD_ROW = z
 
 export const DEFINE_COLLECTION_ARGS = z
   .object({
-    action: z.enum(['create', 'update']).describe('create a new collection, or update one read_project lists.'),
+    action: z.enum(['create', 'update', 'delete']).describe('create a new collection, update one read_project lists, or delete one with every entry in it (send only its collectionId).'),
     collectionId: z.string().min(1).max(60).describe('Its stable lowercase ID and folder name ("team", "case-studies"); for update, from read_project collections. "posts" is the ready-made blog.'),
     name: z.string().min(1).max(80).optional().describe('What it is called ("Team"). Defaults to one made from the ID.'),
     singularName: z.string().max(80).optional().describe('What one entry is called ("Team member"). "" removes it.'),
@@ -771,6 +771,14 @@ export const DEFINE_COLLECTION_ARGS = z
       .max(10)
       .optional()
       .describe('Groupings its entries are filed under (categories, tags, or its own). update: one named here is added or relabelled; every grouping and term it has stays.'),
+    removeFields: z.array(z.string().min(1).max(40)).max(30).optional().describe("update: custom fields to remove, by name, with every entry's value of each."),
+    removeOptions: z
+      .array(z.object({ field: z.string().min(1).max(40).describe('An enum field.'), options: z.array(z.string().max(60)).min(1).max(50).describe('Its choices to remove.') }).strict())
+      .max(30)
+      .optional()
+      .describe('update: choices to remove from enum fields. One an entry still has is refused: change that entry first.'),
+    removeTaxonomies: z.array(z.string().min(1).max(60)).max(10).optional().describe('update: groupings to remove, by ID, with their terms and every entry filed under them.'),
+    fieldOrder: z.array(z.string().min(1).max(40)).max(30).optional().describe('update: every custom field it will have, by name, in their new order.'),
     browse: z
       .object({
         search: z.boolean().optional(),
@@ -788,9 +796,9 @@ export const DEFINE_COLLECTION_ARGS = z
 export type DefineCollectionArgs = z.infer<typeof DEFINE_COLLECTION_ARGS>;
 
 export const DEFINE_COLLECTION_DESCRIPTION =
-  'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, and its custom fields and groupings. An update only adds and relabels: every field, option, grouping and term the collection has stays, with every entry\'s values. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) cannot be changed.';
+  'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, and its custom fields and groupings. fields and taxonomies only add and relabel: every field, option, grouping and term the collection has stays, with every entry\'s values, unless the update names it in removeFields, removeOptions or removeTaxonomies; fieldOrder reorders the fields. action "delete" deletes the collection and every entry in it. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) cannot be changed.';
 export const DEFINE_COLLECTION_BRIEF =
-  'Create a collection, or update one. A blog is the ready-made "posts" (create with only that collectionId). An update only adds or relabels fields and groupings, keeping every one it has. browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. Then its entries with upsert_collection_entry. Never a readOnly one.';
+  'Create a collection, update one, or delete one with its entries (only collectionId). A blog is the ready-made "posts" (create with only that collectionId). fields and taxonomies only add or relabel, keeping every one it has; removeFields, removeOptions and removeTaxonomies remove them, fieldOrder reorders fields. browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. Then its entries with upsert_collection_entry. Never a readOnly one.';
 
 /** A field row as collection.create and collection.update take it: the new field, or the field it has with what the row adds. */
 function fieldSchema(row: z.infer<typeof FIELD_ROW>, was: CollectionFieldSchema | undefined, issues: FieldIssue[], at: string): Record<string, unknown> | null {
@@ -831,11 +839,14 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
   const ids = () => Object.keys(state.collections ?? {}).sort();
   if (args.action === 'create' && exists) return fieldError([{ field: 'collectionId', message: `there is already a collection "${id}": use action "update" to change it, or choose another ID` }], 'Nothing was applied.');
   if (args.action === 'create' && !isCollectionId(id)) return fieldError([{ field: 'collectionId', message: `"${id}" is not a collection ID: lowercase letters, numbers and hyphens, starting with a letter` }], 'Nothing was applied.');
-  if (args.action === 'update' && !exists) return fieldError([{ field: 'collectionId', message: ids().length ? `there is no collection "${id}". Collections: ${ids().join(', ')}` : 'this project has no collections yet: use action "create"' }], 'Nothing was applied.');
+  if (args.action !== 'create' && !exists) return fieldError([{ field: 'collectionId', message: ids().length ? `there is no collection "${id}". Collections: ${ids().join(', ')}` : 'this project has no collections yet: use action "create"' }], 'Nothing was applied.');
   const collection = exists ? state.collections[id] : undefined;
   if (collection && isSyncedCollection(collection.settings)) return toolError('SCOPE_MISMATCH', `${syncedRefusal(collection.settings.name)} Nothing was applied.`, { details: { collectionId: id, sourceId: collection.settings.sourceId } });
+  if (args.action === 'delete') return deleteCollection(args, collection!, host, callId);
 
   const issues: FieldIssue[] = [];
+  const cleanup = args.removeFields !== undefined || args.removeOptions !== undefined || args.removeTaxonomies !== undefined || args.fieldOrder !== undefined;
+  if (!collection && cleanup) issues.push({ field: 'removeFields', message: 'a new collection has nothing to remove or reorder: list its fields in fields, in order' });
   const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, browse: args.browse });
   if (args.singularName !== undefined) settings.singularName = args.singularName.trim() || (collection ? null : undefined);
   if (settings.singularName === undefined) delete settings.singularName;
@@ -855,6 +866,17 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
     }
     settings.fields = fields;
   }
+  const remove: SchemaRemoval = {};
+  const defaultsMoved: Array<{ field: string; default: string }> = [];
+  if (collection && (args.removeFields || args.removeOptions || args.fieldOrder)) {
+    const fields = (settings.fields ?? structuredClone(collection.settings.fields ?? {})) as Record<string, Record<string, unknown>>;
+    removeFields(collection, fields, args, remove, defaultsMoved, issues);
+    settings.fields = fields;
+    if (args.fieldOrder) {
+      const ordered = orderFields(fields, args.fieldOrder, issues);
+      if (ordered) settings.fields = ordered;
+    }
+  }
   if (args.taxonomies) {
     const have = collection?.settings.taxonomies ?? {};
     const taxonomies: Record<string, { label: string; terms: Record<string, { label: string }> }> = structuredClone(have);
@@ -867,13 +889,33 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
     }
     settings.taxonomies = taxonomies;
   }
+  if (collection && args.removeTaxonomies) {
+    const have = collection.settings.taxonomies ?? {};
+    const taxonomies = (settings.taxonomies ?? structuredClone(have)) as Record<string, unknown>;
+    const named = new Set((args.taxonomies ?? []).map((t) => t.id.trim()));
+    const gone: string[] = [];
+    for (const [i, raw] of args.removeTaxonomies.entries()) {
+      const tid = raw.trim();
+      const at = `removeTaxonomies[${i}]`;
+      if (!Object.hasOwn(have, tid)) issues.push({ field: at, message: Object.keys(have).length ? `${collection.settings.name} has no grouping "${tid}". Its groupings: ${Object.keys(have).join(', ')}` : `${collection.settings.name} has no groupings` });
+      else if (named.has(tid)) issues.push({ field: at, message: `“${tid}” is also in taxonomies: keep it or remove it` });
+      else if (gone.includes(tid)) issues.push({ field: at, message: `“${tid}” is listed twice` });
+      else {
+        gone.push(tid);
+        delete taxonomies[tid];
+      }
+    }
+    settings.taxonomies = taxonomies;
+    if (gone.length) remove.taxonomies = gone;
+  }
   if (collection && !Object.keys(settings).length) issues.push({ field: 'arguments', message: 'send at least one setting, field or grouping to change' });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');
 
   const op = { type: args.action === 'create' ? 'collection.create' : 'collection.update', collectionId: id, ...settings } as EditOperation;
   const name = String(settings.name ?? collection?.settings.name ?? id);
   const label = collection ? `Change collection “${name.slice(0, 60)}”` : `Add collection “${name.slice(0, 60)}”`;
-  const res = await host.apply([op], revision, label, callId, { collectionWrite: { kind: 'schema', collectionId: id, action: args.action } });
+  const grant: CollectionWriteGrant = { kind: 'schema', collectionId: id, action: args.action, ...(Object.keys(remove).length ? { remove } : {}), ...(args.fieldOrder && settings.fields ? { fieldOrder: Object.keys(settings.fields) } : {}) };
+  const res = await host.apply([op], revision, label, callId, { collectionWrite: grant });
   if (!res.ok) return applyFailure(res);
   const now = host.state().collections?.[id]?.settings;
   return {
@@ -895,9 +937,101 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
             ...(hasDetailPages(now) && now.route ? { route: now.route } : {}),
             ...(now.browse ? { browse: now.browse } : {})
           }
-        : {})
+        : {}),
+      // A choice field whose default was removed starts new entries on the first choice it has left.
+      ...(defaultsMoved.length ? { defaultsMoved } : {})
     }
   };
+}
+
+/**
+ * The fields, options and groupings an update was asked to remove (#1909), taken out of `fields` as the call will send
+ * them, each checked against the collection as it is: a field or choice it lacks, or one also added or changed in the
+ * same call, is refused. Each named for removal is recorded in `remove`, which the grant lets go and nothing else.
+ */
+function removeFields(collection: Collection, fields: Record<string, Record<string, unknown>>, args: DefineCollectionArgs, remove: SchemaRemoval, moved: Array<{ field: string; default: string }>, issues: FieldIssue[]) {
+  const have = collection.settings.fields ?? {};
+  const name = collection.settings.name;
+  const listed = Object.keys(have);
+  const named = new Set((args.fields ?? []).map((r) => r.name.trim()));
+  const missing = (field: string) => (listed.length ? `${name} has no field "${field}". Its fields: ${listed.join(', ')}` : `${name} has no custom fields`);
+  const gone: string[] = [];
+  for (const [i, raw] of (args.removeFields ?? []).entries()) {
+    const field = raw.trim();
+    const at = `removeFields[${i}]`;
+    if (!Object.hasOwn(have, field)) issues.push({ field: at, message: missing(field) });
+    else if (named.has(field)) issues.push({ field: at, message: `“${field}” is also in fields: keep it or remove it` });
+    else if (gone.includes(field)) issues.push({ field: at, message: `“${field}” is listed twice` });
+    else {
+      gone.push(field);
+      delete fields[field];
+    }
+  }
+  if (gone.length) remove.fields = gone;
+  const options: NonNullable<SchemaRemoval['options']> = [];
+  for (const [i, row] of (args.removeOptions ?? []).entries()) {
+    const field = row.field.trim();
+    const at = `removeOptions[${i}]`;
+    const was = Object.hasOwn(have, field) ? have[field] : undefined;
+    if (!was) {
+      issues.push({ field: `${at}.field`, message: missing(field) });
+      continue;
+    }
+    if (was.type !== 'enum') {
+      issues.push({ field: `${at}.field`, message: `“${field}” is a ${was.type} field: only an enum field has choices` });
+      continue;
+    }
+    if (gone.includes(field) || options.some((o) => o.field === field)) {
+      issues.push({ field: `${at}.field`, message: gone.includes(field) ? `“${field}” is removed whole in removeFields` : `“${field}” is listed twice` });
+      continue;
+    }
+    const current = fields[field] as { options: Array<{ value: string; label: string }>; default: string };
+    // A choice by its value as read_project lists it, or by its label when no value matches.
+    const values: string[] = [];
+    for (const [j, option] of row.options.entries()) {
+      const hit = was.options.find((o) => o.value === option) ?? was.options.find((o) => o.label === option);
+      if (!hit) issues.push({ field: `${at}.options[${j}]`, message: `“${field}” has no choice "${option}". Its choices: ${was.options.map((o) => o.value).join(', ')}` });
+      else if (!values.includes(hit.value)) values.push(hit.value);
+    }
+    const left = current.options.filter((o) => !values.includes(o.value));
+    if (!left.length) {
+      issues.push({ field: `${at}.options`, message: `“${field}” keeps at least one choice: remove the field in removeFields instead` });
+      continue;
+    }
+    current.options = left;
+    if (values.includes(was.default)) {
+      current.default = left[0].value;
+      moved.push({ field, default: left[0].value });
+    }
+    options.push({ field, values });
+  }
+  if (options.length) remove.options = options;
+}
+
+/** The fields in the order named: every field the update leaves, each once, or null with the issue said. */
+function orderFields(fields: Record<string, Record<string, unknown>>, order: string[], issues: FieldIssue[]): Record<string, Record<string, unknown>> | null {
+  const names = order.map((n) => n.trim());
+  const have = Object.keys(fields);
+  const twice = names.find((n, i) => names.indexOf(n) !== i);
+  const unknown = names.filter((n) => !Object.hasOwn(fields, n));
+  const left = have.filter((n) => !names.includes(n));
+  if (twice) issues.push({ field: 'fieldOrder', message: `“${twice}” is listed twice` });
+  else if (unknown.length || left.length)
+    issues.push({ field: 'fieldOrder', message: `list every field the collection will have, each once: ${[...(unknown.length ? [`no field ${unknown.map((n) => `"${n}"`).join(', ')}`] : []), ...(left.length ? [`missing ${left.join(', ')}`] : [])].join('; ')}. Its fields: ${have.join(', ')}` });
+  if (issues.some((i) => i.field === 'fieldOrder')) return null;
+  return Object.fromEntries(names.map((n) => [n, fields[n]]));
+}
+
+/** define_collection's delete: the one collection removed with every entry in it, refused by the engine while anything outside it needs it. */
+async function deleteCollection(args: DefineCollectionArgs, collection: Collection, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  const extra = Object.keys(args).filter((k) => k !== 'action' && k !== 'collectionId' && (args as Record<string, unknown>)[k] !== undefined);
+  if (extra.length) return fieldError(extra.map((field) => ({ field, message: 'delete takes only the collectionId: the whole collection goes, with every entry in it' })), 'Nothing was applied.');
+  const id = collection.settings.id;
+  const op: EditOperation = { type: 'collection.remove', collectionId: id };
+  const res = await host.apply([op], host.revision(), `Delete collection “${collection.settings.name.slice(0, 60)}”`, callId, { collectionWrite: { kind: 'schema', collectionId: id, action: 'delete' } });
+  if (!res.ok) return applyFailure(res);
+  const removed = (res.results?.at(-1) as { removedEntries?: number } | undefined)?.removedEntries ?? Object.keys(collection.entries).length;
+  return { ok: true, mutated: true, ops: [op], results: res.results, content: { ok: true, revision: res.revision, collectionId: id, deleted: true, removedEntries: removed } };
 }
 
 /** define_collection's schema for one run. */
