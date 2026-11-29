@@ -45,6 +45,8 @@ export interface StarterCollection {
   route?: string;
   fields: Record<string, CollectionFieldSchema>;
   taxonomies: Record<string, CollectionTaxonomy>;
+  /** What its entries' pages are about for search engines, once it has them, and the fields that say it. */
+  structuredData?: CollectionStructuredData;
 }
 
 const text = (label: string, extra: Partial<Extract<CollectionFieldSchema, { type: 'string' }>> = {}): CollectionFieldSchema => ({ type: 'string', label, default: '', ...extra });
@@ -83,7 +85,9 @@ export const STARTER_COLLECTIONS: readonly StarterCollection[] = [
       photo: image('Photo'),
       featured: { type: 'boolean', label: 'Featured', default: false }
     },
-    taxonomies: {}
+    taxonomies: {},
+    // Given pages of their own, each is a person, with their role.
+    structuredData: { type: 'Person', fields: { Person: { jobTitle: 'role' } } }
   },
   {
     id: 'projects',
@@ -189,7 +193,8 @@ export function starterCollectionOps(state: ProjectState, starterId: string): { 
             }
           : {}),
         fields: structuredClone(s.fields) as unknown as Record<string, Record<string, unknown>>,
-        taxonomies: structuredClone(s.taxonomies)
+        taxonomies: structuredClone(s.taxonomies),
+        ...(s.structuredData ? { structuredData: structuredClone(s.structuredData) as never } : {})
       }
     ]
   };

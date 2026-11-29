@@ -413,6 +413,34 @@ describe('cleaning up a collection with define_collection and upsert_collection_
   });
 });
 
+describe('what entries are for search engines, through the collection tools (#1913)', () => {
+  it('sets a collection’s type and the fields its facts are read from, and one entry’s own type', async () => {
+    const { h, now } = host(studio());
+    const made = await tool(h, 'define_collection', {
+      action: 'create',
+      collectionId: 'shop',
+      kind: 'structured',
+      route: '/shop/',
+      fields: [{ name: 'cost', type: 'number', label: 'Cost' }, { name: 'starts', type: 'date', label: 'Starts' }],
+      structuredData: { type: 'Product', currency: 'USD', fields: { Product: { price: 'cost' }, Event: { startDate: 'starts' } } }
+    });
+    expect(made.ok, JSON.stringify(made.content)).toBe(true);
+    expect(made.content).toMatchObject({ entryType: 'Product', structuredData: { type: 'Product', currency: 'USD', fields: { Product: { price: 'cost' }, Event: { startDate: 'starts' } } } });
+    expect(projectSummary(now(), 1).collections?.find((c) => c.id === 'shop')).toMatchObject({ entryType: 'Product' });
+    const refused = await tool(h, 'define_collection', { action: 'update', collectionId: 'shop', structuredData: { fields: { Product: { price: 'starts' } } } });
+    expect(refused.ok).toBe(false);
+    expect(JSON.stringify(refused.content)).toMatch(/can’t be read from Starts, a date field/);
+    const r = await tool(h, 'upsert_collection_entry', { collectionId: 'shop', title: 'Pop-up', structuredType: 'Event', values: [{ field: 'starts', value: '2027-06-01' }] });
+    expect(r.ok, JSON.stringify(r.content)).toBe(true);
+    const entry = Object.values(now().collections.shop.entries)[0];
+    expect(entry.seo?.structuredType).toBe('Event');
+    const read = await tool(h, 'read_collection_entry', { collectionId: 'shop', entryId: entry.id });
+    expect(read.content).toMatchObject({ structuredType: 'Event', ownStructuredType: true });
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'shop', entryId: entry.id, structuredType: null })).ok).toBe(true);
+    expect(now().collections.shop.entries[entry.id].seo?.structuredType).toBeUndefined();
+  });
+});
+
 describe('upsert_collection_entry with custom fields and groupings', () => {
   it('writes custom values by their field type and files the entry under any grouping, adding the terms it lacks', async () => {
     const { h, now } = host(team());

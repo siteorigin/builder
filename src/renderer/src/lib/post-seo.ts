@@ -4,7 +4,7 @@
  * which the writer follows as one of its own when it holds the same post.
  */
 import type { EntryDoc, EntrySeo, EntryStructuredType } from '@shared/types';
-import { ENTRY_STRUCTURED_TYPE_LABELS } from '@shared/entry-structured-data';
+import { typePhrase } from '@shared/entry-structured-data';
 import { applyOps } from '../store';
 import { followPostChange } from './post-draft';
 import type { PostRef } from './posts';
@@ -49,7 +49,7 @@ export function postSeoEdit(entry: EntryDoc, change: PostSeoChange): PostSeoEdit
       return { fields: { searchHidden: change.on }, label: change.on ? 'Hide post from site search' : 'Show post in site search' };
     case 'structuredType':
       if ((seo.structuredType ?? null) === change.type) return null;
-      return { fields: { structuredType: change.type }, label: change.type ? `Make post a ${ENTRY_STRUCTURED_TYPE_LABELS[change.type].toLowerCase()} for search engines` : 'Use the collection’s type for search engines' };
+      return { fields: { structuredType: change.type }, label: change.type ? `Make post ${typePhrase(change.type)} for search engines` : 'Use the collection’s type for search engines' };
   }
 }
 
