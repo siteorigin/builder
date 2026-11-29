@@ -13,23 +13,13 @@ import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { escapeHtml } from '@shared/status-page';
 import { renameReplacing, syncDir } from './project/fsutil';
-import type { ReviewCapture, ReviewCaptureReason, ReviewEditionManifest } from '@shared/review-edition';
+import { REVIEW_REASON_WORDS, type ReviewCapture, type ReviewEditionManifest } from '@shared/review-edition';
 
 /** A captured picture of the edition. */
 type Captured = Extract<ReviewCapture, { status: 'captured' }>;
 
 /** What the sheet says about pictures and live pages, at its top. */
 export const REVIEW_SHEET_NOTE = 'These are pictures of each page. Links, menus, forms and anything else that moves or responds only work in a live preview of the website.';
-
-const REASON_WORDS: Record<ReviewCaptureReason, string> = {
-  navigation: 'The page did not open.',
-  fonts: 'A font did not load.',
-  assets: 'An image, stylesheet or other file did not load.',
-  'too-tall': 'The page is too tall to picture.',
-  timeout: 'The page took too long to load.',
-  failed: 'The page could not be pictured.'
-};
-
 
 /** When the edition was made, said the same way wherever the sheet is opened (UTC). */
 function madeAt(iso: string): string {
@@ -74,7 +64,7 @@ async function figure(c: ReviewCapture, label: string, title: string, picture: (
     // Shown no wider than it was taken, so a phone picture reads as a phone.
     return `<figure style="width:${c.width}px">${caption}<img src="data:image/png;base64,${png.toString('base64')}" width="${c.width}" height="${c.height}" alt="${escapeHtml(`${title}, ${label}, ${c.width} pixels wide`)}"></figure>`;
   }
-  return `<figure style="width:${Math.min(c.width, 480)}px">${caption}<div class="missing">Not pictured. ${escapeHtml(REASON_WORDS[c.reason] ?? REASON_WORDS.failed)}</div></figure>`;
+  return `<figure style="width:${Math.min(c.width, 480)}px">${caption}<div class="missing">Not pictured. ${escapeHtml(REVIEW_REASON_WORDS[c.reason] ?? REVIEW_REASON_WORDS.failed)}</div></figure>`;
 }
 
 /**
