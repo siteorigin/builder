@@ -10,7 +10,8 @@ import { crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
 import type { CollectionFieldSchema, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, SlotDef } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
 import { partStyleControls } from '@shared/styles';
-import { isRichBlock, richTextToMarkdown, type RichPages } from '@shared/richtext';
+import { isRichBlock, richTextToMarkdown, spansToText, type RichPages } from '@shared/richtext';
+import { cellSpans } from '@shared/table-cells';
 import { childLists, displayName, enclosingRepeatProp, getTree, subtreeIds } from '@engine/tree';
 import { slotDecl } from '@engine/slots';
 import { shownSlots } from '@engine/theme-updates';
@@ -45,14 +46,15 @@ const TABLE_TEXT_BUDGET = 9000;
 const TABLE_FULL_CHARS = 18000;
 
 /**
- * A table as its column IDs and names, then every row's ID and texts in column order, so any row or column can be
- * addressed by ID. Long cells are cut to fit; a summary that cuts anything says so, and the engine refuses it if
- * it is written back as the whole table.
+ * A table as its column IDs, names and alignments, then every row's ID and cells in column order, each in the text
+ * form setCell takes (**bold**, *italic*, [label](/route/)), so any row or column can be addressed by ID. Long cells
+ * are cut to fit; a summary that cuts anything says so, and the engine refuses it if it is written back as the whole
+ * table.
  */
-export function summarizeTable(t: unknown, budget = TABLE_TEXT_BUDGET) {
+export function summarizeTable(t: unknown, pages: RichPages, budget = TABLE_TEXT_BUDGET) {
   if (!isEntry(t)) return t;
-  const plain = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
-  const columns = (Array.isArray(t.columns) ? t.columns : []).filter(isEntry).map((c) => ({ id: c.id, label: plain(c.label) }));
+  const plain = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : Array.isArray(v) ? spansToText(cellSpans(v), pages) : '');
+  const columns = (Array.isArray(t.columns) ? t.columns : []).filter(isEntry).map((c) => ({ id: c.id, label: plain(c.label), ...(c.align === 'center' || c.align === 'end' ? { align: c.align } : {}) }));
   const rowsIn = (Array.isArray(t.rows) ? t.rows : []).filter(isEntry);
   const share = Math.max(4, Math.min(220, Math.floor(budget / Math.max(1, rowsIn.length * columns.length))));
   let clipped = false;
@@ -90,7 +92,7 @@ export function agentProps(def: ComponentDefinition | undefined, props: Record<s
   const table = (v: unknown) => {
     const size = JSON.stringify(v ?? null).length;
     if (full && size <= room) return (room -= size), v;
-    return summarizeTable(v, TABLE_TEXT_BUDGET / Math.max(1, tables));
+    return summarizeTable(v, pages, TABLE_TEXT_BUDGET / Math.max(1, tables));
   };
   for (const [k, v] of Object.entries(props)) out[k] = Object.hasOwn(schemas, k) && schemas[k].type === 'table' && !isBinding(v) ? table(v) : full ? v : summarizeValue(v, pages, 1);
   for (const [k, schema] of Object.entries(schemas)) if (schema.type === 'table' && !Object.hasOwn(props, k)) out[k] = table(schema.default);
@@ -910,7 +912,7 @@ function designSummary(state: ProjectState, def: ComponentDefinition, nested: (i
 }
 
 /** How a table is written whole, and its limits. */
-const TABLE_SIGNATURE = `table{columns:string[], rows:string[][]} max ${TABLE_LIMITS.columns} columns, ${TABLE_LIMITS.rows} rows`;
+const TABLE_SIGNATURE = `table{columns:string[], rows:string[][]} max ${TABLE_LIMITS.columns} columns, ${TABLE_LIMITS.rows} rows; a cell may hold **bold**, *italic* and [label](/route/) links`;
 
 /** One property as a short type signature: "string", "link", "enum(a|b)", "list<title:required string, icon:icon>". */
 function propSignature(s: PropSchema): string {

@@ -648,11 +648,14 @@ export const OPERATION_SCHEMAS = {
       owner,
       nodeId: z.string().describe('Instance node ID.'),
       prop: z.string().describe('The table property.'),
-      action: z.enum(['setCell', 'renameColumn', 'insertRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn']),
+      action: z.enum(['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn']),
       rowId: z.string().optional().describe('The row to change (setCell, removeRow, moveRow).'),
-      columnId: z.string().optional().describe('The column to change (setCell, renameColumn, removeColumn, moveColumn).'),
+      columnId: z.string().optional().describe('The column to change (setCell, renameColumn, alignColumn, removeColumn, moveColumn).'),
       index: z.number().int().min(0).optional().describe('Position for insert or move. Inserts default to the end.'),
-      value: z.string().optional().describe("setCell: the cell's text. renameColumn and insertColumn: the column's name."),
+      value: z
+        .union([z.string(), z.array(z.unknown())])
+        .optional()
+        .describe("setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links (or its spans). renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."),
       cells: z.array(z.string()).optional().describe("insertRow: the new row's cells in column order.")
     })
     .describe('Change one cell, row or column of a table property by its ID. Other cells stay where they are. Replace a whole table with instance.setProp.'),

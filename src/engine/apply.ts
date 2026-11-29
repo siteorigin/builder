@@ -86,7 +86,7 @@ import { carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
 import { BUSINESS_DETAILS, carryBusinessDetails, detailTexts, fillBusinessDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
 import { briefFilled, briefText } from '@shared/brief';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
-import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, requireValue, storedAlt } from './values';
+import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState } from './schema';
 import { declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
@@ -3132,7 +3132,7 @@ function tableEdit(state: ProjectState, op: Op<'instance.editTable'>): OpResult 
   if (schema.type !== 'table') fail(`"${op.prop}" is not a table property.`);
   refuseBound(state, op.owner, node.props[op.prop], schema.label);
   const current = Object.hasOwn(node.props, op.prop) ? node.props[op.prop] : clone(schema.default);
-  const r = editTable(current, op, `${def.name} → ${schema.label}`);
+  const r = editTable(current, op, `${def.name} → ${schema.label}`, tableCell(state));
   node.props[op.prop] = requireValue(schema, r.value, `${def.name} → ${schema.label}`, current);
   return r.rowId ? { rowId: r.rowId } : r.columnId ? { columnId: r.columnId } : {};
 }

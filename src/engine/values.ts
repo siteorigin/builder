@@ -1,13 +1,13 @@
 import type { ChoiceOption, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
 import { canonicalRels } from '@shared/link-rel';
-import { cleanBlocks, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
+import { asPlainLine, cleanBlocks, cleanSpans, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
 import { collectionRoutes, findEntry } from '@shared/collections';
 import { collectionIndexRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
 import { newId } from '@shared/ids';
 import { fail } from './tree';
 import { ICONS } from '@shared/icons';
-import { normalizeTable } from './table';
+import { normalizeTable, TABLE_LIMITS, type CellReader } from './table';
 import { declaredTokens } from './tokens';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from '@shared/required';
@@ -254,6 +254,25 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   return out;
 }
 
+/**
+ * A table cell in its stored form, its words as spans: from the text form (one line with **bold**, *italic* and
+ * [label](/route/) links; a line marker such as "- " is its words), a number, or spans. Links are checked as rich
+ * text's are, a page's stored by its ID. A cell is one line: a line break becomes a space.
+ */
+export function tableCell(state: ProjectState): CellReader {
+  return (raw, what) => {
+    if (raw === undefined || raw === null || raw === '') return [];
+    let blocks: RichText;
+    if (typeof raw === 'string' || typeof raw === 'number') blocks = normalizeRichText(asPlainLine(String(raw).replace(/\s*\n\s*/g, ' ')), state, what);
+    else if (Array.isArray(raw)) blocks = normalizeRichText([{ type: 'p', spans: raw }], state, what);
+    else return fail(`${what}: expected text, or spans such as [{ text: "Book", link: "/visit/" }].`);
+    const spans = cleanSpans(blocks.flatMap((b) => spanRuns(b).flat()).map((sp) => ({ ...sp, text: sp.text.replace(/\n/g, ' ') })));
+    const chars = spans.reduce((n, sp) => n + sp.text.length, 0);
+    if (chars > TABLE_LIMITS.cell) fail(`${what}: text is longer than ${TABLE_LIMITS.cell} characters.`);
+    return spans;
+  };
+}
+
 /** The most answers one set of choices offers, and the longest label one of them has. */
 export const MAX_CHOICES = 24;
 const MAX_CHOICE_TEXT = 200;
@@ -462,7 +481,7 @@ export function normalizeItem(schema: Extract<PropSchema, { type: 'list' }>, ite
 
 /** `stored` is the property's current value, so unchanged legacy values inside it stay accepted. */
 export function normalizeProp(schema: PropSchema, v: unknown, state: ProjectState, label: string, stored?: unknown): unknown {
-  if (schema.type === 'table') return requireValue(schema, normalizeTable(v, label), label, stored);
+  if (schema.type === 'table') return requireValue(schema, normalizeTable(v, label, tableCell(state)), label, stored);
   if (schema.type === 'object') return requireValue(schema, normalizeObject(schema, v, state, label, stored), label, stored);
   if (schema.type === 'list') {
     if (!Array.isArray(v)) fail(`${label}: expected a list.`);
