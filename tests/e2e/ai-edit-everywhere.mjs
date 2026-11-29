@@ -156,9 +156,9 @@ try {
   await frame.locator(`[data-so-ctx$="|${home.rootIds[0]}"] h1`).first().dispatchEvent('click');
   await eventually(async () => assert.equal(await win.locator('[role="tree"] [data-node="heading"]').getAttribute('aria-selected'), 'true', 'the heading of the design is selected'));
   await eventually(async () => assert.match(await chips().innerText(), /^Heading\b/));
-  // Its menu offers the element or the whole component, and never the whole site.
+  // Its menu offers the element or the whole component, and the whole site only when chosen (#1961).
   await chips().locator('.scope-chip').click();
-  assert.deepEqual(await win.getByRole('menuitemradio').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))), ['Only Heading 1, in Split hero everywhere it is used', 'All of Split hero, everywhere it is used']);
+  assert.deepEqual(await win.getByRole('menuitemradio').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))), ['Only Heading 1, in Split hero everywhere it is used', 'All of Split hero, everywhere it is used', 'Whole site · from Split hero']);
   await win.keyboard.press('Escape');
   const ask = async (text) => {
     let req;
