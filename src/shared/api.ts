@@ -2235,8 +2235,8 @@ export interface BuilderApi {
     aiSend(joinId: string, text: string, context: LiveAiContext): Promise<RemoteAiSendResult>;
     /** Stop this app's own request; false when it is no longer running. */
     aiStop(joinId: string, runId: string): Promise<boolean>;
-    /** Answer the question this app's request is waiting on; false when it is no longer waiting. */
-    aiAnswer(joinId: string, runId: string, questionId: string, answer: string): Promise<boolean>;
+    /** Answer the question this app's request is waiting on, in words or with an image it offered; false when it is no longer waiting. */
+    aiAnswer(joinId: string, runId: string, questionId: string, answer: string | { assetId: string }): Promise<boolean>;
     /** The host's pinned notes: the copy last received, or asked for now. Null when not admitted. */
     notes(joinId: string): Promise<LiveNotes | null>;
     /** Leave, resolve or delete a note in the host's project, as far as this guest's role allows. */

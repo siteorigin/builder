@@ -904,7 +904,7 @@ describe('the host’s AI (#769)', () => {
     const render = () => renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(RemoteChat)));
     expect(render()).toContain('AI editing is off');
     expect(render()).not.toContain('Your request to the host’s AI');
-    store.setState({ remoteAi: ai('join-1', { turns: [{ runId: 'run-1', request: 'Make the heading bigger', reply: 'Made it bigger.', status: 'completed', activities: [], question: null, result: { status: 'completed', summary: 'Made it bigger.', changes: ['Heading size'] } }] }) });
+    store.setState({ remoteAi: ai('join-1', { turns: [{ runId: 'run-1', request: 'Make the heading bigger', reply: 'Made it bigger.', status: 'completed', activities: [], question: null, result: { status: 'completed', summary: 'Made it bigger.', changes: [{ label: 'Heading size' }] } }] }) });
     const html = render();
     expect(html).toContain('Runs on the host’s AI');
     expect(html).toContain('2 requests left');

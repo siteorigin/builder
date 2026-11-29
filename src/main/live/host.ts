@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import type { AiEvent, ChatMessage, LiveActivity, LiveAiGrant, LiveCommandResult, LiveHostState, LiveJoinRequest, LivePresence, LiveRun, LiveSpotlight, LiveStartResult, RunStatus } from '@shared/api';
 import type { RunDelegation } from '@agent/orchestrator';
-import { LIVE_AI_REPLY_MAX, LIVE_AI_TERMINAL, LIVE_AI_TURN_LIMIT_MAX, liveAiAbout, liveAiSetupFailure, liveAiTurn, NO_AI_ACCESS, scrubPrivateAddresses, type LiveAiAbout, type LiveAiAccess, type LiveAiContext, type LiveAiTurn, type LiveAiTurnEvent } from '@shared/live/ai';
+import { LIVE_AI_REPLY_MAX, LIVE_AI_TERMINAL, LIVE_AI_TURN_LIMIT_MAX, liveAiAbout, liveAiSetupFailure, liveAiTurn, NO_AI_ACCESS, scrubPrivateAddresses, type LiveAiAbout, type LiveAiAccess, type LiveAiAnswerValue, type LiveAiContext, type LiveAiTurn, type LiveAiTurnEvent } from '@shared/live/ai';
 import { checkRpcRequest, type LiveCall, type LiveEditBatch } from '@shared/live/capabilities';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { generateHostKeyPair, signHostChallenge, type HostKeyPair } from '@shared/live/crypto';
@@ -40,7 +40,7 @@ export interface LiveHostAi {
   /** Stop the request with this ID, if it is the one running; resolves once it has ended. */
   stop(runId: string): Promise<unknown>;
   /** Answer the question the request is waiting on; false when it is not waiting on that one. */
-  answer(runId: string, questionId: string, answer: string): boolean;
+  answer(runId: string, questionId: string, answer: LiveAiAnswerValue): boolean;
 }
 
 /**

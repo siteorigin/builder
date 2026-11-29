@@ -864,10 +864,14 @@ export class LiveGuestManager {
   }
 
   /** Answer the question this guest's request is waiting on; false when it is no longer waiting. */
-  async aiAnswer(joinId: unknown, runId: unknown, questionId: unknown, text: unknown): Promise<boolean> {
+  async aiAnswer(joinId: unknown, runId: unknown, questionId: unknown, given: unknown): Promise<boolean> {
     const join = this.current;
-    if (!join || join.joinId !== joinId || join.phase !== 'admitted' || typeof runId !== 'string' || typeof questionId !== 'string' || typeof text !== 'string') return false;
-    const answer = await this.call(join, 'ai.answer', [runId, questionId, text]);
+    if (!join || join.joinId !== joinId || join.phase !== 'admitted' || typeof runId !== 'string' || typeof questionId !== 'string') return false;
+    // Words, or an image the question offered, by its ID alone: nothing else of what the renderer passed goes.
+    const id = given && typeof given === 'object' ? (given as { assetId?: unknown }).assetId : undefined;
+    const value = typeof given === 'string' ? given : typeof id === 'string' && id ? { assetId: id } : null;
+    if (value === null) return false;
+    const answer = await this.call(join, 'ai.answer', [runId, questionId, value]);
     return answer.ok && answer.result === true;
   }
 

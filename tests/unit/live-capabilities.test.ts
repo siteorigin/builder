@@ -441,6 +441,11 @@ describe('checking an AI call (#769)', () => {
     refused(['Hi', { ...page, viewport: 8193 }]);
     expect(checkRpcRequest('collaborator', 'ai.stop', [])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', ''])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
-    expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', { assetId: 'a1' }])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    // An answer is words, trimmed, or one offered image by its ID alone (#2029): the host checks it was offered.
+    expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', '  Yes  '])).toEqual({ ok: true, value: { method: 'ai.answer', args: ['run-1', 'q1', 'Yes'] } });
+    expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', { assetId: 'a1' }])).toEqual({ ok: true, value: { method: 'ai.answer', args: ['run-1', 'q1', { assetId: 'a1' }] } });
+    for (const bad of [{ assetId: '' }, { assetId: 'x'.repeat(129) }, { assetId: 'a1', name: 'Hero' }, { assetId: 1 }, {}, null, 3])
+      expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', bad]), JSON.stringify(bad)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(checkRpcRequest('viewer', 'ai.answer', ['run-1', 'q1', { assetId: 'a1' }])).toMatchObject({ ok: false });
   });
 });

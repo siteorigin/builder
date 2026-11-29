@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, CircleHelp, FileText, Globe, Info, Lock, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Pencil, Sparkles, Square } from 'lucide-react';
-import { LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, LIVE_AI_TERMINAL, NO_AI_ACCESS, type LiveAiAbout, type LiveAiContext, type LiveAiTurn } from '@shared/live/ai';
-import type { ChatMode } from '@shared/api';
+import { LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, LIVE_AI_TERMINAL, NO_AI_ACCESS, type LiveAiAbout, type LiveAiAnswerValue, type LiveAiChange, type LiveAiContext, type LiveAiLocation, type LiveAiTurn } from '@shared/live/ai';
+import type { ChatChange, ChatMode, FieldLocation } from '@shared/api';
+import type { ProjectState } from '@shared/types';
+import type { GuestRole } from '@shared/live/limits';
+import { isLocatedDestination } from '@engine/locate';
 import { refKey } from '@shared/types';
 import { api, getState, setState, toast, useStore, type RemoteAiDraft, type RemoteAiPin } from '../store';
 import { sharedSelection } from '../lib/live-session';
-import { admittedRemote, isRemoteShell, sentDraftOutcome } from '../lib/remote-session';
+import { admittedRemote, guestReaches, guestReachesOwner, isRemoteShell, sentDraftOutcome, shellRole } from '../lib/remote-session';
 import { HOST_AI_BUSY_REASON } from '../lib/remote-snapshot';
 import { refLabel } from '../lib/model';
 import { isImeComposing } from '../lib/ime';
@@ -14,7 +17,8 @@ import { questionHint } from '../lib/chatQuestions';
 import { registerUnsent } from '../lib/pending';
 import { Spinner, useMenu } from '../components/ui';
 import { CopyText } from '../components/CopyText';
-import { boundaryOf, FOLLOW_PX, GUEST_WIDEN_NOTE, Md, outcome, PHASE, sizeToFit, StripParts } from './Chat';
+import { ImageChoices } from '../components/ChatImages';
+import { boundaryOf, FOLLOW_PX, GUEST_WIDEN_NOTE, Locations, Md, openChange, outcome, PHASE, sizeToFit, StripParts } from './Chat';
 import './Chat.css';
 import './RemoteChat.css';
 
@@ -432,14 +436,15 @@ export function RemoteChat() {
       patchDraft(remote.joinId, { sending: null });
     }
   };
-  const answer = (body: string) => {
-    if (!asking || !body.trim() || answering.current === answerKey) return;
+  /** Answer the waiting question in words, or with one of the images it offered (by its ID, which the host checks). */
+  const answer = (body: LiveAiAnswerValue) => {
+    if (!asking || (typeof body === 'string' && !body.trim()) || answering.current === answerKey) return;
     const { turn, question } = asking;
     const key = answerKey;
     answering.current = key;
     setAnswerPending(key);
     void api.remote
-      .aiAnswer(remote.joinId, turn.runId, question.id, body.trim())
+      .aiAnswer(remote.joinId, turn.runId, question.id, typeof body === 'string' ? body.trim() : { assetId: body.assetId })
       .catch(() => false)
       .then((ok) => {
         answering.current = null;
@@ -557,11 +562,24 @@ export function RemoteChat() {
             </p>
           )}
           <p className="question-hint" id="remote-question-hint">
-            {questionHint({ choices: asking.question.choices, widen: asking.question.widen })}
+            {questionHint({ choices: asking.question.choices, widen: asking.question.widen, images: asking.question.images })}
             {text.trim() ? ' Your unsent request is kept for afterwards.' : ''}
           </p>
-          {asking.question.choices.length > 0 && (
+          {(!!asking.question.images?.length || asking.question.choices.length > 0) && (
             <div className="question-options">
+              {/* The pictures it offers come from the host's library as this guest's preview serves it; Choose answers
+                  with the picture's ID, so two with the same name are never mistaken for each other. */}
+              {!!asking.question.images?.length && (
+                <ImageChoices
+                  key={answerKey}
+                  images={asking.question.images}
+                  onChoose={(img) => {
+                    answer({ assetId: img.assetId });
+                    focusComposer();
+                  }}
+                />
+              )}
+              {asking.question.choices.length > 0 && (
               <div className="choices">
                 {/* A widening question's first choice allows it. It is listed after the answer that keeps the request
                     where it was, so the quickest click never widens it, and it carries the site-wide globe. */}
@@ -575,6 +593,7 @@ export function RemoteChat() {
                   );
                 })}
               </div>
+              )}
             </div>
           )}
         </div>
@@ -839,6 +858,11 @@ function Outcome({ turn, result: r, latest, onContinue }: { turn: LiveAiTurn; re
   // Nothing more is claimed about the site than the host said: a guest's change list cannot tell an undone failure from
   // one whose changes could not all be undone.
   const summary = r.status === 'cancelled' && /^stopped\.?$/i.test(words) ? (turn.ask ? '' : 'Anything it changed was undone.') : r.setupFailure ? `${words} It didn’t use up one of your requests.` : words;
+  // Where a change or a located field is, as this guest can go there now: its page, or the shared header or footer on
+  // a page that shows it. Anything else of the host's is only words.
+  const state = useStore((s) => s.snapshot?.state ?? null);
+  const role = useStore(shellRole);
+  const locations = state && role ? guestLocations(r.locations, role, state) : [];
   // The latest request leads, raised; an earlier one steps back, so a long history scans faster (as in Chat).
   return (
     <div className={`result-card${latest ? '' : ' settled'} ${r.status}`}>
@@ -850,7 +874,7 @@ function Outcome({ turn, result: r, latest, onContinue }: { turn: LiveAiTurn; re
           <span className="result-title">{head.label}</span>
         </span>
       </div>
-      {(summary || r.error || r.changes.length > 0 || (r.incomplete && onContinue)) && (
+      {(summary || r.error || r.changes.length > 0 || locations.length > 0 || (r.incomplete && onContinue)) && (
         <div className="result-body">
           {summary && (
             <div className="result-summary">
@@ -861,13 +885,24 @@ function Outcome({ turn, result: r, latest, onContinue }: { turn: LiveAiTurn; re
           {r.error && <p className="remote-chat-error">{r.error}</p>}
           {r.changes.length > 0 && (
             <ul className="changes" aria-label="What changed">
-              {r.changes.map((c, i) => (
-                <li key={i}>
-                  <span>{c}</span>
-                </li>
-              ))}
+              {r.changes.map((c, i) => {
+                // A change it made and then rolled back (a failure, a stop) is no longer anywhere to go.
+                const at = state && role && r.status !== 'failed' && r.status !== 'cancelled' ? changeShown(c, state) : null;
+                return (
+                  <li key={i}>
+                    {at ? (
+                      <button type="button" className="change-link" onClick={() => openChange(at)}>
+                        {c.label}
+                      </button>
+                    ) : (
+                      <span>{c.label}</span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
+          {locations.length > 0 && <Locations list={locations} />}
           {/* An unfinished request carries on as an edit: Continue puts "continue" in the box, about what the composer
               shows, for the guest to send. */}
           {r.incomplete && onContinue && (
@@ -881,4 +916,19 @@ function Outcome({ turn, result: r, latest, onContinue }: { turn: LiveAiTurn; re
       )}
     </div>
   );
+}
+
+/**
+ * A change as the editor opens it, when this guest reaches where it is now: a page of the site, or an element of the
+ * shared header or footer while a page shows it. Opening it checks again, as Chat's does, and says so when it has gone.
+ */
+function changeShown(c: LiveAiChange, state: ProjectState): ChatChange | null {
+  if (c.pageId) return guestReachesOwner(state, { kind: 'page', id: c.pageId }) ? { label: c.label, pageId: c.pageId, ...(c.nodeId ? { nodeId: c.nodeId } : {}) } : null;
+  if (c.shell && c.nodeId) return guestReachesOwner(state, { kind: 'shell', id: c.shell }) ? { label: c.label, owner: { kind: 'shell', id: c.shell }, nodeId: c.nodeId } : null;
+  return null;
+}
+
+/** The places an answer located that this guest can open: settings the editor has, where its role reaches. */
+function guestLocations(list: LiveAiLocation[] | undefined, role: GuestRole, state: ProjectState): FieldLocation[] {
+  return (list ?? []).filter((l) => isLocatedDestination(l.destination) && guestReaches(l.destination, role, state));
 }

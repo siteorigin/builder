@@ -306,7 +306,7 @@ describe('a collaborator’s turn as it is sent', () => {
     expect(turn).toEqual({ runId: 'run-1', request: 'Make it bigger', reply: 'Reading …/site', status: 'awaiting-input', activities: [{ label: 'Checked …/site/pages', status: 'done' }], question: { id: 'q1', text: 'Which one?', choices: ['A', 'B'] }, result: null });
     const ended = liveAiTurn('Make it bigger', { ...assistant, result: { status: 'completed', summary: 'Done in /Users/host/site', changes: [{ label: 'Heading', operations: ['instance.setProp'] }], validation: ['raw'], canUndo: true, usage: { inputTokens: 5, outputTokens: 5 } } }, null, scrub);
     expect(ended.question).toBeNull();
-    expect(ended.result).toEqual({ status: 'completed', summary: 'Done in …/site', changes: ['Heading'] });
+    expect(ended.result).toEqual({ status: 'completed', summary: 'Done in …/site', changes: [{ label: 'Heading' }] });
     const text = JSON.stringify(ended);
     for (const hidden of ['gpt-secret', 'validate_project', 'raw diagnostics', 'instance.setProp', 'inputTokens', '/Users/host']) expect(text).not.toContain(hidden);
     // A question says nothing of the host's computer either.
@@ -338,10 +338,113 @@ describe('a collaborator’s turn as it is sent', () => {
     expect(readAiTurnEvent({ kind: 'turn', turn })).toEqual({ kind: 'turn', turn });
     expect(readAiTurnEvent({ kind: 'text', runId: 'run-1', at: 3, text: 'more' })).toEqual({ kind: 'text', runId: 'run-1', at: 3, text: 'more' });
     const ended = (result: Record<string, unknown>) => ({ kind: 'turn', turn: { ...turn, status: 'failed', result: { status: 'failed', summary: '', changes: [], ...result } } });
-    for (const bad of [null, {}, { kind: 'turn' }, { kind: 'turn', turn: { ...turn, status: 'exploded' } }, ended({ setupFailure: 'yes' }), ended({ setupFailure: false }), ended({ status: 'completed', setupFailure: true }), ended({ status: 'partial', setupFailure: true }), ended({ status: 'cancelled', setupFailure: true }), ended({ changes: ['Heading'], setupFailure: true }), { kind: 'turn', turn: { ...turn, activities: [{ label: 1 }] } }, { kind: 'text', runId: '', at: 0, text: '' }, { kind: 'text', runId: 'r', at: -1, text: '' }])
+    for (const bad of [null, {}, { kind: 'turn' }, { kind: 'turn', turn: { ...turn, status: 'exploded' } }, ended({ setupFailure: 'yes' }), ended({ setupFailure: false }), ended({ status: 'completed', setupFailure: true }), ended({ status: 'partial', setupFailure: true }), ended({ status: 'cancelled', setupFailure: true }), ended({ changes: [{ label: 'Heading' }], setupFailure: true }), { kind: 'turn', turn: { ...turn, activities: [{ label: 1 }] } }, { kind: 'text', runId: '', at: 0, text: '' }, { kind: 'text', runId: 'r', at: -1, text: '' }])
       expect(readAiTurnEvent(bad), JSON.stringify(bad)).toBeNull();
+    // A change is its words with where it is, never the bare words of before.
+    expect(readAiTurnEvent(ended({ status: 'completed', changes: ['Heading'] }))).toBeNull();
     expect(readAiAccess({ allowed: true, turnsLeft: 3 })).toEqual({ allowed: true, turnsLeft: 3 });
     expect(readAiAccess({ allowed: true, turnsLeft: null })).toEqual({ allowed: true, turnsLeft: null });
     for (const bad of [null, { allowed: 'yes' }, { allowed: true, turnsLeft: -1 }, { allowed: true, turnsLeft: 1.5 }]) expect(readAiAccess(bad)).toBeNull();
+  });
+});
+
+describe('where a collaborator’s turn points (#2029)', () => {
+  const scrub = (t: string) => t.replaceAll('/Users/host', '…');
+  const base: ChatMessage = { id: 'a1', role: 'assistant', runId: 'run-1', time: '', text: 'Done' };
+  const ended = (result: Partial<NonNullable<ChatMessage['result']>>) => liveAiTurn('x', { ...base, result: { status: 'completed', summary: 'Done', changes: [], validation: [], canUndo: true, ...result } }, null, scrub);
+
+  it('sends each change with its page or shared part, and the host’s other places as words alone', () => {
+    const turn = ended({
+      changes: [
+        { label: 'Changed Heading on Home', pageId: 'home', nodeId: 'n1', owner: { kind: 'page', id: 'home' }, operations: ['instance.setProp'] },
+        { label: 'Set the title of About', pageId: 'about' },
+        { label: 'Changed Logo on the shared header', owner: { kind: 'shell', id: 'header' }, nodeId: 'logo' },
+        { label: 'Changed the entry layout', owner: { kind: 'template', id: 'blog' }, collectionId: 'blog', nodeId: 'n2' },
+        { label: 'Changed Card', owner: { kind: 'component', id: 'card' }, definitionId: 'card' },
+        { label: 'Changed a post', collectionId: 'blog', entryId: 'e1' },
+        { label: 'Wrote /Users/host/notes', pageId: '/Users/host/page' },
+        { label: 'Odd', pageId: 'home', owner: { kind: 'shell', id: 'footer' }, nodeId: 'n3' }
+      ]
+    });
+    expect(turn.result!.changes).toEqual([
+      { label: 'Changed Heading on Home', pageId: 'home', nodeId: 'n1' },
+      { label: 'Set the title of About', pageId: 'about' },
+      { label: 'Changed Logo on the shared header', nodeId: 'logo', shell: 'header' },
+      { label: 'Changed the entry layout' },
+      { label: 'Changed Card' },
+      { label: 'Changed a post' },
+      // An ID the host's scrub would change goes nowhere rather than somewhere else.
+      { label: 'Wrote …/notes' },
+      { label: 'Odd' }
+    ]);
+    expect(JSON.stringify(turn)).not.toContain('instance.setProp');
+    expect(readAiTurnEvent({ kind: 'turn', turn })).toEqual({ kind: 'turn', turn });
+  });
+
+  it('sends the fields an answer located that a guest can open, and never an entry’s, a layout’s or a component’s', () => {
+    const turn = ended({
+      status: 'no-changes',
+      ask: true,
+      locations: [
+        { destination: { kind: 'prop', owner: { kind: 'page', id: 'home' }, nodeId: 'n1', prop: 'items', itemId: 'i1', field: 'title' }, path: ['Home', 'Features', 'Content', 'Items', 'First', 'Title'] },
+        { destination: { kind: 'prop', owner: { kind: 'shell', id: 'footer' }, nodeId: 'f1', prop: 'text' }, path: ['Shared footer', 'Copyright in /Users/host'] },
+        { destination: { kind: 'pageSeo', pageId: 'home', field: 'title' }, path: ['Home', 'Search & sharing', 'Title'] },
+        { destination: { kind: 'site', field: 'name' }, path: ['Site details', 'Name'] },
+        { destination: { kind: 'colors', scheme: 'dark', token: 'primary' }, path: ['Colors', 'Primary'] },
+        { destination: { kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' }, path: ['Blog', 'Post', 'Title'] },
+        { destination: { kind: 'prop', owner: { kind: 'template', id: 'blog' }, nodeId: 'n2', prop: 'text' }, path: ['Blog layout', 'Text'] },
+        { destination: { kind: 'prop', owner: { kind: 'component', id: 'card' }, nodeId: 'n3', prop: 'text' }, path: ['Card', 'Text'] }
+      ]
+    });
+    expect(turn.result!.locations).toEqual([
+      { destination: { kind: 'prop', owner: { kind: 'page', id: 'home' }, nodeId: 'n1', prop: 'items', itemId: 'i1', field: 'title' }, path: ['Home', 'Features', 'Content', 'Items', 'First', 'Title'] },
+      { destination: { kind: 'prop', owner: { kind: 'shell', id: 'footer' }, nodeId: 'f1', prop: 'text' }, path: ['Shared footer', 'Copyright in …'] },
+      { destination: { kind: 'pageSeo', pageId: 'home', field: 'title' }, path: ['Home', 'Search & sharing', 'Title'] },
+      { destination: { kind: 'site', field: 'name' }, path: ['Site details', 'Name'] },
+      { destination: { kind: 'colors', scheme: 'dark', token: 'primary' }, path: ['Colors', 'Primary'] }
+    ]);
+    expect(readAiTurnEvent({ kind: 'turn', turn })).toEqual({ kind: 'turn', turn });
+    // Nothing the guest could open: no list at all.
+    expect(ended({ locations: [{ destination: { kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' }, path: ['Title'] }] }).result).not.toHaveProperty('locations');
+  });
+
+  it('offers a question’s library images by ID and name, never a document', () => {
+    const asking: ChatMessage = { ...base, questions: [{ id: 'q1', text: 'Which photo?', choices: [], images: [{ assetId: 'img-1', name: 'Hero' }, { assetId: 'img-2', name: 'Hero' }, { assetId: 'doc-1', name: 'Menu', kind: 'document', format: 'PDF' }] }] };
+    const turn = liveAiTurn('x', asking, 'awaiting-input', scrub);
+    expect(turn.question).toEqual({ id: 'q1', text: 'Which photo?', choices: [], images: [{ assetId: 'img-1', name: 'Hero' }, { assetId: 'img-2', name: 'Hero' }] });
+    expect(readAiTurnEvent({ kind: 'turn', turn })).toEqual({ kind: 'turn', turn });
+    expect(liveAiTurn('x', { ...base, questions: [{ id: 'q1', text: 'Which?', choices: ['A'] }] }, 'awaiting-input', scrub).question).not.toHaveProperty('images');
+  });
+
+  it('is refused by the guest when a change, a location or an image is not one a turn holds', () => {
+    const turn = ended({ changes: [{ label: 'Heading', pageId: 'home' }] });
+    const withResult = (result: Record<string, unknown>) => ({ kind: 'turn', turn: { ...turn, result: { ...turn.result, ...result } } });
+    const withQuestion = (question: Record<string, unknown>) => ({ kind: 'turn', turn: { ...turn, result: null, status: 'awaiting-input', question: { id: 'q1', text: 'Which?', choices: [], ...question } } });
+    const prop = { kind: 'prop', owner: { kind: 'page', id: 'home' }, nodeId: 'n1', prop: 'title' };
+    const long = 'x'.repeat(129);
+    for (const bad of [
+      withResult({ changes: [{ label: 'Heading', pageId: 'home', shell: 'header' }] }),
+      withResult({ changes: [{ label: 'Heading', shell: 'header' }] }),
+      withResult({ changes: [{ label: 'Heading', shell: 'sidebar', nodeId: 'n1' }] }),
+      withResult({ changes: [{ label: 'Heading', nodeId: 'n1' }] }),
+      withResult({ changes: [{ label: 'Heading', pageId: long }] }),
+      withResult({ changes: [{ label: 'Heading', pageId: 'home', operations: ['x'] }] }),
+      withResult({ changes: [{ label: 'Heading', collectionId: 'blog' }] }),
+      withResult({ locations: [] }),
+      withResult({ locations: [{ destination: prop, path: [] }] }),
+      withResult({ locations: [{ destination: { ...prop, owner: { kind: 'component', id: 'card' } }, path: ['Card'] }] }),
+      withResult({ locations: [{ destination: { ...prop, owner: { kind: 'shell', id: 'sidebar' } }, path: ['Side'] }] }),
+      withResult({ locations: [{ destination: { ...prop, itemId: 'i1' }, path: ['Title'] }] }),
+      withResult({ locations: [{ destination: { ...prop, nodeId: long }, path: ['Title'] }] }),
+      withResult({ locations: [{ destination: { ...prop, value: 'secret' }, path: ['Title'] }] }),
+      withResult({ locations: [{ destination: { kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' }, path: ['Title'] }] }),
+      withResult({ locations: Array.from({ length: 9 }, () => ({ destination: prop, path: ['Title'] })) }),
+      withResult({ locations: [{ destination: prop, path: Array.from({ length: 11 }, () => 'a') }] }),
+      withQuestion({ images: [] }),
+      withQuestion({ images: [{ assetId: '', name: 'Hero' }] }),
+      withQuestion({ images: [{ assetId: 'img-1' }] }),
+      withQuestion({ images: Array.from({ length: 5 }, (_, i) => ({ assetId: `img-${i}`, name: 'Hero' })) })
+    ])
+      expect(readAiTurnEvent(bad), JSON.stringify(bad)).toBeNull();
   });
 });
