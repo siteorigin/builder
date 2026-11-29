@@ -6,7 +6,7 @@ import { COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, OVERLAY_MODES, SLOT_PR
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { CANONICAL_URL_MAX } from './seo';
-import { VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT } from './visitor-text';
+import { NOT_FOUND_LIMITS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, VISITOR_TEXT_MAX, visitorTextLimit } from './visitor-text';
 import { IDENTITY_LIMITS } from './site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from './site-search';
 import { PAGE_STRUCTURED_TYPES, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
@@ -722,9 +722,6 @@ export const OPERATION_SCHEMAS = {
     baseUrl: z.string().max(200).optional(),
     favicon: z.string().nullable().optional(),
     socialImage: z.string().nullable().optional(),
-    notFoundHeading: z.string().max(120).optional().describe('Heading of the page shown at an address the site does not have. "" restores the default.'),
-    notFoundMessage: z.string().max(400).optional().describe('Message on that page, shown above its link to the Home page. "" restores the default.'),
-    notFoundLinkLabel: z.string().max(60).optional().describe('Text of that page\'s link to the Home page. "" restores the default.'),
     llmsTxt: z.boolean().optional().describe('llms.txt, the index of listed pages for AI agents. Default true.'),
     llmsFull: z.boolean().optional().describe('llms-full.txt, every listed page in one file. Default false.'),
     markdownMirrors: z.boolean().optional().describe('A Markdown copy beside each listed page. Default false.'),
@@ -811,10 +808,20 @@ export const OPERATION_SCHEMAS = {
     visitorText: z
       .object({
         language: z.string().max(20).describe('Language code, e.g. "ar": pages in it use this wording.'),
-        text: z.record(z.string(), z.string().max(VISITOR_TEXT_LIMIT)).describe(`Wording by key (${VISITOR_TEXT_KEYS.join(', ')}). "" goes back to the wording used without it. {braced} names are filled in.`)
+        text: z
+          .record(z.string(), z.string().max(VISITOR_TEXT_MAX))
+          .superRefine((text, ctx) => {
+            for (const [key, value] of Object.entries(text))
+              if (value.length > visitorTextLimit(key)) ctx.addIssue({ code: 'custom', path: [key], message: `${key} can be at most ${visitorTextLimit(key)} characters.` });
+          })
+          .describe(
+            `Wording by key (${VISITOR_TEXT_KEYS.join(', ')}), each at most ${VISITOR_TEXT_LIMIT} characters (notFoundHeading ${NOT_FOUND_LIMITS.notFoundHeading}, notFoundMessage ${NOT_FOUND_LIMITS.notFoundMessage}, notFoundLinkLabel ${NOT_FOUND_LIMITS.notFoundLinkLabel}). "" goes back to the wording used without it. {braced} names are filled in.`
+          )
       })
       .optional()
-      .describe('What the site says on its own (skip link, menu button, form progress, search, image viewer) in one language. Built in for en, ar, he.'),
+      .describe(
+        'What the site says on its own (skip link, menu button, form progress, search, image viewer, and the not-found page\'s notFoundHeading, notFoundMessage and notFoundLinkLabel) in one language. Built in for en, ar, he. The not-found page reads in the language of the translated Home a missing address is under, and in the site\'s language anywhere else.'
+      ),
     identity: z
       .object({
         kind: z.enum(['Organization', 'LocalBusiness', 'Person']).nullable().optional().describe('Who publishes the site. Unset: described as an organization named after the site.'),

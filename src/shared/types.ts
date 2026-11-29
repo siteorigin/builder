@@ -1155,14 +1155,10 @@ export interface SiteDoc {
    * API endpoints (`src/routes/**\/+server.js` or `.ts`) when visitors ask, while its pages stay prerendered.
    */
   deployTarget?: 'node';
-  /** The not-found page's heading, message and Home link label; the defaults are used while these are unset. */
-  notFoundHeading?: string;
-  notFoundMessage?: string;
-  notFoundLinkLabel?: string;
   /**
-   * The author's wording for what the site says on its own (the skip link, the menu button, a form's progress), by
-   * lower-case language code and then by piece (src/shared/visitor-text.ts). Anything left out uses the built-in
-   * wording for the language.
+   * The author's wording for what the site says on its own (the skip link, the menu button, a form's progress, the
+   * not-found page), by lower-case language code and then by piece (src/shared/visitor-text.ts). Anything left out uses
+   * the built-in wording for the language.
    */
   visitorText?: Record<string, Record<string, string>>;
   /**

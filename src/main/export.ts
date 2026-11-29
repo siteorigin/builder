@@ -1844,6 +1844,8 @@ ${node ? NODE_DEPLOYING : STATIC_DEPLOYING}${node ? '' : `### Not-found page
 
 Addresses the site does not have should show its not-found page, \`build/404.html\`. ${README_HOSTS[host].notFound} when the contents of \`build/\` are the root of what you publish. Otherwise, if the host has a 404 error document setting, set it to \`/404.html\`, with the sub-folder in front when the site is in one (\`/my-site/404.html\`). On Apache, that is \`ErrorDocument 404 /404.html\`.
 
+On a site with Home in more than one language, the page reads in the language of the translated Home that a missing address is under (\`/fr/old-page\` under \`/fr/\`), and its link leads to that Home; anywhere else it reads in the site's language. It changes language once it has started in the visitor's browser, so the host has to show \`404.html\` at the missing address itself, with HTTP 404, as the hosts above and an error document setting do. A host that redirects to \`404.html\` instead shows it in the site's language, as does a browser with JavaScript turned off.
+
 ### Redirects
 
 When the site keeps old addresses (of pages that have moved, say), each gets a page of its own that sends visitors on. Those pages work on any static host, but answer as pages that are there (HTTP 200). Rules for the host give a permanent redirect (HTTP 301) instead. A site with no old addresses has no redirect rules, so there is nothing more to set up.
@@ -2333,7 +2335,16 @@ export function notFoundAddressWarning(html: string): string | null {
  * host its redirect rules are written for. Information, not a warning: nothing in the project needs fixing. The hosts
  * named are the ones the Redirects setting offers; the default is Cloudflare Pages or another host.
  */
-export function notFoundHostNote(base: string, host: RedirectHost): string {
+export function notFoundHostNote(base: string, host: RedirectHost, sections: string[] = []): string {
+  const note = notFoundPlacementNote(base, host);
+  if (!sections.length) return note;
+  // The page finds the language section from the address it is shown at, in the visitor's browser (#1910).
+  const under = sections.map((route) => `${base}${route.replace(/\/$/, '')}/…`).join(', ');
+  return `${note} At a missing address under a translated Home (${under}), the page changes to that Home’s language once it has started in the browser, so the host must show it at the missing address itself, never redirect to it.`;
+}
+
+/** Where a host must be pointed to show the not-found page (notFoundHostNote). */
+function notFoundPlacementNote(base: string, host: RedirectHost): string {
   const path = notFoundPath(base);
   const page = `Addresses your site does not have show its not-found page, ${NOT_FOUND_FILE}.`;
   const errorDocument = `set the 404 error document to ${path} (on Apache: ErrorDocument 404 ${path})`;

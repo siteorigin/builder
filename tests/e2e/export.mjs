@@ -1089,7 +1089,7 @@ const finalState = (await win.evaluate(() => window.builder.project.snapshot()))
 assert.deepEqual(finalState.assets.assets[photoId], photo, 'the asset record is unchanged');
 assert.ok(JSON.stringify(finalState.pages[finalState.site.homePageId].nodes[homeHero.heroId]).includes(photoId), 'the Home hero still uses the photo');
 step('issue 66: a proof published in a sub-folder shows the custom not-found page at a nested missing address');
-const studio = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'site.update', baseUrl: 'https://example.com/studio', notFoundHeading: 'Nothing lives here', notFoundLinkLabel: 'Back to the studio' }] }, { label: 'Publish under /studio' }));
+const studio = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'site.update', baseUrl: 'https://example.com/studio', visitorText: { language: 'en', text: { notFoundHeading: 'Nothing lives here', notFoundLinkLabel: 'Back to the studio' } } }] }, { label: 'Publish under /studio' }));
 assert.equal(studio.ok, true, `the site moves under /studio: ${studio.error?.message}`);
 await intoFolder();
 const studioStat = await withTimeout(win.evaluate(() => window.builder.project.exportStatic()), 300000, 'Static export under /studio');

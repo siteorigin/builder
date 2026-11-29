@@ -157,10 +157,7 @@ const SITE_FIELDS: Array<[string, string]> = [
   ['description', 'Description'],
   ['language', 'Language'],
   ['direction', 'Text direction'],
-  ['baseUrl', 'Website address'],
-  ['notFoundHeading', 'Not-found heading'],
-  ['notFoundMessage', 'Not-found message'],
-  ['notFoundLinkLabel', 'Not-found link label']
+  ['baseUrl', 'Website address']
 ];
 
 function siteChanges(a: Obj, b: Obj, state: ProjectState): StepChange[] {

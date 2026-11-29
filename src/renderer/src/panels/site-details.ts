@@ -2,6 +2,7 @@ import type { PageDoc, SiteDoc } from '@shared/types';
 import { checkPublicUrl } from '@shared/public-url';
 import { isLanguageCode, languageDirection, pageDirection, pageLanguage, sameLanguage, siteLanguage, type TextDirection } from '@shared/languages';
 import { showsNothing } from '@shared/not-found';
+import { NOT_FOUND_TEXT_KEYS, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { ENTITY_KIND_LABELS, isEntityKind } from '@shared/site-identity';
 import { languageName } from './VisitorText';
 
@@ -28,15 +29,15 @@ export function siteDetailsScope(site: Pick<SiteDoc, 'baseUrl' | 'identity' | 'f
   return language.toLowerCase() === 'en' ? undefined : (namedLanguage(language) ?? language);
 }
 
-/** The not-found page's wordings, in page order. */
-export const NOT_FOUND_KEYS = ['notFoundHeading', 'notFoundMessage', 'notFoundLinkLabel'] as const;
-
 /** Wording of the author's own: text the page shows (not only spaces or invisible characters, which it replaces). */
 export const ownWording = (v: unknown): string => (typeof v === 'string' && !showsNothing(v) ? v : '');
 
-/** The not-found page's closed heading: how many of its wordings are the author's own, or nothing while none is. */
-export function notFoundScope(site: Pick<SiteDoc, (typeof NOT_FOUND_KEYS)[number]>): string | undefined {
-  const n = NOT_FOUND_KEYS.filter((k) => ownWording(site[k])).length;
+/** The not-found page's closed heading: how many of its wordings, in every language, are the author's own, or nothing while none is. */
+export function notFoundScope(site: Pick<SiteDoc, 'visitorText'>): string | undefined {
+  const all = site.visitorText;
+  if (!all || typeof all !== 'object' || Array.isArray(all)) return undefined;
+  const codes = new Set(Object.keys(all).filter(isLanguageCode).map(visitorTextLanguage));
+  const n = [...codes].reduce((sum, code) => sum + NOT_FOUND_TEXT_KEYS.filter((k) => ownVisitorTextFor(site, code)[k]).length, 0);
   return n ? `${n} changed` : undefined;
 }
 
