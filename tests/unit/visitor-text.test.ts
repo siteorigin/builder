@@ -209,6 +209,12 @@ describe('the generated wording', () => {
     expect(english(s)).toEqual({ sv: all(['menu', 'themeToggle']), ur: all(['themeToggle']) });
     s = apply(s, { type: 'token.setColorScheme', mode: 'toggle' });
     expect(english(s)).toEqual({ sv: all(['menu']), ur: all([]) });
+    // Languages with wording of their own say none of it in English, and the export carries their words.
+    s = apply(s, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'es' }, { type: 'page.update', pageId: Object.values(s.pages).find((p) => !['About', 'Contact'].includes(p.title))!.id, language: 'zh-TW' });
+    expect(english(s)).toEqual({ sv: all(['menu']), ur: all([]) });
+    const js = generateProject(s).get(`${RUNTIME_DIR}/visitor-text.js`)!;
+    expect(js).toContain('Saltar al contenido');
+    expect(js).toContain('跳至內容');
   });
 });
 

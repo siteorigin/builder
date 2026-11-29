@@ -213,7 +213,7 @@ describe('built-in wording in the major site languages', () => {
     expect(copy.heading).toBe(heading);
     expect(copy.message.trim()).not.toBe('');
     expect(copy.linkLabel.trim()).not.toBe('');
-    expect(copy).not.toEqual(NOT_FOUND_DEFAULTS);
+    for (const field of ['heading', 'message', 'linkLabel'] as const) expect(copy[field], field).not.toBe(NOT_FOUND_DEFAULTS[field]);
   });
 
   it('marks nothing as English on a left-to-right site in a language with wording, and renders the wording', async () => {

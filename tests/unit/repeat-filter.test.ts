@@ -319,6 +319,8 @@ describe('generated category filters', () => {
       const t = visitorTextFor(fresh().site, code);
       for (const key of ['filterLabel', 'filterAll', 'filterOne', 'filterMany'] as const) expect(t[key], `${code} ${key}`).toBeTruthy();
       expect(t.filterMany).toContain('{count}');
+      // Every language but English says its own words, never the English ones.
+      if (code !== 'en') for (const key of ['filterLabel', 'filterAll', 'filterOne', 'filterMany'] as const) expect(t[key], `${code} ${key}`).not.toBe(visitorTextFor(fresh().site, 'en')[key]);
     }
     expect(VISITOR_TEXT_GROUPS.flatMap((g) => g.fields.map((f) => f.key))).toEqual(expect.arrayContaining(['filterLabel', 'filterAll', 'filterOne', 'filterMany']));
   });

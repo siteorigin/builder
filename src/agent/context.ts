@@ -28,7 +28,7 @@ import { notFoundCopy } from '@shared/not-found';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { isLanguageCode, pageLanguage, siteDirection, siteLanguage, translationPeers } from '@shared/languages';
 import { builtInLanguage } from '@shared/built-in-language';
-import { ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, VISITOR_TEXT_LANGUAGES, type VisitorTextKey } from '@shared/visitor-text';
+import { ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, VISITOR_TEXT_KEYS, VISITOR_TEXT_LANGUAGES, type VisitorTextKey } from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
 import { seoText } from '@shared/seo';
 import { themeUpdateNote, themeUpdatesSummary } from './theme-update';
@@ -146,42 +146,68 @@ function visitorTextSummary(state: ProjectState): { visitorTextSet?: Record<stri
   return Object.keys(set).length ? { visitorTextSet: set } : {};
 }
 
-/** How much visitor wording one read_project result holds before it lists the languages it left out. */
-const VISITOR_TEXT_READ_CHARS = 16000;
+/** How much visitor wording one read_project result holds before it leaves the rest to a read of its own. */
+const VISITOR_TEXT_READ_CHARS = 14000;
+/** The longest language code the read names, as the tool's `language` argument takes it. */
+export const VISITOR_TEXT_CODE_LIMIT = 100;
+/** How many left-out languages one result names. */
+const VISITOR_TEXT_LISTED = 30;
 
 /**
  * The wording visitors see from the site itself, by language, for read_project's visitorText section. With no
- * `language`: the site's language, each page's, and every language the author has wording for. For each: `custom`, the
- * author's wording stored under exactly that code (what site.update visitorText changes; "" there clears a piece), and
- * `defaults`, the wording every other piece shows (the author's wording for the primary language, or the built-in
- * wording). `builtIn` names the wording a language has built in; null means its defaults are English.
+ * `language`: the site's language, each page's, and every language the author has wording for. For each, `custom` is
+ * the author's wording stored under exactly that code (what site.update visitorText changes; "" there clears a piece)
+ * and `defaults` what every piece shows without it: the author's wording for the primary language, or the built-in
+ * wording. A piece shows custom[key] when it has one, else defaults[key]. `builtIn` names the wording a language has
+ * built in; null means its defaults are English. `keys` narrows the pieces. What does not fit one result is named:
+ * `notShown` languages and, within the first, `moreKeys`.
  */
-export function visitorTextRead(state: ProjectState, language?: string): Record<string, unknown> {
+export function visitorTextRead(state: ProjectState, language?: string, keys?: readonly VisitorTextKey[]): Record<string, unknown> {
   const site = state.site;
-  const stored = site.visitorText && typeof site.visitorText === 'object' && !Array.isArray(site.visitorText) ? Object.keys(site.visitorText).filter(isLanguageCode) : [];
+  const all = site.visitorText && typeof site.visitorText === 'object' && !Array.isArray(site.visitorText) ? site.visitorText : undefined;
+  // Only languages the author has said something in: a hand-edited entry with no usable wording is no language here.
+  const stored = all ? Object.keys(all).filter((code) => isLanguageCode(code) && Object.keys(ownVisitorTextFor(site, code)).length > 0) : [];
   const wanted = language ? [language] : [siteLanguage(site), ...site.pageOrder.map((id) => state.pages[id]).filter(Boolean).map((p) => pageLanguage(site, p)), ...stored];
   const codes = new Map<string, string>();
-  for (const code of wanted) if (!codes.has(visitorTextLanguage(code))) codes.set(visitorTextLanguage(code), code);
+  for (const code of wanted) if (code.length <= VISITOR_TEXT_CODE_LIMIT && !codes.has(visitorTextLanguage(code))) codes.set(visitorTextLanguage(code), code);
+  const pieces = keys?.length ? VISITOR_TEXT_KEYS.filter((k) => keys.includes(k)) : [...VISITOR_TEXT_KEYS];
   const entries: Array<Record<string, unknown>> = [];
   const left: string[] = [];
   let size = 0;
   for (const [key, code] of codes) {
-    const custom = ownVisitorTextFor(site, key);
-    const words = resolveVisitorText(site, key).words;
-    const defaults = Object.fromEntries((Object.keys(words) as VisitorTextKey[]).filter((k) => !(k in custom)).map((k) => [k, words[k]]));
-    const entry = { language: code, builtIn: builtInLanguage(key), custom, defaults };
-    const chars = JSON.stringify(entry).length;
-    // The first language always comes whole; the rest wait for a read of their own when this one is full.
-    if (entries.length && size + chars > VISITOR_TEXT_READ_CHARS) left.push(code);
-    else {
-      entries.push(entry);
-      size += chars;
+    const own = ownVisitorTextFor(site, key);
+    // What the language says without the author's wording for exactly this code, which is what clearing it restores.
+    const without = all ? Object.fromEntries(Object.entries(all).filter(([k]) => visitorTextLanguage(k) !== key)) : undefined;
+    const words = resolveVisitorText({ visitorText: without }, key).words;
+    const shown = [...pieces];
+    const more: VisitorTextKey[] = [];
+    const entry = () => ({
+      language: code,
+      builtIn: builtInLanguage(key),
+      custom: Object.fromEntries(shown.filter((k) => k in own).map((k) => [k, own[k]])),
+      defaults: Object.fromEntries(shown.map((k) => [k, words[k]])),
+      ...(more.length ? { moreKeys: [...more].reverse() } : {})
+    });
+    if (entries.length) {
+      // Later languages come whole or wait for a read of their own.
+      if (size + JSON.stringify(entry()).length > VISITOR_TEXT_READ_CHARS) {
+        left.push(code);
+        continue;
+      }
+    } else {
+      // The first comes as far as it fits, the rest of its pieces named for a read with keys.
+      while (shown.length > 1 && JSON.stringify(entry()).length > VISITOR_TEXT_READ_CHARS) more.push(shown.pop()!);
     }
+    const done = entry();
+    size += JSON.stringify(done).length;
+    entries.push(done);
   }
+  const cut = left.length > 0 || entries.some((e) => e.moreKeys);
   return {
     builtInLanguages: VISITOR_TEXT_LANGUAGES,
     languages: entries,
-    ...(left.length ? { notShown: left, note: `Too many languages for one result. Read each of these with read_project sections ["visitorText"] and language: ${left.join(', ')}.` } : {})
+    ...(left.length ? { notShown: left.slice(0, VISITOR_TEXT_LISTED), ...(left.length > VISITOR_TEXT_LISTED ? { notShownMore: left.length - VISITOR_TEXT_LISTED } : {}) } : {}),
+    ...(cut ? { note: 'Not everything fits one result. Read each notShown language with read_project sections ["visitorText"] and language, and each moreKeys list with keys.' } : {})
   };
 }
 

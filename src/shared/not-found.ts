@@ -63,16 +63,16 @@ const NOT_FOUND_TRANSLATIONS: Partial<Record<BuiltInLanguage, typeof NOT_FOUND_D
   ja: {
     heading: 'ページが見つかりません',
     message: '申し訳ありません。このアドレスにページはありません。移動されたか、アドレスが間違っている可能性があります。',
-    linkLabel: 'ホームページへ移動'
+    linkLabel: 'トップページへ'
   },
   zh: {
     heading: '找不到页面',
-    message: '抱歉，此地址没有页面。它可能已被移动，或者地址输入有误。',
+    message: '抱歉，找不到此地址对应的页面。页面可能已迁移，也可能是网址输入有误。',
     linkLabel: '前往首页'
   },
   'zh-Hant': {
     heading: '找不到頁面',
-    message: '抱歉，此網址沒有頁面。它可能已被移動，或是網址輸入有誤。',
+    message: '抱歉，找不到您要瀏覽的頁面。頁面可能已移至其他位置，或是網址輸入有誤。',
     linkLabel: '前往首頁'
   },
   ko: {

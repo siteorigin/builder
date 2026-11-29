@@ -16,6 +16,7 @@ import type { Diagnostic } from '@engine/validate';
 import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { isLanguageCode } from '@shared/languages';
+import { VISITOR_TEXT_KEYS } from '@shared/visitor-text';
 import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, selectionAbridged, tokensSummary, visitorTextRead } from './context';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
@@ -75,7 +76,8 @@ const LAYOUT_OWNER = z.object({
 export const TOOL_ARGS = {
   read_project: z.object({
     sections: z.array(z.enum(PROJECT_SECTIONS)).optional(),
-    language: z.string().max(20).optional().describe('With sections ["visitorText"]: read one language\'s wording ("fr", "pt-BR") instead of the site\'s and its pages\'.')
+    language: z.string().max(100).optional().describe('With sections ["visitorText"]: read one language\'s wording ("fr", "pt-BR") instead of the site\'s and its pages\'.'),
+    keys: z.array(z.enum(VISITOR_TEXT_KEYS)).max(VISITOR_TEXT_KEYS.length).optional().describe('With sections ["visitorText"]: only these pieces, as a result\'s moreKeys lists them.')
   }),
   read_page: z.object({ pageId: z.string(), nodeId: z.string().optional().describe('Optional subtree to read.') }),
   inspect_element: z.object({
@@ -1582,7 +1584,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (a.sections?.includes('visitorText')) {
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read visitorText on its own: sections ["visitorText"]. Read the other sections in another call.');
         if (a.language !== undefined && !isLanguageCode(a.language)) return toolError('INVALID_ARGUMENT', 'language must be a code such as "fr" or "pt-BR".');
-        return { ok: true, content: { revision: host.revision(), visitorText: visitorTextRead(state, a.language) } };
+        return { ok: true, content: { revision: host.revision(), visitorText: visitorTextRead(state, a.language, a.keys) } };
       }
       const out: Record<string, unknown> = projectSummary(state, host.revision());
       if (a.sections?.includes('tokens')) {
