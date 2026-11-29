@@ -1723,7 +1723,7 @@ export async function listFiles(dir: string, base = ''): Promise<string[]> {
 const README_INTRO = 'This website was created with [SiteOrigin Builder](https://siteorigin.com).';
 
 /** How a README says the static website is published. */
-const STATIC_DEPLOYING = `The static website is written to \`build/\`. Upload the contents of that folder to any static host. If the site lives in a sub-folder (for example on GitHub Pages), publish them there: the build takes that path from \`src/lib/siteorigin/paths.json\`. The empty \`static/.nojekyll\` (\`build/.nojekyll\` after a build) stops GitHub Pages from leaving out \`_app/\`, the folder of the site's scripts, styles and fonts.
+const STATIC_DEPLOYING = `The static website is written to \`build/\`. Upload the contents of that folder to any static host. If the site lives in a sub-folder (for example on GitHub Pages), publish them there: the build takes that path from \`src/lib/siteorigin/paths.json\`. Upload the hidden \`.nojekyll\` file with the rest (\`static/.nojekyll\`, \`build/.nojekyll\` after a build): without it, GitHub Pages leaves out \`_app/\`, the folder of the site's scripts, styles and fonts.
 
 `;
 

@@ -207,6 +207,9 @@ describe('what a Node.js server goes out with', () => {
     const plain = projectReadme('Harbour Lane');
     expect(plain).toContain('### Not-found page');
     expect(plain).toContain('build the static website into build/');
+    // #1905: the static README says to upload the hidden .nojekyll; a server is never published to GitHub Pages.
+    expect(plain).toContain('Upload the hidden `.nojekyll` file');
+    expect(node).not.toContain('.nojekyll');
     expect(isGeneratedReadme(plain)).toBe(true);
   });
 });
