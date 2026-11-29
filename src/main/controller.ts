@@ -6635,7 +6635,8 @@ export class Controller {
     // packages its server code imports, and their lockfile) are checked as published ones are, for an address with a
     // password or token in it.
     if (node) {
-      await writeNodeServerFiles(out, live, project);
+      const problem = await writeNodeServerFiles(out, live, project);
+      if (problem) return { ok: false, message: problem, warnings: warnings() };
       for (const name of ['package.json', 'package-lock.json']) {
         const file = join(out, name);
         if (!existsSync(file)) continue;

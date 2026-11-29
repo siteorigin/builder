@@ -149,6 +149,39 @@ describe('what a Node.js server goes out with', () => {
     expect(JSON.parse(readFileSync(join(both, 'build', 'package.json'), 'utf8')).devDependencies).toBeUndefined();
   });
 
+  it('carries project-local runtime tarballs at the paths npm installs them from (#1772)', async () => {
+    const project = temp();
+    const out = join(project, 'build');
+    mkdirSync(out);
+    mkdirSync(join(project, 'vendor'));
+    writeFileSync(join(project, 'vendor', 'hours.tgz'), 'local hours tarball');
+    writeFileSync(join(project, 'vendor', 'policy update.tgz'), 'local policy tarball');
+    writeFileSync(join(project, 'package.json'), JSON.stringify({ dependencies: { hours: 'file:vendor/hours.tgz' } }));
+    const lock = JSON.stringify({
+      packages: {
+        'node_modules/hours': { resolved: 'file:vendor/hours.tgz' },
+        'node_modules/policy': { resolved: 'file:vendor/policy%20update.tgz' },
+        'node_modules/dev-only': { dev: true, resolved: 'file:../dev-only.tgz' }
+      }
+    });
+    writeFileSync(join(project, 'package-lock.json'), lock);
+
+    expect(await writeNodeServerFiles(out, starter(), project)).toBeNull();
+    expect(readFileSync(join(out, 'vendor', 'hours.tgz'), 'utf8')).toBe('local hours tarball');
+    expect(readFileSync(join(out, 'vendor', 'policy update.tgz'), 'utf8')).toBe('local policy tarball');
+    expect(readFileSync(join(out, 'package-lock.json'), 'utf8')).toBe(lock);
+  });
+
+  it.each(['file:../hours.tgz', 'file:vendor/missing.tgz', 'file:vendor/hours'])('explains a local runtime package that cannot travel (%s)', async (spec) => {
+    const project = temp();
+    const out = join(project, 'build');
+    mkdirSync(out);
+    writeFileSync(join(project, 'package.json'), JSON.stringify({ dependencies: { hours: spec } }));
+
+    expect(await writeNodeServerFiles(out, starter(), project)).toMatch(/local package “hours”.*tarball inside the project/);
+    expect(existsSync(join(out, 'package.json'))).toBe(false);
+  });
+
   it('nothing rewritten in its build, whose files the server has measured: what would be is listed instead', async () => {
     const dir = temp();
     mkdirSync(join(dir, 'client/_app'), { recursive: true });
