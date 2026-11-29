@@ -13,7 +13,7 @@ import type { GuestRole } from '@shared/live/limits';
 import { breadcrumb, inDefinition, type Crumb } from '../lib/model';
 import { saveFailureNotice } from '../lib/savestate';
 import { isRemoteOpening } from '../lib/remote-snapshot';
-import { guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
+import { aiHandoffOffered, guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { goToShellPart, groupCount, liveGroup, openAsset, openOutline, pageOutOfSight, selectPage } from '../lib/actions';
 import { destinationForDiagnostic, destinationLabel } from '../lib/destinations';
@@ -733,10 +733,11 @@ function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditResult; st
 
 /** One finding: what it is, why it matters, the way to where it is fixed when one place fixes it, and Fix with AI when the AI can. */
 function SeoRow({ finding: f, state }: { finding: SeoFinding; state: ProjectState }) {
-  // A guest (#1853) is taken only where its role reaches; the AI it asks is the host's, from its own AI view.
+  // A guest (#1853) is taken only where its role reaches, and offered Fix with AI only as AiHandoffButton offers it (#1854).
   const role = useStore(shellRole);
+  const offersAi = useStore(aiHandoffOffered);
   const dest = reachable(f.destination, role, state);
-  const fix = role ? null : findingHandoff(state, f);
+  const fix = offersAi ? findingHandoff(state, f) : null;
   return (
     <HealthRow
       tone={f.severity === 'error' ? 'danger' : f.severity === 'warning' ? 'warn' : 'quiet'}
@@ -805,6 +806,7 @@ function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: Proj
   const names = shared.map((v) => v!.name);
   const listed = names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join(' and ');
   const role = useStore(shellRole);
+  const offersAi = useStore(aiHandoffOffered);
   return (
     <HealthRow
       tone={first.severity === 'error' ? 'danger' : first.severity === 'warning' ? 'warn' : 'quiet'}
@@ -814,7 +816,7 @@ function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: Proj
           <ul className="seo-shared-pages">
             {findings.map((f, k) => {
               const dest = reachable(f.destination, role, state);
-              const fix = role ? null : findingHandoff(state, f);
+              const fix = offersAi ? findingHandoff(state, f) : null;
               return (
                 <li key={diagnosticKey(f)}>
                   <span id={`${textId}-${k}`} className="seo-shared-name">
