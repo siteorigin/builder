@@ -5,6 +5,7 @@
 import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, ProjectState, SlotDef, SlotPrimitive } from '@shared/types';
 import { COMPONENT_CATEGORIES, SLOT_PRIMITIVES, slotFallback } from '@shared/types';
 import { findParent } from './tree';
+import { shippedOnceSlots } from './shipped-copy';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
@@ -173,93 +174,11 @@ export function slotDeclProblem(d: unknown): string | null {
 /** How often what is put in a slot shows: not at all, once, or MANY (more than once, or a number no one can tell). */
 const MANY = 2;
 
-/** Blocks of markup whose contents may show any number of times: once per item, whenever a snippet is called, per promise state. */
-const REPEATING_BLOCKS = new Set(['each', 'snippet', 'await']);
-/** A tag that places a component, which may show the snippets handed to it (its children among them) any number of times. */
-const COMPONENT_TAG = /<(?:[A-Z][\w$]*|[\w$]+(?:\.[\w$]+)+|svelte:self|svelte:component)[\s/>]/;
-const codeOnceKnown = new WeakMap<ComponentDefinition, Set<string>>();
-
-/**
- * The slots a code component's bundled source plainly shows once, read from its text (the engine cannot compile): the
- * slot's `slot_<name>` is taken by name from a destructured `$props()` and used nowhere else in the script, and the
- * markup shows it with one `{@render slot_<name>()}` (or `?.()`) outside every loop, snippet and await block. Markup
- * that places a component, or renders a snippet other than a slot's or one of its own, could show a slot any number
- * of times out of sight, and code that names a slot any other way (`slot_${name}`) could reach any of them, so then
- * none counts. Anything the reading cannot vouch for shows MANY times: wrongly saying once would let one edit change
- * copy shown in several places.
- */
-function codeShownOnce(def: ComponentDefinition): Set<string> {
-  const known = codeOnceKnown.get(def);
-  if (known) return known;
-  const once = new Set<string>();
-  codeOnceKnown.set(def, once);
-  const names = Object.keys(def.slots ?? {}).filter((n) => /^[A-Za-z0-9]+$/.test(n));
-  if (typeof def.source !== 'string' || !names.length) return once;
-  const text = def.source.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, ' ');
-  const scripts: string[] = [];
-  const markup = text.replace(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi, (_, body: string) => (scripts.push(body), ' '));
-  const declared = new Set(names.map((n) => `slot_${n}`));
-  // Every slot named in full, and only as a slot this component declares.
-  if ([...text.matchAll(/slot_[\w$]*/g)].some((m) => !declared.has(m[0]))) return once;
-  if (COMPONENT_TAG.test(markup)) return once;
-  const ownSnippets = new Set([...markup.matchAll(/\{#snippet\s+([\w$]+)/g)].map((m) => m[1]));
-  const renders = [...markup.matchAll(/\{@render\s+([\w$]+)/g)];
-  if (renders.some((m) => !declared.has(m[1]) && !ownSnippets.has(m[1]))) return once;
-  const script = scripts.join('\n');
-  const destructured = propsDestructurings(script);
-  for (const name of names) {
-    const ident = `slot_${name}`;
-    const word = new RegExp(`(?<![\\w$])${ident}(?![\\w$])`, 'g');
-    const inScript = [...script.matchAll(word)];
-    const inMarkup = [...markup.matchAll(word)];
-    if (inScript.length !== 1 || inMarkup.length !== 1) continue;
-    // Taken by its own name, not renamed (`slot_x: y`), which would show it under another.
-    const at = inScript[0].index!;
-    if (!destructured.some(([from, to]) => at > from && at < to) || /^\s*:/.test(script.slice(at + ident.length))) continue;
-    const m = inMarkup[0].index!;
-    if (!/\{@render\s+$/.test(markup.slice(0, m)) || !/^\s*(?:\?\.)?\(\s*\)\s*\}/.test(markup.slice(m + ident.length))) continue;
-    if (openBlocks(markup.slice(0, m)).some((b) => REPEATING_BLOCKS.has(b))) continue;
-    once.add(name);
-  }
-  return once;
-}
-
-/** Where a script destructures `$props()` (`let { … } = $props()`): the span inside each pattern's braces. */
-function propsDestructurings(script: string): Array<[number, number]> {
-  const spans: Array<[number, number]> = [];
-  for (const m of script.matchAll(/\b(?:let|const|var)\s*\{/g)) {
-    const open = m.index! + m[0].length - 1;
-    let depth = 0;
-    let close = -1;
-    for (let i = open; i < script.length; i++) {
-      if (script[i] === '{') depth++;
-      else if (script[i] === '}' && --depth === 0) {
-        close = i;
-        break;
-      }
-    }
-    if (close > 0 && /^\s*(?::[^=;]*)?=\s*\$props\(\s*\)/.test(script.slice(close + 1))) spans.push([open, close]);
-  }
-  return spans;
-}
-
-/** The markup blocks (`{#each}`, `{#if}`, …) still open at the end of `markup`, outermost first. */
-function openBlocks(markup: string): string[] {
-  const open: string[] = [];
-  for (const m of markup.matchAll(/\{([#/])(\w+)/g)) {
-    if (m[1] === '#') open.push(m[2]);
-    else if (open.at(-1) === m[2]) open.pop();
-    // Blocks that close out of order: nothing about them can be vouched for.
-    else return [...REPEATING_BLOCKS];
-  }
-  return open;
-}
-
 /**
  * The slots a component's design shows exactly once, so what is put in one shows once: through its own elements, or
  * handed to a component placed in it that shows it once itself; not inside a repeat (once per item, or never), nor from
- * two places. In the order it declares them. A code component's slot counts only when its code plainly shows it once
- * (see codeShownOnce).
+ * two places. In the order it declares them. A code component renders its slots as its code likes, so none counts,
+ * but for a layout Builder ships exactly as it ships it (shippedOnceSlots).
  */
 export function shownOnceSlots(state: ProjectState, definitionId: string): string[] {
   const counts = slotCounts(state, definitionId, new Map(), new Set());
@@ -278,8 +197,9 @@ function slotCounts(state: ProjectState, definitionId: string, done: Map<string,
   const counts = new Map<string, number>();
   if (!def) return counts;
   if (def.kind !== 'managed' || !def.tree || path.has(def.id)) {
-    const once = def.kind === 'code' ? codeShownOnce(def) : new Set<string>();
-    for (const name of Object.keys(def.slots ?? {})) counts.set(name, once.has(name) ? 1 : MANY);
+    // Code shows a slot as often as it likes, but for the layouts Builder ships, as it ships them.
+    const once = def.kind === 'code' ? shippedOnceSlots(def) : [];
+    for (const name of Object.keys(def.slots ?? {})) counts.set(name, once.includes(name) ? 1 : MANY);
     return counts;
   }
   const tree = def.tree;

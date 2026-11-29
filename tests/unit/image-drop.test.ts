@@ -202,7 +202,7 @@ describe('the image a drop changes (#505)', () => {
 
   it('fills the one empty Image placed in a Section from anywhere in the Section', () => {
     const s = site();
-    // A Section designed in the editor: Foundation's is a code component (the Release gap test below).
+    // A Section designed in the editor: Foundation's is a code component (the test below).
     const [section] = s.step([{ type: 'node.insert', owner: s.owner, parentId: null, definitionId: projectDesign(s.state, SECTION).id }]);
     const [text, image] = s.step([
       { type: 'node.insert', owner: s.owner, parentId: section, slot: 'content', primitive: 'paragraph', text: 'Our rooms' },
@@ -219,12 +219,38 @@ describe('the image a drop changes (#505)', () => {
     expect(s.state.pages[s.owner.id].nodes[image]).toMatchObject({ image: { assetId: studio.id, alt: studio.altSuggestion } });
   });
 
-  // Release gap: an Image in a code component's slot takes no Assets drop (walkRendered in src/generator/checks.ts).
-  it.fails('offers the empty Image placed in the release’s Section as a drop target', () => {
+  it('offers the empty Image placed in the release’s Section as a drop target', () => {
     const s = site();
     const [section] = s.step([{ type: 'node.insert', owner: s.owner, parentId: null, componentId: 'layout.section' }]);
     const [image] = s.step([{ type: 'node.insert', owner: s.owner, parentId: section, slot: 'content', primitive: 'image' }]);
     expect(imageDropTargets(s.state, s.owner.id).find((t) => t.field?.nodeId === image)).toMatchObject({ desc: { ctx: `page:${s.owner.id}`, node: image }, unfilled: true });
+  });
+
+  it('fills the one empty Image placed in the release’s Section from anywhere in the Section (#1781)', () => {
+    const s = site();
+    const [section] = s.step([{ type: 'node.insert', owner: s.owner, parentId: null, componentId: 'layout.section' }]);
+    const [text, image] = s.step([
+      { type: 'node.insert', owner: s.owner, parentId: section, slot: 'content', primitive: 'paragraph', text: 'Our rooms' },
+      { type: 'node.insert', owner: s.owner, parentId: section, slot: 'content', primitive: 'image' }
+    ]);
+    const targets = imageDropTargets(s.state, s.owner.id);
+    const placed = targets.find((t) => t.field?.nodeId === image)!;
+    expect(placed).toMatchObject({ desc: { ctx: `page:${s.owner.id}`, node: image }, scope: { ctx: `page:${s.owner.id}|${section}`, rows: [] }, unfilled: true, multiple: false });
+    // The pointer on the Section's words, inside the Section's code.
+    const at: BridgeDesc[] = [{ ctx: `page:${s.owner.id}`, node: text, items: '', tag: 'p' }, { ctx: `page:${s.owner.id}`, node: section, items: '', tag: 'section', code: true }];
+    expect(pick(s.state, targets, at)).toEqual({ target: placed, direct: false });
+    s.step(imageDropOps(s.owner, placed.field!, studio.id));
+    expect(s.state.pages[s.owner.id].nodes[image]).toMatchObject({ image: { assetId: studio.id, alt: studio.altSuggestion } });
+  });
+
+  it('still takes no drop on an Image in a Section whose code is no longer the release’s (#1781)', () => {
+    const s = site();
+    const [section] = s.step([{ type: 'node.insert', owner: s.owner, parentId: null, componentId: 'layout.section' }]);
+    const [image] = s.step([{ type: 'node.insert', owner: s.owner, parentId: section, slot: 'content', primitive: 'image' }]);
+    const defId = s.node(section).definitionId;
+    const def = s.state.components[defId];
+    s.state.components[defId] = { ...def, source: def.source!.replace('{@render slot_content?.()}', '{#each [1, 2] as _}{@render slot_content?.()}{/each}') };
+    expect(imageDropTargets(s.state, s.owner.id).find((t) => t.desc.node === image)).toMatchObject({ multiple: true });
   });
 
   it('takes nothing on a field every item of a list shows, which a drop on one item would change in all', () => {

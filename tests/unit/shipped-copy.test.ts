@@ -7,8 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, PropSchema } from '@shared/types';
 import { findTheme } from '@catalogue/index';
-import { compile } from 'svelte/compiler';
-import { unmarkedSource, SHIPPED_COPY, rendersAsShipped } from '@engine/shipped-copy';
+import { compile, parse } from 'svelte/compiler';
+import { unmarkedSource, SHIPPED_COPY, SHIPPED_ONCE_SLOTS, rendersAsShipped, shippedOnceSlots } from '@engine/shipped-copy';
 import { copyUses, type CopyUse } from './fixtures/svelte-copy-uses';
 
 const PACKS = ['foundation', 'foundation-alt'];
@@ -169,6 +169,87 @@ describe('reading how a section uses a property', () => {
     expect(copyUses(renamed, 'heading', properties).problems).toContainEqual(expect.stringMatching(/under another name/));
     expect(problems('<p>{heading}</p>', 'nothing')).toEqual([expect.stringMatching(/not taken from \$props\(\)/)]);
     expect(problems('<p>{heading}</p>', 'heading', 'let { ...rest } = $props();')).toContainEqual(expect.stringMatching(/more than once/));
+  });
+});
+
+type Ast = { type: string; start?: number; name?: string; [k: string]: unknown };
+
+/** Every node of a parsed component, each with the nodes it sits in, outermost first. */
+function* nodes(n: unknown, above: Ast[] = []): Generator<{ node: Ast; above: Ast[] }> {
+  if (!n || typeof n !== 'object') return;
+  if (Array.isArray(n)) {
+    for (const c of n) yield* nodes(c, above);
+    return;
+  }
+  const node = n as Ast;
+  if (typeof node.type === 'string') yield { node, above };
+  const inside = typeof node.type === 'string' ? [...above, node] : above;
+  for (const [k, v] of Object.entries(node)) if (k !== 'metadata' && k !== 'parent' && k !== 'loc') yield* nodes(v, inside);
+}
+
+/**
+ * Why the code does not plainly show slot `slot` once, or an empty list when it does: `slot_<slot>` is taken by its
+ * own name from the one `$props()`, which gathers no rest, and is named once more, as `{@render slot_<slot>?.()}`
+ * with nothing between it and the markup's top but plain elements.
+ */
+function notOnce(def: ComponentDefinition, slot: string): string[] {
+  if (def.kind !== 'code' || typeof def.source !== 'string') return [`${def.componentId} is not code.`];
+  if (!def.slots || !Object.hasOwn(def.slots, slot)) return [`${def.componentId} declares no ${slot} slot.`];
+  const name = `slot_${slot}`;
+  const all = [...nodes(parse(def.source, { modern: true }))];
+  const props = all.filter(({ node }) => node.type === 'CallExpression' && (node.callee as Ast).type === 'Identifier' && (node.callee as Ast).name === '$props');
+  if (props.length !== 1) return [`${def.componentId} calls $props() ${props.length} times.`];
+  const pattern = props[0].above.at(-1)?.type === 'VariableDeclarator' ? (props[0].above.at(-1)!.id as Ast) : undefined;
+  if (pattern?.type !== 'ObjectPattern') return [`${def.componentId} does not destructure $props().`];
+  const entries = pattern.properties as Ast[];
+  if (entries.some((p) => p.type === 'RestElement')) return [`${def.componentId} gathers the rest of its props.`];
+  const taken = entries.find((p) => (p.key as Ast)?.name === name);
+  if (!taken?.shorthand) return [`${def.componentId} does not take ${name} by its own name.`];
+  const named = new Map<number, { node: Ast; above: Ast[] }>();
+  for (const x of all) if (x.node.type === 'Identifier' && x.node.name === name) named.set(x.node.start!, x);
+  const elsewhere = [...named.values()].filter(({ above }) => !above.includes(taken));
+  if (elsewhere.length !== 1) return [`${def.componentId} names ${name} ${elsewhere.length} times outside $props().`];
+  const { above } = elsewhere[0];
+  const tag = above.findLastIndex((a) => a.type === 'RenderTag');
+  if (tag < 0) return [`${def.componentId} uses ${name} other than to render it.`];
+  const call = above.slice(tag + 1).find((a) => a.type === 'CallExpression');
+  if (!call || (call.arguments as unknown[]).length || (call.callee as Ast) !== elsewhere[0].node) return [`${def.componentId} renders ${name} other than as ${name}?.().`];
+  const around = above.slice(0, tag).filter((a) => a.type !== 'Root' && a.type !== 'Fragment' && a.type !== 'RegularElement');
+  return around.length ? [`${def.componentId} renders ${name} inside ${around.map((a) => a.type).join(', ')}.`] : [];
+}
+
+describe('the slots of Foundation’s layouts that show once (#1781)', () => {
+  const cases = PACKS.flatMap((id) => Object.entries(SHIPPED_ONCE_SLOTS).flatMap(([componentId, slots]) => slots.map((slot) => ({ id, componentId, slot }))));
+
+  it.each(cases)('$id’s $componentId shows its $slot slot once', ({ id, componentId, slot }) => {
+    const def = pack(id).components.find((c) => c.componentId === componentId);
+    expect(def, `${id} ${componentId}`).toBeDefined();
+    expect(notOnce(def!, slot)).toEqual([]);
+    expect(shippedOnceSlots(def!)).toContain(slot);
+  });
+
+  it('reads what shows a slot more than once, or not plainly once', () => {
+    const def = pack('foundation').components.find((c) => c.componentId === 'layout.section')!;
+    const outlet = '{@render slot_content?.()}';
+    expect(def.source).toContain(outlet);
+    const as = (code: string) => notOnce({ ...def, source: def.source!.replace(outlet, code) }, 'content');
+    expect(as(`${outlet}${outlet}`)).not.toEqual([]);
+    expect(as(`{#each [1, 2] as _}${outlet}{/each}`)).not.toEqual([]);
+    expect(as(`{#if so_id}${outlet}{/if}`)).not.toEqual([]);
+    expect(as(`<svelte:boundary>${outlet}</svelte:boundary>`)).not.toEqual([]);
+    expect(as(`{#snippet twice()}${outlet}{/snippet}{@render twice()}{@render twice()}`)).not.toEqual([]);
+    expect(as('{@render slot_content?.(1)}')).not.toEqual([]);
+    expect(as('{@const again = slot_content}{@render again?.()}')).not.toEqual([]);
+    expect(as('')).not.toEqual([]);
+  });
+
+  it('counts none for a layout changed from what the app ships, or a section that is not a listed layout', () => {
+    const section = pack('foundation').components.find((c) => c.componentId === 'layout.section')!;
+    expect(shippedOnceSlots(section)).toEqual(['content']);
+    expect(shippedOnceSlots({ ...section, source: section.source!.replace('{@render slot_content?.()}', '{@render slot_content?.()}{@render slot_content?.()}') })).toEqual([]);
+    expect(shippedOnceSlots({ ...section, owner: 'project' })).toEqual([]);
+    const hero = pack('foundation').components.find((c) => c.componentId === 'hero.split')!;
+    expect(shippedOnceSlots(hero)).toEqual([]);
   });
 });
 

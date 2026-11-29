@@ -30,7 +30,7 @@ import { selectedVariants, selectedVariantStyles, startingVariants } from '@shar
 import { itemStylesOf, liveItemStyles } from '@shared/item-styles';
 import { CODE_TEXT_ATTR, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { findTheme } from '@catalogue/index';
-import { shippedAsIs } from '@engine/shipped-copy';
+import { shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
 import { headingInMarkdownOnly, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
 
 const BUTTONS = new Set(['primary', 'secondary', 'text', 'light']);
@@ -518,9 +518,13 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
           visit.code?.(def, props, reportId, `${frame.scope.trail ?? ''}/${n.id}${frame.scope.item ? `[${String(frame.scope.item.id ?? '')}]` : ''}`, n, frame.scope, !!frame.def);
           // Code that places `so_id` as an id (a converted section does, on its root) carries the placement's id.
           if (ownId && SO_ID_ATTR.test(def.source ?? '')) visit.id?.(ownId, reportId);
-          // Code places its slot content where its own markup says; count all of it as rendered, as often as it likes.
+          // Code places its slot content where its own markup says; count all of it as rendered, as often as it likes,
+          // but what a layout Builder ships shows once (shippedOnceSlots) shows as often as the placement does, within
+          // it (the component the pointer is in, for a drop anywhere in it).
           const placed = frame.scope.multiple ? frame : { ...frame, origin: frame.origin ?? frame, scope: { ...frame.scope, multiple: true, codeSlot: true } };
-          for (const slot of Object.keys(n.slots ?? {})) for (const c of slotChildren(n, slot)) walk(placed, c, inner);
+          const once = shippedOnceSlots(def);
+          const within = once.length ? { ...frame, origin: frame.origin ?? frame, scope: { ...frame.scope, shownIn: { instances: [...(frame.scope.instances ?? []), n.id], repeats: [], path: [] } } } : frame;
+          for (const slot of Object.keys(n.slots ?? {})) for (const c of slotChildren(n, slot)) walk(once.includes(slot) ? within : placed, c, inner);
         }
         break;
       }

@@ -114,6 +114,24 @@ export function rendersAsShipped(def: ComponentDefinition): boolean {
   return JSON.stringify(def) === json;
 }
 
+/**
+ * By component ID, the slots each layout Foundation ships shows once: its markup renders the slot's snippet in one
+ * place, inside plain elements, and nowhere else. tests/unit/shipped-copy.test.ts reads each release's Svelte source
+ * to hold the list to that. What goes in one shows once wherever the layout does, so the canvas offers to add to it,
+ * an empty picture in it takes a drop, and a copy editor may change its words (#1781).
+ */
+export const SHIPPED_ONCE_SLOTS: Readonly<Record<string, readonly string[]>> = {
+  'layout.section': ['content'],
+  'layout.split': ['primary', 'secondary']
+};
+const NONE: readonly string[] = [];
+
+/** The slots `def` shows once (SHIPPED_ONCE_SLOTS), when it is exactly the bundled layout (shippedAsIs); none otherwise. */
+export function shippedOnceSlots(def: ComponentDefinition): readonly string[] {
+  const listed = Object.hasOwn(SHIPPED_ONCE_SLOTS, def.componentId) ? SHIPPED_ONCE_SLOTS[def.componentId] : undefined;
+  return listed && shippedAsIs(def) ? listed : NONE;
+}
+
 /** Whether Builder vouches for `prop` of `def` as copy; the definition must still be checked to be as shipped. */
 export function shippedCopyListed(def: ComponentDefinition, prop: string): boolean {
   const props = Object.hasOwn(SHIPPED_COPY, def.componentId) ? SHIPPED_COPY[def.componentId] : undefined;
