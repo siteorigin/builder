@@ -4,7 +4,7 @@ import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'luci
 import type { EntityKind, ProjectState, SiteIdentity, TextStyleValue, TokenDef } from '@shared/types';
 import { followToken, followedText, textMetrics, tokenVar } from '@shared/styles';
 import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
-import { effectiveTokens, notFoundLanguageSections } from '@generator/index';
+import { effectiveTokens, languageSelectorSets, notFoundLanguageSections } from '@generator/index';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { ColorSchemeControls } from './ColorSchemeControls';
 import { PaletteHarmony } from './PaletteHarmony';
@@ -2390,6 +2390,14 @@ export function SiteStyles() {
             label="Language switcher in the header"
             infoLabel="Language switcher in the header"
             info="The header’s menu ends with a link to each of the site’s other languages, named in its own language: from each page to its translation, else to that language’s home page. It shows once pages are in more than one language."
+          />
+          <SwitchRow
+            id="site-language-selector"
+            checked={site.languageSelector === true}
+            onChange={(v) => updSite({ languageSelector: v })}
+            label="Language selector"
+            hint={site.languageSelector === true && !languageSelectorSets(st).length ? 'No page has a published translation yet. Link versions under Translations in Page settings.' : undefined}
+            info="A bar above the header on each page with published translations, leading to the page in each of its languages, each named in its own language."
           />
         </div>
         <div className="ss-group sd-group" role="group" aria-labelledby="site-details-images">
