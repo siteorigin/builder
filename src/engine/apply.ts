@@ -33,7 +33,7 @@ import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/int
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
-import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, isSafeCssValue, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
+import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { planRouteMove, routeFolder, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
@@ -2610,7 +2610,16 @@ function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpResult {
   }
   // A hex colour typed without its # is saved with one.
   if (STYLE_PROP_MAP[op.property].kind === 'color' && typeof op.value === 'string') op = { ...op, value: normalizeColorText(op.value) };
-  if (op.value !== null) {
+  if (isStylePropRef(op.value)) {
+    // Only a design's own element follows its component's property: a page has none, and a placement's part or item is
+    // another component's element, painted by its own rules.
+    const def = op.owner.kind === 'component' ? own(state.components, op.owner.id) : undefined;
+    if (!def) fail('Only an element of a managed component\'s design can follow a component property in its styles; a page or the shared header and footer has no properties.');
+    if (op.itemId !== undefined || op.partId !== undefined) fail('A placement\'s part or item cannot follow a component property; style the element in that component\'s own design instead.');
+    const problem = styleBindingProblem(def!, node, op.property, op.value);
+    if (problem) fail(problem);
+    op = { ...op, value: { $prop: op.value.$prop } };
+  } else if (op.value !== null) {
     // Clearing one is always allowed, as for a state, so a hand-edited document can be cleaned up.
     const inContainer = isContainerScope(op.scope) ? containerStyleError(op.property) : null;
     if (inContainer) fail(inContainer);

@@ -14,7 +14,7 @@ import { codeImports } from './code-imports';
 import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldSchema, isEntryDateField } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
 import type { Op } from '@shared/ops';
-import { STYLE_PROP_MAP, styleSetFor } from '@shared/styles';
+import { STYLE_PROP_MAP, styleBindingProblem, styleSetFor } from '@shared/styles';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { axesOf, codeAxisProblems, findVariant, variantOptions } from '@shared/variants';
 import { defKey } from '@generator/index';
@@ -32,6 +32,8 @@ import {
   bindingProblem,
   bindingSites,
   boundSchema,
+  styleBindingSites,
+  type StyleBindingSite,
   checkPropName,
   checkStateName,
   enclosingList,
@@ -182,6 +184,12 @@ function describeNode(n: GraphNode): string {
   return n.name ?? (n.kind === 'link' ? 'a button' : n.kind === 'instance' ? 'a nested component' : `a ${n.kind} element`);
 }
 
+/** A style that follows a property, in words: "the text color of Heading", "the background of a button in its dark look". */
+function styleSiteWords(site: StyleBindingSite): string {
+  const what = Object.hasOwn(STYLE_PROP_MAP, site.property) ? STYLE_PROP_MAP[site.property].label.toLowerCase() : site.property;
+  return `the ${what} of ${site.node ? describeNode(site.node) : 'a removed element'}${site.option ? ` in its ${site.option.id} look` : ''}`;
+}
+
 /**
  * Put a property schema in place, moving every instance's content to it. Content that no longer fits blocks the change.
  * `bindingsChecked`: the design's bindings were already checked against the whole new schema (a design built whole).
@@ -212,6 +220,12 @@ function applyPropSchema(state: ProjectState, def: ComponentDefinition, name: st
       const problem = bindingProblem(state, site, f);
       if (problem) fail(`The list field "${b.$item}" cannot change this way: ${describeNode(site.node)} ${problem}`);
     }
+  }
+  // A style that follows the property must still take whatever token of its group a placement can choose.
+  for (const site of bindingsChecked ? [] : styleBindingSites(def)) {
+    if (site.prop !== name) continue;
+    const problem = styleBindingProblem({ properties: { ...def.properties, [name]: schema } }, site.node, site.property, { $prop: name });
+    if (problem) fail(`"${name}" cannot change this way: ${styleSiteWords(site)} follows it. ${problem} Give that style a value of its own first.`);
   }
   // Changing the type of a property that has content keeps that content only where the conversion is lossless.
   const lossless: Record<string, string[]> = { string: ['richtext', 'enum', 'number'], richtext: ['string'], enum: ['string'], number: ['string'] };
@@ -354,6 +368,8 @@ function removeProp(state: ProjectState, def: ComponentDefinition, name: string,
   const filtering = sites.find((s) => s.field === 'filter');
   if (filtering) fail(`"${name}" turns on the category filter of ${describeNode(filtering.node)}. Change the design without that filter first.`);
   if (sites.length) fail(`"${name}" is still shown by ${sites.map((s) => describeNode(s.node)).join(', ')}. Unbind or remove those elements first.`);
+  const styled = bindingsChecked ? [] : styleBindingSites(def).filter((s) => s.prop === name);
+  if (styled.length) fail(`"${name}" still paints ${[...new Set(styled.map(styleSiteWords))].join(', ')}. Give those styles values of their own first.`);
   delete def.properties[name];
   for (const { node } of instancesOf(state, def.id)) {
     delete node.props[name];
