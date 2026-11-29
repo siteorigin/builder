@@ -8,10 +8,11 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNote, ExportResult, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, TrustRequest, Unpacking } from '@shared/api';
+import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { STARTERS, createStarterState, starterProblem, starterTakesSamples } from '@catalogue/starters';
@@ -195,9 +196,13 @@ async function copiedAsCaptured(dir: string, dest: string, files: Map<string, st
 /** Remove an export's staging folder as far as can be done now; what cannot be removed yet is swept later. */
 const removeStaging = (dir: string) => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined);
 const STALE_INSERT = 'The page changed while the component was being inserted. Insert it again.';
-/** Why a review capture was called off when the author stopped it (Controller.stopReviewCapture), not its project closing. */
+/**
+ * Why a review capture or a website export was called off when the author stopped it (Controller.stopReviewCapture,
+ * Controller.stopExport), not its project closing.
+ */
 const STOPPED = 'stopped';
 const BUILD_CALLED_OFF = 'The build was called off.';
+const EXPORT_CLOSED = 'The project was closed before the export finished.';
 const REVIEW_STOPPED = 'The capture was stopped. No edition was kept; the editions captured before are unchanged.';
 /** How long a close waits for the code workspace's stopped checks to end before it goes on without them. */
 const CHECKS_END_MS = 10_000;
@@ -269,8 +274,30 @@ function previewUnavailable(s: ProjectSession): boolean {
   return !!s.readOnly && !s.readOnly.canUnlock;
 }
 
-/** An export called off part way through: the project was taken over or closed. */
+/** An export called off part way through: the project was taken over or closed, or the author stopped it. */
 class ExportStopped extends Error {}
+
+/**
+ * A website export the author can call off (#1891) until the moment its files are put in place: the signal that calls
+ * it off, a way to say which stage it has reached, and that moment.
+ */
+interface SiteExportJob {
+  signal: AbortSignal;
+  stage(stage: ExportStage): void;
+  /** The last check has passed and the files move into place now: a stop from here on is too late. */
+  commit(): void;
+}
+
+/** `work`, or less: settles as soon as `signal` calls it off, leaving the work itself to go on. */
+function untilCalledOff(work: Promise<unknown>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return work.then(() => undefined);
+  if (signal.aborted) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const off = () => resolve();
+    signal.addEventListener('abort', off, { once: true });
+    work.then(() => resolve(), reject).finally(() => signal.removeEventListener('abort', off));
+  });
+}
 
 /** Where new projects go by default: Documents/SiteOrigin. */
 export function defaultProjectsFolder(): string {
@@ -5594,11 +5621,12 @@ export class Controller {
     return this.exportSourceTo(dest, format);
   }
 
-  exportStatic(format: ExportFormat = 'folder', published?: string[]): Promise<ExportResult> {
-    return timed('controller.exportStatic', () => this.exportStaticNow(format, published), (r) => ({ ok: r?.ok ?? false, format }))();
+  /** Export the website, choosing where; with `id`, its stages are said and the author can call it off (#1891). */
+  exportStatic(format: ExportFormat = 'folder', published?: string[], id?: string): Promise<ExportResult> {
+    return timed('controller.exportStatic', () => this.siteExport(id, (job) => this.exportStaticNow(format, published, job)), (r) => ({ ok: r?.ok ?? false, format, ...(r?.cancelled ? { cancelled: true } : {}) }))();
   }
 
-  private async exportStaticNow(format: ExportFormat, published?: string[]): Promise<ExportResult> {
+  private async exportStaticNow(format: ExportFormat, published: string[] | undefined, job: SiteExportJob): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session;
@@ -5609,10 +5637,62 @@ export class Controller {
     const tools = await this.toolsUnready(s!);
     if (tools) return { ok: false, message: tools, warnings: [] };
     if (this.session !== s) return { ok: false, message: 'The project was closed before the export started.', warnings: [] };
+    // Called off before the folder is chosen (#1891): no chooser opens.
+    if (job.signal.aborted) return this.calledOff(job.signal);
     const dest = await this.chooseExportTarget('site', format);
-    if (!dest) return { ok: false, message: '', warnings: [] };
     if (this.session !== s) return { ok: false, message: 'The project was closed before the export started.', warnings: [] };
-    return this.buildStaticTo(dest, format, published);
+    // Called off while the folder was being chosen: nothing is built, whatever the chooser answered.
+    if (job.signal.aborted) return this.calledOff(job.signal);
+    if (!dest) return { ok: false, message: '', warnings: [] };
+    return this.buildStaticNow(dest, format, published, job);
+  }
+
+  /**
+   * The website exports under way (#1891), each known by the ID its editor asked with ('' when none: only its project
+   * closing calls it off), and whether its files are being put in place, past calling off.
+   */
+  private siteExports = new Set<{ id: string; abort: AbortController; committed: boolean }>();
+
+  /** Run a website export as one the author can call off by `id` until it is saved, saying each stage it reaches. */
+  private async siteExport<T>(id: string | undefined, run: (job: SiteExportJob) => Promise<T>): Promise<T> {
+    const entry = { id: typeof id === 'string' ? id.slice(0, 64) : '', abort: new AbortController(), committed: false };
+    this.siteExports.add(entry);
+    const s = this.session;
+    const job: SiteExportJob = {
+      signal: entry.abort.signal,
+      // Said only to the editor of the project it is exporting, and never once it was called off.
+      stage: (stage) => {
+        if (entry.id && this.siteExports.has(entry) && this.session === s && !entry.abort.signal.aborted) this.send('export:progress', { id: entry.id, ...stage });
+      },
+      commit: () => {
+        entry.committed = true;
+        job.stage({ phase: 'save' });
+      }
+    };
+    try {
+      return await run(job);
+    } finally {
+      this.siteExports.delete(entry);
+    }
+  }
+
+  /**
+   * Call off the website export asked for with `id`, at the author's word (#1891): unless its files are already being
+   * put in place, it stops where it is, delivers nothing and records nothing. Never another export.
+   */
+  stopExport(id?: unknown) {
+    if (typeof id !== 'string' || !id) return;
+    for (const e of this.siteExports) if (e.id === id.slice(0, 64) && !e.committed) e.abort.abort(STOPPED);
+  }
+
+  /** Call off every website export not yet being saved: its project is closing, or its editor went away. */
+  cancelSiteExports() {
+    for (const e of this.siteExports) if (!e.committed) e.abort.abort();
+  }
+
+  /** What a website export says once it was called off: by the author (#1891), or by its project going away. */
+  private calledOff(signal: AbortSignal): ExportResult {
+    return signal.reason === STOPPED ? { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] } : { ok: false, message: EXPORT_CLOSED, warnings: [] };
   }
 
   private exportBlocked(): ExportResult | null {
@@ -5674,17 +5754,33 @@ export class Controller {
    * Put a finished folder or ZIP file in place, unless the project was taken over or closed meanwhile (only the lock's
    * owner exports, spec 20). A folder that appeared in the meantime is reported instead of merged into.
    */
-  private async publish(s: ProjectSession, from: string, dest: string, format: ExportFormat, zipFolder = ''): Promise<string | null> {
+  private async publish(s: ProjectSession, from: string, dest: string, format: ExportFormat, zipFolder = '', job?: SiteExportJob): Promise<string | null> {
     const stillOwned = async () => {
-      const closed = () => new ExportStopped('The project was closed before the export finished.');
+      const closed = () => new ExportStopped(EXPORT_CLOSED);
       if (this.session !== s) throw closed();
       if (!(await s.stillOwner())) throw new ExportStopped(s.readOnly?.reason ?? READ_ONLY);
       if (this.session !== s) throw closed();
+      // A ZIP file is renamed into place straight after (its retries on Windows are the same delivery); a folder is
+      // looked at again just before its move (gate), after Windows has let go of the folder it claimed.
+      if (format === 'zip') gate();
+      else stop();
+    };
+    // Called off (#1891), the export stops where it is: what was there before stays as it was.
+    const stop = () => {
+      if (job?.signal.aborted) throw new ExportStopped(this.calledOff(job.signal).message);
+    };
+    // The last moment a website export can be called off, with nothing awaited between it and the move that puts the
+    // files in place. From here on, a stop is too late.
+    const gate = () => {
+      stop();
+      job?.commit();
     };
     try {
-      if (format === 'zip') await zipDirectory(from, dest, zipFolder, stillOwned);
-      // The staged export is thrown away once it is in place: it is moved there rather than copied when it can be.
-      else await publishFolder(from, dest, stillOwned, { move: true });
+      // A ZIP file of a large site takes a while to write: called off meanwhile, it stops at the next file (#1891).
+      if (format === 'zip') await zipDirectory(from, dest, zipFolder, stillOwned, stop);
+      // The staged export is thrown away once it is in place: it is moved there rather than copied when it can be. A
+      // copy to another disk called off meanwhile copies nothing more.
+      else await publishFolder(from, dest, stillOwned, { move: true, ...(job ? { stopped: () => job.signal.aborted, beforeMove: gate } : {}) });
       return null;
     } catch (e) {
       if (e instanceof ExportStopped) return e.message;
@@ -5784,18 +5880,25 @@ export class Controller {
    * Build the production site and copy it to `dest` (a new folder, or a ZIP file). Used by export and tests. With
    * `published`, the pages the author was shown as published, a snapshot that would publish others stops.
    */
-  async buildStaticTo(dest: string, format: ExportFormat = 'folder', published?: string[]): Promise<ExportResult> {
+  buildStaticTo(dest: string, format: ExportFormat = 'folder', published?: string[], id?: string): Promise<ExportResult> {
+    return this.siteExport(id, (job) => this.buildStaticNow(dest, format, published, job));
+  }
+
+  private async buildStaticNow(dest: string, format: ExportFormat, published: string[] | undefined, job: SiteExportJob): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session!;
     const bad = this.badExportTarget(s, dest, format);
     if (bad) return { ok: false, message: bad, warnings: [] };
-    // The site offers every copy of the images just added (#979): it waits for the ones being made.
-    await this.copiesMade();
+    job.stage({ phase: 'prepare' });
+    // The site offers every copy of the images just added (#979): it waits for the ones being made, unless it is called
+    // off meanwhile (#1891), and they go on being made all the same.
+    await untilCalledOff(this.copiesMade(), job.signal);
     if (this.session !== s) return { ok: false, message: 'The project was closed before the export started.', warnings: [] };
+    if (job.signal.aborted) return this.calledOff(job.signal);
     // Build an isolated snapshot so the running preview and later edits cannot mix into the output.
     const held: Array<() => void> = [];
-    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, format, published, { held })).finally(() => held.forEach((release) => release()));
+    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, format, published, { held, job })).finally(() => held.forEach((release) => release()));
   }
 
   /**
@@ -5812,10 +5915,12 @@ export class Controller {
     if (bad) return { ok: false, message: bad, warnings: [] };
     // The review shows every copy of the images just added, as the website export does (#979); a review stopped while
     // they are made waits no longer for them (#1413), and they go on being made all the same.
-    await Promise.race([this.copiesMade(), ...(signal ? [new Promise<void>((resolve) => (signal.aborted ? resolve() : signal.addEventListener('abort', () => resolve(), { once: true })))] : [])]);
+    await untilCalledOff(this.copiesMade(), signal);
     if (this.session !== s) return { ok: false, message: 'The project was closed before the review was built.', warnings: [] };
     if (signal?.aborted) return { ok: false, message: BUILD_CALLED_OFF, warnings: [] };
-    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(signal ? { signal } : {}) }));
+    // A review says no stages of its own here: its capture says them (review:progress).
+    const job: SiteExportJob | undefined = signal && { signal, stage: () => undefined, commit: () => undefined };
+    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(job ? { job } : {}) }));
   }
 
   /** Photographs one page of a served review build at one width; set by the app (main/review-capture). */
@@ -5938,9 +6043,9 @@ export class Controller {
   /**
    * Stop the review edition being captured with ID `id`, if it is the one being captured, at the author's word
    * (#1413); never another (one an editor since reloaded left running, say). No more pages are pictured and
-   * nothing of it is kept, so the editions captured before stay as they were. The website build has no stop of its
-   * own: a capture stopped while it builds ends as soon as the build does. An edition already being put in place when
-   * the word comes is kept whole, and its capture says so.
+   * nothing of it is kept, so the editions captured before stay as they were. A capture stopped while its website
+   * builds stops the build too (#1891). An edition already being put in place when the word comes is kept whole, and
+   * its capture says so.
    */
   stopReviewCapture(id?: unknown) {
     if (this.reviewCapture && !this.reviewCapture.signal.aborted && typeof id === 'string' && !!id && id.slice(0, 64) === this.reviewCaptureId) this.reviewCapture.abort(STOPPED);
@@ -6491,8 +6596,11 @@ export class Controller {
     };
   }
 
-  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; held?: Array<() => void>; signal?: AbortSignal } = {}): Promise<ExportResult> {
+  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; held?: Array<() => void>; job?: SiteExportJob } = {}): Promise<ExportResult> {
     const project = join(staging, 'project');
+    const { job } = opts;
+    // Called off (#1413, #1891): looked at between the stages, each of which stops at once or runs a moment at most.
+    const calledOff = (): ExportResult | null => (!job?.signal.aborted ? null : opts.review ? { ok: false, message: BUILD_CALLED_OFF, warnings: [] } : this.calledOff(job.signal));
     // The tools copied below must be the ones set up for the package files this snapshot holds: a change to the
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.toolsWork.begun;
@@ -6501,6 +6609,8 @@ export class Controller {
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     await settleServerHook(project);
     await settlePageModules(project);
+    let off = calledOff();
+    if (off) return off;
     const { revision, state } = snap;
     // The library's size, beside the bytes the export reads (scripts/perf/README.md).
     if (perf.on) perf.mark('export.library', { files: Object.values(state.assets.assets).length, bytes: Object.values(state.assets.assets).reduce((n, a) => n + (a.bytes || 0), 0) });
@@ -6542,6 +6652,7 @@ export class Controller {
     // What visitors download carries no location or device metadata; the project's own photos keep theirs.
     const photos = await timed('export.assets.photos', () => cleanWebsitePhotos(project, state, credits))();
     if (photos.failed.length) return { ok: false, message: uncleanablePhotosMessage(photos.failed), warnings: [] };
+    if ((off = calledOff())) return off;
     // The build gets its own copy of the tools: what they write must not land in the project, which may have been
     // taken over by the time the build starts. The copy is kept between exports, checked against the project's tools.
     // Only tools that are set up, copied while nothing was setting them up or reinstalling them (#1395): a copy made
@@ -6561,15 +6672,19 @@ export class Controller {
     if (changed()) return { ok: false, message: TOOLS_SETTING_UP, warnings: [] };
     if (this.session !== s) return { ok: false, message: 'The project was closed before the website was built.', warnings: [] };
     if (!(await s.stillOwner())) return { ok: false, message: s.readOnly?.reason ?? READ_ONLY, warnings: [] };
-    // A review stopped meanwhile (#1413) starts no build: one under way runs to its end, as nothing can stop it.
-    if (opts.signal?.aborted) return { ok: false, message: BUILD_CALLED_OFF, warnings: [] };
-    const build = await timed('export.build', () => buildProject(project), (b) => ({ ok: b?.ok ?? false }))();
+    // Called off meanwhile (#1413, #1891), no build starts; one under way is stopped, its worker ended.
+    if ((off = calledOff())) return off;
+    job?.stage({ phase: 'build' });
+    const build = await timed('export.build', () => buildProject(project, job?.signal), (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) }))();
     // Kept for the next export only once the build's worker is gone, so nothing it ran is still writing in the copy. A
     // Node.js server keeps them until its pages have been opened: the packages its server code imports at run time
     // (the project's own dependencies, which adapter-node leaves out of its bundle) are loaded from them.
     const keepTools = () => (build.exited ? timed('export.keepTools', () => tools.keep())() : Promise.resolve());
     if (!runsOnNode(live.site)) await keepTools();
+    // Called off, the build is not explained as a failure, nor used if it finished just as the word came.
+    if ((off = calledOff())) return off;
     if (!build.ok) return { ok: false, ...explainBuildFailure(live, build, this.buildFailureContext(staging, project, s.dir)) };
+    job?.stage({ phase: 'verify' });
     const out = join(project, 'build');
     // A Node.js server (shared/deploy-target.ts) keeps its prerendered pages and its assets in folders of their own,
     // each under the site's sub-path, beside the server that answers everything else (adapter-node).
@@ -6615,11 +6730,12 @@ export class Controller {
           if (rel === notFoundRel) notFoundSeen = html;
           netlifyForms ||= netlifyFormMarkup(html);
         } else if (rel.endsWith('.js')) scripts.set(rel, editorScript(bytes.toString('utf8')));
-      }, node ? { unrewritten } : {}).catch((error: unknown) => {
+      }, { ...(node ? { unrewritten } : {}), ...(job ? { signal: job.signal } : {}) }).catch((error: unknown) => {
         cleaningFailed = { error };
         return [] as string[];
       })
     )();
+    if ((off = calledOff())) return off;
     /** What the pass noted of a built page, or what it says when read now. */
     const pageAtFile = async (file: string) => {
       const seen = builtPages.get(builtRel(file));
@@ -6716,11 +6832,14 @@ export class Controller {
     // What a first visit to each page downloads is measured as it is opened (#1488), and read before the website moves.
     let measured: PerformanceReport | null = null;
     if (!opts.review) {
-      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node))();
+      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job))();
+      // Called off while its pages were being opened: what was opened says nothing, and nothing goes on to be saved.
+      if ((off = calledOff())) return off;
       if (opened.stop) return { ok: false, ...opened.stop };
       if (opened.unchecked) warn(opened.unchecked);
       if (opened.checks) measured = await this.measuredPerformance(out, live, revision, opened.checks);
     }
+    job?.stage({ phase: 'package' });
     if (node) await keepTools();
     // A Node.js server goes out ready to start: the package file that runs it, and how. Its package files (the
     // packages its server code imports, and their lockfile) are checked as published ones are, for an address with a
@@ -6736,8 +6855,10 @@ export class Controller {
           return { ok: false, message: `The Node.js server would go out with a ${name} that names a package address with a password or token in it. Install that package from an address without one, then export again.`, warnings: warnings() };
       }
     }
-    const problem = await timed('export.publish', () => this.publish(s, out, dest, format))();
-    if (problem) return { ok: false, message: problem, warnings: warnings() };
+    if ((off = calledOff())) return off;
+    // Called off as it is put in place, it says so; once in place, it is delivered whatever is asked of it since.
+    const problem = await timed('export.publish', () => this.publish(s, out, dest, format, '', job))();
+    if (problem) return calledOff() ?? { ok: false, message: problem, warnings: warnings() };
     // A review build is put in place and nothing more: no address it holds was delivered to visitors.
     if (opts.review) return { ok: true, path: dest, message: `Built ${exported} for review.`, warnings: warnings(), notes, revision, basePath: basePath(state), pages: reviewPages(live), ...(node ? { nodeServer: true } : {}) };
     // Kept for Project health and the assistant once the website is delivered: a failed export leaves the last report.
@@ -6767,12 +6888,15 @@ export class Controller {
    * the checks under way are called off and no more are begun. Nothing when there is no browser to open them in, or
    * the project closes meanwhile (the export then stops as it is put in place).
    */
-  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: string; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
+  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false, parent?: SiteExportJob): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: string; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
     const check = this.pageCheck;
     const pages = reviewPages(live);
-    if (!check || !pages.length || this.session !== s) return {};
+    if (!check || !pages.length || this.session !== s || parent?.signal.aborted) return {};
     const job = new AbortController();
     this.pageChecks.add(job);
+    // The export called off (#1891) ends the checks as its project closing does.
+    const endJob = () => job.abort();
+    parent?.signal.addEventListener('abort', endJob, { once: true });
     const gone = () => job.signal.aborted || this.session !== s;
     // Ends the checks under way: the project closed, a page failed, or the time is up.
     const rest = new AbortController();
@@ -6792,6 +6916,9 @@ export class Controller {
       }
       if (gone()) return {};
       const at = served.url;
+      // How many have been opened so far, said as each finishes; one left unopened (out of time, or another failed) is not.
+      let done = 0;
+      parent?.stage({ phase: 'browser', done, total: pages.length });
       const measuring = this.pageChecksMs * MEASURE_SHARE;
       timer = setTimeout(() => {
         timeUp = true;
@@ -6822,6 +6949,7 @@ export class Controller {
           }
           // Called off: the export stops for another page or its project, or ran out of time for this one.
           if (rest.signal.aborted) return failed || gone() ? null : outOfTime(page);
+          parent?.stage({ phase: 'browser', done: ++done, total: pages.length });
           return { page, check: r };
         },
         PAGE_CHECKS_AT_ONCE
@@ -6834,6 +6962,7 @@ export class Controller {
     } finally {
       clearTimeout(timer);
       job.signal.removeEventListener('abort', endRest);
+      parent?.signal.removeEventListener('abort', endJob);
       rest.abort();
       this.pageChecks.delete(job);
       await served?.stop();
@@ -6951,6 +7080,8 @@ export class Controller {
   private endExports() {
     // A review edition being captured belongs to the project too: it is called off, and nothing of it is kept.
     this.reviewCapture?.abort();
+    // So is a website export not yet being saved (#1891): its build is stopped rather than run to its end.
+    this.cancelSiteExports();
     for (const job of this.pageChecks) job.abort();
     this.previews.stopAll();
     this.recentExports = [];

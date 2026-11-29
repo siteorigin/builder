@@ -1015,11 +1015,13 @@ function registerIpc() {
   );
   // Export builds from the project folder and needs the writer lock (spec 20).
   handle('project:exportSource', (format?: unknown) => (readOnlyReason() ? { ok: false, message: readOnlyReason(), warnings: [] } : controller.exportSource(format === 'zip' ? 'zip' : 'folder')));
-  handle('project:exportStatic', (format?: unknown, published?: unknown) =>
+  handle('project:exportStatic', (format?: unknown, published?: unknown, id?: unknown) =>
     readOnlyReason()
       ? { ok: false, message: readOnlyReason(), warnings: [] }
-      : controller.exportStatic(format === 'zip' ? 'zip' : 'folder', Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined)
+      : controller.exportStatic(format === 'zip' ? 'zip' : 'folder', Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined, typeof id === 'string' ? id : undefined)
   );
+  // The author calls a website export off from its dialog (#1891): only the one asked for with that ID.
+  handle('project:stopExport', (id: unknown) => controller.stopExport(id));
   // Client review (#1133, #1134): capturing an edition builds the site as an export does, so it needs the writer lock;
   // saving one as its offline sheet only reads the project.
   handle('project:reviewEditions', () => controller.reviewEditions());
@@ -1469,8 +1471,9 @@ async function createWindow() {
   self.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason !== 'clean-exit') console.error(`The editor stopped working (${details.reason}, exit code ${details.exitCode}).`);
     recordingShortcut = false;
-    // Nobody is left to see or stop the code workspace's checks.
+    // Nobody is left to see or stop the code workspace's checks, nor a website export (#1891).
     void controller.stopProjectChecks();
+    controller.cancelSiteExports();
     if (!self.webContents.isDestroyed()) self.webContents.setIgnoreMenuShortcuts(false);
     desktop?.windows.gone(selfId, { closed: false });
     committed = false;
@@ -1526,6 +1529,8 @@ async function createWindow() {
     recovery.settle();
     menuCommands.unready(self);
     controller.cancelOpen();
+    // A website export the replaced editor started is called off: nobody can see it or stop it now (#1891).
+    controller.cancelSiteExports();
     // The Welcome that pointed at a project is gone with the old page: its preview stops.
     void controller.dropWarm();
     pastedImages.releaseAll();
@@ -1543,6 +1548,8 @@ async function createWindow() {
     thumbCapturer.dispose();
     // A review edition being captured is called off first: pictures the closed editor could not take are not kept.
     controller.cancelReviewCapture();
+    // So is a website export not yet being saved (#1891): nobody is left to see where it went.
+    controller.cancelSiteExports();
     reviewShooter.dispose();
     pageChecker.dispose();
     menuCommands.closed(self);
