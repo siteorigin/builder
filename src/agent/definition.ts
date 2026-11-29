@@ -540,6 +540,7 @@ export async function runDefinitionTool(name: DefinitionToolName, args: unknown,
       // A token property names its starting site style by ID; the schema check refuses one of another group.
       if (change.type === 'token') {
         if (change.default !== undefined && typeof change.default !== 'string') return fieldError([{ field: 'change.default', message: "a token property's default is a token ID such as color.brand" }], NOTHING_APPLIED);
+        if (change.required) return fieldError([{ field: 'change.required', message: 'a token property always holds a site style: leave required out' }], NOTHING_APPLIED);
         const raw = { type: 'token', label: change.label, tokenGroup: change.tokenGroup, ...(change.default !== undefined ? { default: change.default } : {}) };
         try {
           normalizePropSchema(raw, state, change.prop);

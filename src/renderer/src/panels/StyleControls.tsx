@@ -891,11 +891,12 @@ function Control({
   // A component property it follows, or may: only one whose every choice the style takes.
   const bound = isStylePropRef(value) ? value : undefined;
   const followable = Object.entries(properties ?? {}).filter(([name, schema]) => schema.type === 'token' && !stylePropBindingError(def.id, name, schema));
-  // A new property carries over the site style in effect (never one a property already paints), so no placement changes.
+  // A new property takes the place of the site style set here, which it carries over, so no placement changes: one
+  // showing through from another size or the design may differ at sizes the canvas is not previewing.
   const shown = set ? value : under;
   const groups = def.tokenGroup === undefined ? [] : Array.isArray(def.tokenGroup) ? def.tokenGroup : [def.tokenGroup];
   const creatable = !!onNewProperty && !isStylePropRef(shown) && groups.some((g) => !stylePropBindingError(def.id, 'new', { type: 'token', tokenGroup: g }));
-  const carried = creatable ? carriedStyleToken(def.id, shown) : null;
+  const carried = creatable && set ? carriedStyleToken(def.id, value) : null;
   const literal = set && !linked && !bound && !def.options?.some((o) => o.value === String(value));
   const selectValue = drafting || literal ? 'custom' : !set ? '' : linked ? `token:${value.token}` : bound ? `prop:${bound.$prop}` : String(value);
   const custom = selectValue === 'custom';
@@ -966,7 +967,9 @@ function Control({
             // Another site color keeps the strength the link in effect paints at.
             else if (v.startsWith('token:')) onSet(isToken(current) && partStrength(current) && def.kind === 'color' && !bound ? { token: v.slice(6), alpha: current.alpha } : { token: v.slice(6) });
             else if (v.startsWith('prop:')) onSet({ $prop: v.slice(5) });
-            else if (v === 'newprop' && carried) onNewProperty?.(shown);
+            else if (v === 'newprop') {
+              if (carried) onNewProperty?.(value);
+            }
             else onSet(v);
           }}
         >
@@ -995,7 +998,7 @@ function Control({
               ))}
               {creatable && (
                 <option value="newprop" disabled={!carried}>
-                  {carried ? 'Each placement chooses…' : 'Each placement chooses… (pick a full-strength site style first)'}
+                  {carried ? 'Each placement chooses…' : 'Each placement chooses… (set a full-strength site style here first)'}
                 </option>
               )}
             </optgroup>

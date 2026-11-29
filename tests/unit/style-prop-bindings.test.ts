@@ -59,7 +59,7 @@ describe('managed design styles that follow site style properties (#1801)', () =
     ]);
     const def = r.state.components[defId];
     expect(def.tree!.nodes[heading]).toMatchObject({ styles: { base: { color: { $prop: 'accent' } }, 'phone:focus': { background: { $prop: 'accent' } } } });
-    expect(def.tree!.nodes[heading].styles!['base:focus']).toBeUndefined();
+    expect(Object.keys(def.tree!.nodes[heading].styles!).sort()).toEqual(['base', 'phone:focus']);
     expect(def.tree!.nodes[root]).toMatchObject({ styles: { base: { gap: { $prop: 'gap' } } } });
     expect(def.variantAxes!.tone.options.loud.styles![button]).toEqual({ 'base:hover': { background: { $prop: 'accent' } } });
     expect(errors(r.state)).toEqual([]);
@@ -245,6 +245,7 @@ describe('managed design styles that follow site style properties (#1801)', () =
     const css = files.get('src/lib/siteorigin/styles/components.css')!;
     const accent = stylePropVar('accent');
     expect(css).toMatch(new RegExp(`\\.${nodeClass(def, heading)} \\{[^}]*color: var\\(${accent}\\)`));
+    expect(css).toMatch(new RegExp(`\\.${nodeClass(def, root)} \\{[^}]*gap: var\\(${stylePropVar('gap')}\\)`));
     // A button paints its background through its hover-aware variable.
     expect(css).toMatch(new RegExp(`--tone-loud\\.${nodeClass(def, button)}:where\\(:hover\\) \\{[^}]*--so-btn-bg: var\\(${accent}\\)`));
     // Each bound element sets the variable from the placement's own choice, an option's rules included.
