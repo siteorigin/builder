@@ -45,7 +45,7 @@ const EXEMPT: { file: string; text: RegExp; why: string }[] = [
   { file: 'src/renderer/src/panels/ExportModal.tsx', text: /^export-cancelled$/, why: 'a class name and test id' },
   { file: 'src/renderer/src/panels/CommandMenu.tsx', text: /\bcolors colours\b/, why: 'a search word, so either spelling finds the command' },
   { file: 'src/renderer/src/panels/PropEditors.tsx', text: /\b(?:favourite favorite|colour color)\b/, why: 'search words, so either spelling finds the icon' },
-  { file: 'src/renderer/src/lib/icon-search.ts', text: /\blicense licence\b/, why: 'search words, so either spelling finds the icon' },
+  { file: 'src/renderer/src/lib/icon-search.ts', text: /\b(?:defense defence|license licence|center centre)\b/, why: 'search words, so either spelling finds the icon' },
   { file: 'src/renderer/src/lib/chatSuggestions.ts', text: /^(?:enquiry|enquiries)$/, why: 'words matched in what the author wrote' },
   { file: 'src/renderer/src/lib/gallery-picks.ts', text: /^Studio, Harbour Lane$/, why: 'an earlier sample caption, matched exactly' },
   { file: 'src/shared/visitor-text-translations.ts', text: /\butiliser\b|\b[Aa]nalyse-/, why: 'French, German and Dutch words in the consent banner’s translations' },
