@@ -124,6 +124,7 @@ export const VISITOR_TEXT_KEYS = [
   'browseMany',
   'browseMore',
   'archiveTagDescription',
+  'archiveTermDescription',
   'notFoundHeading',
   'notFoundMessage',
   'notFoundLinkLabel',
@@ -286,7 +287,8 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'archiveEmpty', label: 'Nothing published', hint: 'On a blog’s index before anything is published.' },
       { key: 'archiveDescription', label: 'Index description', hint: 'What a blog’s index says of itself to search engines and link previews, when neither it nor the site has a description.', fills: ['collection', 'site'] },
       { key: 'archiveCategoryDescription', label: 'Category description', hint: 'What a category’s archive says of itself to search engines and link previews, when the category has no description.', fills: ['collection', 'category', 'site'] },
-      { key: 'archiveTagDescription', label: 'Tag description', hint: 'What a tag’s archive says of itself to search engines and link previews, when the tag has no description.', fills: ['collection', 'tag', 'site'] }
+      { key: 'archiveTagDescription', label: 'Tag description', hint: 'What a tag’s archive says of itself to search engines and link previews, when the tag has no description.', fills: ['collection', 'tag', 'site'] },
+      { key: 'archiveTermDescription', label: 'Term description', hint: 'What the archive of a term of another grouping says of itself to search engines and link previews, when the term has no description.', fills: ['collection', 'term', 'grouping', 'site'] }
     ]
   },
   {
@@ -434,6 +436,7 @@ const EN: VisitorText = {
   browseMany: '{count} matches',
   browseMore: 'Show more',
   archiveTagDescription: '{collection} tagged {tag}, from {site}.',
+  archiveTermDescription: '{collection} in {term} ({grouping}), from {site}.',
   notFoundHeading: 'Page not found',
   notFoundMessage: 'Sorry, there is no page at this address. It may have moved, or the address may be mistyped.',
   notFoundLinkLabel: 'Go to the home page',
@@ -545,6 +548,7 @@ const AR: VisitorText = {
   browseMany: 'عدد النتائج المطابقة: {count}',
   browseMore: 'عرض المزيد',
   archiveTagDescription: '{collection} بالوسم {tag}، من {site}.',
+  archiveTermDescription: '{collection} في {term} ({grouping})، من {site}.',
   notFoundHeading: 'الصفحة غير موجودة',
   notFoundMessage: 'عذرًا، لا توجد صفحة على هذا العنوان. ربما نُقلت، أو ربما كُتب العنوان بشكل خاطئ.',
   notFoundLinkLabel: 'الانتقال إلى الصفحة الرئيسية',
@@ -656,6 +660,7 @@ const HE: VisitorText = {
   browseMany: 'התאמות: {count}',
   browseMore: 'הצגת עוד',
   archiveTagDescription: '{collection} עם התגית {tag}, מאת {site}.',
+  archiveTermDescription: '{collection} תחת {term} ({grouping}), מאת {site}.',
   notFoundHeading: 'הדף לא נמצא',
   notFoundMessage: 'מצטערים, אין דף בכתובת הזו. ייתכן שהוא הועבר, או שהכתובת הוקלדה בטעות.',
   notFoundLinkLabel: 'מעבר לדף הבית',

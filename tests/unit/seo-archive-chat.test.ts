@@ -141,20 +141,20 @@ describe('the archive grant', () => {
 
   it('lets through only what the tool sends for that one index or archive', () => {
     expect(collectionGrantRefusal([{ type: 'collection.update', collectionId: 'journal', description: 'd', name: 'N' }], index, collections)).toBeNull();
-    expect(collectionGrantRefusal([{ type: 'collection.update', collectionId: 'journal', categoryDescription: { termId: 'materials', description: 'd' } }, { type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'materials', label: 'M', newTermId: 'materials' }], category, collections)).toBeNull();
+    expect(collectionGrantRefusal([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'categories', termId: 'materials', description: 'd' } }, { type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'materials', label: 'M', newTermId: 'materials' }], category, collections)).toBeNull();
     expect(collectionGrantRefusal([{ type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'tags', termId: 'clay', label: 'C', newTermId: 'clay' }], tag, collections)).toBeNull();
-    expect(collectionGrantRefusal([{ type: 'collection.update', collectionId: 'journal', tagSearch: { termId: 'clay', noindex: true } }], tag, collections)).toBeNull();
+    expect(collectionGrantRefusal([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'tags', termId: 'clay', noindex: true } }], tag, collections)).toBeNull();
   });
 
   it('refuses anything else of the collection, another term, a new address, or another collection', () => {
     const refuse = (ops: EditOperation[], grant: typeof index | typeof category | typeof tag) => expect(collectionGrantRefusal(ops, grant, collections), JSON.stringify(ops)).toBeTruthy();
     refuse([{ type: 'collection.update', collectionId: 'journal', route: '/notes/' }], index);
-    refuse([{ type: 'collection.update', collectionId: 'journal', categoryDescription: { termId: 'materials', description: 'd' } }], index);
+    refuse([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'categories', termId: 'materials', description: 'd' } }], index);
     refuse([{ type: 'collection.update', collectionId: 'journal', description: 'd' }], category);
-    refuse([{ type: 'collection.update', collectionId: 'journal', categoryDescription: { termId: 'other', description: 'd' } }], category);
-    refuse([{ type: 'collection.update', collectionId: 'journal', categoryDescription: { termId: 'clay', description: 'd' } }], tag);
-    refuse([{ type: 'collection.update', collectionId: 'journal', tagSearch: { termId: 'other', noindex: true } }], tag);
-    refuse([{ type: 'collection.update', collectionId: 'journal', tagSearch: { termId: 'clay', noindex: true } }], category);
+    refuse([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'categories', termId: 'other', description: 'd' } }], category);
+    refuse([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'categories', termId: 'clay', description: 'd' } }], tag);
+    refuse([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'tags', termId: 'other', noindex: true } }], tag);
+    refuse([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'tags', termId: 'clay', noindex: true } }], category);
     refuse([{ type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'materials', label: 'M', newTermId: 'm' }], category);
     refuse([{ type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'materials', label: 'M' }], category);
     refuse([{ type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'materials', label: 'M', newTermId: 'materials' }], index);

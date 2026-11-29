@@ -10,6 +10,7 @@ import type { ProjectState } from '@shared/types';
 import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
+import { archiveGroupings, groupingName } from '@shared/archives';
 import { CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS, foldToken } from '@shared/crawler-policy';
 import { IDENTITY_LIMITS } from '@shared/site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from '@shared/site-search';
@@ -239,15 +240,15 @@ export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: stri
 }
 
 /**
- * A collection's index, or one category's or tag's archive (#1962), as the SEO view shows it: the words search results
- * and link previews give it come from its collection or term, so these are what change. Its search title is its name and
- * the site's; its description its own, else the wording the website writes. A tag's archive can also be left out of
- * search engines (`noindex`).
+ * A collection's index, or one term's archive (a category's, a tag's, or a term of another grouping: #1962, #1874), as
+ * the SEO view shows it: the words search results and link previews give it come from its collection or term, so these
+ * are what change. Its search title is its name and the site's; its description its own, else the wording the website
+ * writes. A tag's archive can also be left out of search engines (`noindex`).
  */
 export const ARCHIVE_SEO_ARGS = z
   .object({
     collectionId: z.string().min(1).max(60),
-    taxonomy: z.enum(['categories', 'tags']).optional().describe('With termId: a category\'s or tag\'s archive. Leave both out for the collection\'s index.'),
+    taxonomy: z.string().min(1).max(60).optional().describe('With termId: the ID of the term\'s grouping ("categories", "tags", or one of the collection\'s own). Needed only when another grouping has a term of that ID. Leave both out for the collection\'s index.'),
     termId: z.string().min(1).max(60).optional(),
     description: text(TEXT_LIMITS.pageDescription).describe('"" restores the wording the website writes.'),
     noindex: z.boolean().optional().describe('A tag only: true asks search engines not to list the archive (visitors still reach it, and the sitemap leaves it out); false allows listing.'),
@@ -257,7 +258,7 @@ export const ARCHIVE_SEO_ARGS = z
 export type ArchiveSeoArgs = z.infer<typeof ARCHIVE_SEO_ARGS>;
 
 export const ARCHIVE_SEO_DESCRIPTION =
-  'Set what a collection\'s index, or one category\'s or tag\'s archive, says in search results and link previews: its description ("" restores the wording the website writes), for a tag whether search engines may list it (noindex), and the name its search title shows (the collection\'s or the term\'s; its address stays). Leave taxonomy and termId out for the index. Send only what changes.';
+  'Set what a collection\'s index, or one term\'s archive (a category\'s, a tag\'s, or a term of another grouping), says in search results and link previews: its description ("" restores the wording the website writes), for a tag whether search engines may list it (noindex), and the name its search title shows (the collection\'s or the term\'s; its address stays). Leave taxonomy and termId out for the index. Send only what changes.';
 export const ARCHIVE_SEO_BRIEF = 'Index: no termId. "" restores the written description. A tag may also set noindex.';
 
 export function archiveSeoToolSchema(): JsonSchema {
@@ -276,20 +277,29 @@ export async function runArchiveSeo(args: ArchiveSeoArgs, host: ToolHost, callId
     return fieldError([{ field: 'collectionId', message: ids.length ? `there is no collection "${id}". Collections: ${ids.join(', ')}` : 'this project has no collections' }], 'Nothing was applied.');
   }
   const issues: FieldIssue[] = [];
-  let term: { taxonomy: 'categories' | 'tags'; id: string; label: string } | undefined;
+  let term: { taxonomy: string; id: string; label: string } | undefined;
   if (args.termId !== undefined) {
     const termId = args.termId.trim();
-    const has = (t: 'categories' | 'tags') => {
-      const terms = c.settings.taxonomies?.[t]?.terms;
+    const taxonomies = c.settings.taxonomies ?? {};
+    // The groupings whose terms have archives, in the order they come (see archiveGroupings).
+    const groupings = archiveGroupings(c);
+    const kind = (t: string) => (t === 'categories' ? 'category' : t === 'tags' ? 'tag' : `${groupingName(c, t)} term`);
+    const has = (t: string) => {
+      const terms = Object.hasOwn(taxonomies, t) ? taxonomies[t]?.terms : undefined;
       return terms && Object.hasOwn(terms, termId) ? terms[termId] : undefined;
     };
-    const found = (args.taxonomy ? [args.taxonomy] : (['categories', 'tags'] as const)).filter((t) => has(t));
-    if (found.length > 1) issues.push({ field: 'taxonomy', message: `"${termId}" is both a category and a tag of ${c.settings.name}: say which` });
-    else if (!found.length) {
-      const listed = (['categories', 'tags'] as const).flatMap((t) => (args.taxonomy && args.taxonomy !== t ? [] : Object.keys(c.settings.taxonomies?.[t]?.terms ?? {}).map((x) => `${x} (${t})`)));
-      issues.push({ field: 'termId', message: `${c.settings.name} has no ${args.taxonomy === 'tags' ? 'tag' : args.taxonomy === 'categories' ? 'category' : 'category or tag'} "${termId}"${listed.length ? `. Terms: ${listed.join(', ')}` : ''}` });
-    } else term = { taxonomy: found[0], id: termId, label: has(found[0])!.label };
-  } else if (args.taxonomy !== undefined) issues.push({ field: 'termId', message: 'name the category or tag whose archive to change, or leave taxonomy out for the index' });
+    const taxonomy = args.taxonomy?.trim();
+    if (taxonomy !== undefined && !groupings.includes(taxonomy)) {
+      issues.push({ field: 'taxonomy', message: `${c.settings.name} has no grouping "${taxonomy}"${groupings.length ? `. Its groupings: ${groupings.join(', ')}` : ''}` });
+    } else {
+      const found = (taxonomy !== undefined ? [taxonomy] : groupings).filter((t) => has(t));
+      if (found.length > 1) issues.push({ field: 'taxonomy', message: `"${termId}" is a term of more than one grouping of ${c.settings.name} (${found.join(', ')}): say which` });
+      else if (!found.length) {
+        const listed = (taxonomy !== undefined ? [taxonomy] : groupings).flatMap((t) => Object.keys((Object.hasOwn(taxonomies, t) ? taxonomies[t]?.terms : undefined) ?? {}).map((x) => `${x} (${t})`));
+        issues.push({ field: 'termId', message: `${c.settings.name} has no ${taxonomy !== undefined ? kind(taxonomy) : 'term'} "${termId}"${listed.length ? `. Terms: ${listed.slice(0, 60).join(', ')}` : ''}` });
+      } else term = { taxonomy: found[0], id: termId, label: has(found[0])!.label };
+    }
+  } else if (args.taxonomy !== undefined) issues.push({ field: 'termId', message: 'name the term whose archive to change, or leave taxonomy out for the index' });
   if (args.noindex !== undefined && term?.taxonomy !== 'tags') issues.push({ field: 'noindex', message: 'only a tag\'s archive can ask search engines not to list it' });
   if (args.name !== undefined && !args.name.trim()) issues.push({ field: 'name', message: 'a name has words: leave name out to keep the one it has' });
   if (args.description === undefined && args.name === undefined && args.noindex === undefined) issues.push({ field: 'arguments', message: NOTHING });
@@ -303,10 +313,8 @@ export async function runArchiveSeo(args: ArchiveSeoArgs, host: ToolHost, callId
     if (name && name !== c.settings.name) update.name = name;
     if (Object.keys(update).length) ops.push({ type: 'collection.update', collectionId: id, ...update } as EditOperation);
   } else {
-    if (term.taxonomy === 'tags') {
-      if (args.description !== undefined || args.noindex !== undefined)
-        ops.push({ type: 'collection.update', collectionId: id, tagSearch: { termId: term.id, ...(args.description !== undefined ? { description: args.description } : {}), ...(args.noindex !== undefined ? { noindex: args.noindex } : {}) } });
-    } else if (args.description !== undefined) ops.push({ type: 'collection.update', collectionId: id, categoryDescription: { termId: term.id, description: args.description } });
+    if (args.description !== undefined || args.noindex !== undefined)
+      ops.push({ type: 'collection.update', collectionId: id, termSearch: { taxonomyId: term.taxonomy, termId: term.id, ...(args.description !== undefined ? { description: args.description } : {}), ...(args.noindex !== undefined ? { noindex: args.noindex } : {}) } });
     // The term keeps its ID, so its archive keeps its address and every link to it.
     if (name && name !== term.label) ops.push({ type: 'collection.renameTerm', collectionId: id, taxonomyId: term.taxonomy, termId: term.id, label: name, newTermId: term.id });
   }

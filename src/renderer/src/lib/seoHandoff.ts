@@ -12,7 +12,7 @@
  */
 import type { ElementRef, ProjectState } from '@shared/types';
 import type { Diagnostic } from '@shared/api';
-import type { ArchiveTerm } from '@shared/archives';
+import { groupingName, type ArchiveTerm } from '@shared/archives';
 import type { SeoFinding, SeoSubject } from '@shared/seo';
 import { seoText } from '@shared/seo';
 import { hasArchivePages } from '@shared/collections';
@@ -257,14 +257,15 @@ function forHeading(state: ProjectState, d: Diagnostic): SeoHandoff | null {
   return row?.fix ? edit(`Make ${named(row.heading.text)} ${on} a Heading ${row.fix}, so its headings skip no level`, row) : null;
 }
 
-/** An index's or a category's description, which the AI writes with its archive tool; a tag has none of its own. */
-export function archiveHandoff(state: ProjectState, collectionId: string, term: ArchiveTerm | { taxonomy: 'categories' | 'tags'; id: string } | undefined): SeoHandoff | null {
+/** An index's or a term's description (a category's, or a term of another grouping), which the AI writes with its archive tool; a tag has none of its own. */
+export function archiveHandoff(state: ProjectState, collectionId: string, term: ArchiveTerm | undefined): SeoHandoff | null {
   const collection = writable(state, collectionId);
   if (!collection || term?.taxonomy === 'tags') return null;
   const name = quoted(seoText(collection.settings.name) || collection.settings.id);
-  const category = term ? own(collection.settings.taxonomies?.categories?.terms, term.id) : undefined;
-  if (term && !category) return null;
-  const what = category ? `the ${quoted(category.label)} category of ${name}` : `the ${name} index`;
+  const found = term ? own(own(collection.settings.taxonomies, term.taxonomy)?.terms, term.id) : undefined;
+  if (term && !found) return null;
+  const kind = term?.taxonomy === 'categories' ? 'category' : `${groupingName(collection, term?.taxonomy ?? '')} term`;
+  const what = found ? `the ${quoted(found.label)} ${kind} of ${name}` : `the ${name} index`;
   return siteSettings(`Write a meta description of ${SEO_DESCRIPTION_RANGE.min} to ${SEO_DESCRIPTION_RANGE.max} characters for ${what}`);
 }
 

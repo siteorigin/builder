@@ -69,7 +69,7 @@ describe('a collection’s archive pages when found or shared', () => {
     const s = run(
       blog(),
       { type: 'collection.update', collectionId: 'posts', description: 'Notes from the studio floor.' },
-      { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'news', description: 'What is new at the studio.' } }
+      { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: 'What is new at the studio.' } }
     );
     const out = files(s);
     for (const [r, text] of [
@@ -153,7 +153,7 @@ describe('a collection’s archive pages when found or shared', () => {
   });
 
   it('keep a category’s description through a rename and a change to the groupings, and clear it when emptied', () => {
-    let s = run(blog(), { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'news', description: '  What is new.  ' } });
+    let s = run(blog(), { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: '  What is new.  ' } });
     expect(s.collections.posts.settings.taxonomies.categories.terms.news).toEqual({ label: 'News', description: 'What is new.' });
     s = run(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news' });
     expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({ label: 'Studio news', description: 'What is new.' });
@@ -162,10 +162,10 @@ describe('a collection’s archive pages when found or shared', () => {
     );
     s = run(s, { type: 'collection.update', collectionId: 'posts', taxonomies });
     expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news'].description).toBe('What is new.');
-    s = run(s, { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'studio-news', description: ' ' }, description: '' });
+    s = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'studio-news', description: ' ' }, description: '' });
     expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({ label: 'Studio news' });
     expect(s.collections.posts.settings).not.toHaveProperty('description');
-    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'nope', description: 'x' } })).toThrow(/no category "nope"/);
+    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'nope', description: 'x' } })).toThrow(/no category "nope"/);
   });
 
   it('give a tag archive its own description and a choice to leave search engines, the sitemap and the graph', () => {
@@ -173,7 +173,7 @@ describe('a collection’s archive pages when found or shared', () => {
     const tag = '/blog/tag/kilns/';
     expect(files(s).get(route(tag))).not.toContain('name="robots"');
     expect(files(s).get('static/sitemap.xml')).toContain(`https://example.com${tag}`);
-    s = run(s, { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', description: ' All about kilns. ', noindex: true } });
+    s = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', description: ' All about kilns. ', noindex: true } });
     expect(s.collections.posts.settings.taxonomies.tags.terms.kilns).toEqual({ label: 'Kilns', description: 'All about kilns.', noindex: true });
     const out = files(s);
     const source = out.get(route(tag))!;
@@ -186,48 +186,48 @@ describe('a collection’s archive pages when found or shared', () => {
     // Renamed and re-saved with the groupings, it stays hidden; allowing it again lists it.
     s = run(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'tags', termId: 'kilns', label: 'Kilns', newTermId: 'kilns' });
     expect(s.collections.posts.settings.taxonomies.tags.terms.kilns.noindex).toBe(true);
-    s = run(s, { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', noindex: false } });
+    s = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', noindex: false } });
     expect(s.collections.posts.settings.taxonomies.tags.terms.kilns).toEqual({ label: 'Kilns', description: 'All about kilns.' });
     expect(files(s).get('static/sitemap.xml')).toContain(tag);
-    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'nope', noindex: true } })).toThrow(/no tag "nope"/);
-    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns' } })).toThrow(/Say what to change/);
+    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'nope', noindex: true } })).toThrow(/no tag "nope"/);
+    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns' } })).toThrow(/Say what to change/);
   });
 
   it('hold a tag description typed while the AI ran, and take noindex in the groupings of a new collection', () => {
-    const s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' }, { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', description: 'Old.' } });
-    const typed: EditOperation = { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', description: 'New.' } };
-    expect(readFields(s, [typed])).toEqual([{ found: true, value: { tagSearch: 'Old.', tag: 'Kilns' } }]);
-    expect(shownField(typed, { tagSearch: 'Old.', tag: 'Kilns' })).toBe('Old.');
-    expect(fieldKey([typed])).not.toBe(fieldKey([{ type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'other', description: 'x' } }]));
+    const s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' }, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', description: 'Old.' } });
+    const typed: EditOperation = { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', description: 'New.' } };
+    expect(readFields(s, [typed])).toEqual([{ found: true, value: { termSearch: 'Old.', term: 'Kilns' } }]);
+    expect(shownField(typed, { termSearch: 'Old.', term: 'Kilns' })).toBe('Old.');
+    expect(fieldKey([typed])).not.toBe(fieldKey([{ type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'other', description: 'x' } }]));
     // The switch is a gesture, never held.
-    expect(readFields(s, [{ type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', noindex: true } }])).toBeNull();
+    expect(readFields(s, [{ type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', noindex: true } }])).toBeNull();
     const made = run(createStarterState('business', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts', taxonomies: { tags: { label: 'Tags', terms: { kilns: { label: 'Kilns', noindex: true }, glaze: { label: 'Glaze' } } } } } as EditOperation);
     expect(made.collections.posts.settings.taxonomies.tags.terms.kilns).toEqual({ label: 'Kilns', noindex: true });
     expect(made.collections.posts.settings.taxonomies.tags.terms.glaze).toEqual({ label: 'Glaze' });
   });
 
   it('hold a description typed while the AI ran as a field of its own, one per category', () => {
-    const s = run(blog(), { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'news', description: 'Old.' } });
-    const news: EditOperation = { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'news', description: 'New.' } };
-    const craft: EditOperation = { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'craft', description: 'Craft.' } };
+    const s = run(blog(), { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: 'Old.' } });
+    const news: EditOperation = { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: 'New.' } };
+    const craft: EditOperation = { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'craft', description: 'Craft.' } };
     const index: EditOperation = { type: 'collection.update', collectionId: 'posts', description: 'Index.' };
-    expect(readFields(s, [news])).toEqual([{ found: true, value: { categoryDescription: 'Old.', category: 'News' } }]);
+    expect(readFields(s, [news])).toEqual([{ found: true, value: { termSearch: 'Old.', term: 'News' } }]);
     expect(shownField(news, readFields(s, [news])![0].found ? (readFields(s, [news])![0] as { value: unknown }).value : null)).toBe('Old.');
     expect(placeOf(s, news)).toBe('News archive of Posts');
     expect(readFields(s, [index])).toEqual([{ found: true, value: { description: '' } }]);
     expect(fieldKey([news])).not.toBe(fieldKey([craft]));
     // Changed meanwhile, it is a conflict, not overwritten; another category's change is not.
     const base = readFields(s, [news])!.map((r) => (r.found ? r.value : undefined));
-    const elsewhere = run(s, { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'craft', description: 'Theirs.' } });
+    const elsewhere = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'craft', description: 'Theirs.' } });
     expect(checkHeld(elsewhere, [news], base).kind).toBe('apply');
-    const changed = run(s, { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'news', description: 'Theirs.' } });
+    const changed = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: 'Theirs.' } });
     expect(checkHeld(changed, [news], base).kind).toBe('changed');
     // Another category given its ID meanwhile is not the one it was typed for.
     const swapped = run(
       s,
       { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news' },
       { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Updates', termId: 'news' } as EditOperation,
-      { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'news', description: 'Old.' } }
+      { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: 'Old.' } }
     );
     expect(checkHeld(swapped, [news], base).kind).toBe('changed');
     // Other settings of a collection are never held.

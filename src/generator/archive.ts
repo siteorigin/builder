@@ -8,7 +8,7 @@
  * (generator/collection-browse.ts), their browser looks nothing up.
  */
 import type { ArchivePage } from '@shared/archives';
-import { archivePages, archiveTerms, archiveWords, fillWords as fill, sameTerm } from '@shared/archives';
+import { archivePages, archiveTerms, archiveWords, fillWords as fill, groupingName, sameTerm } from '@shared/archives';
 import { entryRow, recordFacts } from '@shared/entry-feed';
 import { archivePageSize, collectionKind } from '@shared/collections';
 import { BROWSE_ADDRESS_FILE, BROWSE_COMPONENT_FILE, browseControls, browseIndexFile, browsesIndex, controlsAct } from './collection-browse';
@@ -214,7 +214,7 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   if (here.page > 1 && browsing) uses.add('browseCount');
   const intro = [
     here.term
-      ? `\t\t\t<p class="so-archive__eyebrow">${index ? `<a href=${href(index.route)}>{${js(archiveWords(state, index).heading)}}</a><span aria-hidden="true">/</span>` : ''}{${js(here.term.taxonomy === 'tags' ? words.archiveTag : words.archiveCategory)}}</p>`
+      ? `\t\t\t<p class="so-archive__eyebrow">${index ? `<a href=${href(index.route)}>{${js(archiveWords(state, index).heading)}}</a><span aria-hidden="true">/</span>` : ''}{${js(here.term.taxonomy === 'tags' ? words.archiveTag : here.term.taxonomy === 'categories' ? words.archiveCategory : groupingName(collection, here.term.taxonomy))}}</p>`
       : '',
     `\t\t\t<h1 class="so-archive__heading">{${js(heading)}}</h1>`,
     here.page > 1 ? `\t\t\t<p class="so-archive__count">{${js(fill(words.archivePageOf, { page: here.page, count: here.pages }))}}</p>` : ''

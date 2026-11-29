@@ -834,7 +834,7 @@ export const CHAT_EDIT_SCOPES: readonly ChatEditScope[] = ['selection', 'page', 
 export const codeModeOff = (name: string): string => `The AI can change ${name}’s code only with Developer mode on. Turn it on in Settings, or edit its code yourself.`;
 
 /** What the SEO view had chosen when a request was sent from it with no page or post (see ChatContext.seo). */
-export type ChatSeoView = { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string }; title: string };
+export type ChatSeoView = { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: string; id: string }; title: string };
 
 /** What an `@` mention in an AI chat message names (#1999). */
 export type ChatMentionKind = 'page' | 'section' | 'component' | 'collection' | 'entry' | 'asset';

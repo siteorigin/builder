@@ -3718,7 +3718,7 @@ function SeoOverview({ state }: { state: ProjectState }) {
   const subject = useStore((s) => s.seoSubject);
   const doc = seoDocument(state, subject);
   const noun = !doc ? '' : doc.subject.kind === 'page' ? 'page' : doc.subject.kind === 'archive' ? (doc.subject.term ? 'archive' : 'index') : entryNounLower(state.collections[doc.subject.collectionId]);
-  const kind = !doc ? 'Nothing chosen' : doc.subject.kind === 'page' ? (doc.draft ? 'Draft page' : 'Page') : doc.subject.kind === 'archive' ? (doc.subject.term ? (doc.subject.term.taxonomy === 'tags' ? 'Tag archive' : 'Category archive') : 'Collection index') : `${doc.draft ? 'Draft' : 'Published'} ${noun}`;
+  const kind = !doc ? 'Nothing chosen' : doc.subject.kind === 'page' ? (doc.draft ? 'Draft page' : 'Page') : doc.subject.kind === 'archive' ? (doc.subject.term ? `${doc.archiveKind ?? 'Term'} archive` : 'Collection index') : `${doc.draft ? 'Draft' : 'Published'} ${noun}`;
   return (
     <div className="panel-body insp" key={`seo:${doc?.key ?? ''}`}>
       <Header title={doc?.title ?? 'SEO'} kind={kind} icon={<SearchCheck />} />

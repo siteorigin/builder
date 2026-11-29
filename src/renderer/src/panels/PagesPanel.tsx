@@ -1322,7 +1322,7 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
           </select>
         </Field>
       </div>
-      <SwitchRow checked={categories} label="Category and tag pages" hint="Each category and tag gets a page listing its entries." onChange={(on) => void update({ termArchives: on }, on ? 'Give categories and tags their own pages' : 'Stop giving categories and tags their own pages')} />
+      <SwitchRow checked={categories} label="Term pages" hint="Each category, tag and term of its other groupings gets a page listing its entries." onChange={(on) => void update({ termArchives: on }, on ? 'Give terms their own pages' : 'Stop giving terms their own pages')} />
       <CollectionBrowsing
         collectionId={collectionId}
         name={name}

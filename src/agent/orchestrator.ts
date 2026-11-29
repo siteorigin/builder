@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatChange, type ChatCheck, type ChatContext, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type RestoreVersionResult, type TokenUsage, type VersionReview, type VersionsInfo } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
-import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
+import { type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import type { SourceToolHost } from './source-tools';
@@ -15,7 +15,7 @@ import type { EndpointToolHost } from './endpoint-tools';
 import { runsOnNode } from '@shared/deploy-target';
 import type { AssetRecord, ElementRef, GraphNode, ProjectState } from '@shared/types';
 import type { PerformanceStatus } from '@shared/performance';
-import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
+import { isArchiveGrouping, isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
 import { autoTitle, byRecentActivity, cleanTitle, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
@@ -832,7 +832,7 @@ function layoutGuidance(run: RunTools): string {
   // The entry layout's elements may read the entry; the index layout's only their loop's rows.
   const entry = run.tools.some((t) => JSON.stringify(t.parameters).includes('"$entry"'));
   return `\n- This request changes only the collection layout in currentLayout: every operation names its owner (currentLayout.owner), and read_layout reads it again after a change.${
-    entry ? ' An element shows the entry its page is for with node.setBinding { "$entry": field }: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", or "field.<name>" for a custom field (currentLayout.collection.fields); a rich text shows a reference field\'s entries as links to their pages with "field.<name>.links", and the entry\'s categories or tags as links to their archive pages with "categories.links" or "tags.links".' : ''
+    entry ? ' An element shows the entry its page is for with node.setBinding { "$entry": field }: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", or "field.<name>" for a custom field (currentLayout.collection.fields); a rich text shows a reference field\'s entries as links to their pages with "field.<name>.links", and the entry\'s terms in a grouping as links to their archive pages with "terms.<grouping>.links" (or "categories.links", "tags.links").' : ''
   } Inside a collection loop, an element shows its row's entry with { "$item": field }. ${run.tools.some((t) => t.name === 'connect_collection_list') ? 'connect_collection_list fills a placed section\'s list from a collection ("$current" is this one), or changes which entries a loop repeats. ' : ''}Nothing here reaches a page, the shared header or footer, a component's design or the collection's fields and entries: when the request needs those (a new field to show, say), ask first with request_clarification (widenScope: true), and once the author allows it the run's tools change the rest.`;
 }
 
@@ -1799,7 +1799,7 @@ export class Orchestrator {
         typeof v === 'object' &&
         !Array.isArray(v) &&
         (v.view === 'overview' ||
-          (v.view === 'archive' && typeof v.collectionId === 'string' && typeof v.title === 'string' && (term === undefined || (!!term && typeof term === 'object' && isArchiveTaxonomy(term.taxonomy) && typeof term.id === 'string'))));
+          (v.view === 'archive' && typeof v.collectionId === 'string' && typeof v.title === 'string' && (term === undefined || (!!term && typeof term === 'object' && isArchiveGrouping(term.taxonomy) && typeof term.id === 'string'))));
       if (!readable || context.component || context.selection || context.post || context.template || context.task || (context.mode === 'ask' ? context.scope !== undefined : context.scope !== 'site'))
         return { ok: false, message: 'Your message could not be read. Try sending it again.' };
       if (v.view === 'archive' && !seoArchive(session.state, v.collectionId as string, term as ArchiveTerm | undefined))

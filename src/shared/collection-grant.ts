@@ -50,7 +50,7 @@ export type CollectionWriteGrant =
     }
   | { kind: 'layout'; owner: LayoutOwner }
   | { kind: 'indexLayout'; collectionId: string }
-  | { kind: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string } }
+  | { kind: 'archive'; collectionId: string; term?: { taxonomy: string; id: string } }
   | { kind: 'order'; collectionId: string; /** The whole order the tool planned, or null for newest first. */ entryIds: string[] | null }
   | { kind: 'term'; collectionId: string; taxonomyId: string; termId: string; action: 'rename' | 'remove'; /** A rename's new name. */ label?: string }
   | { kind: 'textReplace'; operations: EditOperation[] };
@@ -260,8 +260,8 @@ function indexLayoutRefusal(ops: readonly EditOperation[], grant: Extract<Collec
 
 /**
  * What the archive tool sends of one index or archive: for an index, one `collection.update` of the collection's
- * description or name; for a category, one of its description; for a category or a tag, its rename, which keeps its ID
- * and so its address. Nothing else of the collection, its other terms or its entries.
+ * description or name; for a term, one of what its archive tells search engines (termSearch, of that term alone), and
+ * its rename, which keeps its ID and so its address. Nothing else of the collection, its other terms or its entries.
  */
 function archiveRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'archive' }>, collections: Collections): string | null {
   const c = collectionIn(collections, grant.collectionId);
@@ -270,7 +270,7 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
   if (!ops.length) return 'The archive tool sent nothing to change.';
   const term = grant.term;
   const refused = 'The archive tool may change only the one index or archive it was asked to: its description and its name.';
-  const allowed = term ? (term.taxonomy === 'categories' ? ['categoryDescription'] : ['tagSearch']) : ['description', 'name'];
+  const allowed = term ? ['termSearch'] : ['description', 'name'];
   // At most one of each, as the tool sends them.
   if (ops.length > 2 || ops.filter((o) => o.type === 'collection.update').length > 1 || ops.filter((o) => o.type === 'collection.renameTerm').length > 1) return refused;
   for (const op of ops) {
@@ -278,7 +278,7 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
     if (op.type === 'collection.update') {
       const keys = Object.keys(op).filter((k) => k !== 'type' && k !== 'collectionId' && (op as Record<string, unknown>)[k] !== undefined);
       if (!keys.length || keys.some((k) => !allowed.includes(k))) return refused;
-      if (term && (term.taxonomy === 'categories' ? op.categoryDescription?.termId : op.tagSearch?.termId) !== term.id) return refused;
+      if (term && (op.termSearch?.taxonomyId !== term.taxonomy || op.termSearch.termId !== term.id)) return refused;
       continue;
     }
     if (op.type === 'collection.renameTerm' && term && op.taxonomyId === term.taxonomy && op.termId === term.id && op.newTermId === term.id) continue;

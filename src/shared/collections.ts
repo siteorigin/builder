@@ -318,25 +318,48 @@ export function routeOwners(state: ProjectState): RouteOwner[] {
 /**
  * The folders under a collection's address that its archive pages live in: `page/` for the later pages of its index
  * (`/blog/page/2/`), `category/` for each category's archive (`/blog/category/news/`, `/blog/category/news/page/2/`)
- * and `tag/` for each tag's (`/blog/tag/nitrogen/`). Everything under them belongs to the collection, so no page, old
- * address or other collection can sit there. An imported alias owned by that collection can use an address with a
- * different shape. The folder's own address stays free (an entry may be called "page").
+ * and `tag/` for each tag's (`/blog/tag/nitrogen/`). Each other grouping's terms have theirs in a folder named after
+ * the grouping (`/routes/massif/valais/`; see archiveFolders). Everything under them belongs to the collection, so no
+ * page, old address or other collection can sit there. An imported alias owned by that collection can use an address
+ * with a different shape. The folder's own address stays free (an entry may be called "page").
  */
 export const ARCHIVE_FOLDERS = ['page', 'category', 'tag'] as const;
 
-/** Whether `route` is under one of the archive folders of a collection at `prefix` (both compared in lowercase). */
-export function underArchiveFolder(prefix: string, route: string): boolean {
-  const p = prefix.toLowerCase();
-  const r = route.toLowerCase();
-  return ARCHIVE_FOLDERS.some((f) => r.startsWith(`${p}${f}/`) && r.length > p.length + f.length + 1);
+/** The grouping IDs no grouping can take: their folders are the index's later pages and the built-in groupings' archives. */
+export const RESERVED_GROUPING_IDS: ReadonlySet<string> = new Set(ARCHIVE_FOLDERS);
+
+/** Whether a grouping ID names one whose terms can have archives: categories, tags, and every other a folder can be named after. */
+export const isArchiveGrouping = (id: unknown): id is string => typeof id === 'string' && (id === 'categories' || id === 'tags' || (isTermId(id) && !RESERVED_GROUPING_IDS.has(id)));
+
+/** The folder under its collection's address a grouping's term archives are in: `category`, `tag`, or the grouping's own ID. */
+export const groupingFolder = (id: string): string => (id === 'categories' ? 'category' : id === 'tags' ? 'tag' : id);
+
+/**
+ * Every archive folder of a collection of these settings (see ARCHIVE_FOLDERS): `page`, `category` and `tag`, then
+ * the folder of each other grouping it has, in its order, whether its terms' archives are on or not, as the built-in
+ * ones are.
+ */
+export function archiveFolders(settings: { taxonomies?: unknown } | undefined): string[] {
+  const out: string[] = [...ARCHIVE_FOLDERS];
+  const taxonomies = settings?.taxonomies;
+  if (taxonomies && typeof taxonomies === 'object')
+    for (const id of Object.keys(taxonomies)) if (id !== 'categories' && id !== 'tags' && isArchiveGrouping(id)) out.push(groupingFolder(id));
+  return out;
 }
 
-/** The collection whose archive pages may use `route`, if any (see ARCHIVE_FOLDERS). */
+/** Whether `route` is under one of the archive `folders` (ARCHIVE_FOLDERS unless given) of a collection at `prefix` (both compared in lowercase). */
+export function underArchiveFolder(prefix: string, route: string, folders: readonly string[] = ARCHIVE_FOLDERS): boolean {
+  const p = prefix.toLowerCase();
+  const r = route.toLowerCase();
+  return folders.some((f) => r.startsWith(`${p}${f}/`) && r.length > p.length + f.length + 1);
+}
+
+/** The collection whose archive pages may use `route`, if any (see archiveFolders). */
 export function archiveRouteOwner(state: ProjectState, route: string, exceptCollectionId?: string): RouteOwner | undefined {
   for (const c of Object.values(state.collections ?? {})) {
     const prefix: unknown = c?.settings?.route;
     if (typeof prefix !== 'string' || c.settings.id === exceptCollectionId || !hasArchivePages(c.settings)) continue;
-    if (underArchiveFolder(prefix, route)) return { kind: 'collection', route, collectionId: c.settings.id, label: `the ${c.settings.name} collection's archive pages` };
+    if (underArchiveFolder(prefix, route, archiveFolders(c.settings))) return { kind: 'collection', route, collectionId: c.settings.id, label: `the ${c.settings.name} collection's archive pages` };
   }
   return undefined;
 }
