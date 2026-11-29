@@ -1096,7 +1096,10 @@ export function unlinkedButtons(state: ProjectState, tree: NodeTree): UnlinkedBu
       // A button that changes its component's state is a real button with nowhere to go.
       if (!BUTTONS.has(appearance) || !label || resolveLink(link, { state }) || stateActionWorks(def, n.stateAction, n.id)) return;
       if (!inDef) return void out.push({ nodeId: reportId, label });
-      const found: UnlinkedButton = { nodeId: reportId, label, defNodeId: n.id };
+      const found: UnlinkedButton = { nodeId: reportId, label };
+      // A shipped section's button is a node of the design read for it, which no definition holds: it is found by the
+      // placement's field alone, never mistaken for a node of the same ID in a design around it.
+      if (def && state.components[def.id] === def) found.defNodeId = n.id;
       if (scope.placement && scope.path?.length) found.itemPath = scope.path;
       const to = placementField(n.link, scope);
       if (to && fieldSchema(state, tree, reportId, to)?.type === 'link') found.link = to;

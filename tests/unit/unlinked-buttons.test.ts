@@ -578,13 +578,18 @@ describe('reporting buttons without a destination', () => {
         expect.stringContaining('the “See our work” button has no link, so visitors won’t see it')
       ])
     );
-    const found = unlinkedAt(s, owner, hero.id);
-    expect(unlinkedField(found, 'primaryLink')).toMatchObject({ nodeId: hero.id, label: 'Book a Private Consultation', hide: { prop: 'primaryLabel' } });
-    expect(unlinkedField(found, 'secondaryLink')).toMatchObject({ nodeId: hero.id, label: 'See our work', hide: { prop: 'secondaryLabel' } });
-    expect(unlinkedButtonWarnings(s)).toEqual(expect.arrayContaining(['Home · Centered hero: “Book a Private Consultation”', 'Home · Centered hero: “See our work”']));
+    // Each found once, by the placement's own fields: the design read for the code is no node a selection can name.
+    expect(unlinkedAt(s, owner, hero.id)).toEqual([
+      { nodeId: hero.id, label: 'Book a Private Consultation', link: { prop: 'primaryLink' }, hide: { prop: 'primaryLabel' } },
+      { nodeId: hero.id, label: 'See our work', link: { prop: 'secondaryLink' }, hide: { prop: 'secondaryLabel' } }
+    ]);
+    expect(unlinkedButtonWarnings(s).filter((w) => w.includes('Centered hero'))).toEqual(['Home · Centered hero: “Book a Private Consultation”', 'Home · Centered hero: “See our work”']);
     // Hiding clears the label the shipped code shows the button for, and the finding goes with it.
+    const found = unlinkedAt(s, owner, hero.id);
     const s1 = applyOperations(s, [hideButtonOp(owner, hero.id, unlinkedField(found, 'primaryLink')!.hide!)]).state;
     expect(unlinkedAt(s1, owner, hero.id).map((b) => b.label)).toEqual(['See our work']);
+    const s2 = applyOperations(s1, [hideButtonOp(owner, hero.id, unlinkedField(found, 'secondaryLink')!.hide!)]).state;
+    expect(unlinkedAt(s2, owner, hero.id)).toEqual([]);
     // A linked button, or one with no label, is no finding.
     hero.props.primaryLink = { type: 'page', target: pageNamed(s, 'Contact').id };
     hero.props.secondaryLabel = '';
@@ -596,7 +601,7 @@ describe('reporting buttons without a destination', () => {
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     const found = unlinkedAt(s, owner, pricing.id);
     const plans = pricing.props.plans as Array<{ id: string; actionLabel: string }>;
-    expect(found.map((b) => [b.label, b.link, b.hide])).toEqual(plans.map((p) => [p.actionLabel, { prop: 'plans', itemId: p.id, field: 'actionLink' }, { prop: 'plans', itemId: p.id, field: 'actionLabel' }]));
+    expect(found.map((b) => [b.label, b.link, b.hide, b.itemPath])).toEqual(plans.map((p) => [p.actionLabel, { prop: 'plans', itemId: p.id, field: 'actionLink' }, { prop: 'plans', itemId: p.id, field: 'actionLabel' }, [p.id]]));
     const first = hideAt(unlinkedField(found, 'plans', plans[0].id, 'actionLink'), plans[0].id)!;
     const s1 = applyOperations(s, [hideButtonOp(owner, pricing.id, first.hide!)]).state;
     expect(unlinkedAt(s1, owner, pricing.id).map((b) => b.link?.itemId)).toEqual(plans.slice(1).map((p) => p.id));
