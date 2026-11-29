@@ -496,6 +496,7 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
       expect(await site.locator('.so-video__toggle').count()).toBe(0);
       await settle(site);
       expect(await paused(site)).toBe(true);
+      expect(await site.evaluate('document.querySelector("video").muted')).toBe(false);
     } finally {
       await page.close();
     }
@@ -531,6 +532,20 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
       await moving.page.emulateMedia({ reducedMotion: 'reduce' });
       await expect.poll(() => paused(moving.site)).toBe(true);
       expect(await moving.site.getByRole('button', { name: 'Play video' }).count()).toBe(1);
+      // No longer asked for, it plays by itself again; a pause the visitor chose then holds through asking and stopping.
+      await moving.page.emulateMedia({ reducedMotion: 'no-preference' });
+      await expect.poll(() => paused(moving.site)).toBe(false);
+      await moving.site.getByRole('button', { name: 'Pause video' }).click();
+      await expect.poll(() => paused(moving.site)).toBe(true);
+      await moving.page.emulateMedia({ reducedMotion: 'reduce' });
+      await moving.page.emulateMedia({ reducedMotion: 'no-preference' });
+      await settle(moving.site);
+      expect(await paused(moving.site)).toBe(true);
+      // Resumed by something else after that pause, it still stops when they ask for reduced motion.
+      await moving.site.evaluate('document.querySelector("video").play()');
+      await expect.poll(() => paused(moving.site)).toBe(false);
+      await moving.page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect.poll(() => paused(moving.site)).toBe(true);
     } finally {
       await moving.page.close();
     }

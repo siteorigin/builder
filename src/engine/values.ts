@@ -190,8 +190,14 @@ export function normalizeVideo(v: unknown, state: ProjectState, label: string): 
     return { url };
   };
   if (v === null || v === undefined) return { url: '' };
-  // Text shaped like a library ID (no dot, slash or colon, as every address has) names one, which must be there.
-  if (typeof v === 'string') return own(state.assets.assets, v.trim()) || ASSET_ID.test(v.trim()) ? normalizeVideo({ assetId: v.trim() }, state, label) : address(v);
+  if (typeof v === 'string') {
+    const id = v.trim();
+    if (own(state.assets.assets, id)) return normalizeVideo({ assetId: id }, state, label);
+    // Text shaped like a library ID (no dot, slash or colon, as every address has) is none the library has: a video's
+    // ID on its host alone is no address either.
+    if (ASSET_ID.test(id)) fail(`${label}: "${id.slice(0, 60)}" is not a video in the library or a whole address. Use the assetId search_assets gives, or the video's whole address.`);
+    return address(v);
+  }
   if (typeof v !== 'object' || Array.isArray(v)) fail(`${label}: expected a video, as { "assetId": "<id of a library video>" } or { "url": "<address>" }.`);
   const o = v as Record<string, unknown>;
   if (Object.keys(o).some((k) => k !== 'assetId' && k !== 'url')) fail(`${label}: a video takes only assetId or url.`);

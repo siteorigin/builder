@@ -155,6 +155,15 @@ describe('telling a video file by its bytes', () => {
     // A 64-bit size that says more than the file holds.
     const large = Buffer.concat([type, word(1), Buffer.from('mdat', 'latin1'), Buffer.from([0, 0, 0, 1, 0, 0, 0, 0])]);
     expect(mp4Tracks(large)).toBe('incomplete');
+    // Only its start, as a download cut right after the movie box: no media to play.
+    expect(mp4Tracks(Buffer.concat([type, box('moov', box('trak', box('mdia', handler('vide'))))]))).toBe('incomplete');
+    // A track's handler is read where its box says, never from bytes that only look like one (a free box in the movie).
+    const fake = Buffer.concat([Buffer.from('hdlr', 'latin1'), word(0), word(0), Buffer.from('vide', 'latin1')]);
+    expect(mp4Tracks(Buffer.concat([type, box('moov', box('free', fake), box('trak', box('mdia', handler('soun')))), box('mdat', Buffer.from('x'))]))).toBe('no-video');
+    // A movie box written with a 64-bit size is read like any other.
+    const moov = box('moov', box('trak', box('mdia', handler('vide'))));
+    const wide = Buffer.concat([word(1), Buffer.from('moov', 'latin1'), Buffer.from([0, 0, 0, 0, 0, 0, 0, moov.length + 8]), moov.subarray(8)]);
+    expect(mp4Tracks(Buffer.concat([type, wide, box('mdat', Buffer.from('x'))]))).toBe('video');
   });
 
   it('knows a WebM from another Matroska file by its DocType, and only there', () => {
@@ -174,10 +183,21 @@ describe('telling a video file by its bytes', () => {
     expect(webmKind(short)).toBeNull();
   });
 
-  it('takes a WebM only with a video track', () => {
+  it('takes a WebM only with a video track, read element by element', () => {
     expect(webmHasVideo(ebml())).toBe(true);
     expect(webmHasVideo(ebml('webm', 'x', [2]))).toBe(false);
     expect(webmHasVideo(ebml('webm', 'x', []))).toBe(false);
+    const header = element([0x1a, 0x45, 0xdf, 0xa3], element([0x42, 0x82], Buffer.from('webm', 'latin1')));
+    const segment = (...children: Buffer[]) => Buffer.concat([header, Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), ...children]);
+    const track = (typeField: Buffer) => element([0x16, 0x54, 0xae, 0x6b], element([0xae], element([0xd7], Buffer.from([1])), typeField));
+    // A seek table naming the Tracks element (its ID as a value) before a long run of padding is no Tracks element.
+    const seek = element([0x11, 0x4d, 0x9b, 0x74], element([0x4d, 0xbb], element([0x53, 0xab], Buffer.from([0x16, 0x54, 0xae, 0x6b])), element([0x53, 0xac], Buffer.from([0x20]))));
+    const padding = Buffer.concat([Buffer.from([0xec, 0x40, 0x7f]), Buffer.alloc(127)]);
+    expect(webmHasVideo(segment(seek, padding, track(Buffer.from([0x83, 0x81, 0x01]))))).toBe(true);
+    // A track type written in more bytes than it needs is still read as its value.
+    expect(webmHasVideo(segment(track(Buffer.from([0x83, 0x82, 0x00, 0x01]))))).toBe(true);
+    // Sound only, with a video track's bytes in what comes after the Tracks element.
+    expect(webmHasVideo(segment(track(Buffer.from([0x83, 0x81, 0x02])), element([0x1f, 0x43, 0xb6, 0x75], Buffer.from([0x83, 0x81, 0x01]))))).toBe(false);
   });
 });
 
@@ -267,7 +287,9 @@ describe('a library video in the project', () => {
     expect(() => placed(s, {})).toThrow(/expected a video/);
     expect(() => placed(s, [])).toThrow(/expected a video/);
     // A library ID that is gone is refused, never kept as an address.
-    expect(() => placed(s, 'a_removed')).toThrow(/asset "a_removed" does not exist/);
+    expect(() => placed(s, 'a_removed')).toThrow(/"a_removed" is not a video in the library or a whole address\. Use the assetId search_assets gives, or the video's whole address\./);
+    // A video's ID on its host alone is no address.
+    expect(() => placed(s, 'dQw4w9WgXcQ')).toThrow(/is not a video in the library or a whole address/);
     const folded = placed(s, { url: 'https://media.example.com/\n  tour.mp4' });
     expect(propsOf(folded.state, owner, folded.nodeId).url).toEqual({ url: 'https://media.example.com/ tour.mp4' });
     expect(() => placed(s, `https://media.example.com/${'a'.repeat(8200)}.mp4`)).toThrow(/longer than 8192 characters/);

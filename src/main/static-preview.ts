@@ -93,7 +93,7 @@ export class StaticPreviews {
         const size = (await fs.stat(real)).size;
         // Ranges are a GET's alone; one that asks for them only if the file is unchanged (If-Range) gets all of it, as
         // there is no validator here to say it is.
-        const range = req.method === 'GET' && !req.headers['if-range'] ? byteRange(req.headers.range, size) : null;
+        const range = req.method === 'GET' && req.headers['if-range'] === undefined ? byteRange(req.headers.range, size) : null;
         if (range === 'unsatisfiable') {
           res.writeHead(416, { 'content-range': `bytes */${size}`, 'accept-ranges': 'bytes' });
           return res.end();

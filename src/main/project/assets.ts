@@ -199,42 +199,87 @@ export function webmKind(buf: Buffer): 'webm' | 'matroska' | null {
   return null;
 }
 
-/**
- * What an MP4's boxes hold, read box by box from its start: a video track (its movie box names a handler of type
- * "vide"), sound or other tracks only, or a file cut short (a box runs past its end, or there is no movie box).
- */
-export function mp4Tracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
-  let movie: Buffer | null = null;
-  for (let at = 0; at < buf.length; ) {
-    if (at + 8 > buf.length) return 'incomplete';
+/** The boxes from `start` to `end` of an ISO media file, each with its type and the span of what it holds; null when one runs past `end`. */
+function isoBoxes(buf: Buffer, start: number, end: number): Array<{ type: string; from: number; to: number }> | null {
+  const out: Array<{ type: string; from: number; to: number }> = [];
+  for (let at = start; at < end; ) {
+    if (at + 8 > end) return null;
     let size = buf.readUInt32BE(at);
+    const type = buf.toString('latin1', at + 4, at + 8);
     let header = 8;
     if (size === 1) {
-      if (at + 16 > buf.length) return 'incomplete';
+      if (at + 16 > end) return null;
       const large = buf.readBigUInt64BE(at + 8);
-      if (large > BigInt(buf.length - at)) return 'incomplete';
+      if (large > BigInt(end - at)) return null;
       size = Number(large);
       header = 16;
-    } else if (size === 0) size = buf.length - at;
-    if (size < header) return 'incomplete';
-    if (at + size > buf.length) return 'incomplete';
-    if (buf.toString('latin1', at + 4, at + 8) === 'moov') movie = buf.subarray(at + header, at + size);
+    } else if (size === 0) size = end - at;
+    // A box of a type of its own names it in 16 more bytes.
+    if (type === 'uuid') header += 16;
+    if (size < header || at + size > end) return null;
+    out.push({ type, from: at + header, to: at + size });
     at += size;
   }
-  if (!movie) return 'incomplete';
-  // Each track's handler box: its size and type, version and flags, a reserved word, then the handler's type.
-  for (let i = movie.indexOf('hdlr'); i >= 0; i = movie.indexOf('hdlr', i + 4)) if (movie.toString('latin1', i + 12, i + 16) === 'vide') return 'video';
+  return out;
+}
+
+/**
+ * What an MP4's boxes hold: a video track (a track whose media handler is of type "vide") with media to play, sound or
+ * other tracks only, or a file cut short (a box runs past its end, or there is no movie box or no media).
+ */
+export function mp4Tracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
+  const top = isoBoxes(buf, 0, buf.length);
+  if (!top) return 'incomplete';
+  const movie = top.find((b) => b.type === 'moov');
+  if (!movie || !top.some((b) => b.type === 'mdat')) return 'incomplete';
+  const inside = (b: { from: number; to: number }, type: string) => (isoBoxes(buf, b.from, b.to) ?? []).filter((x) => x.type === type);
+  for (const trak of inside(movie, 'trak'))
+    for (const mdia of inside(trak, 'mdia'))
+      // Its handler: version and flags, a reserved word, then the handler's type.
+      for (const hdlr of inside(mdia, 'hdlr')) if (hdlr.to - hdlr.from >= 12 && buf.toString('latin1', hdlr.from + 8, hdlr.from + 12) === 'vide') return 'video';
   return 'no-video';
 }
 
-/** Whether a WebM's Tracks element holds a video track (TrackType 1), as a muxer writes it. */
+/** The EBML elements from `start` to `end`, each with its ID and the span of what it holds; one of unknown size runs to `end`. */
+function ebmlElements(buf: Buffer, start: number, end: number): Array<{ id: number; from: number; to: number; unknown: boolean }> {
+  const out: Array<{ id: number; from: number; to: number; unknown: boolean }> = [];
+  for (let at = start; at < end; ) {
+    const id = ebmlNumber(buf, at, true);
+    if (!id || id.length > 4) break;
+    const size = ebmlNumber(buf, at + id.length, false);
+    if (!size) break;
+    const from = at + id.length + size.length;
+    // All of a size's bits set is "unknown": it runs on to the end of what holds it.
+    const unknown = size.value === 2 ** (7 * size.length) - 1;
+    const to = unknown ? end : from + size.value;
+    if (to > end) break;
+    out.push({ id: id.value, from, to, unknown });
+    if (unknown) break;
+    at = to;
+  }
+  return out;
+}
+
+/** An unsigned integer element's value. */
+const ebmlUint = (buf: Buffer, from: number, to: number) => {
+  let v = 0;
+  for (let i = from; i < to; i++) v = v * 256 + buf[i];
+  return v;
+};
+
+/** Whether a WebM's segment holds a track of type video (TrackType 1), its elements read in order up to its first cluster. */
 export function webmHasVideo(buf: Buffer): boolean {
-  const tracks = buf.indexOf(Buffer.from([0x16, 0x54, 0xae, 0x6b]));
-  if (tracks < 0) return false;
-  const size = ebmlNumber(buf, tracks + 4, false);
-  if (!size) return false;
-  const start = tracks + 4 + size.length;
-  return buf.subarray(start, Math.min(buf.length, start + size.value)).includes(Buffer.from([0x83, 0x81, 0x01]));
+  const header = ebmlElements(buf, 0, buf.length)[0];
+  if (!header || header.id !== 0x1a45dfa3) return false;
+  const segment = ebmlElements(buf, header.to, buf.length).find((e) => e.id === 0x18538067);
+  if (!segment) return false;
+  for (const child of ebmlElements(buf, segment.from, segment.to)) {
+    if (child.id === 0x1f43b675) break;
+    if (child.id !== 0x1654ae6b) continue;
+    for (const entry of ebmlElements(buf, child.from, child.to))
+      if (entry.id === 0xae) for (const field of ebmlElements(buf, entry.from, entry.to)) if (field.id === 0x83 && field.to - field.from <= 8 && ebmlUint(buf, field.from, field.to) === 1) return true;
+  }
+  return false;
 }
 
 const CUT_SHORT = 'it is incomplete: the end of the video is missing, so the copy or download was probably cut short. Copy or download it again, then add the new copy.';

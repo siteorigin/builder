@@ -300,9 +300,13 @@ export function videoPlayerSvelte(instrument = false): string {
 	// A looping clip plays by itself, unless the visitor asks for reduced motion or pauses it.
 	$effect(() => {
 		const el = media;
+		// Read every time, so asking for reduced motion is heard however the clip came to be playing.
+		const calm = reduced;
 		if (!el || !ready) return;
+		// The button says what the element is doing, even one a visitor started with its own controls before now.
+		paused = el.paused;
 		${instrument ? 'if (!live) return void el.pause();\n\t\t' : ''}if (!loop) return;
-		if (choice ? choice === 'pause' : reduced) return void el.pause();
+		if (choice ? choice === 'pause' : calm) return void el.pause();
 		// A browser that refuses to start it leaves it paused, its button offering Play.
 		el.play()?.catch?.(() => {});
 	});

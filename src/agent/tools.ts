@@ -827,8 +827,8 @@ export interface RunTools {
  */
 const usesAsset = (state: ProjectState, tools: ToolDefinition[]) =>
   JSON.stringify(tools[0].parameters).includes('"assetId"') ||
-  // A video field, while there is a library video to play in it (#1899).
-  (Object.values(state.assets.assets).some((a) => a?.kind === 'video') && JSON.stringify(tools[0].parameters).includes(VIDEO_HELP_MARK)) ||
+  // A video field in any of its tools (a list item's too), while there is a library video to play in it (#1899).
+  (Object.values(state.assets.assets).some((a) => a?.kind === 'video') && tools.some((t) => JSON.stringify(t.parameters).includes(VIDEO_HELP_MARK))) ||
   // Any of its content tools (a list item's link too), while there is a document to link to.
   (Object.values(state.assets.assets).some((a) => a?.kind === 'document') && tools.some((t) => JSON.stringify(t.parameters).includes(LINK_HELP_MARK)));
 

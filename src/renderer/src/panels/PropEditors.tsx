@@ -293,7 +293,8 @@ function DocumentPicker({ state, value, label, importFor, onPick, details, inval
   );
 }
 
-/** The video field's choice of an address, and of a library video it no longer finds. */
+/** The video field's choice of no video, of an address, and of a library video it no longer finds. */
+const VIDEO_NONE = '\u0000none';
 const VIDEO_ADDRESS = '\u0000address';
 const VIDEO_MISSING = '\u0000missing';
 
@@ -302,7 +303,7 @@ const VIDEO_MISSING = '\u0000missing';
  * one replaces the other, so a value never holds both. An import that finishes after the field moved on (another
  * selection, an undo, another project) changes nothing.
  */
-function VideoEditor({ value, onChange, state, label, id, describedBy, invalid }: { value: unknown; onChange: (v: unknown) => unknown; state: ProjectState; label: string; id?: string; describedBy?: string; invalid?: boolean }) {
+function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, required }: { value: unknown; onChange: (v: unknown) => unknown; state: ProjectState; label: string; id?: string; describedBy?: string; invalid?: boolean; required?: boolean }) {
   const videos = libraryVideos(state);
   const labels = videoLabels(videos);
   const assetId = videoAssetId(value);
@@ -312,7 +313,8 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid }
   // nothing is saved until one is typed, so a required video is never refused for a moment with none.
   const [addressing, setAddressing] = useState(false);
   useEffect(() => setAddressing(false), [assetId]);
-  const typingAddress = assetId === undefined || addressing;
+  // An optional video with none shows No video; a required one asks for an address until it has a video.
+  const typingAddress = addressing || (assetId === undefined && (address !== '' || !!required));
   const [importing, setImporting] = useState(false);
   const turn = useRef(0);
   useEffect(() => () => void turn.current++, []);
@@ -343,7 +345,7 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid }
       <select
         id={id}
         className="select"
-        value={typingAddress ? VIDEO_ADDRESS : chosen ? assetId : VIDEO_MISSING}
+        value={typingAddress ? VIDEO_ADDRESS : assetId === undefined ? VIDEO_NONE : chosen ? assetId : VIDEO_MISSING}
         aria-label={id ? undefined : label}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
@@ -353,12 +355,16 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid }
           turn.current++;
           const v = e.target.value;
           if (v === VIDEO_ADDRESS) setAddressing(true);
-          else if (v !== VIDEO_MISSING) {
+          else if (v === VIDEO_NONE) {
+            setAddressing(false);
+            onChange({ url: '' });
+          } else if (v !== VIDEO_MISSING) {
             setAddressing(false);
             onChange({ assetId: v });
           }
         }}
       >
+        {!required && <option value={VIDEO_NONE}>No video</option>}
         <option value={VIDEO_ADDRESS}>An address on the web</option>
         {assetId !== undefined && !chosen && !addressing && (
           <option value={VIDEO_MISSING} disabled>
@@ -2033,7 +2039,7 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
     case 'image':
       return <ImageEditor value={value as ImageValue} onChange={onChange} state={state} title={label ?? schema.label} />;
     case 'video':
-      return <VideoEditor value={value} onChange={onChange} state={state} label={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} />;
+      return <VideoEditor value={value} onChange={onChange} state={state} label={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} required={schema.required} />;
     case 'icon':
       return <IconPicker id={id} describedBy={describedBy} value={String(value ?? schema.default)} onChange={onChange} label={label ?? schema.label} />;
     case 'choices':
