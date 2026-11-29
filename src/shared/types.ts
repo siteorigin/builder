@@ -1059,6 +1059,36 @@ export interface EntrySeo {
   searchHidden?: boolean;
   /** The address search engines are told is its own, as a page's canonical override is. */
   canonical?: string;
+  /**
+   * What this entry's page is about for search engines, where it is not what its collection's entries are (one
+   * service among a collection of products), read with that type's fields (CollectionStructuredData). Absent: its
+   * collection's type.
+   */
+  structuredType?: EntryStructuredType;
+}
+
+/**
+ * The Schema.org entity an entry's page is about (shared/entry-structured-data.ts): an article or a blog posting, a
+ * product, a service, an event, a person, a course, a local business, or nothing beyond the web page itself.
+ */
+export type EntryStructuredType = 'Article' | 'BlogPosting' | 'Product' | 'Service' | 'Event' | 'Person' | 'Course' | 'LocalBusiness' | 'WebPage';
+
+/** A fact an entry states for its entity, read from one of its custom fields. */
+export type EntryStructuredFact = 'price' | 'availability' | 'offerUrl' | 'serviceType' | 'areaServed' | 'startDate' | 'endDate' | 'venue' | 'address' | 'telephone' | 'jobTitle' | 'courseCode';
+
+/**
+ * What a collection's entries are for search engines and AI answer engines, and the custom fields that state each
+ * type's facts, by the field's name: `{ type: "Product", currency: "USD", fields: { Product: { price: "retailPrice" } } }`.
+ * Each type has fields of its own, so an entry set to another type reads that type's. A fact read from no field is not
+ * stated. Absent: a blog's posts are blog postings, another editorial collection's entries articles, and a structured
+ * collection's records web pages.
+ */
+export interface CollectionStructuredData {
+  /** Absent: as the collection's kind says. */
+  type?: EntryStructuredType;
+  /** The currency every entry's price is in, as its three-letter code. */
+  currency?: string;
+  fields?: Partial<Record<Exclude<EntryStructuredType, 'Article' | 'BlogPosting' | 'WebPage'>, Partial<Record<EntryStructuredFact, string>>>>;
 }
 
 export interface PageDoc extends NodeTree {
@@ -1667,6 +1697,8 @@ export interface CollectionDoc {
   taxonomies: Record<string, CollectionTaxonomy>;
   /** Custom fields every entry can fill in, by stable name. An entry without a value of its own shows the default. */
   fields: Record<string, CollectionFieldSchema>;
+  /** What its entries' pages are about for search engines, and the fields that say it (shared/entry-structured-data.ts). */
+  structuredData?: CollectionStructuredData;
   /**
    * An editorial order chosen for the entries, listing each exactly once. Absent, entries go newest first by
    * `publishedAt` (then by ID), as dated articles do.

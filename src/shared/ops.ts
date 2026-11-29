@@ -12,6 +12,7 @@ import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from './site-search';
 import { PAGE_STRUCTURED_TYPES, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
 import { checkCrawlerPath, checkCrawlerToken, CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS } from './crawler-policy';
 import { MAX_BROWSE_KEYS } from './collection-browse';
+import { ENTRY_STRUCTURED_TYPES, ENTRY_TYPE_FACTS, MAPPED_TYPES } from './entry-structured-data';
 import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
 import { FATHOM_ID_MAX } from './integrations';
 import { TASK_ID, TASK_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
@@ -321,6 +322,18 @@ const COLLECTION_SETTINGS = {
     .optional()
     .describe(
       'Controls every page of its index gives visitors, working in their browser over every published entry (with the ready-made cards, or in its own design\'s loops over the page\'s entries): search (its titles and excerpts), filters (terms.<grouping> or field.<name> of an enum, boolean or number field: pick terms or options, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it.'
+    ),
+  structuredData: z
+    .object({
+      type: z.enum(ENTRY_STRUCTURED_TYPES).optional(),
+      currency: z.string().max(8).optional(),
+      fields: z.object(Object.fromEntries(MAPPED_TYPES.map((t) => [t, z.object(Object.fromEntries(ENTRY_TYPE_FACTS[t].map((f) => [f, z.string().max(80).optional()]))).strict().optional()]))).strict().optional()
+    })
+    .strict()
+    .nullable()
+    .optional()
+    .describe(
+      `What each entry's page is about for search engines and AI answer engines (JSON-LD): type is one of ${ENTRY_STRUCTURED_TYPES.join(', ')} (default: BlogPosting for posts, Article for another editorial collection, WebPage for a structured one, which claims no entity). The entity is named by the entry's title. fields names, for each type, the custom field (by name) each of its facts is read from: ${MAPPED_TYPES.map((t) => `${t} ${ENTRY_TYPE_FACTS[t].join('/')}`).join('; ')}. A price is a number or text field, availability an enum or text field holding a Schema.org availability (InStock, OutOfStock, PreOrder...), offerUrl a link or text field, startDate/endDate date or text fields, the rest text fields. currency is the three-letter code every price is in. A Product needs a price and currency, a Service its service type, an Event its start and a venue or address, a LocalBusiness its address; until then only the web page is described. Replaces the whole setting; null removes it.`
     )
 };
 
@@ -374,7 +387,12 @@ const ENTRY_FIELDS = {
   socialImage: z.string().nullable().optional().describe('A library image\'s asset ID to share it with; null goes back to the featured image, else the site\'s sharing image.'),
   canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
   noindex: z.boolean().optional().describe('true asks search engines not to list it and leaves it out of the sitemap; it stays published.'),
-  searchHidden: z.boolean().optional().describe("Leave it out of the site's own Site search results. Independent of noindex.")
+  searchHidden: z.boolean().optional().describe("Leave it out of the site's own Site search results. Independent of noindex."),
+  structuredType: z
+    .enum(ENTRY_STRUCTURED_TYPES)
+    .nullable()
+    .optional()
+    .describe("What this entry's page is about for search engines, where it differs from its collection's type (one service among products); its facts are read from that type's fields in the collection's structuredData. null goes back to the collection's type.")
 };
 
 /** Where a posts import made an entry from (see EntryImport). */
