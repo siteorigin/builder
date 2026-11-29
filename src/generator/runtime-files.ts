@@ -517,7 +517,9 @@ export function iconSvelte(): string {
 				{...attrs}
 			/>{:else if tag === 'line'}<line {...attrs} />{:else if tag === 'polyline'}<polyline
 				{...attrs}
-			/>{:else if tag === 'ellipse'}<ellipse {...attrs} />{/if}
+			/>{:else if tag === 'polygon'}<polygon {...attrs} />{:else if tag === 'ellipse'}<ellipse
+				{...attrs}
+			/>{/if}
 	{/each}
 </svg>
 `;
@@ -533,6 +535,7 @@ export const ICON_NOTICE = `/*
  * documentation files (the "Software"), to deal in the Software without restriction, subject to the condition that
  * the above copyright notice and this permission notice shall be included in all copies or substantial portions.
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+ * Brand marks from Simple Icons (https://simpleicons.org), CC0 1.0; the names and logos are their owners' trademarks.
  */`;
 
 /** The icon used when a name is unknown; always included. */

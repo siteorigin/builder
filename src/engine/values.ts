@@ -7,6 +7,7 @@ import { readablePath } from '@shared/routes';
 import { newId } from '@shared/ids';
 import { fail, topLevelCount } from './tree';
 import { ICONS } from '@shared/icons';
+import { unknownIconMessage } from '@shared/icon-suggest';
 import { normalizeTable, TABLE_LIMITS, type CellReader } from './table';
 import { declaredTokens } from './tokens';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
@@ -486,9 +487,9 @@ function scalarValue(schema: ScalarPropSchema, v: unknown, state: ProjectState, 
       if (stored !== undefined && v && typeof v === 'object' && JSON.stringify(v) === JSON.stringify(stored)) return v;
       return schema.type === 'link' ? normalizeLink(v, state, label) : normalizeImage(v, state, label, storedAlt(stored));
     case 'icon':
-      // An unknown name would silently render a fallback icon, so a new one is refused with the valid names.
+      // An unknown name would silently render a fallback icon, so a new one is refused with close valid names.
       if (typeof v === 'string' && v === stored && /^[a-z0-9-]{1,40}$/.test(v)) return v;
-      if (typeof v !== 'string' || !Object.hasOwn(ICONS, v)) fail(`${label}: ${typeof v === 'string' ? `"${v.slice(0, 40)}" is not an available icon` : 'expected an icon name'}. Use one of: ${Object.keys(ICONS).join(', ')}.`);
+      if (typeof v !== 'string' || !Object.hasOwn(ICONS, v)) fail(`${label}: ${unknownIconMessage(v)}`);
       return v;
     case 'choices':
       return normalizeChoices(v, label, stored);

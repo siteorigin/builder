@@ -320,7 +320,7 @@ export type ToolName = keyof typeof TOOL_ARGS;
 const CONTRACT_READ = 'Read a component contract: property schema, parts, variants, slots and examples. Use before inserting or editing an unfamiliar component.';
 
 const DESCRIPTIONS: Record<ToolName, string> = {
-  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names), the installed components, redirects (read alone: each old address, where it leads now or why not, and the host; offset continues from nextOffset), or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update), or the wording visitors see from the site itself (visitorText, read alone: the author\'s custom wording and the defaults, by language; read it before reviewing, translating or changing that wording with site.update visitorText).',
+  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants), the icon names (icons, read alone), the installed components, redirects (read alone: each old address, where it leads now or why not, and the host; offset continues from nextOffset), or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update), or the wording visitors see from the site itself (visitorText, read alone: the author\'s custom wording and the defaults, by language; read it before reviewing, translating or changing that wording with site.update visitorText).',
   read_page: 'Read a page: its sections and their component instances, props (with list item IDs), variants, style overrides and nested content.',
   inspect_element:
     'Inspect one node: full props, the component property schema, public parts with allowed style controls, variants, slots and its position in the tree. With prop, read one content field whole instead (long rich text as Markdown), a part at a time: call again with the offset each part returns until next is null.',
@@ -407,7 +407,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
  * the name and signature say it all. A tool missing here keeps its description.
  */
 const BRIEFS: Partial<Record<ToolName, string>> = {
-  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, redirects alone (each old address, where it leads now, and the redirect host; offset goes on from nextOffset), siteCode alone (the site\'s head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one).',
+  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants), icons (icon names), installed components, redirects alone (each old address, where it leads now, and the redirect host; offset goes on from nextOffset), siteCode alone (the site\'s head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one).',
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
@@ -2021,6 +2021,11 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // Each argument goes with the section it reads, never silently ignored.
       if (a.offset !== undefined && !a.sections?.includes('redirects') && !a.sections?.includes('tasks')) return toolError('INVALID_ARGUMENT', 'offset goes on reading redirects or the to-do list: send it with sections ["redirects"] or ["tasks"].');
       if ((a.language !== undefined || a.keys !== undefined) && a.sections?.includes('redirects')) return toolError('INVALID_ARGUMENT', 'language and keys read visitorText: send them with sections ["visitorText"], not with redirects.');
+      // The icon names are read alone too: beside a large project's summary, or the catalogue, a cut result would lose them.
+      if (a.sections?.includes('icons')) {
+        if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read icons on its own: sections ["icons"]. Read the other sections in another call.');
+        return { ok: true, content: { revision: host.revision(), icons: Object.keys(ICONS) } };
+      }
       // The site's own code is read alone, so no summary beside it can push it past what one result holds.
       if (a.sections?.includes('siteCode')) {
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read siteCode on its own: sections ["siteCode"]. Read the other sections in another call.');
@@ -2051,10 +2056,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         // Which palettes visitors get: "single", or a dark palette beside the light one ("system", "toggle").
         out.colorSchemeMode = colorSchemeMode(state.tokens);
       }
-      if (a.sections?.includes('catalogue')) {
-        out.catalogue = catalogueIndex(state.site.themeId);
-        out.icons = Object.keys(ICONS);
-      }
+      if (a.sections?.includes('catalogue')) out.catalogue = catalogueIndex(state.site.themeId);
       if (a.sections?.includes('components'))
         out.installedComponents = Object.values(state.components).map((d) => ({ definitionId: d.id, componentId: d.componentId, name: d.name, owner: d.owner, kind: d.kind }));
       out.styleProperties = STYLE_PROPS.map((p) => `${p.id}${p.tokenGroup ? ` (token: ${p.tokenGroup}${p.containerTokens ? `, of container only ${p.containerTokens.join(' or ')}` : ''})` : ''}${p.options ? ` [${p.options.map((o) => o.value).join('|')}]` : ''}${p.kind === 'focus' ? ' or "X% Y%": the focal point across and down a cropped image, each 0 to 100 with at most one decimal, such as "50% 20%"' : ''}${valueHint(p)}`);

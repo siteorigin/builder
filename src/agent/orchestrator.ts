@@ -1030,7 +1030,7 @@ Working rules:
 Things that are easy to get wrong:
 - The site name (site.update name) sets the browser title and metadata, and the shared header's and footer's "siteName" and the footer's "© {year} Name" copyright line ({year} shows the year the site is built in; keep it when you edit the line, and write digits only for a fixed year the user asks for) wherever they showed the old name. A name or copyright line the author wrote themselves is kept: change it only when the user asks for that. The footer's "tagline" and "contact" list (email and phone links) do not follow the name: when you rebrand the site, update them and replace placeholder contact details.
 - Fonts: only these font families are installed: ${[...new Set([...installedFonts(state).map((f) => f.family), ...projectFontFamilies(state).map((f) => f.family)])].join(', ')}${projectFontFamilies(state).length ? ` (${projectFontFamilies(state).map((f) => f.family).join(', ')} uploaded to Assets by the author: read_project lists their files and where they are used)` : ''}. Any other family name falls back to a system font. System stacks (system-ui, Georgia, ui-serif, ui-monospace) are always fine. Change fonts with token.set on font.body / font.display.
-- Icons: icon props accept only the icon names listed by read_project with sections ["catalogue"] (for example sparkles, compass, leaf, phone, mail). Unknown names are rejected.
+- Icons: icon props accept only the icon names listed by read_project with sections ["icons"] (for example sparkles, compass, leaf, phone, mail). Unknown names are rejected.
 - Text styles: textStyle is always a token reference such as { "token": "text.h2" }, never a bare string.
 - ${SEO_GUIDANCE}${componentGuidance(run.tools)}
 

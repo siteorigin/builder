@@ -74,6 +74,7 @@ import { dropFontFamily, familyUses, fontAssetUsages, isValidFontAsset, projectF
 import { documentFormat, isDocumentMime } from '@shared/document-files';
 import { getTheme, listThemes, themeLockEntry } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
+import { unknownIconMessage } from '@shared/icon-suggest';
 import { resolveFontStack } from '@catalogue/fonts';
 import { codeTakesBlocks, designHasMedia, effectiveTokens, generateStandaloneComponent, isDraftPage, variantProp, CUSTOM_DIR } from '@generator/index';
 import { slotsInsideCards } from '@generator/card-links';
@@ -1866,7 +1867,7 @@ type PrimitiveStart = Pick<Op<'node.insert'>, 'text' | 'shape' | 'icon'>;
 function startIcon(icon: string | undefined): string | undefined {
   const name = icon?.trim();
   if (!name) return undefined;
-  if (!Object.hasOwn(ICONS, name)) fail(`"${name.slice(0, 40)}" is not an available icon. Use one of: ${Object.keys(ICONS).join(', ')}.`);
+  if (!Object.hasOwn(ICONS, name)) fail(unknownIconMessage(name));
   return name;
 }
 
