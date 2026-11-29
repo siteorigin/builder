@@ -1141,7 +1141,7 @@ export async function storeLibraryWebCopy(
 
 const WEIGHT_NAMES: Record<string, string> = { '100': 'Thin', '200': 'Extra Light', '300': 'Light', '400': 'Regular', '500': 'Medium', '600': 'Semibold', '700': 'Bold', '800': 'Extra Bold', '900': 'Black' };
 /** "Inter Bold Italic", "Inter Variable". */
-function fontName(f: NonNullable<AssetRecord['font']>): string {
+export function fontName(f: NonNullable<AssetRecord['font']>): string {
   const weight = f.weight.includes(' ') ? 'Variable' : WEIGHT_NAMES[f.weight] ?? f.weight;
   return [f.family, weight === 'Regular' && f.style === 'italic' ? '' : weight, f.style === 'italic' ? 'Italic' : ''].filter(Boolean).join(' ');
 }

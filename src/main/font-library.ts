@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef, LIBRARY_SAMPLE } from '@catalogue/font-library';
 import { UNICODE_RANGE_RE } from '@shared/fonts';
-import type { FontSource } from '@shared/types';
+import type { FontCategory, FontSource } from '@shared/types';
 import { parseFontFaces } from './packs/build';
 import { sha } from './project/fsutil';
 
@@ -140,6 +140,8 @@ export function facesFromCss(id: string, css: string, subsets?: readonly string[
 export interface FamilyPlan {
   id: string;
   family: string;
+  /** The kind of face Fontsource says it is, when it is one a fallback is chosen by. */
+  category?: FontCategory;
   package: string;
   license: string;
   faces: LibraryFace[];
@@ -165,7 +167,7 @@ export async function planFamily(
     pkg = `@fontsource-variable/${id}@${resolved.version}`;
   }
   const base = `${JSDELIVR_NPM}${pkg}/`;
-  const meta = JSON.parse((await fetchLimited(`${base}metadata.json`, TEXT_MAX, fetcher, signal)).toString('utf8')) as { family?: unknown; styles?: unknown; license?: { type?: unknown } };
+  const meta = JSON.parse((await fetchLimited(`${base}metadata.json`, TEXT_MAX, fetcher, signal)).toString('utf8')) as { family?: unknown; category?: unknown; styles?: unknown; license?: { type?: unknown } };
   const license = meta?.license?.type;
   if (typeof license !== 'string' || !LICENSES.has(license)) throw new FontLibraryError(`${typeof meta?.family === 'string' ? meta.family : id} is not under a licence the font library can add (${typeof license === 'string' ? license : 'none given'}).`);
   if (typeof meta.family !== 'string') throw new FontLibraryError(`Fontsource does not name the family of ${id}.`);
@@ -180,7 +182,8 @@ export async function planFamily(
   }
   if (!faces.length) throw new FontLibraryError(`${meta.family} has no files the font library can add.`);
   if (faces.length > MAX_FILES) throw new FontLibraryError(`${meta.family} has more files than the font library adds at once.`);
-  return { id, family: meta.family, package: pkg, license, faces, left };
+  const category = meta.category === 'serif' || meta.category === 'sans-serif' || meta.category === 'monospace' ? meta.category : undefined;
+  return { id, family: meta.family, ...(category ? { category } : {}), package: pkg, license, faces, left };
 }
 
 const sourceOf = (plan: { package: string; license: string }, notice: string, face: LibraryFace): FontSource => ({
@@ -218,7 +221,7 @@ export function readBundledLibrary(dir: string): Promise<BundledLibrary> {
 }
 
 /** A shipped family's files and licence, each checked against library.json. */
-export async function bundledFamily(dir: string, id: string): Promise<{ family: string; files: AcquiredFile[] }> {
+export async function bundledFamily(dir: string, id: string): Promise<{ family: string; category?: FontCategory; files: AcquiredFile[] }> {
   const family = libraryFamily(id);
   const entry = family && (await readBundledLibrary(dir).catch(() => null))?.[id];
   if (!family || !entry) throw new FontLibraryError('That font is not in the font library. Reinstall SiteOrigin Builder to restore it.');
@@ -230,7 +233,7 @@ export async function bundledFamily(dir: string, id: string): Promise<{ family: 
     if (!bytes || sha(bytes) !== face.sha256 || !notice.trim()) throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
     files.push({ name: face.file, bytes, fontSource: sourceOf(entry, notice, face) });
   }
-  return { family: family.name, files };
+  return { family: family.name, category: family.category, files };
 }
 
 /** Plans of Fontsource families looked at this session, by ID, so a preview and an Add ask once. */
@@ -246,14 +249,18 @@ function cachedPlan(id: string, fetcher: Fetcher): Promise<FamilyPlan> {
   return p;
 }
 
-/** A family's files to import into a project: shipped with the app, or downloaded from Fontsource. */
-export async function acquireFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher; signal?: AbortSignal }): Promise<{ family: string; files: AcquiredFile[]; note?: string }> {
+/**
+ * A family's files to import into a project: shipped with the app, or downloaded from Fontsource. `family` is the
+ * name the package gives it, which the import uses: a variable file's own tables often name only its default instance
+ * ("Fira Code Light", "Newsreader 16pt 16pt").
+ */
+export async function acquireFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher; signal?: AbortSignal }): Promise<{ family: string; category?: FontCategory; files: AcquiredFile[]; note?: string }> {
   if (ref.source === 'bundled') return bundledFamily(libraryDir(opts.resources), ref.id);
   const fetcher = opts.fetch ?? platformFetch;
   const plan = await cachedPlan(ref.id, fetcher);
   const files = await downloadFamily(plan, fetcher, opts.signal);
   const note = plan.left ? `${plan.family}’s ${plan.left} files of Chinese, Japanese or Korean characters were left out: those characters use a fallback font.` : undefined;
-  return { family: plan.family, files, ...(note ? { note } : {}) };
+  return { family: plan.family, ...(plan.category ? { category: plan.category } : {}), files, ...(note ? { note } : {}) };
 }
 
 /** The file a preview draws with: the face of the family's own script when it has one, else upright Latin. */

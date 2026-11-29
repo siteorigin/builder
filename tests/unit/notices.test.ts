@@ -266,6 +266,14 @@ describe('the notices file', () => {
     expect(missing).toEqual(['locate-character@3.0.0 (MIT)']);
   });
 
+  it('lists each font library family the app ships with its package and full licence (#1916)', () => {
+    const { text } = notices.buildNotices({ parts: {}, libraryDir: join(process.cwd(), 'resources', 'font-library') });
+    const library = JSON.parse(readFileSync(join(process.cwd(), 'resources', 'font-library', 'library.json'), 'utf8')) as Record<string, { family: string }>;
+    expect(text).toContain(`Packages: 0. Font families: ${Object.keys(library).length}.`);
+    const mono = text.split(`${'='.repeat(78)}\n`).find((e) => e.startsWith('Font: JetBrains Mono '))!;
+    expect(mono).toMatch(/^Font: JetBrains Mono \(@fontsource-variable\/jetbrains-mono@5\.3\.0\)\nLicence: OFL-1\.1\nIncluded in: the font library\n\n.*SIL Open Font License/s);
+  });
+
   it('keeps every distinct notice of two copies of one package version', () => {
     const copy = (texts: { file: string; text: string }[]) => ({ name: 'semver', version: '7.8.6', licence: 'ISC', repository: null, texts, missing: !texts.length });
     const { text, missing } = notices.buildNotices({ parts: { shipped: [copy([{ file: 'LICENSE', text: 'ISC, Isaac Z. Schlueter' }])], npm: [copy([{ file: 'LICENSE', text: 'ISC, Isaac Z. Schlueter' }, { file: 'NOTICE', text: 'an extra notice' }]), copy([])] } });

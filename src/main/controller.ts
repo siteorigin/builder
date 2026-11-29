@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNote, ExportResult, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
-import type { AltReview, AssetRecord, FontSource, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
+import type { AltReview, AssetRecord, FontCategory, FontSource, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, TrustRequest, Unpacking } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
@@ -41,7 +41,7 @@ import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
-import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, reviewImportFile, storeLibraryWebCopy } from './project/assets';
+import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, fontName, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, reviewImportFile, storeLibraryWebCopy } from './project/assets';
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
 import { gitClient, remoteGitClient } from './git/process';
@@ -70,7 +70,7 @@ import { atomicWrite, readIfExists, safeJoin, sha, stageWrites, syncStaged, toJs
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner } from '@shared/collections';
 import { fontCoverage } from './project/media';
-import { isValidFontAsset, projectFontStack } from '@shared/fonts';
+import { FONT_FAMILY_RE, isValidFontAsset, projectFontStack } from '@shared/fonts';
 import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily } from './font-library';
 import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
 import { LibraryImageReader } from './project/library-image';
@@ -302,6 +302,9 @@ interface LibraryImport {
   session: ProjectSession;
   sources: ReadonlyMap<string, FontSource>;
   label: string;
+  /** The family its package names, and the kind of face it is, which new files take over what their tables say. */
+  family: string;
+  category?: FontCategory;
 }
 
 const sameFontSource = (a: FontSource | undefined, b: FontSource) => !!a && a.package === b.package && a.license === b.license && a.notice === b.notice && a.unicodeRange === b.unicodeRange;
@@ -4273,7 +4276,13 @@ export class Controller {
             }
             // A library font's file says where it came from, and the same file already imported by hand learns it.
             const fontSource = library?.sources.get(picked[i]);
-            if (fontSource && !existing) record.fontSource = fontSource;
+            if (fontSource && !existing) {
+              record.fontSource = fontSource;
+              if (record.font && FONT_FAMILY_RE.test(library!.family)) {
+                record.font = { ...record.font, family: library!.family, ...(library!.category ? { category: library!.category } : {}) };
+                record.name = fontName(record.font);
+              }
+            }
             if (font || (fontSource && existing && !sameFontSource(record.fontSource, fontSource))) backfills.push({ type: 'asset.update' as const, assetId: record.id, ...(font ? { font } : {}), ...(fontSource && existing ? { fontSource } : {}) });
             if (!existing) ops.push({ type: 'asset.add' as const, asset: record });
           }
@@ -4347,7 +4356,7 @@ export class Controller {
         await fs.writeFile(path, f.bytes);
         sources.set(path, f.fontSource);
       }
-      const r = await this.importAssets([...sources.keys()], 'font', undefined, { session: s, sources, label: `Add ${got.family}` });
+      const r = await this.importAssets([...sources.keys()], 'font', undefined, { session: s, sources, label: `Add ${got.family}`, family: got.family, ...(got.category ? { category: got.category } : {}) });
       if (!r.ok) return { ok: false, message: r.message ?? `${got.family} could not be added.` };
       // The family as the project names it now: one already there keeps its name.
       const fonts = s.state.assets.assets;
