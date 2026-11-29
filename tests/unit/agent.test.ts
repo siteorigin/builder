@@ -11,8 +11,10 @@ import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
 import { LIMITS, plainFailure } from '@agent/orchestrator';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
-import { asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
+import { asksForReviewEdition, asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
 import { openingInSite } from '@shared/editor-opening';
+import { answerOnly } from '../../src/renderer/src/lib/result';
+import type { ReviewEditionManifest, ReviewEditionResult, ReviewWidth } from '@shared/review-edition';
 import { findingsOf, inTurns, introducedProblems, MEASURE_AT_ONCE, requestedWidths } from '@agent/preview-check';
 import { authorityFor, canEditContracts, checkAuthority, OP_REACH, partReach, requestAuthority, requestedAuthority, widenChoices, type Authority } from '@agent/scope';
 import { OPERATION_SCHEMAS, type EditOperation, type OperationType } from '@shared/ops';
@@ -93,6 +95,8 @@ interface SetupOptions {
   prepare?: (s: ProjectState) => void;
   /** What the last website export measured, as the main process keeps it (#1488). */
   performance?: () => PerformanceStatus | null;
+  /** The main process's client review editions (#1984): those listed, and the capture a run asks for once its changes are kept. */
+  review?: Pick<ConstructorParameters<typeof Orchestrator>[0], 'reviewEditions' | 'captureReviewEdition'>;
 }
 
 async function setup(turns: Turn[], opts: SetupOptions = {}) {
@@ -112,7 +116,8 @@ async function setup(turns: Turn[], opts: SetupOptions = {}) {
     inspectLayout: opts.inspectLayout ?? (async () => ({ issues: [] })),
     onBusyChange: (b) => (busy = b),
     ...(opts.codeEnabled !== undefined ? { codeEnabled: async () => opts.codeEnabled! } : {}),
-    ...(opts.performance ? { performance: opts.performance } : {})
+    ...(opts.performance ? { performance: opts.performance } : {}),
+    ...opts.review
   });
   const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
   const run = async (text: string, extra: Partial<ChatContext> = {}) => {
@@ -941,6 +946,193 @@ function lastName(state: ProjectState, pageId: string, nodeId: string): string {
   const n = state.pages[pageId].nodes[nodeId];
   return n.name ?? state.components[(n as InstanceNode).definitionId].name;
 }
+
+describe('listing and capturing client review editions from Chat (#1984)', () => {
+  const lastResult = (adapter: FakeAdapter, i: number) => JSON.parse((adapter.requests[i].items.at(-1) as { content: string }).content);
+  const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
+  const edition = (routes: string[], widths: ReviewWidth[], missing = 0): ReviewEditionManifest => ({
+    editionId: '2026-11-29T10-00-00Z-0a1b2c3d',
+    createdAt: '2026-11-29T10:00:00.000Z',
+    siteName: 'Test',
+    revision: 1,
+    basePath: '',
+    routes: routes.map((route) => ({ route, title: route === '/' ? 'Home' : 'About' })),
+    widths,
+    captures: routes.flatMap((route) => widths.map((w, i) => (i < missing ? { route, width: w.width, status: 'unavailable' as const, reason: 'fonts' as const, detail: 'A font did not load.' } : { route, width: w.width, status: 'captured' as const, file: 'x.png', height: 900, sha256: 'a'.repeat(64) }))),
+    siteDigest: 'b'.repeat(64),
+    contentDigest: 'c'.repeat(64)
+  });
+  /** A main process that records each capture it is asked for, with the project as it stood then, and captures it. */
+  const capturer = (session: () => ProjectSession, opts: { result?: (signal: AbortSignal) => Promise<ReviewEditionResult> } = {}) => {
+    const asked: Array<{ runId: string; routes: string[]; widths: ReviewWidth[]; homeTitle: string; runOpen: boolean; history: number }> = [];
+    const review = {
+      reviewEditions: async () => [edition(['/'], [{ label: 'Desktop', width: 1440 }])],
+      captureReviewEdition: async (runId: string, request: { routes: string[]; widths: ReviewWidth[] }, signal: AbortSignal): Promise<ReviewEditionResult> => {
+        const s = session();
+        asked.push({ runId, ...request, homeTitle: s.state.pages[s.state.site.homePageId].title, runOpen: !!s.activeRun, history: s.historyInfo().entries.length });
+        return opts.result ? opts.result(signal) : { ok: true, edition: edition(request.routes, request.widths), path: '/p', message: `Captured ${request.routes.length * request.widths.length} pictures.` };
+      }
+    };
+    return { asked, review };
+  };
+  const aboutRoute = (s: ProjectState) => Object.values(s.pages).find((p) => p.title === 'About')!.route;
+
+  it('captures the edition once the request’s changes are kept, and offers it on the card (the issue’s request)', async () => {
+    let session!: ProjectSession;
+    let orchestrator!: Orchestrator;
+    let busyWhileCapturing = false;
+    const cap = capturer(() => session, {
+      result: async () => {
+        busyWhileCapturing = orchestrator.busy;
+        const routes = ['/', aboutRoute(session.state)];
+        const widths = [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }];
+        return { ok: true, edition: edition(routes, widths), path: '/p', message: 'Captured 4 pictures.' };
+      }
+    });
+    const { session: s, run, adapter, orch } = await setup(
+      [
+        () => [call('q', 'capture_review_edition', { routes: ['/', aboutRoute(session.state)] })],
+        () => [call('e1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] })],
+        () => finish('Renamed Home. The client review edition will be captured once the changes are kept.')
+      ],
+      { review: cap.review }
+    );
+    session = s;
+    orchestrator = orch;
+    const { result, runId } = await run('Rename Home to Welcome, then capture a client review edition of Home and About at desktop and mobile');
+    expect(offered(adapter)).toEqual(expect.arrayContaining(['list_review_editions', 'capture_review_edition']));
+    expect(adapter.requests[0].system).toContain('call capture_review_edition once');
+    // Queued, not captured, while the model still works.
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, queued: { pages: ['Home (/)', `About (${aboutRoute(session.state)})`], widths: ['Desktop 1440px', 'Phone 390px'] } });
+    expect(lastResult(adapter, 1).note).toMatch(/never say it was/);
+    // Captured once, after the rename was kept as its History step, while the request still holds the app.
+    expect(cap.asked).toEqual([{ runId, routes: ['/', aboutRoute(session.state)], widths: [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }], homeTitle: 'Welcome', runOpen: false, history: 1 }]);
+    expect(busyWhileCapturing).toBe(true);
+    expect(result).toMatchObject({ status: 'completed', canUndo: true, reviewEdition: { editionId: '2026-11-29T10-00-00Z-0a1b2c3d', captured: 4, total: 4 } });
+    expect(result?.checks).toContainEqual({ status: 'pass', text: 'Captured a client review edition of Home, About at Desktop and Phone. Captured 4 pictures.' });
+  });
+
+  it('shows a capture-only request as a card with the edition, and names the pictures it could not take', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session, { result: async () => ({ ok: true, edition: edition(['/'], [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }], 1), path: '/p', message: 'Captured 1 of 2 pictures; 1 could not be taken.' }) });
+    const { session: s, run } = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => finish('It will be captured now.')], { review: cap.review });
+    session = s;
+    const { result } = await run('Prepare client sign-off snapshots of the home page');
+    expect(cap.asked).toHaveLength(1);
+    expect(result).toMatchObject({ status: 'no-changes', changes: [], canUndo: false, reviewEdition: { captured: 1, total: 2 } });
+    expect(result?.checks).toContainEqual({ status: 'issue', text: 'Not pictured in the review edition: Home (/) at Desktop · 1440 px: A font did not load.' });
+    expect(answerOnly(result!, false)).toBe(false);
+    // A sign-off snapshot is no saved version.
+    expect(session.versionsInfo().list).toHaveLength(0);
+  });
+
+  it('lists the editions the project has, changing nothing', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const { session: s, run, adapter } = await setup([() => [call('l', 'list_review_editions', {})], () => finish('There is one edition.')], { review: cap.review });
+    session = s;
+    const { result } = await run('Which client review editions do I have?');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, editions: [{ editionId: '2026-11-29T10-00-00Z-0a1b2c3d', pages: ['Home (/)'], widths: ['Desktop 1440px'], pictures: '1 of 1 taken' }] });
+    expect(cap.asked).toEqual([]);
+    expect(result).toMatchObject({ status: 'no-changes' });
+    expect(result?.reviewEdition).toBeUndefined();
+  });
+
+  it('stops the capture with the request, keeping the changes already kept', async () => {
+    let session!: ProjectSession;
+    let orchestrator!: Orchestrator;
+    const cap = capturer(() => session, {
+      result: (signal) =>
+        new Promise((resolve) => {
+          signal.addEventListener('abort', () => resolve({ ok: false, stopped: true, message: 'The capture was stopped.' }), { once: true });
+          void orchestrator.stopRun(orchestrator.runId!);
+        })
+    });
+    const { session: s, run, orch } = await setup(
+      [
+        () => [call('q', 'capture_review_edition', { routes: ['/'] })],
+        () => [call('e1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] })],
+        () => finish('Done.')
+      ],
+      { review: cap.review }
+    );
+    session = s;
+    orchestrator = orch;
+    const { result } = await run('Rename Home to Welcome and capture a client review edition of it');
+    expect(cap.asked).toHaveLength(1);
+    expect(session.state.pages[session.state.site.homePageId].title).toBe('Welcome');
+    expect(result).toMatchObject({ status: 'completed', canUndo: true });
+    expect(result?.reviewEdition).toBeUndefined();
+    expect(result?.checks).toContainEqual({ status: 'issue', text: 'The client review edition was stopped: nothing of it was kept.' });
+  });
+
+  it('says a capture-only request that was stopped or refused was not captured', async () => {
+    let session!: ProjectSession;
+    const refused = capturer(() => session, { result: async () => ({ ok: false, message: 'Resolve file conflicts before exporting.' }) });
+    const a = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => finish('Queued.')], { review: refused.review });
+    session = a.session;
+    const { result } = await a.run('Capture a client review edition of Home');
+    expect(result).toMatchObject({ status: 'failed' });
+    expect(result?.checks).toContainEqual({ status: 'issue', text: 'The client review edition was not captured: Resolve file conflicts before exporting.' });
+    expect(result?.reviewEdition).toBeUndefined();
+  });
+
+  it('captures nothing when the request fails or is refused a second, different edition', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const failed = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => [{ type: 'error', code: 'unknown', message: 'The provider failed.' }]], { review: cap.review });
+    session = failed.session;
+    expect((await failed.run('Capture a client review edition of Home')).result?.status).toBe('failed');
+    expect(cap.asked).toEqual([]);
+    const twice = await setup([() => [call('q1', 'capture_review_edition', { routes: ['/'] })], () => [call('q2', 'capture_review_edition', { routes: ['/'] })], () => [call('q3', 'capture_review_edition', { routes: [aboutRoute(session.state)] })], () => finish('Queued.')], { review: cap.review });
+    session = twice.session;
+    await twice.run('Capture a client review edition of Home');
+    expect(lastResult(twice.adapter, 2)).toMatchObject({ ok: true });
+    expect(lastResult(twice.adapter, 3)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/one edition per request/) } });
+    expect(cap.asked.map((x) => x.routes)).toEqual([['/']]);
+    // A page the website does not have is refused before anything is queued.
+    const missing = await setup([() => [call('q', 'capture_review_edition', { routes: ['/nowhere/'] })], () => finish('No such page.')], { review: cap.review });
+    session = missing.session;
+    await missing.run('Capture a client review edition of the Nowhere page');
+    expect(lastResult(missing.adapter, 1)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/no page at \/nowhere\//) } });
+    expect(cap.asked.map((x) => x.routes)).toEqual([['/']]);
+  });
+
+  it('never offers or runs the review tools for a question or an edit that does not ask for them', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const asked = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => finish('Switch to Edit.')], { review: cap.review });
+    session = asked.session;
+    await asked.run('Capture a client review edition of Home', { mode: 'ask' });
+    expect(offered(asked.adapter)).not.toContain('capture_review_edition');
+    expect(offered(asked.adapter)).not.toContain('list_review_editions');
+    expect(lastResult(asked.adapter, 1)).toMatchObject({ ok: false });
+    const edit = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => finish('Done.')], { review: cap.review });
+    session = edit.session;
+    await edit.run('Change the SEO title of the About page to Our story');
+    expect(offered(edit.adapter)).not.toContain('capture_review_edition');
+    expect(lastResult(edit.adapter, 1)).toMatchObject({ ok: false });
+    expect(cap.asked).toEqual([]);
+  });
+});
+
+describe('asksForReviewEdition (#1984)', () => {
+  it.each([
+    'Capture a client review edition of Home and Solar Calculator at desktop and mobile',
+    'Prepare client sign-off snapshots of the home page',
+    'Which review editions do I have?',
+    'list the client reviews',
+    'take screenshots of the pricing page for the client'
+  ])('asks about review editions: %s', (text) => {
+    expect(asksForReviewEdition(text)).toBe(true);
+    expect(asksToSaveVersion(text)).toBe(false);
+  });
+  it.each(['Save a version called Launch', 'Review the hero copy', 'Add a client testimonials section', 'How do I capture a review edition?'])('does not: %s', (text) => expect(asksForReviewEdition(text)).toBe(false));
+  it('leaves a version asked for beside an edition to save_version', () => {
+    expect(asksToSaveVersion('Save a version called Launch and capture a client review edition')).toBe(true);
+    expect(asksToSaveVersion('Take a snapshot of the site, then capture client sign-off snapshots')).toBe(true);
+  });
+});
 
 describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
   const state = createStarterState('business', 'Test', false);

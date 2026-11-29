@@ -349,6 +349,42 @@ describe('capturing a review edition', () => {
     expect((await c.reviewEditions()).length).toBe(2);
   });
 
+  it('captures for the AI request running only, through every export check but the wait for that request, and stops with it (#1984)', async () => {
+    const { c, dir } = await bookshop();
+    c.reviewShoot = fakeShooter().shoot;
+    let running: string | null = 'run_a';
+    c.aiBusy = () => running !== null;
+    c.aiRunId = () => running;
+    // Asked by hand, or for another request, it waits for the AI as an export does.
+    expect(await c.captureReviewEdition({ routes: ['/'] })).toEqual({ ok: false, message: 'Wait for the AI to finish before exporting.' });
+    expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_b', signal: new AbortController().signal })).toEqual({ ok: false, message: 'The AI request that asked for the review edition has ended.' });
+    expect(await c.stageReviewBuild(join(temp('out'), 'review'))).toMatchObject({ ok: false, message: 'Wait for the AI to finish before exporting.' });
+    // For the request running, the build and its snapshot under the project's lock go ahead.
+    const r = await c.captureReviewEdition({ routes: ['/', '/about/'] }, { runId: 'run_a', signal: new AbortController().signal });
+    expect(r).toMatchObject({ ok: true, message: 'Captured 4 pictures.' });
+    // A stopped request captures nothing, and Stop part way through keeps nothing of it.
+    const stopped = new AbortController();
+    stopped.abort();
+    expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_a', signal: stopped.signal })).toMatchObject({ ok: false, stopped: true });
+    let release!: () => void;
+    const held = new Promise<void>((res) => (release = res));
+    const { shoot, asked } = fakeShooter({ hold: held, holdAt: 1 });
+    c.reviewShoot = shoot;
+    const stop = new AbortController();
+    const capturing = c.captureReviewEdition({ routes: ['/', '/about/'] }, { runId: 'run_a', signal: stop.signal });
+    await vi.waitFor(() => expect(asked.length).toBe(1), { timeout: 10000 });
+    stop.abort();
+    release();
+    expect(await capturing).toEqual({ ok: false, stopped: true, message: 'The capture was stopped. No edition was kept; the editions captured before are unchanged.' });
+    expect(asked.length).toBe(1);
+    expect((await c.reviewEditions()).map((m) => m.editionId)).toEqual([r.ok && r.edition.editionId]);
+    expect(filesIn(join(dir, REVIEWS_DIR)).filter((f) => f.endsWith('manifest.json'))).toHaveLength(1);
+    // Once that request has ended, its word captures nothing more.
+    running = null;
+    c.aiBusy = () => true;
+    expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_a', signal: new AbortController().signal })).toEqual({ ok: false, message: 'The AI request that asked for the review edition has ended.' });
+  });
+
   it('builds nothing when stopped before the website build begins (#1413)', async () => {
     const { c, dir } = await bookshop();
     const { shoot, asked } = fakeShooter();

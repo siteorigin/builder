@@ -1990,7 +1990,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const widths = reviewWidths(a.widths);
       if ('error' in widths) return toolError('INVALID_ARGUMENT', widths.error);
       const pages = pickReviewPages(reviewPages(publishedState(state)), routes);
-      if ('error' in pages) return toolError('NOT_FOUND', `${pages.error} Use the routes read_project lists for published pages, entries and archives.`);
+      if ('error' in pages) return toolError('INVALID_ARGUMENT', `${pages.error} Use the routes read_project lists for published pages, entries and archives.`);
       const r = host.queueReviewEdition(pages, widths);
       if (!r.ok) return toolError('CONFLICT', r.message, { recoverable: false });
       return {
