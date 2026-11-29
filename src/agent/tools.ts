@@ -60,7 +60,7 @@ const owner = z.object({ kind: z.enum(['page', 'shell', 'component', 'template',
 /** What a mutating call asks to change (spec 13.3), checked against what the request may change. */
 const REQUESTED_SCOPE = z.object({
   kind: z.enum(['selection', 'page', 'component', 'site']),
-  targetIds: z.array(z.string()).optional().describe('One pageId, definitionId or node ID; none for site. A selection of several layers selected together may name several of them.')
+  targetIds: z.array(z.string()).optional().describe('One pageId, definitionId or node ID; none for site.')
 });
 const SCOPE_NOTE = 'What this call changes. Wider than the request may change is refused; narrower limits the call.';
 
