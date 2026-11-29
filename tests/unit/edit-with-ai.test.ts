@@ -97,7 +97,8 @@ describe('Edit with AI', () => {
 
     it('keeps them selected when asked about all of them', () => {
       store.setState({ selection: second_, layerSet: set });
-      actions.askAiAbout(second_, true);
+      // The same element, as another surface names it.
+      actions.askAiAbout(structuredClone(second_), true);
       const s = store.getState();
       expect(s.selection).toEqual(second_);
       expect(s.layerSet).toEqual(set);
@@ -107,13 +108,18 @@ describe('Edit with AI', () => {
     it('lets them go for a menu that names one element', () => {
       store.setState({ selection: second_, layerSet: set });
       actions.askAiAbout(second_);
-      expect(store.getState().layerSet).toBeNull();
+      expect(store.getState()).toMatchObject({ selection: second_, layerSet: null });
     });
 
     it('lets them go when the element asked about is not the one they follow', () => {
       store.setState({ selection: second_, layerSet: set });
       actions.askAiAbout(pageRef, true);
       expect(store.getState()).toMatchObject({ selection: pageRef, layerSet: null });
+      // The same node ID in another tree is another element.
+      store.setState({ selection: second_, layerSet: set });
+      const elsewhere: ElementRef = { ...second_, owner: { kind: 'page', id: 'pg_other' } };
+      actions.askAiAbout(elsewhere, true);
+      expect(store.getState()).toMatchObject({ selection: elsewhere, layerSet: null });
     });
   });
 });

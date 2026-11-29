@@ -292,7 +292,7 @@ export function RemoteChat() {
   const shared = sharedSelection(selection, pageId);
   // Layers of the page selected together with it, as Layers shows them now (#2064), each named by its ID.
   const together = shared && snapshot ? liveGroup({ snapshot, selection, layerSet, pageId, definitionMode: null }) : null;
-  const others = together && shared?.owner.kind === 'page' ? together.ids.filter((id) => id !== shared.nodeId).slice(0, LIVE_AI_GROUP_MAX).map((nodeId) => ({ owner: { kind: 'page' as const, id: shared.owner.id }, instancePath: [], nodeId })) : [];
+  const others = together && shared?.owner.kind === 'page' ? together.ids.filter((id) => id !== shared.nodeId).map((nodeId) => ({ owner: { kind: 'page' as const, id: shared.owner.id }, instancePath: [], nodeId })) : [];
   // The whole reference, part and all: another part of the same placement is another target. So is another set of
   // layers selected with it.
   const selectionKey = shared ? `${refKey(shared)}|${shared.partId ?? ''}${others.length ? `|${others.map((r) => r.nodeId).join(',')}` : ''}` : null;
@@ -410,6 +410,11 @@ export function RemoteChat() {
     const request = text.trim();
     if (!request || !page || !pageId || sending || running || blocked || hostBusy || hostAway || spent) return;
     const scope: Scope = ask && target === 'site' ? 'page' : target;
+    // More layers than a request carries are never sent as only some of them.
+    if (scope === 'selection' && others.length > LIVE_AI_GROUP_MAX) {
+      toast(`Select at most ${LIVE_AI_GROUP_MAX + 1} layers to ask the AI about them together.`, 'error');
+      return;
+    }
     const start = scope === 'site' && fromPage ? fromPage : { id: pageId, title: page.title };
     const context: LiveAiContext = {
       ...(ask ? { mode: 'ask' as const } : {}),

@@ -923,7 +923,7 @@ export function Chat() {
   const localModel = configured && provider?.id === 'local';
   const headroom =
     localModel && !asking && settings
-      ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && (wide || (!component && !scope.post && !scope.template && !(toSelection && !!scope.selection && !scope.additionalSelections && smallToolsCover(st, scope.selection)))) })
+      ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && !(toSelection && !!scope.additionalSelections) && (wide || (!component && !scope.post && !scope.template && !(toSelection && !!scope.selection && !scope.additionalSelections && smallToolsCover(st, scope.selection)))) })
       : null;
   // Starters come from what this project holds: the page, the selection, the pages and the images that exist. With a
   // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
@@ -947,7 +947,10 @@ export function Chat() {
             `Which parts of the “${page.title}” page are shared with other pages?`
           ].map((text) => ({ text, kind: 'ask' }))
         : []
-      : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: page?.id ?? null, selection: workspace || scope.additionalSelections ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }))));
+      : // Starters are about the page or one element: layers selected together have none of their own (#2064).
+        toSelection && scope.additionalSelections
+        ? []
+        : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: page?.id ?? null, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }))));
   const stepNow = currentStep(working?.activities);
   // The run strip is the one place that says what a run is doing now: an edit's current step, or its phase. A question
   // says its current step, or "Reading the site" as the dock tab and the canvas say it; that it changes nothing is said

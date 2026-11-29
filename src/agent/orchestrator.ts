@@ -11,7 +11,7 @@ import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceWriteGrant } from '@shared/sources';
 import type { SourceToolHost } from './source-tools';
-import type { AssetRecord, GraphNode, ProjectState } from '@shared/types';
+import type { AssetRecord, ElementRef, GraphNode, ProjectState } from '@shared/types';
 import type { PerformanceStatus } from '@shared/performance';
 import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
 import { autoTitle, byRecentActivity, cleanTitle, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
@@ -1627,7 +1627,10 @@ export class Orchestrator {
     // Layers selected together (#2064) are whole layers beside the selection, in one list of its page or design, as the
     // author saw them: one gone or moved since is not guessed past, as it would change what the request is about.
     if (context.additionalSelections !== undefined) {
-      const problem = context.scope !== undefined && context.scope !== 'selection' ? 'unreadable' : selectionGroupProblem(session.state, context.selection, context.additionalSelections);
+      // Bound to what the request is about: the component edited everywhere, or the request's own page.
+      const owner = context.selection?.owner;
+      const bound = context.component ? owner?.kind === 'component' && owner.id === context.component.id : owner?.kind === 'page' && owner.id === context.pageId;
+      const problem = (context.scope !== undefined && context.scope !== 'selection') || !bound ? 'unreadable' : selectionGroupProblem(session.state, context.selection, context.additionalSelections);
       if (problem === 'unreadable') return { ok: false, message: 'Your message could not be read. Try sending it again.' };
       if (problem === 'gone') return { ok: false, message: 'Some of the selected layers are no longer where they were. Choose what to change, then send again.' };
     }
@@ -1976,8 +1979,12 @@ export class Orchestrator {
     // may change: the run lets go of the project and ends before anything is sent. So does a layout (#679).
     const layoutSent = userMsg.context?.template;
     const layoutGone = !!layoutSent && !liveLayout(session.state, { kind: layoutSent.archive ? 'archive' : 'template', id: layoutSent.collectionId });
-    if (!ask && ((userMsg.context?.scope === 'page' && !Object.hasOwn(session.state.pages, userMsg.context.pageId)) || layoutGone)) {
-      const gone = layoutGone ? `The ${typeof layoutSent!.name === 'string' && layoutSent!.name.trim() ? layoutSent!.name.trim() : 'collection'} ${layoutSent!.archive ? 'index layout' : 'layout'} is no longer in the site.` : `${userMsg.context!.pageTitle || 'That page'} is no longer in the site.`;
+    // So do layers selected together (#2064) of which one has gone, or left the others, since the request was checked:
+    // an edit already on its way lands before the lock, and the request is never carried out on only some of them.
+    const sent = userMsg.context;
+    const groupMoved = !!sent?.additionalSelections && selectionGroupProblem(session.state, sent.selection, sent.additionalSelections) !== null;
+    if (!ask && ((userMsg.context?.scope === 'page' && !Object.hasOwn(session.state.pages, userMsg.context.pageId)) || layoutGone || groupMoved)) {
+      const gone = groupMoved ? 'Some of the selected layers are no longer where they were.' : layoutGone ? `The ${typeof layoutSent!.name === 'string' && layoutSent!.name.trim() ? layoutSent!.name.trim() : 'collection'} ${layoutSent!.archive ? 'index layout' : 'layout'} is no longer in the site.` : `${userMsg.context!.pageTitle || 'That page'} is no longer in the site.`;
       try {
         await session.abortRun();
       } catch (e) {
@@ -1986,7 +1993,7 @@ export class Orchestrator {
         await finish('failed', `${gone} The request could not let go of the project (${why}). Reopen the project before going on.`, { error: why });
         return;
       }
-      await finish('failed', `${gone} ${UNCHANGED}`, { error: layoutGone ? 'layout removed' : 'page removed' });
+      await finish('failed', `${gone} ${UNCHANGED}`, { error: groupMoved ? 'layers moved' : layoutGone ? 'layout removed' : 'page removed' });
       return;
     }
     const startState = structuredClone(session.state);
@@ -2319,6 +2326,22 @@ export class Orchestrator {
         current.tools.some((t) => t.name === 'validate_project') ? 'validate_project shows them' : 'the author sees them in Project health',
         indent
       );
+    /**
+     * The layers selected together with the selection (#2064), each described as the selection is while the room a page's
+     * first look would have lasts, and past that by its ID alone, for inspect_element to read: every one is named.
+     */
+    const selectedTogether = (refs: ElementRef[]) => {
+      let room = glanceChars;
+      return refs.map((r) => {
+        const d = describeSelection(readState(), r, { operations: !(constrainedJson && current.focused && !ask) });
+        const size = d ? JSON.stringify(d).length : 0;
+        if (d && size <= room) {
+          room -= size;
+          return d;
+        }
+        return { owner: r.owner, nodeId: r.nodeId, details: 'not shown here: inspect_element reads it' };
+      });
+    };
     /** This request's own message: what a new conversation would still have to send. */
     const requestMessage = () => `${userMsg.text}\n\n<editor_context>\n${JSON.stringify(
         {
@@ -2336,7 +2359,7 @@ export class Orchestrator {
           ...(ctx?.component ? { editingComponent: editingComponent(readState(), ctx.component) } : {}),
           selection: selection ? { label: ctx?.selectionLabel, ...selection } : null,
           // The layers selected together with it in Layers (#2064): the request is about every one of them.
-          ...(selection && ctx?.additionalSelections?.length ? { selectedTogether: ctx.additionalSelections.map((r) => describeSelection(readState(), r, { operations: !(constrainedJson && current.focused && !ask) })) } : {}),
+          ...(selection && ctx?.additionalSelections?.length ? { selectedTogether: selectedTogether(ctx.additionalSelections) } : {}),
           previewWidth: ctx?.viewport,
           // What Undo and Redo would step, by History's labels (#1405): data like the rest, which a guest's edit may
           // have named, so it is never put in the tool's instructions.

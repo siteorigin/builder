@@ -278,7 +278,7 @@ export function requestTarget(m: Pick<ChatMessage, 'context'> | undefined): stri
     c.pageId ?? null,
     sel ? [sel.owner, sel.instancePath ?? [], sel.nodeId] : null,
     // Two groups can share their selection and their label ("3 sections"): told apart by the layers in them.
-    ...(Array.isArray(c.additionalSelections) && c.additionalSelections.length ? [c.additionalSelections.map((r) => r?.nodeId ?? null)] : []),
+    ...(Array.isArray(c.additionalSelections) && c.additionalSelections.length ? [c.additionalSelections.map((r) => (typeof r?.nodeId === 'string' ? r.nodeId : '')).sort()] : []),
     typeof c.component?.id === 'string' ? c.component.id : null,
     c.post && typeof c.post === 'object' ? [c.post.collectionId, c.post.entryId] : null,
     ...(c.template && typeof c.template === 'object' ? [[c.template.collectionId, !!c.template.archive]] : []),
@@ -432,13 +432,15 @@ const GROUP_GONE = 'One of the selected layers';
  * about one element, 'gone' when one of them has gone or is no longer beside the selection (its selection alone is put
  * back then, and the author chooses the rest again).
  */
-function restoredGroup(state: ProjectState, selection: ElementRef, others: unknown): LayerSet | null | 'gone' {
+export function restoredGroup(state: ProjectState, selection: ElementRef, others: unknown): LayerSet | null | 'gone' {
   if (!Array.isArray(others) || !others.length) return null;
   const ids = [selection.nodeId, ...others.map((r) => (r && typeof r === 'object' && typeof (r as ElementRef).nodeId === 'string' ? (r as ElementRef).nodeId : ''))];
+  // Whole layers of the selection's own tree, as Layers selects them: never a part, an item or a slot.
+  const whole = (r: ElementRef) => Array.isArray(r?.instancePath) && !r.instancePath.length && r.partId === undefined && r.itemPath === undefined && r.slot === undefined;
   let group = null;
   try {
-    const sameOwner = others.every((r) => (r as ElementRef)?.owner?.kind === selection.owner.kind && (r as ElementRef).owner.id === selection.owner.id);
-    group = sameOwner && !selection.instancePath.length ? groupOf(getTree(state, selection.owner), selection.owner, ids) : null;
+    const sameOwner = others.every((r) => (r as ElementRef)?.owner?.kind === selection.owner.kind && (r as ElementRef).owner.id === selection.owner.id && whole(r as ElementRef));
+    group = sameOwner && whole(selection) ? groupOf(getTree(state, selection.owner), selection.owner, ids) : null;
   } catch {
     group = null;
   }

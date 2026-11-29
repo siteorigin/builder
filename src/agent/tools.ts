@@ -60,7 +60,7 @@ const owner = z.object({ kind: z.enum(['page', 'shell', 'component', 'template',
 /** What a mutating call asks to change (spec 13.3), checked against what the request may change. */
 const REQUESTED_SCOPE = z.object({
   kind: z.enum(['selection', 'page', 'component', 'site']),
-  targetIds: z.array(z.string()).optional().describe('One pageId, definitionId or node ID; none for site.')
+  targetIds: z.array(z.string()).optional().describe('One pageId, definitionId or node ID; none for site. A selection of several layers selected together may name several of them.')
 });
 const SCOPE_NOTE = 'What this call changes. Wider than the request may change is refused; narrower limits the call.';
 
@@ -542,6 +542,10 @@ export const LAYOUT_OPERATIONS = new Set<OperationType>([...[...PAGE_OPERATIONS]
 /** A small model's layout run: the few that build and bind it one element at a time. */
 export const FOCUSED_LAYOUT_OPERATIONS = new Set<OperationType>(['node.insert', 'node.remove', 'node.move', 'node.setContent', 'node.setBinding', 'node.setStyle', 'instance.setProp']);
 /** What a layout run reads and asks with, beside its own operations and tools. */
+/** A small model's run about layers selected together (#2064): their content, styles, placements and lists, each named by its ID. */
+const FOCUSED_GROUP_OPERATIONS = new Set<OperationType>(['node.setContent', 'node.setStyle', 'node.rename', 'node.insert', 'node.remove', 'instance.setProp', 'instance.setVariant', 'instance.listInsert', 'instance.listRemove', 'instance.listMove']);
+/** What a small model's run about layers selected together reads and asks with, beside its operations. */
+const FOCUSED_GROUP_TOOLS = new Set<ToolName>(['inspect_element', 'read_component', 'search_assets', 'apply_operations', 'request_clarification']);
 const LAYOUT_READS = new Set<ToolName>(['read_project', 'inspect_element', 'search_components', 'read_component', 'search_assets', 'validate_project', 'apply_operations']);
 
 /** What building a new component takes: making it, its design, its contract and its placement. */
@@ -981,7 +985,11 @@ function runTools(opts: {
   // run may change nothing more, and the general tools would only crowd out its answer.
   // Several layers selected together (#2064): no small tool set addresses more than one element, so every model gets
   // the operations, which name each layer by its ID, and connects a list in them to a collection with its own tool.
-  if (opts.group) return { tools: [...toolDefinitions({ codeEnabled, definitionOps }), ...connectListTools(state, opts.group)], mode: 'general', focused: false };
+  // A small model gets the few operations that change what is in them, and what it reads them and asks with.
+  if (opts.group)
+    return focused
+      ? { tools: toolDefinitions({ codeEnabled: false, definitionOps: false, operations: FOCUSED_GROUP_OPERATIONS }).filter((t) => FOCUSED_GROUP_TOOLS.has(t.name as ToolName)), mode: 'general', focused }
+      : { tools: [...toolDefinitions({ codeEnabled, definitionOps }), ...connectListTools(state, opts.group)], mode: 'general', focused: false };
   if (focused && opts.definitionTarget) {
     const micro = definitionTools(state, opts.definitionTarget) ?? [];
     // Text too long to show whole can still be read whole, a part at a time, before it is rewritten. Images are always
