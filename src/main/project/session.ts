@@ -30,6 +30,7 @@ import { foreignSyncedEntry, syncedEntryChange } from '@engine/collections';
 import { sourceIntegrityChange, sourceSyncRefusal, syncedDependencyLoss, type SourceSyncGrant } from '@engine/sources';
 import { formRoutingChanges, formRoutingRefusal, type FormRoutingGrant, type FormRoutingReview } from '@engine/form-routing';
 import { admits, FormRoutingGrants, reviewed } from './form-routing-grants';
+import { headCodeChange } from '@engine/head-code-review';
 import { codeNeeds, declareCodeNames, dependentsOf, filledSlots, removalWithPlacements } from '@engine/definitions';
 import { publicationPlan } from '@generator/checks';
 import { adviceValidation, blocksSaving, coreValidation, diagnosticKey, introducedDiagnostics, joinValidation, stopsExportOnly, validateState, type CoreValidation, type Diagnostic } from '@engine/validate';
@@ -533,6 +534,16 @@ function heldRefusal(state: ProjectState, start: ProjectState, ops: EditOperatio
   return null;
 }
 
+/**
+ * Why images the author added as their answer to the AI's question (#1968) cannot be saved while it waits, or null when
+ * they can: only new library images, in neither the project nor the run's checkpoint.
+ */
+function answerImportRefusal(state: ProjectState, start: ProjectState, ops: EditOperation[]): ToolError | null {
+  const fresh = (o: EditOperation) => o.type === 'asset.add' && o.asset.kind === 'image' && !Object.hasOwn(state.assets.assets, o.asset.id) && !Object.hasOwn(start.assets.assets, o.asset.id);
+  if (!ops.length || !ops.every(fresh)) return { code: 'INVALID_ARGUMENT', message: 'Only a new image can be added while the AI waits for your answer.', recoverable: false };
+  return null;
+}
+
 const plainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** The step of a stateDelta path that names the order of a list's items: no item's ID makes it (those are `#{id}`). */
@@ -618,6 +629,9 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
     case 'entry.create':
     case 'entry.remove':
       return true;
+    // A page's removal points every link to it elsewhere, or is refused by one, in files it may not otherwise write.
+    case 'page.remove':
+      return true;
     // A source's settings are checked against every collection and source, which one added outside the app changes.
     case 'source.upsert':
     case 'source.remove':
@@ -631,10 +645,10 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
     case 'collection.renameTerm':
     case 'collection.removeTerm':
       return true;
-    // So is turning pages on (their addresses), entry text off (every entry's text), or a field that names entries of
-    // another collection.
+    // So is turning pages on (their addresses), entry text off (every entry's text), a field that names entries of
+    // another collection, or a grouping removed with the terms lists anywhere choose.
     case 'collection.update':
-      return o.route !== undefined || o.pages !== undefined || o.hasBody !== undefined || o.fields !== undefined;
+      return o.route !== undefined || o.pages !== undefined || o.hasBody !== undefined || o.fields !== undefined || o.taxonomies !== undefined;
     // A rebuild is checked against every placement of the component, in files it may leave as they are.
     case 'component.upsert':
       return o.definitionId !== undefined;
@@ -3780,7 +3794,8 @@ export class ProjectSession extends EventEmitter {
    */
   /**
    * `codeAllowed: false` refuses code, and copies that would make new code, as the project is when the batch applies.
-   * `componentImport` is the checked package a `component.import` in the batch lands; only the editor's import has one.
+   * `componentImport` is the checked package a `component.import` in the batch lands; only the main process's import has
+   * one, for the editor or for the AI run that inserts a saved component.
    * `collectionWrite` is what the assistant's post tool may write in this one batch (see shared/collection-grant), and
    * `sourceWrite` the one source mapping or converter its source tool tested (see sources/grant.ts), and `briefWrite`
    * the one brief field its brief tool composed (see shared/brief).
@@ -3804,9 +3819,10 @@ export class ProjectSession extends EventEmitter {
       /**
        * The author's held edit, saved while AI run `runId` waits for their answer (#1281), with what each field it writes
        * held when they made it (`base`): it lands only while every one still holds that both in the project and in the
-       * run's checkpoint, which it is saved into too.
+       * run's checkpoint, which it is saved into too. `imports` instead: images the author added as their answer (#1968),
+       * new to both, saved into both the same way.
        */
-      asking?: { runId: string; base: unknown[] };
+      asking?: { runId: string; base: unknown[] } | { runId: string; imports: true };
     }
   ): Promise<ApplyResult> {
     // A form routing grant is good for one call at most, whichever way it goes, even one that never gets its turn.
@@ -3852,13 +3868,14 @@ export class ProjectSession extends EventEmitter {
       // Saved while the AI waits: only a typed edit of fields that hold, in the project and in the run's checkpoint, what
       // the author saw. One the run changed, or on something the run made, waits for the request to end.
       if (asking) {
-        const refusal = heldRefusal(this.state, this.activeRun!.beforeState, ops, asking.base);
+        const refusal = 'imports' in asking ? answerImportRefusal(this.state, this.activeRun!.beforeState, ops) : heldRefusal(this.state, this.activeRun!.beforeState, ops, asking.base);
         if (refusal) return { ok: false, revision: this.revision, error: refusal };
       }
       // Checked here, in turn with every other edit and with the editor's clipboard, so what it copies is what lands.
       const importing = ops.some((o) => o.type === 'component.import');
-      // A package is read and checked by the editor's import, which is the only way one reaches a project.
-      if (importing && (opts.source === 'ai' || opts.runId))
+      // A package is read and checked in the main process (the editor's import, or a saved component an AI run inserts,
+      // #1970), which is the only way one reaches a project: a batch of the model's own never carries the checked package.
+      if (importing && (opts.source === 'ai' || opts.runId) && !opts.componentImport)
         return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can import a component package. Ask the user to import it from the component library.', recoverable: true } };
       // An import is a change of its own (its images and the package), checked against the project as it stands.
       if (importing && (ops.filter((o) => o.type === 'component.import').length !== 1 || ops.some((o) => o.type !== 'asset.add' && o.type !== 'component.import')))
@@ -3917,7 +3934,7 @@ export class ProjectSession extends EventEmitter {
       const granted = ai && opts.collectionWrite ? collectionGrantRefusal(ops, opts.collectionWrite, this.state.collections) : null;
       if (granted) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: granted, recoverable: true } };
       if (ai && !opts.collectionWrite && ops.some(isCollectionOperation))
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Collections, their entries and their layouts can only be changed in the editor, apart from what define_collection, upsert_collection_entry and edit_collection_layout write and a layout edited from a request sent while it is open.', recoverable: true } };
+        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Collections, their entries and their layouts can only be changed in the editor, apart from what define_collection, upsert_collection_entry, reorder_collection_entries, update_collection_term, update_archive_seo and edit_collection_layout write and a layout edited from a request sent while it is open.', recoverable: true } };
       // A fork of every placement moves a collection layout's too, which is the editor's in the same way: the placements
       // the request covers are listed instead. So does new code's whole property schema, which renames or drops the values
       // a layout's placement holds: the code alone may change. Each is checked against the project as the batch leaves it
@@ -4083,12 +4100,14 @@ export class ProjectSession extends EventEmitter {
       // Where a contact form sends visitors' messages is the user's to change (#1128), however a batch of the assistant's
       // gets there: it lands only with the user's say for exactly the changes it makes, given when the app asked them
       // (agent/orchestrator.ts), at the revision it was asked at (#1129). Asked last, so the user is never asked about a
-      // batch that could not land anyway.
+      // batch that could not land anyway. So is the site's head code, which runs in every visitor's browser (#2048):
+      // the same review asks about both, so one answer allows the whole batch.
       if (ai) {
         const routing = formRoutingChanges(this.state, next);
-        if (!admits(routingGrant, this.revision, run, fingerprint, routing)) {
-          const review: FormRoutingReview = this.routingGrants.review(this.revision, run, fingerprint, routing, { base: this.state, state: next, results });
-          return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: formRoutingRefusal(routing), recoverable: true, details: { formRouting: review } } };
+        const head = headCodeChange(this.state, next);
+        if (!admits(routingGrant, this.revision, run, fingerprint, routing, head)) {
+          const review: FormRoutingReview = this.routingGrants.review(this.revision, run, fingerprint, routing, head, { base: this.state, state: next, results });
+          return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: formRoutingRefusal(routing, head), recoverable: true, details: { formRouting: review } } };
         }
       }
       // A theme switch restyles the whole site: the site as it is first goes to Saved versions (#1156), or one there

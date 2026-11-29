@@ -1656,7 +1656,12 @@ describe('compact schemas on the wire (#364)', () => {
       ['component', 'upsert_managed_component', { name: 'Badge', nodes: [{ kind: 'element', id: 'root', children: ['label'] }, { kind: 'text', id: 'label', tag: 'span', text: { $prop: 'label' } }], properties: [{ type: 'string', name: 'label', label: 'Label', default: 'New' }] }, {}],
       ['selection', 'update_selected_props', { props: { heading: 'Sharper' }, variant: 'muted' }, {}],
       ['part', 'style_selected_element', { scope: 'phone', styles: [{ property: 'paddingBlock', value: { token: 'space.lg' } }, { property: 'color', value: null }] }, {}],
-      ['ask', 'locate_field', { owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'items', itemId: 'i_1', field: 'value' }, {}],
+      ['ask', 'locate_field', { target: { kind: 'prop', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'items', itemId: 'i_1', field: 'value' } }, {}],
+      // Any place the author can be pointed to (#1949): a site setting, a color, a page setting, an entry field.
+      ['ask', 'locate_field', { target: { kind: 'site', field: 'favicon' } }, {}],
+      ['ask', 'locate_field', { target: { kind: 'colors', scheme: 'dark', token: 'color.primary' } }, {}],
+      ['ask', 'locate_field', { target: { kind: 'pageSeo', pageId: '/pricing/', field: 'socialImage' } }, {}],
+      ['ask', 'locate_field', { target: { kind: 'entry', collectionId: 'posts', entryId: 'e_1', field: 'excerpt' } }, {}],
       // The SEO audit (#593), whole and narrowed, in a question and in each kind of edit run.
       ['ask', 'audit_seo', {}, {}],
       ['ask', 'audit_seo', { pageId: '/services/', pillar: 'content', offset: 40 }, {}],

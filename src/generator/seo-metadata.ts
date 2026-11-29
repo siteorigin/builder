@@ -20,7 +20,7 @@ import { pageLanguage, siteLanguage } from '@shared/languages';
 import { isArticleDate, pageArticle } from '@shared/articles';
 import { entryRoute, isDraftEntry, siteEntries } from '@shared/collections';
 import { entryTermLabels } from '@shared/entry-fields';
-import { archiveWords, type ArchivePage } from '@shared/archives';
+import { archiveNoindex, archiveWords, type ArchivePage } from '@shared/archives';
 import { isDraftPage, publishedState } from './index';
 
 /** One document's metadata, without where it is published: what its own page's `<head>` says. */
@@ -177,6 +177,7 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
   const site = state.site;
   const base = publicUrl(site) ?? null;
   const { title, description } = archiveWords(state, archive);
+  const noindex = archiveNoindex(state, archive);
   const siteImage = text(site.socialImage) || null;
   const found = siteImage ? own(state.assets?.assets, siteImage) : undefined;
   const image = found?.kind === 'image' ? found : undefined;
@@ -201,10 +202,10 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
     section: '',
     tags: [],
     draft: false,
-    noindex: false,
+    noindex,
     searchHidden: false,
     // Site search finds a collection's landing page, never its later pages or a category's or tag's archive.
-    visibility: { website: true, indexable: true, sitemap: !!base, siteSearch: !archive.term && archive.page === 1, jsonLd: !!base, llms: false, news: false }
+    visibility: { website: true, indexable: !noindex, sitemap: !!base && !noindex, siteSearch: !archive.term && archive.page === 1, jsonLd: !!base && !noindex, llms: false, news: false }
   };
 }
 

@@ -1,19 +1,19 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
-import { codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
+import { answeredImage, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel } from '../lib/model';
 import { api, getState, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, inspectorFocusRequest, openThread, openRunThread, replaceThread } from '../store';
 import { afterSendMessage, afterSendTextFiles, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, moveTextFiles, textFilesFor, unsentDrafts, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
-import { importIntoChat, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
+import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-model';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
-import { chatSuggestions } from '../lib/chatSuggestions';
+import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { readTextFile } from '@shared/chat-text-files';
 import { auditOnce } from '../lib/seo-health';
@@ -31,12 +31,14 @@ import { summaryNow, turnState } from '@shared/turns';
 import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
+import { insertMention, mentionOptions, mentionQuery, type MentionOption, type MentionQuery } from '../lib/chatMentions';
+import { MAX_MENTIONS, mentionSpans, messageMentions, plainMentions } from '@shared/chat-mentions';
 import { requestRoutingReview } from '../lib/formRoutingReview';
 import { textBlocks, textSpans, type TextBlock, type TextSpan } from '../lib/model-text';
 import { perfCount, perfOn, perfWork } from '../lib/perf';
 import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
-import { Spinner, useMenu, type MenuItem } from '../components/ui';
+import { openMenus, Spinner, useMenu, type MenuItem } from '../components/ui';
 import { ImageChips, ImageChoices, TextFileChips } from '../components/ChatImages';
 import { CopyText } from '../components/CopyText';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
@@ -460,6 +462,13 @@ export function Chat() {
   const fileDepth = useRef(0);
   const [droppingCount, setDroppingCount] = useState(0);
   const dropping = droppingCount > 0;
+  // The `@` menu (#1999): where the caret is in the message, whether the box has focus, the `@` whose menu Escape put
+  // away, and the row highlighted for the query it was highlighted in.
+  const [caret, setCaret] = useState<number | null>(null);
+  const [boxFocused, setBoxFocused] = useState(false);
+  const [mentionShut, setMentionShut] = useState<number | null>(null);
+  const [mentionActive, setMentionActive] = useState<{ key: string; i: number }>({ key: '', i: 0 });
+  const mentionListId = useId();
   // A drag that ends anywhere (dropped elsewhere, or cancelled) leaves the composer unhighlighted.
   useEffect(() => {
     const done = () => {
@@ -542,6 +551,26 @@ export function Chat() {
     setState({ chatAnswer: typeof next === 'function' ? next(getState().chatAnswer) : next });
   const answerText = askingKey && answerBox.key === askingKey ? answerBox.text : '';
   const composerText = asking ? answerText : draft;
+  // An `@` put away with Escape belongs to the message it was typed in: a message sent or cleared, or another
+  // conversation, starts with the menu ready again.
+  useEffect(() => setMentionShut(null), [conversation?.id]);
+  useEffect(() => {
+    if (!draft) setMentionShut(null);
+  }, [draft]);
+  /** Where the caret goes once the message shows an item just written in from the `@` menu: set in the same commit as the
+   *  text, so no key typed straight after lands anywhere else. */
+  const caretAfterPick = useRef<{ text: string; caret: number } | null>(null);
+  useLayoutEffect(() => {
+    const want = caretAfterPick.current;
+    const ta = taRef.current;
+    if (!want || !ta || ta.value !== want.text) return;
+    caretAfterPick.current = null;
+    if (document.activeElement !== ta) ta.focus();
+    ta.setSelectionRange(want.caret, want.caret);
+    sizeToFit(ta);
+  });
+  /** The last `@` menu worked out, kept while nothing it depends on changes (the arrows only move its highlight). */
+  const mentionMemo = useRef<{ state: ProjectState | null; query: string; pageId: string | null; text: string; rows: MentionOption[] }>({ state: null, query: '', pageId: null, text: '', rows: [] });
   const answering = useRef<string | null>(null);
   /** When the last typed answer went in: an Enter right after it never sends the message that comes back. */
   const answeredAt = useRef(0);
@@ -875,11 +904,11 @@ export function Chat() {
     localModel && !asking && settings
       ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && !component && !scope.post && !scope.template && !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection)) })
       : null;
-  // Starters come from what this project holds: the page, the selection, the pages and the images that exist.
-  // The starters are changes to make, so a question starts from an empty box. They are about pages, so a component
-  // edited everywhere offers none.
+  // Starters come from what this project holds: the page, the selection, the pages and the images that exist. With a
+  // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
+  // collection layout), they come from what it shows instead, never from the page out of sight under it (#2059).
   // A local server or model that failed its last check is said instead, so no starters are offered.
-  const fresh = !component && !scope.post && !scope.empty && !scope.template && msgs.length === 0 && configured && !notReady && !!conversation && !draft.trim();
+  const fresh = msgs.length === 0 && configured && !notReady && !!conversation && !draft.trim();
   // Worked out only while the panel shows: they read the page, the selection, the site's images and its search
   // findings, which a hidden panel need not follow. Hidden, it keeps the ones it last showed; shown again, it works
   // them out in that same render.
@@ -888,7 +917,8 @@ export function Chat() {
     ? shownStarters.current
     : (shownStarters.current = !fresh
     ? []
-    : askMode
+    : (workspaceStarters({ state: st, scope, ask: askMode, toSelection, developerMode: !!settings?.developerMode, seoFindings: scope.seo ? seoFindingsOf(st) : undefined, entryNoun: scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : undefined }) ??
+      (askMode
       ? // A question's strongest use is finding where something is edited, so its starters ask that about what is here.
         page
         ? [
@@ -896,7 +926,7 @@ export function Chat() {
             `Which parts of the “${page.title}” page are shared with other pages?`
           ].map((text) => ({ text, kind: 'ask' }))
         : []
-      : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: seoPage ?? pageId, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }));
+      : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: page?.id ?? null, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }))));
   const stepNow = currentStep(working?.activities);
   // The run strip is the one place that says what a run is doing now: an edit's current step, or its phase. A question
   // says its current step, or "Reading the site" as the dock tab and the canvas say it; that it changes nothing is said
@@ -983,6 +1013,57 @@ export function Chat() {
         { label: 'Browse in Assets…', onSelect: () => setState({ leftTab: 'assets' }) }
       ],
       'Attach files',
+      { focusLast, above: true }
+    );
+  };
+  /** Whether `q` can be answered with a picture: any question but one about scope or where forms send (#1968). */
+  const takesImage = (q: WaitingQuestion | null): q is WaitingQuestion => !!q && !q.question.widen && !q.question.formRouting;
+  /**
+   * Whether `q` can be answered with an image added now, from the computer: never a live-session guest's, whose request
+   * the host's own files never reach (Orchestrator.admitAnswerImage). A library image still answers it.
+   */
+  const takesNewImage = (q: WaitingQuestion | null): q is WaitingQuestion => takesImage(q) && !msgs.find((m) => m.id === q.messageId)?.guest;
+  /** Whether `q` is still the question the AI waits on, unanswered, in the project it was asked in. */
+  const stillAsked = (q: WaitingQuestion, opening: string | undefined) => () => {
+    const s = getState();
+    // An answer already on its way (typed, or a choice) wins: the image is no longer wanted.
+    if (answering.current === `${q.runId}:${q.question.id}`) return false;
+    if (!opening || s.snapshot?.workspaceKey !== opening || s.activeRunId !== q.runId || s.runStatus !== 'awaiting-input') return false;
+    // With its thread on screen, the question shown must be this one; with another thread open, main decides (it refuses
+    // an answer to any question but the one waiting), so a switch of thread never drops the image.
+    return s.conversation?.id !== s.runConversationId || waitingQuestion(s.conversation, s.activeRunId, s.runStatus)?.question.id === q.question.id;
+  };
+  /**
+   * Answer `q` with an image added just now (#1968): dropped, pasted or chosen with the app's chooser, imported into
+   * Assets beside the request that waits, then given as the answer while that question still waits.
+   */
+  const answerWithNewImage = (q: WaitingQuestion, add: (target: { runId: string; questionId: string }, still: () => boolean) => Promise<string | null>) => {
+    const still = stillAsked(q, getState().snapshot?.workspaceKey);
+    // Never counted as a file being added to the next message: one abandoned for another answer holds nothing up.
+    void add({ runId: q.runId, questionId: q.question.id }, still).then((id) => {
+      if (!id || !still()) return;
+      void answer(q, { assetId: id, name: '' }, false);
+      if (document.activeElement === document.body || document.activeElement === taRef.current) focusComposer();
+    });
+  };
+  /** The image menu while a question waits: a library image answers it in one click, or one added from the computer. */
+  const answerImages = (el: HTMLElement, q: WaitingQuestion, focusLast = false) => {
+    const library = imageLabels(attachable.filter((i) => i.kind !== 'document'));
+    attachMenu.openAt(
+      el,
+      [
+        { heading: 'Answer with an image' },
+        ...library.map((i) => ({
+          label: i.label,
+          onSelect: () => {
+            void answer(q, i, false);
+            focusComposer();
+          }
+        })),
+        ...(library.length && takesNewImage(q) ? [{ separator: true as const }] : []),
+        ...(takesNewImage(q) ? [{ label: 'Add an image from your computer…', onSelect: () => answerWithNewImage(q, (target, still) => importAnswerImage(undefined, target, still)) }] : [])
+      ],
+      'Answer with an image',
       { focusLast, above: true }
     );
   };
@@ -1263,8 +1344,40 @@ export function Chat() {
       // Editing the message that came back makes its next Enter a deliberate send.
       answeredAt.current = 0;
       setChatDraft(conversation?.id, box.value);
+      const at = box.selectionStart === box.selectionEnd ? box.selectionStart : null;
+      setCaret(at);
+      // An `@` put away with Escape stays away only while it is being typed after.
+      if (mentionShut !== null && mentionQuery(box.value, at)?.start !== mentionShut) setMentionShut(null);
     }
     sizeToFit(box);
+  };
+
+  /** The `@` being typed and the rows its menu offers, while the message box has focus and no question waits. */
+  const typedMention: MentionQuery | null = !asking && conversation && boxFocused ? mentionQuery(composerText, caret) : null;
+  // One put away with Escape is not searched for at all.
+  const mention = typedMention && mentionShut !== typedMention.start ? typedMention : null;
+  const mentionPage = scope.page?.id ?? pageId ?? null;
+  const mentionRows: MentionOption[] = (() => {
+    if (!mention) return [];
+    const m = mentionMemo.current;
+    if (m.state === st && m.query === mention.query && m.pageId === mentionPage && m.text === composerText) return m.rows;
+    const rows = mentionOptions(st, mention.query, { pageId: mentionPage, text: composerText });
+    mentionMemo.current = { state: st, query: mention.query, pageId: mentionPage, text: composerText, rows };
+    return rows;
+  })();
+  // Words with a space in them that match nothing were not a name after all: no menu. One word that matches nothing says so.
+  const mentionOpen = !!mention && (mentionRows.length > 0 || !/\s/.test(mention.query));
+  const mentionKey = mention ? `${mention.start}:${mention.query}` : '';
+  const mentionAt = mentionActive.key === mentionKey ? Math.min(mentionActive.i, Math.max(0, mentionRows.length - 1)) : 0;
+  const mentionOption = (i: number) => `${mentionListId}-o${i}`;
+  /** Write the chosen item in place of the `@` being typed, as its token, with the caret after it. */
+  const pickMention = (row: MentionOption | undefined) => {
+    if (!row || !mention || !conversation) return;
+    const next = insertMention(composerText, mention, row.mention);
+    answeredAt.current = 0;
+    caretAfterPick.current = next;
+    setChatDraft(conversation.id, next.text);
+    setCaret(next.caret);
   };
 
   const send = async (text = draft, context?: ChatContext): Promise<boolean> => {
@@ -1283,11 +1396,15 @@ export function Chat() {
     const about = context ? (context.mode !== 'ask' ? context.component : undefined) : askMode ? undefined : scope.component;
     const code = about ? codeDesign(st, about.id) : null;
     if (code && !getState().settings?.developerMode) return (toast(codeModeOff(code.name), 'info'), false);
+    // A message names up to MAX_MENTIONS items with `@` (#1999): more is refused here, with the message kept, rather than
+    // some of them going without their IDs.
+    const named = context ? [] : messageMentions(text);
+    if (named.length > MAX_MENTIONS) return (toast(`A message can name up to ${MAX_MENTIONS} pages, sections, components, entries or assets with @. Remove some and send again.`, 'info'), false);
     // The message belongs to the conversation (and project) it was written in.
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;
     // Freeze the exact context at send time.
-    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, ask: askMode });
+    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, ask: askMode });
     // Keep focus in the composer: the Send button is about to be disabled.
     taRef.current?.focus();
     setSending(true);
@@ -1438,7 +1555,7 @@ export function Chat() {
         ...(unsent.length
           ? [
               { heading: 'Not sent yet' },
-              ...unsent.map((d) => ({ label: d.text.trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id) })) }))
+              ...unsent.map((d) => ({ label: plainMentions(d.text).trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id) })) }))
             ]
           : []),
         // Listed by their latest activity, so a conversation continued today is near the top.
@@ -1666,7 +1783,7 @@ export function Chat() {
                       onClick={() => {
                         // A starter about another page, a new page or the whole site needs more than this page, so it
                         // widens the chip to Whole site, where the change shows before anything is sent.
-                        if (!askMode && !component && s.kind !== 'page' && s.kind !== 'selection' && chosen !== 'site') {
+                        if (!askMode && !component && s.kind !== 'page' && s.kind !== 'selection' && s.kind !== 'workspace' && chosen !== 'site') {
                           starterWidened.current.set(conversation.id, ctxChosen.scope);
                           widenedHere.current = conversation.id;
                           widen();
@@ -1960,7 +2077,8 @@ export function Chat() {
           className={`composer${asking ? ' answering' : ''}${fileOver ? ' file-over' : ''}`}
           // Image files dropped here are imported into Assets and attached to this conversation's next message.
           onDragEnter={(e) => {
-            if (!isFileDrag([...e.dataTransfer.types]) || !conversation || asking) return;
+            // While a question waits, one image dropped here is its answer (#1968); a question about scope takes words.
+            if (!isFileDrag([...e.dataTransfer.types]) || !conversation || (asking && !takesNewImage(asking))) return;
             e.preventDefault();
             fileDepth.current++;
             setFileOver(true);
@@ -1968,9 +2086,14 @@ export function Chat() {
           onDragOver={(e) => {
             if (!isFileDrag([...e.dataTransfer.types]) || !conversation) return;
             e.preventDefault();
-            // The answer box takes words only: images go with the next message, once the question is answered.
-            e.dataTransfer.dropEffect = asking ? 'none' : 'copy';
-            if (!fileOver && !asking) setFileOver(true);
+            // A question about scope or where forms send takes words only: images go with the next message.
+            const refuses = !!asking && !takesNewImage(asking);
+            e.dataTransfer.dropEffect = refuses ? 'none' : 'copy';
+            // A question that changed under the drag to one that takes words only ends the highlight.
+            if (refuses && fileOver) {
+              fileDepth.current = 0;
+              setFileOver(false);
+            } else if (!fileOver && !refuses) setFileOver(true);
           }}
           onDragLeave={(e) => {
             // Leaving the composer itself, whatever the drag carries, always ends its highlight.
@@ -1988,7 +2111,12 @@ export function Chat() {
             fileDepth.current = 0;
             setFileOver(false);
             if (!conversation) return;
-            if (asking) return void toast('Answer the question first. Files can go with your next message.', 'info');
+            if (asking && !takesNewImage(asking)) return void toast(takesImage(asking) ? 'Answer with a library image or in words: an image from your computer can’t answer a collaborator’s question.' : 'Answer the question first. Files can go with your next message.', 'info');
+            // While a question waits, one image file dropped here answers it (#1968).
+            if (asking) {
+              const dropped = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+              return void (dropped.length && answerWithNewImage(asking, (target, still) => importAnswerImage(dropped, target, still)));
+            }
             // Text files are source copy for the AI to read (#1925): attached whole, never imported into Assets.
             const { texts, others } = splitDrop([...e.dataTransfer.files]);
             const paths = others.map((f) => api.pathForFile(f)).filter(Boolean);
@@ -2008,7 +2136,7 @@ export function Chat() {
           }}
           onMouseDown={(e) => {
             const t = e.target as HTMLElement;
-            if (t === taRef.current || t.closest('button, a, input, textarea, [role="menu"]')) return;
+            if (t === taRef.current || t.closest('button, a, input, textarea, [role="menu"], .mention-menu')) return;
             e.preventDefault();
             const ta = taRef.current;
             if (!ta) return;
@@ -2017,6 +2145,17 @@ export function Chat() {
             if (document.activeElement === ta) ta.setSelectionRange(ta.value.length, ta.value.length);
           }}
         >
+          {mentionOpen && mention && (
+            <MentionMenu
+              id={mentionListId}
+              query={mention.query}
+              rows={mentionRows}
+              active={mentionAt}
+              optionId={mentionOption}
+              onHover={(i) => setMentionActive({ key: mentionKey, i })}
+              onPick={(row) => pickMention(row)}
+            />
+          )}
           <textarea
             ref={taRef}
             value={composerText}
@@ -2035,6 +2174,16 @@ export function Chat() {
             aria-label={asking ? 'Your answer' : 'Message'}
             aria-describedby={asking ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''} ai-question-hint` : [headroom ? headroomId : '', scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : ''].filter(Boolean).join(' ') || undefined}
             rows={1}
+            // The `@` menu (#1999) lists what can be named; the cursor stays in the text while its rows are chosen.
+            aria-autocomplete={asking ? undefined : 'list'}
+            aria-controls={mentionOpen && mentionRows.length ? mentionListId : undefined}
+            aria-activedescendant={mentionOpen && mentionRows.length ? mentionOption(mentionAt) : undefined}
+            onFocus={(e) => {
+              setBoxFocused(true);
+              setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null);
+            }}
+            onBlur={() => setBoxFocused(false)}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null)}
             // Until the project's conversation has loaded, there is no thread to write in.
             readOnly={!conversation}
             // Each keystroke timed with the render it sets off, while marks are on (scripts/perf: the chat scenario).
@@ -2045,13 +2194,35 @@ export function Chat() {
               const files = pastedImageFiles(e.clipboardData);
               if (!files.length || !conversation) return;
               e.preventDefault();
-              if (asking) return void toast('Answer the question first. Images can go with your next message.', 'info');
+              if (asking && !takesNewImage(asking)) return void toast(takesImage(asking) ? 'Answer with a library image or in words: an image from your computer can’t answer a collaborator’s question.' : 'Answer the question first. Images can go with your next message.', 'info');
+              if (asking) return answerWithNewImage(asking, (target, still) => importPastedAnswerImage(files, target, still));
               setDroppingCount((n) => n + 1);
               void importPastedIntoChat(files, conversation.id)
                 .then(({ ids, to }) => ids.length && to === getState().conversation?.id && (document.activeElement === document.body || document.activeElement === taRef.current) && focusComposer())
                 .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
             }}
             onKeyDown={(e) => {
+              // While the `@` menu is open, its keys choose from it: the arrows move through its rows, Enter or Tab
+              // writes in the highlighted one, and Escape puts it away (and nothing else) until another `@`.
+              if (mentionOpen && mention && !isImeComposing(e) && !e.altKey && !e.metaKey && !e.ctrlKey) {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setMentionShut(mention.start);
+                  return;
+                }
+                if (mentionRows.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey) {
+                  e.preventDefault();
+                  const last = mentionRows.length - 1;
+                  setMentionActive({ key: mentionKey, i: e.key === 'ArrowDown' ? (mentionAt >= last ? 0 : mentionAt + 1) : mentionAt <= 0 ? last : mentionAt - 1 });
+                  return;
+                }
+                if (mentionRows.length && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+                  e.preventDefault();
+                  if (!e.repeat) pickMention(mentionRows[mentionAt]);
+                  return;
+                }
+              }
               // ArrowUp in an empty box brings back the last message sent in this conversation, to edit and send again
               // (#1410). Its images and target stay as the composer has them now.
               if (e.key === 'ArrowUp' && !asking && conversation && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !isImeComposing(e) && e.currentTarget.value === '') {
@@ -2165,6 +2336,19 @@ export function Chat() {
             )}
             {!asking && modelButton}
             <span className="grow" />
+            {takesImage(asking) && (takesNewImage(asking) || attachable.some((i) => i.kind !== 'document')) && (
+              // While a question waits, an image answers it (#1968): one from the library, or one added from the computer.
+              <button type="button" className="icon-btn sm composer-attach" title="Answer with an image" aria-label="Answer with an image" {...attachMenu.triggerProps()}
+                onClick={(e) => answerImages(e.currentTarget, asking)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                  e.preventDefault();
+                  answerImages(e.currentTarget, asking, e.key === 'ArrowUp');
+                }}
+              >
+                <ImagePlus />
+              </button>
+            )}
             {!asking && (
               // Text files from this computer (#1925), and library images and documents in one click, by name and ID;
               // Assets is a click further for browsing.
@@ -2237,6 +2421,90 @@ function captionOf(m: ChatMessage | undefined, state: ProjectState | undefined):
   return [ask ? 'Question · read only' : '', scopeOf(m.context, state)].filter(Boolean).join(' · ');
 }
 
+/** What each kind of item an `@` names is called, for a chip's tooltip and a screen reader. */
+const MENTION_KIND_NAMES: Record<MentionOption['mention']['kind'], string> = { page: 'Page', section: 'Section', component: 'Component', collection: 'Collection', entry: 'Entry', asset: 'Image or document' };
+
+/** A sent message's words, with each item it names with `@` (#1999) shown as a chip of its name rather than its token. */
+function MentionedText({ text }: { text: string }) {
+  const spans = mentionSpans(text);
+  if (!spans.length) return <>{text}</>;
+  const out: ReactNode[] = [];
+  let at = 0;
+  spans.forEach((s, i) => {
+    if (s.start > at) out.push(text.slice(at, s.start));
+    const kind = MENTION_KIND_NAMES[s.mention.kind];
+    out.push(
+      <span key={i} className="mention-chip" title={`${kind}: ${s.mention.label}`}>
+        @{s.mention.label}
+        <span className="sr-only"> ({kind.toLowerCase()})</span>
+      </span>
+    );
+    at = s.end;
+  });
+  if (at < text.length) out.push(text.slice(at));
+  return <>{out}</>;
+}
+
+/**
+ * The `@` menu over the composer (#1999): the project's items that match what is typed after the `@`, under a heading
+ * for each kind. The cursor stays in the message: its arrows highlight a row, and Enter, Tab or a click writes it in.
+ * While it is open the editor's shortcuts stay out of the way, as for any menu.
+ */
+function MentionMenu({ id, query, rows, active, optionId, onHover, onPick }: { id: string; query: string; rows: MentionOption[]; active: number; optionId: (i: number) => string; onHover: (i: number) => void; onPick: (row: MentionOption) => void }) {
+  useEffect(() => {
+    openMenus.count++;
+    return () => {
+      openMenus.count--;
+    };
+  }, []);
+  useEffect(() => {
+    document.getElementById(optionId(active))?.scrollIntoView({ block: 'nearest' });
+  }, [active, optionId, rows.length]);
+  const groups: Array<{ name: string; from: number; rows: MentionOption[] }> = [];
+  rows.forEach((r, i) => {
+    const last = groups.at(-1);
+    if (last && last.name === r.group) last.rows.push(r);
+    else groups.push({ name: r.group, from: i, rows: [r] });
+  });
+  return (
+    // Pressing in it never takes the cursor out of the message.
+    <div className="menu mention-menu" onMouseDown={(e) => e.preventDefault()}>
+      {rows.length === 0 ? (
+        <div className="mention-empty" role="status">
+          No pages, sections, components, entries or assets match “{query}”
+        </div>
+      ) : (
+        <div role="listbox" id={id} aria-label="Mention a page, section, component, entry or asset">
+          {groups.map((g) => (
+            <div key={g.name} role="group" aria-labelledby={`${id}-${g.from}-h`}>
+              <div id={`${id}-${g.from}-h`} role="presentation" className="menu-label">
+                {g.name}
+              </div>
+              {g.rows.map((r, j) => {
+                const i = g.from + j;
+                return (
+                  <div
+                    key={r.key}
+                    id={optionId(i)}
+                    role="option"
+                    aria-selected={i === active}
+                    className={`menu-item mention-row${i === active ? ' focused' : ''}`}
+                    onMouseMove={() => i !== active && onHover(i)}
+                    onClick={() => onPick(r)}
+                  >
+                    <span className="grow">{r.label}</span>
+                    {r.detail && <span className="hint">{r.detail}</span>}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * A request, with what it was about under it. Follow-ups about the same thing do not repeat it: the caption shows on
  * the first request of a run about one target and wherever the target changes, and is always read out.
@@ -2256,7 +2524,7 @@ const UserMessage = memo(function UserMessage({ m, previous }: { m: ChatMessage;
           says whose it is, on screen too. */}
       {guest ? <span className="msg-guest">{guest} (guest)</span> : <span className="sr-only">You: </span>}
       {guest && <span className="sr-only">: </span>}
-      {typeof m.text === 'string' ? m.text : ''}
+      {typeof m.text === 'string' ? <MentionedText text={m.text} /> : ''}
       {images.length > 0 && <ImageChips images={images} label="Attached images and documents" />}
       {files.length > 0 && <TextFileChips files={files} label="Attached text files" />}
       {caption && <span className={repeated ? 'sr-only' : 'ctx'}>{repeated ? ` (${caption})` : caption}</span>}
@@ -2447,18 +2715,29 @@ function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; rec
   );
 }
 
-/** The fields an answer points to, each with the way to open it. */
+/** Where a located place opens, for its button: Site styles, the Inspector, or the entry in Content. */
+function opensIn(l: FieldLocation): { label: string; icon: ReactNode } {
+  const kind = l.destination.kind;
+  if (kind === 'site' || kind === 'colors') return { label: 'Site styles', icon: <Palette /> };
+  if (kind === 'entry') return { label: 'Content', icon: <FileText /> };
+  return { label: 'inspector', icon: <SlidersHorizontal /> };
+}
+
+/** The places an answer points to, each with the way to open it. */
 function Locations({ list }: { list: FieldLocation[] }) {
   return (
     <ul className="locations" aria-label="Where to change it">
-      {list.map((l, i) => (
-        <li key={i}>
-          <span className="location-path">{l.path.join(' → ')}</span>
-          <button className="btn btn-sm" onClick={() => openLocation(l)} title={`Open ${l.path.at(-1)} in the Inspector`}>
-            <SlidersHorizontal /> Open in inspector
-          </button>
-        </li>
-      ))}
+      {list.map((l, i) => {
+        const at = opensIn(l);
+        return (
+          <li key={i}>
+            <span className="location-path">{l.path.join(' → ')}</span>
+            <button className="btn btn-sm" onClick={() => openLocation(l)} title={`Open ${l.path.at(-1)} in ${at.label === 'inspector' ? 'the Inspector' : at.label}`}>
+              {at.icon} Open in {at.label}
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -2509,9 +2788,10 @@ const AssistantMessage = memo(function AssistantMessage({
   // A live turn lists the steps already taken; the step under way is named once, in the run strip.
   const taken = live ? activities.filter((a) => a.status !== 'running') : activities;
   const answers = questions.map((q) => {
-    // A picture chosen from the offer is shown with its name, told apart from any other offered with the same one.
+    // A picture chosen from the offer, or the author's own (#1968), is shown with its name, told apart from any other
+    // offered with the same one.
     const offered = offeredImages(q);
-    const picked = q.answeredAssetId ? offered.find((i) => i.assetId === q.answeredAssetId) : undefined;
+    const picked = answeredImage(q, offered);
     return (
       <div key={q.key} className={`answered${q.answered === undefined ? ' unanswered' : ''}`}>
         <span className="answered-q">{q.text}</span>
@@ -2572,8 +2852,9 @@ const AssistantMessage = memo(function AssistantMessage({
 });
 
 /**
- * Open a located field where it is now: its page, its component selected in the Inspector, the list item open
- * and the field focused. Nothing in the site changes. A field that has gone is said so, and nothing moves.
+ * Open a located place where it is now: a component's field on its page, selected in the Inspector with the list item
+ * open and the field focused; anything else where the editor edits it. Nothing in the site changes. A place that has
+ * gone is said so, and nothing moves.
  */
 function openLocation(l: FieldLocation) {
   const s = getState();
@@ -2581,13 +2862,16 @@ function openLocation(l: FieldLocation) {
   if (!st || !s.snapshot) return;
   const target = locationTarget(st, s.pageId, l);
   if ('error' in target) return toast(target.error, 'info');
+  if ('destination' in target) return openEditorDestination(target.destination);
+  const d = l.destination;
+  if (d.kind !== 'prop') return;
   selectPage(target.pageId);
   setState({
     selection: target.selection,
     mode: 'edit',
     rightTab: 'inspect',
     dockOpen: true,
-    inspectorFocus: inspectorFocusRequest({ opening: s.snapshot.workspaceKey, owner: target.selection.owner, nodeId: l.nodeId, prop: l.prop, ...(l.itemId !== undefined ? { itemId: l.itemId, field: l.field } : l.field !== undefined ? { field: l.field } : {}), label: l.path.at(-1) ?? 'That field' })
+    inspectorFocus: inspectorFocusRequest({ opening: s.snapshot.workspaceKey, owner: target.selection.owner, nodeId: d.nodeId, prop: d.prop, ...(d.itemId !== undefined ? { itemId: d.itemId, field: d.field } : d.field !== undefined ? { field: d.field } : {}), label: l.path.at(-1) ?? 'That field' })
   });
 }
 

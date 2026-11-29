@@ -28,7 +28,7 @@ class FakeWorker extends EventEmitter {
   }
 }
 
-const env = vi.hoisted(() => ({ userData: '', answers: [] as number[], asked: [] as string[] }));
+const env = vi.hoisted(() => ({ userData: '', answers: [] as number[], asked: [] as string[], onAsk: null as null | (() => void) }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -39,6 +39,7 @@ vi.mock('electron', () => ({
     showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
     showMessageBox: async (_w: unknown, o: { message: string }) => {
       env.asked.push(o.message);
+      env.onAsk?.();
       return { response: env.answers.shift() ?? 0 };
     }
   },
@@ -53,6 +54,7 @@ const { buildComponentPackage, preparePackageImport, readComponentPackage } = aw
 const { Controller } = await import('../../src/main/controller');
 const { updateSettings } = await import('../../src/main/settings');
 const store = await import('../../src/main/saved-components');
+const { describeOps } = await import('@agent/report');
 
 type Session = InstanceType<typeof ProjectSession>;
 const openFile = fsp.open.bind(fsp);
@@ -69,6 +71,7 @@ afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
   env.answers = [];
   env.asked = [];
+  env.onAsk = null;
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
@@ -285,6 +288,27 @@ describe('importing and placing in one change', () => {
     await dest.close();
   });
 
+  it('is reported as inserted from the library where it went, linked to the placement, and an import as imported (#1970)', async () => {
+    const root = join(tmp('so-lib-'), 'saved-components');
+    const { s, rootId } = await pricingCard();
+    const card = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
+    await s.close();
+    const dest = await ProjectSession.create(tmp('so-lib-dest-'), blank('Destination'));
+    const owner = home(dest);
+    const before = dest.state;
+    const pkg = await readComponentPackage(store.savedPackagePath(root, card));
+    const prepared = await preparePackageImport(dest.dir, dest.state, pkg, { codeAllowed: false });
+    prepared.input.place = { owner, parentId: null, role: 'section', nodeId: 'n_placed01' };
+    const ops = [...prepared.assets, { type: 'component.import' as const, importId: prepared.input.id }];
+    const r = ok(await dest.apply({ operations: ops }, { label: 'Insert', source: 'user', codeAllowed: false, componentImport: prepared.input }));
+    const title = dest.state.pages[owner.id].title;
+    expect(describeOps(ops, before, dest.state, r.results!)).toEqual([expect.objectContaining({ label: `Inserted the “Pricing card” component from your library on ${title}`, owner, pageId: owner.id, nodeId: 'n_placed01' })]);
+    // Without a placement, it was imported, opened in its design.
+    const { nodeId: _placed, ...unplaced } = r.results!.at(-1) as Record<string, unknown>;
+    expect(describeOps(ops, before, dest.state, [...r.results!.slice(0, -1), unplaced]).map((c) => c.label)).toEqual(['Imported the “Pricing card” component']);
+    await dest.close();
+  });
+
   it('lands nothing when the place is gone or the project moved on', async () => {
     const root = join(tmp('so-lib-'), 'saved-components');
     const { s, rootId } = await pricingCard();
@@ -473,5 +497,107 @@ describe('the library through the app (#372)', () => {
     // Gone from the library: the list is out of date.
     expect(await b.removeSavedComponent(band.id, band.digest)).toBe('removed');
     expect(await b.insertSavedComponent(band.id, band.digest, place, b.openingKey!, s.revision)).toMatchObject({ ok: false, gone: true });
+  });
+
+  it('lets an AI request save to the library and insert from it as one of its own changes, asking before code (#1970)', async () => {
+    env.userData = tmp('so-lib-userdata-');
+    await updateSettings({ developerMode: true });
+    const a0 = blank('Studio A');
+    const homeA = { kind: 'page' as const, id: a0.site.homePageId };
+    const sec = applyOperations(a0, [{ type: 'node.insert', owner: homeA, parentId: null, componentId: 'layout.section' }]);
+    const made = applyOperations(sec.state, [
+      { type: 'component.createFromNode', owner: homeA, nodeId: sec.results[0].nodeId as string, name: 'Solar Savings Estimator' },
+      { type: 'component.createCode', name: 'Badge', source: '<span class="badge">New</span>\n' }
+    ]);
+    const [estimatorId, badgeId] = made.results.map((r) => r.definitionId as string);
+    const a = await opened(await projectFolder(made.state));
+    const sent: string[] = [];
+    a.send = (channel: string) => void (channel === 'library:changed' && sent.push(channel));
+    const fromA = a.agentLibrary()!;
+    // A request stopped while the package was made saves nothing.
+    expect(await fromA.save(estimatorId, () => false)).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(await a.savedComponents(a.openingKey!)).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(await fromA.save(estimatorId, () => true)).toMatchObject({ ok: true, name: 'Solar Savings Estimator', replaced: false });
+    // Saved again, it replaces the earlier copy; an open Insert panel is told each time.
+    expect(await fromA.save(estimatorId, () => true)).toMatchObject({ ok: true, replaced: true });
+    expect(await fromA.save(badgeId, () => true)).toMatchObject({ ok: true, name: 'Badge' });
+    expect(sent).toEqual(['library:changed', 'library:changed', 'library:changed']);
+    // Stopped by the time the save's turn comes, the copy saved before stays.
+    const kept = await a.savedComponents(a.openingKey!);
+    expect(await fromA.save(estimatorId, () => false)).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(await a.savedComponents(a.openingKey!)).toEqual(kept);
+    // Or stopped while it read the earlier copy, before anything is written.
+    let asks = 0;
+    expect(await fromA.save(estimatorId, () => ++asks < 2)).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(asks).toBe(2);
+    expect(await a.savedComponents(a.openingKey!)).toEqual(kept);
+    await a.close();
+
+    const b = await opened(await projectFolder(blank('Studio B')));
+    const s = b.session!;
+    const lib = b.agentLibrary()!;
+    // Listed for the project as the request reads it, each saying whether it brings code there.
+    const list = await lib.list(s.state);
+    expect(list.map((c) => [c.name, c.code])).toEqual([
+      ['Badge', true],
+      ['Solar Savings Estimator', false]
+    ]);
+    const estimator = list.find((c) => c.name === 'Solar Savings Estimator')!;
+    const badge = list.find((c) => c.name === 'Badge')!;
+    let running: string | null = 'run_lib';
+    b.aiRunId = () => running;
+    b.aiBusy = () => running !== null;
+    expect(await s.beginRun('run_lib')).toBeNull();
+    const before = documents(s);
+    const entries = s.historyInfo().entries.length;
+    const place: SavedInsertPlace = { owner: home(s), parentId: null };
+    // The editor's own insert still waits for the assistant; another run's, or a stopped one's, lands nothing.
+    expect(await b.insertSavedComponent(estimator.id, estimator.digest, place, b.openingKey!, s.revision)).toMatchObject({ ok: false, message: expect.stringMatching(/AI is making changes/) });
+    const live = () => new AbortController().signal;
+    expect(await lib.insert('run_other', estimator.id, estimator.digest, place, s.revision, live())).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision, AbortSignal.abort())).toMatchObject({ ok: false, message: 'Canceled' });
+    // Out of date: refused as stale, for the run to read again.
+    expect(await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision - 1, live())).toMatchObject({ ok: false, stale: true });
+    // A place that cannot take it is refused as such, never as stale.
+    expect(await lib.insert('run_lib', estimator.id, estimator.digest, { owner: place.owner, parentId: 'n_missing' }, s.revision, live())).toMatchObject({ ok: false, rejected: true });
+    expect(documents(s)).toEqual(before);
+    const r = await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision, live());
+    expect(r).toMatchObject({ ok: true, name: 'Solar Savings Estimator' });
+    expect(r.ops!.at(-1)).toEqual({ type: 'component.import', importId: expect.any(String) });
+    expect(r.results!.at(-1)).toMatchObject({ definitionId: r.definitionId, nodeId: r.nodeId });
+    expect(s.state.pages[place.owner.id].nodes[r.nodeId!]).toMatchObject({ kind: 'instance', definitionId: r.definitionId });
+    // Provisional, as every change a run makes: no History step of its own.
+    expect(s.historyInfo().entries.length).toBe(entries);
+
+    // Code asks the author first, every time: declined, or stopped while they were asked, nothing lands.
+    env.answers = [0];
+    const at = s.revision;
+    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live())).toMatchObject({ ok: false, message: expect.stringMatching(/chose not to let the code of “Badge” in/) });
+    // Stopped while the author is asked: nothing lands, whatever the answer.
+    const stop = new AbortController();
+    env.onAsk = () => stop.abort();
+    env.answers = [1];
+    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, stop.signal)).toMatchObject({ ok: false, message: 'Canceled' });
+    env.onAsk = null;
+    // A run stopped before anything is asked asks nothing.
+    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, AbortSignal.abort())).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(env.asked).toEqual(['“Badge” includes code', '“Badge” includes code']);
+    expect(s.revision).toBe(at);
+    env.answers = [1];
+    const code = await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live());
+    expect(code).toMatchObject({ ok: true, name: 'Badge' });
+    expect(s.state.components[code.definitionId!]).toMatchObject({ kind: 'code', owner: 'project' });
+    // Without Developer mode, code is refused before anything is asked.
+    await updateSettings({ developerMode: false });
+    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live())).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
+    expect(env.asked).toHaveLength(3);
+
+    // The run is one History step: one Undo takes back both inserts, their components and placements.
+    expect(await s.completeRun('AI: Insert from my library')).toBe(true);
+    running = null;
+    expect(s.historyInfo().entries.length).toBe(entries + 1);
+    ok(await s.undo());
+    expect(documents(s)).toEqual(before);
   });
 });

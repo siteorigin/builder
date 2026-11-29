@@ -3,13 +3,15 @@
  * A refusal at commit files what the batch would change as a review; only the app, once the user allows it when asked
  * (agent/orchestrator.ts), turns that review into a grant. A grant is a token the session made up, good once, at the
  * revision the batch was refused at, for exactly the batch it was refused for and exactly the changes the user was
- * shown: each placement it reaches, and each setting's value whole (engine/form-routing keys). The batch then lands as
+ * shown: each placement it reaches, and each setting's value whole (engine/form-routing keys), and the site's head
+ * code before and after, whole (#2048, engine/head-code-review). The batch then lands as
  * it was when the user was shown it (`candidate`), never made again with new IDs. Nothing a model writes, a reply says
  * or a page holds can make one: no value of a review, or of the batch, is a grant.
  */
 import { randomBytes } from 'node:crypto';
 import type { ProjectState } from '@shared/types';
 import type { FormRoutingChange, FormRoutingGrant, FormRoutingReview } from '@engine/form-routing';
+import type { HeadCodeChange } from '@engine/head-code-review';
 
 /** What the batch made of the project when it was refused: the project it was made from, and what it left. */
 export interface Candidate {
@@ -32,7 +34,7 @@ export interface Filed {
 /** Reviews and grants kept at once: a run asks about one batch at a time, so only a handful ever wait. */
 const KEPT = 4;
 
-const keysOf = (changes: readonly FormRoutingChange[]) => [...new Set(changes.map((c) => c.key))].sort();
+const keysOf = (changes: readonly FormRoutingChange[], headCode: HeadCodeChange | null | undefined) => [...new Set([...changes.map((c) => c.key), ...(headCode ? [headCode.key] : [])])].sort();
 const token = () => randomBytes(32).toString('hex');
 
 export class FormRoutingGrants {
@@ -40,13 +42,13 @@ export class FormRoutingGrants {
   private grants = new Map<string, Filed>();
 
   /** Files a refused batch's changes, at `revision` and under `run`, as a review the app may ask the user about. */
-  review(revision: number, run: string | null, operations: string, changes: FormRoutingChange[], candidate: Candidate): FormRoutingReview {
+  review(revision: number, run: string | null, operations: string, changes: FormRoutingChange[], headCode: HeadCodeChange | null, candidate: Candidate): FormRoutingReview {
     this.forget(revision);
     const id = token();
-    this.reviews.set(id, { revision, run, operations, keys: keysOf(changes), candidate });
+    this.reviews.set(id, { revision, run, operations, keys: keysOf(changes, headCode), candidate });
     trim(this.reviews);
     // A copy: what the review shows shares nothing with what the batch lands as.
-    return { id, operations, changes: structuredClone(changes) };
+    return { id, operations, changes: structuredClone(changes), ...(headCode ? { headCode: { before: headCode.before, after: headCode.after } } : {}) };
   }
 
   /**
@@ -94,12 +96,12 @@ export function reviewed(filed: Filed | null, base: ProjectState, revision: numb
 
 /**
  * Whether a grant taken from the ledger allows a batch: the same batch, at the same revision, under the same run,
- * making exactly the changes it was given for. A batch that changes no form's routing needs none.
+ * making exactly the changes it was given for. A batch that changes no form's routing and not the head code needs none.
  */
-export function admits(filed: Filed | null, revision: number, run: string | null, operations: string, changes: readonly FormRoutingChange[]): boolean {
-  if (!changes.length) return true;
+export function admits(filed: Filed | null, revision: number, run: string | null, operations: string, changes: readonly FormRoutingChange[], headCode: HeadCodeChange | null = null): boolean {
+  if (!changes.length && !headCode) return true;
   if (!filed || filed.revision !== revision || filed.run !== run || filed.operations !== operations) return false;
-  const keys = keysOf(changes);
+  const keys = keysOf(changes, headCode);
   return keys.length === filed.keys.length && keys.every((k, i) => k === filed.keys[i]);
 }
 

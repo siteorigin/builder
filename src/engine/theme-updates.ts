@@ -21,7 +21,7 @@ import { clone } from './install';
 import { EngineError, childLists, fail, getTree, instancesOf, subtreeIds } from './tree';
 import { slotFill } from './slots';
 import { codeNeeds, directDependencies } from './definitions';
-import { normalizeProp } from './values';
+import { normalizeProp, refuseTopLevelGrowth } from './values';
 import { cardKey, cardLinkProblems, type CardProblem } from '@generator/card-links';
 import { slotIdent } from '@generator/index';
 import { liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
@@ -230,6 +230,8 @@ function placementConflicts(state: ProjectState, def: ComponentDefinition, next:
       if (!Object.hasOwn(node.props, name) || isBinding(node.props[name])) continue;
       try {
         normalizeProp(schema, node.props[name], state, `${label}: ${def.name} → ${schema.label}`, node.props[name]);
+        // A menu kept as it is can't show more links at its top level than the new design takes there (#1931).
+        if (schema.type === 'list' && Array.isArray(node.props[name])) refuseTopLevelGrowth(schema, undefined, node.props[name] as unknown[], `${label}: ${def.name} → ${schema.label}`);
       } catch (e) {
         // Content too malformed to check (a hand-edited list) is a reason to hold the update, never to fail.
         out.add(e instanceof EngineError ? e.message : `${label}: ${def.name} holds content in "${name}" that could not be checked.`);

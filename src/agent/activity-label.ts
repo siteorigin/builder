@@ -163,7 +163,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   audit_seo: (a, { state }) => (typeof a.pageId === 'string' && a.pageId ? `Checking SEO for ${pageTitle(state, a.pageId) ?? 'a page'}` : 'Checking site SEO'),
   request_clarification: () => 'Waiting for your answer',
-  locate_field: () => 'Finding the field in the Inspector',
+  locate_field: () => 'Finding it in the editor',
   open_page: (a, { state }) => `Opening ${openedPageTitle(state, a.page) ?? 'a page'}`,
   open_in_editor: (a, ctx) => {
     const { state } = ctx;
@@ -197,10 +197,14 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   save_version: (a) => `Saving the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),
   list_review_editions: () => 'Listing the client review editions',
   capture_review_edition: () => 'Queuing a client review edition',
+  save_component_to_library: (a, { state }) => `Saving ${componentName(state, a.definitionId) ?? 'a component'} to your library`,
+  insert_saved_component: (a, { state }) => `Inserting a saved component${pageTitle(state, a.pageId) ? ` on ${pageTitle(state, a.pageId)}` : ''}`,
   upsert_page_with_sections: (a) => (text(a.title) ? `Building the ${text(a.title)} page` : 'Building a page'),
   update_site_brand: () => 'Updating the site brand',
   update_page_seo: (a, { state }) => `Updating search settings for ${pageTitle(state, a.pageId) ?? 'a page'}`,
   update_site_seo: () => 'Updating site search settings',
+  delete_page: (a, { state }) => `Deleting ${pageTitle(state, a.pageId) ?? 'a page'}`,
+  manage_redirects: (a) => (a.action === 'remove' ? 'Removing a redirect' : a.action === 'update' ? 'Changing a redirect' : 'Adding a redirect'),
   update_archive_seo: (a, { state }) => {
     const name = collectionName(state, a.collectionId);
     if (typeof a.termId === 'string') return `Updating search settings for an archive of ${name ?? 'a collection'}`;
@@ -211,6 +215,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   read_collection_entry: (a, { state }) => `Reading ${quoted(entryTitle(state, a.collectionId, a.entryId), 'an entry')}`,
   upsert_collection_entry: (a, { state }) => {
     const collection = collectionName(state, a.collectionId);
+    if (a.action === 'delete') return `Deleting ${quoted(entryTitle(state, a.collectionId, a.entryId), 'an entry')}${collection ? ` from ${collection}` : ''}`;
     if (typeof a.entryId === 'string' && a.entryId) {
       // Only an entry the collection has is named: a title sent with an unknown ID is no entry yet.
       const title = entryTitle(state, a.collectionId, a.entryId);
@@ -218,9 +223,21 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     }
     return `Adding ${quoted(text(a.title) || undefined, 'an entry')}${collection ? ` to ${collection}` : ''}`;
   },
+  reorder_collection_entries: (a, { state }) => {
+    const name = collectionName(state, a.collectionId);
+    if (a.entryIds === null) return `Sorting ${name ? `the ${name} entries` : 'entries'} newest first`;
+    return `Reordering ${name ? `the ${name} entries` : 'entries'}`;
+  },
+  update_collection_term: (a, { state }) => {
+    const c = typeof a.collectionId === 'string' && Object.hasOwn(state.collections ?? {}, a.collectionId) ? state.collections[a.collectionId] : undefined;
+    const taxonomy = typeof a.taxonomyId === 'string' && c && Object.hasOwn(c.settings.taxonomies ?? {}, a.taxonomyId) ? c.settings.taxonomies[a.taxonomyId] : undefined;
+    const term = typeof a.termId === 'string' && taxonomy?.terms && Object.hasOwn(taxonomy.terms, a.termId) ? taxonomy.terms[a.termId].label : undefined;
+    const where = taxonomy ? ` in ${taxonomy.label}` : '';
+    return a.action === 'remove' ? `Removing ${quoted(term, 'a term')}${where}` : `Renaming ${quoted(term, 'a term')}${where}`;
+  },
   define_collection: (a, { state }) => {
     const name = text(a.name, 60) || collectionName(state, a.collectionId);
-    const verb = a.action === 'update' ? 'Changing' : 'Adding';
+    const verb = a.action === 'delete' ? 'Deleting' : a.action === 'update' ? 'Changing' : 'Adding';
     return name ? `${verb} the ${name} collection` : `${verb} a collection`;
   },
   connect_collection_list: (a, { state }) => {
@@ -229,7 +246,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   inspect_source_sample: (a, { state }) => `Reading sample records from ${sourceName(state, a.sourceId) ?? 'a source'}`,
   write_source_converter: (a, { state }) => `Setting how ${sourceName(state, a.sourceId) ?? 'a source'} fills its collection`,
-  update_project_brief: (a) => (a.action === 'set_description' ? 'Updating the project description' : 'Adding a note to the project brief'),
+  update_project_brief: (a) =>
+    a.action === 'set_description' ? 'Updating the project description' : a.action === 'read_notes' ? 'Reading the project brief notes' : a.action === 'replace_note' ? 'Changing a note in the project brief' : a.action === 'remove_note' ? 'Removing a note from the project brief' : 'Adding a note to the project brief',
   read_layout: () => 'Reading the layout',
   edit_collection_layout: (a, { state }) => {
     const o = a.owner as { kind?: unknown; id?: unknown } | undefined;

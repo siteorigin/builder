@@ -121,11 +121,17 @@ export function offeredImages(q: Pick<ChatQuestion, 'images'>): ChatImageRef[] {
  * chat (#1322), so the hint points at it rather than at an answer field the dialog covers.
  */
 export function questionHint(q: Pick<ChatQuestion, 'choices' | 'widen' | 'images' | 'formRouting'>, reviewing = false): string {
-  if (q.formRouting && reviewing) return 'Allow the change or keep your forms as they are in the review that is open.';
-  if (q.formRouting) return 'Review the change to allow it or keep your forms as they are. A typed “yes” allows it too.';
+  if (q.formRouting) {
+    // What the author keeps by saying no: their forms, their head code (#2048), or both.
+    const forms = !!q.formRouting.forms?.length;
+    const head = !!q.formRouting.headCode;
+    const kept = head && !forms ? 'your head code as it is' : head ? 'your forms and head code as they are' : 'your forms as they are';
+    return reviewing ? `Allow the change or keep ${kept} in the review that is open.` : `Review the change to allow it or keep ${kept}. A typed “yes” allows it too.`;
+  }
   if (q.widen) return 'Choose an option, or type a reply below. A typed “yes” or “OK” allows it too.';
   const images = offeredImages(q).length;
   // Looking is said in its own verb, so it never sounds like answering: a picture opens larger, Choose answers.
-  if (images) return `Open a picture to see it larger. The Choose button under a picture answers with it. You can also ${q.choices.length ? 'pick an option or ' : ''}type your own answer below.`;
+  // Another picture can answer it too (#1968): one from Assets, or one dropped, pasted or added from the computer.
+  if (images) return `Open a picture to see it larger. The Choose button under a picture answers with it. You can also ${q.choices.length ? 'pick an option, ' : ''}type your own answer below, or answer with another image from the image button.`;
   return q.choices.length ? 'Choose an option, or type your own answer below.' : 'Type your answer below.';
 }

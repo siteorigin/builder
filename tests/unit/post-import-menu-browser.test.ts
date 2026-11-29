@@ -28,7 +28,8 @@ const ENTRY = [
   "  flushSync(() => useStore.setState({ screen: 'editor', modal, snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null } }));",
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(PostImportReviewModal, { preview, opening: 'w' })));",
   '};',
-  'window.toasts = () => useStore.getState().toasts.map((t) => t.text);'
+  'window.toasts = () => useStore.getState().toasts.map((t) => t.text);',
+  'window.post = () => useStore.getState().post;'
 ].join('\n');
 
 /** The preload bridge: the import is recorded, and answered with `window.result`. */
@@ -67,7 +68,7 @@ const preview = (create: boolean, more: Partial<PostImportPreview> = {}): PostIm
   id: 'review-1',
   kind: 'markdown',
   source: 'posts',
-  collection: { name: 'Posts', route: '/blog/', create },
+  collection: { id: 'posts', name: 'Posts', route: '/blog/', create },
   posts: [{ title: 'Bread', from: '2026-01-02-bread.md', route: '/blog/bread/', date: '2026-01-02', draft: false, pictures: 0, categories: [], tags: [], notes: [] }],
   existing: 0,
   pictures: 0,
@@ -135,6 +136,18 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     expect(errors).toEqual([]);
   });
 
+  it('opens the first post imported into another collection of articles there, with no link offered (#1917)', async () => {
+    const notices = applyOperations(site, [
+      { type: 'collection.create', collectionId: 'notices', name: 'Notices', kind: 'editorial', hasBody: true, pages: { detail: true, archive: true }, route: '/notices/' },
+      { type: 'entry.create', collectionId: 'notices', entryId: 'en_bread01', title: 'Bread', slug: 'bread' }
+    ]).state;
+    await mount(notices, preview(false, { collection: { id: 'notices', name: 'Notices', route: '/notices/', create: false } }), { ok: true, imported: 1, firstEntryId: 'en_bread01' });
+    expect(await box().count()).toBe(0);
+    expect(await page.getByRole('dialog').textContent()).toContain('Notices at /notices/');
+    expect((await importing()).slice(2)).toEqual([false, 'skip']);
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { post(): unknown }).post())).toEqual({ collectionId: 'notices', entryId: 'en_bread01' });
+  });
+
   it('is ticked for a new blog, asks for the link and says it was added', async () => {
     await mount(site, preview(true), { ok: true, imported: 1, addedToNavigation: true });
     expect(await box().isChecked()).toBe(true);
@@ -179,13 +192,32 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     expect(await importing()).toEqual(['review-1', 'w', false, 'skip']);
   });
 
-  it('is not offered when the header has no menu', async () => {
+  it('offers the footer links alone when the header has no menu (#1882)', async () => {
     const bare = structuredClone(site);
     bare.site.shell.header = { rootIds: [], nodes: {} } as typeof bare.site.shell.header;
-    await mount(bare, preview(true));
+    await mount(bare, preview(true), { ok: true, imported: 1, addedToNavigation: false, addedToFooter: true });
+    const footerOnly = page.getByRole('checkbox', { name: 'Add a Blog link to the footer links', exact: true });
+    expect(await footerOnly.isChecked()).toBe(true);
+    expect(await importing()).toEqual(['review-1', 'w', true, 'skip']);
+    await expect.poll(toasts).toEqual(['Imported 1 post. Added the Blog link to the footer links.']);
+  });
+
+  it('is not offered when neither the header nor the footer has a menu', async () => {
+    const bare = structuredClone(site);
+    bare.site.shell.header = { rootIds: [], nodes: {} } as typeof bare.site.shell.header;
+    const neither = structuredClone(bare);
+    neither.site.shell.footer = { rootIds: [], nodes: {} } as typeof neither.site.shell.footer;
+    await mount(neither, preview(true));
     await page.getByTestId('post-import-confirm').waitFor();
-    expect(await box().count()).toBe(0);
+    expect(await page.getByRole('checkbox', { name: /Add a Blog link/ }).count()).toBe(0);
     expect(await importing()).toEqual(['review-1', 'w', false, 'skip']);
+  });
+
+  it('says where the link went when the header menu and the footer links both take it, and when only one does', async () => {
+    await mount(site, preview(true), { ok: true, imported: 1, addedToNavigation: false, addedToFooter: true });
+    expect(await page.getByRole('checkbox', { name: 'Add a Blog link to the header menu and footer links', exact: true }).isChecked()).toBe(true);
+    await importing();
+    await expect.poll(toasts).toEqual(['Imported 1 post. Added the Blog link to the footer links. It could not join the header menu, which is full or shows links from somewhere else.']);
   });
 
   it('says how many old addresses wait for their draft to be published (#1501)', async () => {
@@ -198,7 +230,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     { more: { ...wordpress, searchSettings: 300 }, said: '300 posts bring their own from the SEO plugin' },
     { more: { ...wordpress, searchSettings: 1 }, said: '1 post brings its own from the SEO plugin' },
     { more: wordpress, said: 'No new post brings its own from the SEO plugin' },
-    { more: { ...wordpress, collection: { name: 'Posts', route: '/blog/', create: false }, searchSettings: 2 }, said: '2 posts bring their own from the SEO plugin' }
+    { more: { ...wordpress, collection: { id: 'posts', name: 'Posts', route: '/blog/', create: false }, searchSettings: 2 }, said: '2 posts bring their own from the SEO plugin' }
   ])('counts the posts that bring their SEO plugin’s search settings (#1514): $said', async ({ more, said }) => {
     await mount(site, preview(true, more));
     expect(await page.getByTestId('post-import-search-settings').textContent()).toBe(said);

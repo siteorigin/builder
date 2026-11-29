@@ -1,8 +1,8 @@
 /** Read-only helpers for the AI result card: the status of each check, and where a change's link goes. */
-import type { ChatChange, ChatContext, ChatMessage, FieldLocation } from '@shared/api';
+import type { ChatChange, ChatContext, ChatMessage, FieldLocation, LocatedDestination } from '@shared/api';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { hasArchivePages, hasDetailPages } from '@shared/collections';
-import { locateField } from '@engine/locate';
+import { isLocatedDestination, locate, locateField } from '@engine/locate';
 import { refExists, resolveRef } from './model';
 import { pageShowing, partName } from '@shared/page-shell';
 import { layoutName, postTitle, requestComponentId, targetableDesign } from './chatTarget';
@@ -126,29 +126,33 @@ export function changeTarget(state: ProjectState, currentPageId: string | null, 
   return { pageId, selection: null, note: `That element is no longer on ${owner.kind === 'page' ? state.pages[pageId].title : `the shared ${owner.id}`}. Showing the page instead.` };
 }
 
-/** The located fields of a result read back from disk: anything malformed is left out, never shown broken. */
+/** The located places of a result read back from disk: anything malformed is left out, never shown broken. */
 export function storedLocations(list: unknown): FieldLocation[] {
   if (!Array.isArray(list)) return [];
-  const text = (v: unknown) => typeof v === 'string';
   return list.filter((l): l is FieldLocation => {
     if (!l || typeof l !== 'object') return false;
     const x = l as Partial<FieldLocation>;
-    const owner = !!x.owner && text(x.owner.id) && (x.owner.kind === 'page' || (x.owner.kind === 'shell' && (x.owner.id === 'header' || x.owner.id === 'footer')));
-    // Each is optional on its own: a list item's field has both, an object's field or a table's column only field, a table's row only itemId.
-    const item = (x.itemId === undefined || text(x.itemId)) && (x.field === undefined || text(x.field));
-    return owner && item && text(x.nodeId) && text(x.prop) && Array.isArray(x.path) && x.path.length > 0 && x.path.every(text);
+    return isLocatedDestination(x.destination) && Array.isArray(x.path) && x.path.length > 0 && x.path.every((p) => typeof p === 'string');
   });
 }
 
 /**
- * Where "Open in inspector" goes for a located field, worked out now: the component and list item are found by
- * their IDs wherever they have moved, and the field by the same rules the answer named it with. A field that
- * has gone, or is no longer shown in the Inspector, is never swapped for another one that looks like it.
+ * Where a located place's button goes, worked out now: a component and list item are found by their IDs wherever
+ * they have moved, and the field by the same rules the answer named it with; a page's, an entry's or a site's setting
+ * is checked to still be there. A place that has gone, or is no longer shown, is never swapped for another one that
+ * looks like it. A page's or the shared header's or footer's field opens on a page (the one being viewed when it shows
+ * it); anything else opens where the editor edits it.
  */
-export function locationTarget(state: ProjectState, currentPageId: string | null, l: FieldLocation): { pageId: string; selection: ElementRef } | { error: string } {
-  const found = locateField(state, l, currentPageId);
-  if (!found.ok) return { error: `${l.path.at(-1) ?? 'That field'} can no longer be opened. ${found.message}` };
-  return { pageId: found.pageId, selection: { owner: found.owner, instancePath: [], nodeId: l.nodeId } };
+export function locationTarget(state: ProjectState, currentPageId: string | null, l: FieldLocation): { pageId: string; selection: ElementRef } | { destination: LocatedDestination } | { error: string } {
+  const d = l.destination;
+  const gone = (message: string) => ({ error: `${l.path.at(-1) ?? 'That field'} can no longer be opened. ${message}` });
+  if (d.kind === 'prop' && (d.owner.kind === 'page' || d.owner.kind === 'shell')) {
+    const found = locateField(state, d, currentPageId);
+    if (!found.ok) return gone(found.message);
+    if (found.pageId) return { pageId: found.pageId, selection: { owner: found.owner, instancePath: [], nodeId: d.nodeId } };
+  }
+  const found = locate(state, d, currentPageId);
+  return found.ok ? { destination: d } : gone(found.message);
 }
 
 /**

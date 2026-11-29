@@ -223,36 +223,56 @@ function articleSection(node: GraphNode, text: Text, type: 'BlogPosting' | 'Arti
   };
 }
 
-/** A page's own service, product, event or guide: what each is called, and the sentence that says it. */
+/**
+ * What a page or an entry's page is about (a service, a product, an event, a guide; an entry's person, course or local
+ * business): what each is called, and the sentence that says it.
+ */
 const ENTITIES: Record<string, { heading: string; what: string }> = {
   Service: { heading: 'Service', what: 'the service' },
   Product: { heading: 'Product', what: 'the product' },
   Event: { heading: 'Event', what: 'the event' },
-  HowTo: { heading: 'How-to guide', what: 'the how-to guide' }
+  HowTo: { heading: 'How-to guide', what: 'the how-to guide' },
+  Person: { heading: 'Person', what: 'the person' },
+  Course: { heading: 'Course', what: 'the course' },
+  LocalBusiness: { heading: 'Local business', what: 'the local business' }
 };
+
+/** An offer's price, availability, address and seller, as rows of the entity it is of. */
+function offerRows(g: ReturnType<typeof gather>, text: Text) {
+  const offer = g.take('offers');
+  if (offer === undefined) return;
+  if (isObject(offer)) {
+    const o = gather(offer, text);
+    o.row('Price', [text(o.take('price')), text(o.take('priceCurrency'))].filter(Boolean).join(' '));
+    const availability = text(o.take('availability')).replace(/^https:\/\/schema\.org\//, '');
+    o.row('Availability', AVAILABILITY[availability] ?? availability);
+    o.say('Offer address', 'url');
+    o.say('Sold by', 'seller');
+    g.rows.push(...o.rest().rows);
+  } else g.row('Offers', text(offer));
+}
 
 function entitySection(node: GraphNode, text: Text, type: string): Section {
   const g = gather(node, text);
   const name = text(g.take('name'));
   g.row('Name', name);
   g.say('Description', 'description');
+  g.row('Image', addressOf(g.take('image'), text));
   g.take('mainEntityOfPage');
   if (type === 'Service') {
     g.say('Service type', 'serviceType');
     g.say('Area served', 'areaServed');
     g.say('Provided by', 'provider');
   }
-  if (type === 'Product') {
-    const offer = g.take('offers');
-    if (isObject(offer)) {
-      const o = gather(offer, text);
-      o.row('Price', [text(o.take('price')), text(o.take('priceCurrency'))].filter(Boolean).join(' '));
-      const availability = text(o.take('availability')).replace(/^https:\/\/schema\.org\//, '');
-      o.row('Availability', AVAILABILITY[availability] ?? availability);
-      o.say('Offer address', 'url');
-      o.say('Sold by', 'seller');
-      g.rows.push(...o.rest().rows);
-    } else g.row('Offers', text(offer));
+  if (type === 'Product') offerRows(g, text);
+  if (type === 'Person') g.say('Job title', 'jobTitle');
+  if (type === 'Course') {
+    g.say('Course code', 'courseCode');
+    offerRows(g, text);
+  }
+  if (type === 'LocalBusiness') {
+    g.say('Address', 'address');
+    g.say('Telephone', 'telephone');
   }
   if (type === 'Event') {
     g.date('Starts', 'startDate');

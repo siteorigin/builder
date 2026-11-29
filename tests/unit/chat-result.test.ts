@@ -8,11 +8,13 @@ import { canCarryOn, resultAsSaid, runStanding, summaryNow, turnState, type Turn
 
 describe('AI result card', () => {
   it('keeps every located field it can open, a table row or column named by one ID alone (#2028)', () => {
-    const at = { owner: { kind: 'page', id: 'p_home' }, nodeId: 'n_table', prop: 'table', path: ['Home', 'Data table', 'Content', 'Table'] };
-    const kept = [at, { ...at, itemId: 'row_nine', field: 'col_host' }, { ...at, itemId: 'row_nine' }, { ...at, field: 'col_host' }, { ...at, owner: { kind: 'shell', id: 'footer' } }];
+    const d = { kind: 'prop', owner: { kind: 'page', id: 'p_home' }, nodeId: 'n_table', prop: 'table' };
+    const path = ['Home', 'Data table', 'Content', 'Table'];
+    const at = (extra: object) => ({ destination: { ...d, ...extra }, path });
+    const kept = [at({}), at({ itemId: 'row_nine', field: 'col_host' }), at({ itemId: 'row_nine' }), at({ field: 'col_host' }), at({ owner: { kind: 'shell', id: 'footer' } })];
     expect(storedLocations(kept)).toEqual(kept);
     // Anything malformed is still left out.
-    expect(storedLocations([{ ...at, itemId: 3 }, { ...at, field: null }, { ...at, path: [] }, { ...at, owner: { kind: 'shell', id: 'sidebar' } }])).toEqual([]);
+    expect(storedLocations([at({ itemId: 3 }), at({ field: null }), { destination: d, path: [] }, at({ owner: { kind: 'shell', id: 'sidebar' } })])).toEqual([]);
   });
 
   it('counts only passing checks as passed, keeping unchecked ones apart from site problems', () => {
@@ -223,7 +225,7 @@ describe('opening a field the AI located (#203)', () => {
     const items = (contact.nodes[nodeId] as InstanceNode).props.items as ListItem[];
     const hours = items.find((i) => i.label === 'Hours')!;
     const owner = { kind: 'page' as const, id: contact.id };
-    const location = { owner, nodeId, prop: 'items', itemId: hours.id, field: 'value', path: ['Contact', 'Contact details', 'Content', 'Contact methods', 'Hours', 'Value'] };
+    const location = { destination: { kind: 'prop' as const, owner, nodeId, prop: 'items', itemId: hours.id, field: 'value' }, path: ['Contact', 'Contact details', 'Content', 'Contact methods', 'Hours', 'Value'] };
     return { state, contact, nodeId, hours, owner, location };
   };
 
@@ -246,13 +248,29 @@ describe('opening a field the AI located (#203)', () => {
   });
 });
 
+describe('opening a setting the AI located (#1949)', () => {
+  it('opens a site, page or entry setting where the editor edits it, once it is checked to still be there', () => {
+    const state = createStarterState('business', 'Test Studio', false);
+    const about = Object.values(state.pages).find((p) => p.title === 'About')!;
+    const site = { destination: { kind: 'site' as const, field: 'favicon' as const }, path: ['Site styles', 'Site details', 'Images', 'Favicon'] };
+    expect(locationTarget(state, null, site)).toEqual({ destination: site.destination });
+    const page = { destination: { kind: 'pageSeo' as const, pageId: about.id, field: 'socialImage' as const }, path: ['About', 'Search & sharing', 'Sharing image'] };
+    expect(locationTarget(state, null, page)).toEqual({ destination: page.destination });
+    const s = structuredClone(state);
+    delete s.pages[about.id];
+    expect(locationTarget(s, null, page)).toEqual({ error: 'Sharing image can no longer be opened. That page is no longer in the site.' });
+    const entry = { destination: { kind: 'entry' as const, collectionId: 'posts', entryId: 'en_gone', field: 'title' as const }, path: ['Content', 'Posts', 'Gone', 'Post title'] };
+    expect(locationTarget(state, null, entry)).toEqual({ error: 'Post title can no longer be opened. That collection is no longer in the site.' });
+  });
+});
+
 describe('opening a shared header field the AI located (#203)', () => {
   it('opens it on the page being viewed when that page shows the header, else on the first that does', () => {
     const state = createStarterState('business', 'Test Studio', false);
     const nodeId = state.site.shell.header.rootIds[0];
     const owner = { kind: 'shell' as const, id: 'header' };
     const about = Object.values(state.pages).find((p) => p.title === 'About')!;
-    const location = { owner, nodeId, prop: 'siteName', path: ['Header', 'Header', 'Content', 'Site name'] };
+    const location = { destination: { kind: 'prop' as const, owner, nodeId, prop: 'siteName' }, path: ['Header', 'Header', 'Content', 'Site name'] };
     expect(locationTarget(state, about.id, location)).toEqual({ pageId: about.id, selection: { owner, instancePath: [], nodeId } });
     // Hiding only the footer leaves the header on About; hiding the header sends it to the first page with one.
     about.showFooter = false;

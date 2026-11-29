@@ -24,7 +24,7 @@ const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'],
   webmcp: { section: 'site-agents', focus: '#site-webmcp' },
   crawlerPolicy: { section: 'site-crawlers', focus: '#site-crawler-preset' },
   // The first redirect with a problem, by its Edit button.
-  redirects: { section: 'site-redirects', focus: '.so-redirect.has-problem .so-redirect-edit' },
+  redirects: { section: 'site-redirects', focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' },
   search: { section: 'site-search', focus: '#site-search-endpoint' },
   headCode: { section: 'site-code', focus: '#site-head-code' }
 };
@@ -37,7 +37,21 @@ const PAGE_SEO_FIELDS: Record<Extract<EditorDestination, { kind: 'pageSeo' }>['f
   canonical: '#page-seo-canonical',
   socialImage: '[data-seo-field="socialImage"] button',
   structuredData: '#page-structured-type',
-  pageTitle: '[data-seo-field="pageTitle"] input'
+  pageTitle: '[data-seo-field="pageTitle"] input',
+  route: '[aria-label="Page address"]',
+  draft: '#page-draft',
+  showHeader: '#page-show-header',
+  showFooter: '#page-show-footer'
+};
+
+/** The page Inspector section each page setting is in. */
+const PAGE_SECTIONS: Partial<Record<Extract<EditorDestination, { kind: 'pageSeo' }>['field'], string>> = {
+  structuredData: 'page-structured-data',
+  pageTitle: 'page-basic',
+  route: 'page-basic',
+  draft: 'page-basic',
+  showHeader: 'page-shell',
+  showFooter: 'page-shell'
 };
 
 /** What Site styles is asked to show by SHOW_COLORS_EVENT: a palette, and a colour's row in Colors. */
@@ -80,7 +94,7 @@ export function openEditorDestination(dest: EditorDestination) {
     // what the page is) opened at the field.
     selectPage(dest.pageId, null);
     setState({ modal: null, rightTab: 'inspect', dockOpen: true });
-    const section = dest.field === 'structuredData' ? 'page-structured-data' : dest.field === 'pageTitle' ? 'page-basic' : 'page-seo';
+    const section = PAGE_SECTIONS[dest.field] ?? 'page-seo';
     // Every page's settings have the same controls: once another page or an element is chosen, its field is not this one.
     const stillShown = () => {
       const now = getState();
@@ -212,7 +226,8 @@ const POST_FIELDS: Record<string, string> = {
   excerpt: '[data-entry-field="excerpt"] textarea',
   seoTitle: '[data-entry-field="seoTitle"] input',
   seoDescription: '[data-entry-field="seoDescription"] textarea',
-  canonical: '[data-entry-field="canonical"] input'
+  canonical: '[data-entry-field="canonical"] input',
+  structuredType: '[data-entry-field="structuredType"] select'
 };
 
 /** Focus a field of the open post once the writer shows it, its details opened first when it is one of them. */

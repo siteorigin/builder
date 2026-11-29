@@ -21,7 +21,7 @@ import { shellPageLinks } from '@generator/checks';
 
 const PRIMITIVES: Record<string, string> = { richtext: 'rich text', repeat: 'repeated items', slot: 'content area' };
 const CONTENT_FIELDS: Record<string, string> = { text: 'text', link: 'link', label: 'button text', appearance: 'button style', icon: 'icon', tag: 'heading level', anchor: 'anchor', collapseEmpty: 'hiding when empty', interactionGroup: 'interaction group', appear: 'entrance', appearStagger: 'staggered entrances', webmcpToolName: 'agent tool name', webmcpToolDescription: 'agent tool description' };
-const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundHeading: 'not-found page heading', notFoundMessage: 'not-found page message', notFoundLinkLabel: 'not-found page link', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', search: 'site search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations' };
+const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations' };
 const PAGE_FIELDS: Record<string, string> = { title: 'title', route: 'address', navLabel: 'menu label', seoTitle: 'search title', description: 'description', noindex: 'search visibility', searchHidden: 'site search visibility', draft: 'draft status', showHeader: 'shared header', showFooter: 'shared footer', preferStaticHtml: 'static HTML preference', socialImage: 'sharing image', canonical: 'canonical URL', updatedAt: 'revision date', language: 'language', linkTranslationTo: 'translations', articleDate: 'publication date', byline: 'byline', excerpt: 'excerpt', newsHidden: 'news list visibility', article: 'article status', structuredData: 'structured data' };
 
 /** A property label as it reads inside a sentence: "Title" becomes "title", "CTA link" stays. */
@@ -430,8 +430,14 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'component.remove':
         return plain(op, `Removed the ${quoted(before.components[op.definitionId]?.name ?? 'component')} component`);
-      case 'component.import':
-        return plain(op, `Imported the ${quoted(res.definitionId ? componentName(res.definitionId) : 'component')} component`, designLink(res.definitionId));
+      case 'component.import': {
+        const what = quoted(res.definitionId ? componentName(res.definitionId) : 'component');
+        // A saved component an AI run inserted (#1970) is said where it went, linked to the placement.
+        const nodeId = typeof res.nodeId === 'string' ? res.nodeId : undefined;
+        const page = nodeId ? Object.values(after.pages).find((p) => Object.hasOwn(p.nodes, nodeId)) : undefined;
+        if (page && nodeId) return plain(op, `Inserted the ${what} component from your library on ${where({ kind: 'page', id: page.id })}`, linkTo({ kind: 'page', id: page.id }, nodeId));
+        return plain(op, `Imported the ${what} component`, designLink(res.definitionId));
+      }
       case 'component.setPropSchema':
       case 'component.removePropSchema': {
         const had = before.components[op.definitionId]?.properties[op.prop];

@@ -241,16 +241,203 @@ describe('define_collection', () => {
     const fields = s.collections.team.settings.fields as unknown as Record<string, Record<string, unknown>>;
     const update = (extra: Record<string, unknown>) => [{ type: 'collection.update', collectionId: 'team', ...extra }] as EditOperation[];
     expect(collectionGrantRefusal(update({ fields: { ...fields, bio: { type: 'string', label: 'Bio' } } }), grant, s.collections)).toBeNull();
-    expect(collectionGrantRefusal(update({ fields: { level: fields.level } }), grant, s.collections)).toMatch(/never removes a field: Team would lose “role”/);
-    expect(collectionGrantRefusal(update({ fields: { ...fields, level: { ...fields.level, options: [{ value: 'junior', label: 'Junior' }] } } }), grant, s.collections)).toMatch(/never removes or changes a choice of “level”/);
+    expect(collectionGrantRefusal(update({ fields: { level: fields.level } }), grant, s.collections)).toMatch(/removes only the fields it was asked to: Team would lose “role”/);
+    expect(collectionGrantRefusal(update({ fields: { ...fields, level: { ...fields.level, options: [{ value: 'junior', label: 'Junior' }] } } }), grant, s.collections)).toMatch(/removes no choice of “level” but those it was asked to/);
     expect(collectionGrantRefusal(update({ taxonomies: { departments: { label: 'Departments', terms: {} } } }), grant, s.collections)).toMatch(/never removes a term: “departments” would lose “studio”/);
     expect(collectionGrantRefusal(update({ fields: { ...fields, role: { type: 'number', label: 'Role' } } }), grant, s.collections)).toMatch(/never changes a field’s type: “role” is string/);
-    expect(collectionGrantRefusal(update({ fields: { ...fields, role: { ...fields.role, default: 'Potter' } } }), grant, s.collections)).toMatch(/changes no more of “role” than its label and new choices/);
+    expect(collectionGrantRefusal(update({ fields: { ...fields, role: { ...fields.role, default: 'Potter' } } }), grant, s.collections)).toMatch(/changes no more of “role” than its label and its choices/);
     expect(collectionGrantRefusal(update({ fields: { ...fields, role: { ...fields.role, label: 'Job' }, level: { ...fields.level, options: [...(fields.level.options as unknown[]), { value: 'lead', label: 'Lead' }] } } }), grant, s.collections)).toBeNull();
     expect(collectionGrantRefusal(update({ taxonomies: { departments: { label: 'Departments', terms: { studio: { label: 'Workshop' } } } } }), grant, s.collections)).toMatch(/never renames a term: “studio” of “departments” is “Studio”/);
     expect(collectionGrantRefusal(update({ sourceId: null }), grant, s.collections)).toMatch(/never detaches a collection from its source/);
     expect(collectionGrantRefusal([...update({ name: 'Staff' }), { type: 'site.update', name: 'Other' } as EditOperation], grant, s.collections)).toMatch(/only the one collection/);
     expect(collectionGrantRefusal([{ type: 'collection.create', collectionId: 'team' }] as EditOperation[], grant, s.collections)).toMatch(/only the one collection/);
+  });
+});
+
+describe('cleaning up a collection with define_collection and upsert_collection_entry (#1909)', () => {
+  /** The Team with a fax field Ana has a value for. */
+  const withFax = () => applyOperations(team(), [{ type: 'collection.update', collectionId: 'team', fields: { ...team().collections.team.settings.fields, fax: { type: 'string', label: 'Fax' } } }, { type: 'entry.update', collectionId: 'team', entryId: 'en_ana', values: { fax: '555-0100' } }] as EditOperation[]).state;
+
+  it('removes the fields, choices and groupings an update names, with their values, and reorders the fields', async () => {
+    const { h, now } = host(withFax());
+    const fax = await tool(h, 'define_collection', { action: 'update', collectionId: 'team', removeFields: ['fax'] });
+    expect(fax.content, JSON.stringify(fax.content)).toMatchObject({ ok: true, fields: ['role', 'level'] });
+    expect(now().collections.team.entries.en_ana.values).toEqual({ role: 'Potter', level: 'senior' });
+    // A choice no entry has goes, and the default it was moves to the first choice left.
+    const junior = await tool(h, 'define_collection', { action: 'update', collectionId: 'team', removeOptions: [{ field: 'level', options: ['junior'] }] });
+    expect(junior.content).toMatchObject({ ok: true, defaultsMoved: [{ field: 'level', default: 'senior' }] });
+    expect(now().collections.team.settings.fields.level).toMatchObject({ options: [{ value: 'senior', label: 'Senior' }], default: 'senior' });
+    // Added and removed in one call: the choice Ana has stays refused, applying nothing.
+    const before = now();
+    const inUse = await tool(h, 'define_collection', { action: 'update', collectionId: 'team', fields: [{ name: 'level', type: 'enum', options: ['lead'] }], removeOptions: [{ field: 'level', options: ['senior'] }] });
+    expect(inUse.content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/“Ana Ruiz” has a value for Level/) } });
+    expect(now()).toBe(before);
+    const order = await tool(h, 'define_collection', { action: 'update', collectionId: 'team', fieldOrder: ['level', 'role'] });
+    expect(order.content).toMatchObject({ ok: true, fields: ['level', 'role'] });
+    expect(Object.keys(now().collections.team.settings.fields)).toEqual(['level', 'role']);
+    const grouping = await tool(h, 'define_collection', { action: 'update', collectionId: 'team', removeTaxonomies: ['departments'] });
+    expect(grouping.content).toMatchObject({ ok: true, taxonomies: [] });
+    expect(now().collections.team.entries.en_ana.terms).toEqual({});
+  });
+
+  it('refuses a removal or order it cannot make as asked, applying nothing', async () => {
+    const { h, now } = host(withFax());
+    const start = now();
+    const refused = async (args: Record<string, unknown>, message: RegExp) => expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'team', ...args })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(message) } });
+    await refused({ removeFields: ['phone'] }, /Team has no field "phone"\. Its fields: role, level, fax/);
+    await refused({ removeFields: ['fax'], fields: [{ name: 'fax', type: 'string', label: 'Fax number' }] }, /“fax” is also in fields/);
+    await refused({ removeOptions: [{ field: 'role', options: ['Potter'] }] }, /“role” is a string field: only an enum field has choices/);
+    await refused({ removeOptions: [{ field: 'level', options: ['lead'] }] }, /“level” has no choice "lead"\. Its choices: junior, senior/);
+    await refused({ removeOptions: [{ field: 'level', options: ['junior', 'Senior'] }] }, /“level” keeps at least one choice: remove the field in removeFields instead/);
+    await refused({ fieldOrder: ['fax', 'role'] }, /list every field the collection will have, each once: missing level/);
+    await refused({ removeFields: ['fax'], fieldOrder: ['fax', 'level', 'role'] }, /no field "fax"/);
+    await refused({ removeTaxonomies: ['skills'] }, /Team has no grouping "skills"\. Its groupings: departments/);
+    expect((await tool(h, 'define_collection', { action: 'create', collectionId: 'staff', removeFields: ['fax'] })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/a new collection has nothing to remove or reorder/) } });
+    expect(now()).toBe(start);
+  });
+
+  it('deletes a whole collection with every entry in it, and only with nothing else sent', async () => {
+    const { h, now } = host(team());
+    expect((await tool(h, 'define_collection', { action: 'delete', collectionId: 'team', name: 'Staff' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/delete takes only the collectionId/) } });
+    expect((await tool(h, 'define_collection', { action: 'delete', collectionId: 'staff' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/no collection "staff"/) } });
+    const gone = await tool(h, 'define_collection', { action: 'delete', collectionId: 'team' });
+    expect(gone.content, JSON.stringify(gone.content)).toMatchObject({ ok: true, collectionId: 'team', deleted: true, removedEntries: 1 });
+    expect(Object.hasOwn(now().collections, 'team')).toBe(false);
+  });
+
+  it('deletes one entry by its ID with action "delete", never from a run limited to it', async () => {
+    const { h, now } = host(team());
+    expect((await tool(h, 'upsert_collection_entry', { action: 'delete', collectionId: 'team' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/name the entry to delete by its entryId/) } });
+    expect((await tool(h, 'upsert_collection_entry', { action: 'delete', collectionId: 'team', entryId: 'en_ana', title: 'Ana' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/a delete takes only collectionId and entryId/) } });
+    expect((await tool(h, 'upsert_collection_entry', { action: 'delete', collectionId: 'team', entryId: 'en_gone' })).ok).toBe(false);
+    const gone = await tool(h, 'upsert_collection_entry', { action: 'delete', collectionId: 'team', entryId: 'en_ana' });
+    expect(gone.content, JSON.stringify(gone.content)).toMatchObject({ ok: true, collectionId: 'team', entryId: 'en_ana', deleted: true });
+    expect(now().collections.team.entries).toEqual({});
+    // A run limited to the post is never offered the delete, and a delete it sends anyway is refused.
+    const pinned = toolsForRun({ state: team(), selection: null, capabilities: native, codeEnabled: false, definitionOps: false, entry: { collectionId: 'team', entryId: 'en_ana' } });
+    const upsert = pinned.tools.find((t) => t.name === 'upsert_collection_entry')!.parameters as { properties: Record<string, unknown> };
+    expect(upsert.properties.action).toBeUndefined();
+    const one = host(team(), { kind: 'entry', collectionId: 'team', entryId: 'en_ana', label: 'the post “Ana Ruiz”' });
+    expect((await tool(one.h, 'upsert_collection_entry', { action: 'delete', collectionId: 'team', entryId: 'en_ana' })).content).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(one.now().collections.team.entries.en_ana).toBeDefined();
+    // Refused before anything says whether another entry is there.
+    one.h.entryLimit = () => ({ collectionId: 'team', entryId: 'en_ana', label: 'the post “Ana Ruiz”' });
+    expect((await tool(one.h, 'upsert_collection_entry', { action: 'delete', collectionId: 'staff', entryId: 'en_gone' })).content).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/Deleting an entry is more than this request may change/) } });
+  });
+
+  it('refuses an ambiguous or contradictory choice, keeps a required default off nothing, and spares a grouping a post feed lists by', async () => {
+    // Three levels, two labelled alike, a "" choice first, required, defaulting to junior.
+    const levels = applyOperations(team(), [
+      { type: 'collection.update', collectionId: 'team', fields: { ...team().collections.team.settings.fields, level: { type: 'enum', label: 'Level', required: true, default: 'junior', options: [{ value: '', label: 'None' }, { value: 'junior', label: 'Starter' }, { value: 'trainee', label: 'Starter' }, { value: 'senior', label: 'Senior' }] } } }
+    ] as EditOperation[]).state;
+    const { h, now } = host(levels);
+    expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'team', removeOptions: [{ field: 'level', options: ['Starter'] }] })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/several choices of “level” are labelled "Starter": name one by its value \(junior, trainee\)/) } });
+    expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'team', fields: [{ name: 'level', type: 'enum', options: ['junior'] }], removeOptions: [{ field: 'level', options: ['junior'] }] })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/"junior" is also added in fields/) } });
+    const moved = await tool(h, 'define_collection', { action: 'update', collectionId: 'team', removeOptions: [{ field: 'level', options: ['junior'] }] });
+    expect(moved.content, JSON.stringify(moved.content)).toMatchObject({ ok: true, defaultsMoved: [{ field: 'level', default: 'trainee' }] });
+    expect(now().collections.team.settings.fields.level).toMatchObject({ default: 'trainee' });
+    // A blog whose Home grid lists Craft, its second category: its categories stay until that grid chooses something else.
+    const posts = (categories: Record<string, { label: string }>) =>
+      applyOperations(studio(), [
+        { type: 'collection.create', collectionId: 'posts', taxonomies: { categories: { label: 'Categories', terms: categories }, tags: { label: 'Tags', terms: {} } } },
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, ...(Object.keys(categories).length ? { terms: { categories: Object.keys(categories) } } : {}) }
+      ] as EditOperation[]).state;
+    const grid = (st: ProjectState, owner: { kind: 'page' | 'template'; id: string }, props: Record<string, unknown>, bind?: string) => {
+      const r = applyOperations(st, [{ type: 'node.insert', owner, ...(owner.kind === 'template' ? { parentId: null } : {}), componentId: 'blog.grid', props }] as EditOperation[]);
+      return bind ? applyOperations(r.state, [{ type: 'node.setBinding', owner, nodeId: r.results[0].nodeId, field: 'prop', prop: 'category', binding: { $entry: bind } }] as EditOperation[]).state : r.state;
+    };
+    const two = posts({ news: { label: 'News' }, craft: { label: 'Craft' } });
+    const blog = grid(two, { kind: 'page', id: two.site.homePageId }, { category: 'Craft' });
+    const b = host(blog);
+    expect((await tool(b.h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/“Post grid” in Home lists entries by “Categories”\. Choose something else there before removing it/) } });
+    expect(b.now()).toBe(blog);
+    expect((await tool(b.h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['tags'] })).content).toMatchObject({ ok: true, taxonomies: ['categories'] });
+    // Related posts under each post follow its own categories, and would list every post once they go.
+    const related = grid(posts({ news: { label: 'News' } }), { kind: 'template', id: 'posts' }, {}, 'categories');
+    expect((await tool(host(related).h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/“Post grid” in Posts layout lists entries by “Categories”/) } });
+    // With no post filed under a category any more, the list shows the same once they go.
+    const unfiled = applyOperations(related, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', terms: { categories: [] } }] as EditOperation[]).state;
+    expect((await tool(host(unfiled).h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content).toMatchObject({ ok: true, taxonomies: ['tags'] });
+    // A grouping with no terms chooses nothing, whatever reads it from each entry.
+    const empty = grid(posts({}), { kind: 'template', id: 'posts' }, {}, 'excerpt');
+    expect((await tool(host(empty).h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content, 'an empty grouping goes').toMatchObject({ ok: true, taxonomies: ['tags'] });
+    // A field, choice or grouping named as such asks for the collection tool, without naming the collection.
+    expect(asksForCollection('Remove the Fax field', withFax())).toBe(true);
+    expect(asksForCollection('Remove the fax number from the footer', withFax())).toBe(false);
+  });
+
+  it('is held by the project to exactly the removals, order and deletion the call was granted', () => {
+    const s = withFax();
+    const c = s.collections;
+    const fields = c.team.settings.fields as unknown as Record<string, Record<string, unknown>>;
+    const update = (extra: Record<string, unknown>) => [{ type: 'collection.update', collectionId: 'team', ...extra }] as EditOperation[];
+    const { fax: _fax, ...noFax } = fields;
+    const schema = (extra: Record<string, unknown> = {}) => ({ kind: 'schema' as const, collectionId: 'team', action: 'update' as const, ...extra });
+    // Only the field named goes: another one dropped with it is refused.
+    expect(collectionGrantRefusal(update({ fields: noFax }), schema({ remove: { fields: ['fax'] } }), c)).toBeNull();
+    expect(collectionGrantRefusal(update({ fields: { level: fields.level } }), schema({ remove: { fields: ['fax'] } }), c)).toMatch(/would lose “role”/);
+    // Only the choice named goes, and the default it was moves to the first choice left, never elsewhere.
+    const senior = { ...fields.level, options: [{ value: 'senior', label: 'Senior' }], default: 'senior' };
+    expect(collectionGrantRefusal(update({ fields: { ...fields, level: senior } }), schema({ remove: { options: [{ field: 'level', values: ['junior'] }] } }), c)).toBeNull();
+    expect(collectionGrantRefusal(update({ fields: { ...fields, level: senior } }), schema({ remove: { options: [{ field: 'level', values: ['senior'] }] } }), c)).toMatch(/removes no choice of “level” but those it was asked to/);
+    expect(collectionGrantRefusal(update({ fields: { ...fields, level: { ...fields.level, options: [{ value: 'junior', label: 'Junior' }] } } }), schema({ remove: { options: [{ field: 'level', values: ['senior'] }] } }), c)).toBeNull();
+    expect(collectionGrantRefusal(update({ fields: { ...fields, level: { ...senior, default: 'lead', options: [...senior.options, { value: 'lead', label: 'Lead' }] } } }), schema({ remove: { options: [{ field: 'level', values: ['junior'] }] } }), c)).toMatch(/changes no more of “level”/);
+    // A choice removed never comes back in the same change, under another label or at all.
+    expect(collectionGrantRefusal(update({ fields: { ...fields, level: { ...senior, options: [...senior.options, { value: 'junior', label: 'Starter' }] } } }), schema({ remove: { options: [{ field: 'level', values: ['junior'] }] } }), c)).toMatch(/never adds back a choice of “level”/);
+    expect(collectionGrantRefusal(update({ fields: { ...fields, level: { ...senior, options: [...senior.options, 'junior'] } } }), schema({ remove: { options: [{ field: 'level', values: ['junior'] }] } }), c)).toMatch(/never adds back a choice of “level”/);
+    // Fields keep their order unless the call asked for one, and then take exactly it.
+    const swapped = { level: fields.level, role: fields.role, fax: fields.fax };
+    expect(collectionGrantRefusal(update({ fields: swapped }), schema(), c)).toMatch(/moves the fields of Team only when asked for their order/);
+    expect(collectionGrantRefusal(update({ fields: swapped }), schema({ fieldOrder: ['level', 'role', 'fax'] }), c)).toBeNull();
+    expect(collectionGrantRefusal(update({ fields: swapped }), schema({ fieldOrder: ['fax', 'level', 'role'] }), c)).toMatch(/only in the order it was asked to/);
+    expect(collectionGrantRefusal(update({ fields: { ...fields, bio: { type: 'string', label: 'Bio' } } }), schema(), c)).toBeNull();
+    // A grouping goes only when named, with its terms.
+    expect(collectionGrantRefusal(update({ taxonomies: {} }), schema(), c)).toMatch(/removes only the groupings it was asked to: Team would lose “departments”/);
+    expect(collectionGrantRefusal(update({ taxonomies: {} }), schema({ remove: { taxonomies: ['departments'] } }), c)).toBeNull();
+    // A delete is the one collection.remove, and nothing else's grant lets one through.
+    const remove = [{ type: 'collection.remove', collectionId: 'team' }] as EditOperation[];
+    expect(collectionGrantRefusal(remove, { kind: 'schema', collectionId: 'team', action: 'delete' }, c)).toBeNull();
+    expect(collectionGrantRefusal(remove, schema({ remove: { fields: ['fax'] } }), c)).toMatch(/only the one collection/);
+    expect(collectionGrantRefusal(update({ name: 'Staff' }), { kind: 'schema', collectionId: 'team', action: 'delete' }, c)).toMatch(/only the one collection/);
+    expect(collectionGrantRefusal([{ type: 'collection.remove', collectionId: 'posts' }] as EditOperation[], { kind: 'schema', collectionId: 'team', action: 'delete' }, c)).toMatch(/only the one collection/);
+    // An entry's delete is that one entry removed, pointing nothing elsewhere; a write's grant never deletes.
+    const entry = { kind: 'entry' as const, collectionId: 'team', entryId: 'en_ana', remove: true as const };
+    const drop = (extra: Record<string, unknown> = {}) => [{ type: 'entry.remove', collectionId: 'team', entryId: 'en_ana', ...extra }] as EditOperation[];
+    expect(collectionGrantRefusal(drop(), entry, c)).toBeNull();
+    expect(collectionGrantRefusal(drop({ replacementPageId: s.site.homePageId }), entry, c)).toMatch(/never points links to a deleted entry elsewhere/);
+    expect(collectionGrantRefusal(drop({ replacementEntryId: 'en_bo' }), entry, c)).toMatch(/never points links to a deleted entry elsewhere/);
+    expect(collectionGrantRefusal(drop({ entryId: 'en_bo' }), entry, c)).toMatch(/only the one entry/);
+    expect(collectionGrantRefusal([{ type: 'entry.update', collectionId: 'team', entryId: 'en_ana', title: 'Ana' }] as EditOperation[], entry, c)).toMatch(/only the one entry/);
+    expect(collectionGrantRefusal([...drop(), ...drop()], entry, c)).toMatch(/only the one entry/);
+    expect(collectionGrantRefusal(drop(), { kind: 'entry', collectionId: 'team', entryId: 'en_ana' }, c)).toMatch(/only the one entry it was asked to/);
+  });
+});
+
+describe('what entries are for search engines, through the collection tools (#1913)', () => {
+  it('sets a collection’s type and the fields its facts are read from, and one entry’s own type', async () => {
+    const { h, now } = host(studio());
+    const made = await tool(h, 'define_collection', {
+      action: 'create',
+      collectionId: 'shop',
+      kind: 'structured',
+      route: '/shop/',
+      fields: [{ name: 'cost', type: 'number', label: 'Cost' }, { name: 'starts', type: 'date', label: 'Starts' }],
+      structuredData: { type: 'Product', currency: 'USD', fields: { Product: { price: 'cost' }, Event: { startDate: 'starts' } } }
+    });
+    expect(made.ok, JSON.stringify(made.content)).toBe(true);
+    expect(made.content).toMatchObject({ entryType: 'Product', structuredData: { type: 'Product', currency: 'USD', fields: { Product: { price: 'cost' }, Event: { startDate: 'starts' } } } });
+    expect(projectSummary(now(), 1).collections?.find((c) => c.id === 'shop')).toMatchObject({ entryType: 'Product' });
+    const refused = await tool(h, 'define_collection', { action: 'update', collectionId: 'shop', structuredData: { fields: { Product: { price: 'starts' } } } });
+    expect(refused.ok).toBe(false);
+    expect(JSON.stringify(refused.content)).toMatch(/can’t be read from Starts, a date field/);
+    const r = await tool(h, 'upsert_collection_entry', { collectionId: 'shop', title: 'Pop-up', structuredType: 'Event', values: [{ field: 'starts', value: '2027-06-01' }] });
+    expect(r.ok, JSON.stringify(r.content)).toBe(true);
+    const entry = Object.values(now().collections.shop.entries)[0];
+    expect(entry.seo?.structuredType).toBe('Event');
+    const read = await tool(h, 'read_collection_entry', { collectionId: 'shop', entryId: entry.id });
+    expect(read.content).toMatchObject({ structuredType: 'Event', ownStructuredType: true });
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'shop', entryId: entry.id, structuredType: null })).ok).toBe(true);
+    expect(now().collections.shop.entries[entry.id].seo?.structuredType).toBeUndefined();
   });
 });
 
@@ -347,12 +534,15 @@ describe('upsert_collection_entry with custom fields and groupings', () => {
     const told = await readWhole('story');
     expect(told.parts).toBeGreaterThan(1);
     expect(told.whole).toBe(story.join('\n\n'));
-    // A link this tool cannot write as it is (one opening in a new tab) is the editor's: read as such, never as a bare address.
+    // A link opening in a new tab, with a rel, reads as { link, newTab, rel }, which writes it back as it was (#1953).
     const tab = structuredClone(now());
-    tab.collections.team.entries.en_ana.values.site = { type: 'url', target: 'https://example.com', newTab: true };
-    const { h: h2 } = host(tab);
+    tab.collections.team.entries.en_ana.values.site = { type: 'url', target: 'https://example.com', newTab: true, rel: ['sponsored'] };
+    const { h: h2, now: now2 } = host(tab);
     const again = (await tool(h2, 'read_collection_entry', { collectionId: 'team', entryId: 'en_ana' })).content as unknown as { values: Array<{ field: string; value: unknown; editorOnly?: true }> };
-    expect(again.values.find((v) => v.field === 'site')).toEqual({ field: 'site', value: null, editorOnly: true });
+    const siteRead = again.values.find((v) => v.field === 'site')!;
+    expect(siteRead).toEqual({ field: 'site', value: { link: 'https://example.com', newTab: true, rel: ['sponsored'] } });
+    expect((await tool(h2, 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_ana', values: [{ field: 'site', value: siteRead.value }] })).ok).toBe(true);
+    expect(now2().collections.team.entries.en_ana.values.site).toEqual({ type: 'url', target: 'https://example.com', newTab: true, rel: ['sponsored'] });
     // A picture with the author's own alt text, sent back as read, keeps it; "" empties the field.
     const alt = structuredClone(now());
     alt.collections.team.entries.en_ana.values.photo = { assetId: ANA.id, alt: 'Ana at the wheel', decorative: false };
