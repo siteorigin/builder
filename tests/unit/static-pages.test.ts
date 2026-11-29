@@ -309,6 +309,11 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked(withHeader(shown, (n) => (n.listSources = { links: { query: { collectionId: 'c_news' }, fields: { label: 'title' } } } as unknown as InstanceNode['listSources'])))).toMatchObject({ blocker: 'unknown' });
     expect(blocked(withHeader(shown, (n) => (n.props.links = [...links, 'Team'])))).toMatchObject({ blocker: 'unknown' });
     expect(blocked(withHeader(shown, (n) => (n.props.links = [...links, { id: 'x', label: 'X', sub: 'yes' }])))).toMatchObject({ blocker: 'unknown' });
+    // A row reads what it takes from the page it links to as the website shows it, whatever it stores.
+    const about = shown.site.pageOrder[1];
+    const teased = defaults((d) => ((d.properties.links as { pageTeaser?: unknown }).pageTeaser = { link: 'link', title: 'sub' }));
+    const fromPage = { ...teased, pages: { ...teased.pages, [about]: { ...teased.pages[about], title: true as unknown as string } } };
+    expect(blocked(withHeader(fromPage, (n) => (n.props.links = [...links, { id: 'x', label: 'X', link: { type: 'page', target: about }, sub: null }])))).toMatchObject({ blocker: 'submenu' });
     // Edited, it is code it cannot vouch for; as both exports read it, without the editor's markers, it is the theme's.
     const withSource = (source: string) => ({ ...shown, components: { ...shown.components, [def.id]: { ...def, source } } });
     expect(blocked(withSource(def.source!.replace('</script>', '\n\t$effect(() => {});\n</script>')))).toMatchObject({ blocker: 'code', part: 'header' });

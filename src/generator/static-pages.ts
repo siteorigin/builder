@@ -18,6 +18,7 @@ import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
+import { effectiveItem } from '@shared/page-teasers';
 import { usesThemeToggle } from './color-scheme';
 import { searchesSite } from './search';
 import { playsVideo } from './video';
@@ -118,11 +119,11 @@ const checkedHeader = (def: ComponentDefinition): boolean => def.kind === 'code'
 
 /**
  * Whether a placement of the checked header shows a submenu: what its `links` hold as the generator writes them (the
- * placement's own rows, or the property's default), any row but the first marked to show under the link above (the
- * header shows a first row at the top whatever it says). A list it cannot read as stored rows (bound, connected to a
- * collection, worked out, damaged) is one it cannot vouch for.
+ * placement's own rows, or the property's default, each with what it takes from the page it links to), any row but the
+ * first marked to show under the link above (the header shows a first row at the top whatever it says). A list it
+ * cannot read as stored rows (bound, connected to a collection, worked out, damaged) is one it cannot vouch for.
  */
-function headerMenu(def: ComponentDefinition, node: InstanceNode): 'flat' | 'submenu' | 'unknown' {
+function headerMenu(state: ProjectState, def: ComponentDefinition, node: InstanceNode): 'flat' | 'submenu' | 'unknown' {
   const schema = Object.hasOwn(def.properties ?? {}, 'links') ? def.properties.links : undefined;
   if (!schema || schema.type !== 'list' || schema.feed) return 'unknown';
   const sources: unknown = node.listSources;
@@ -132,9 +133,10 @@ function headerMenu(def: ComponentDefinition, node: InstanceNode): 'flat' | 'sub
   if (!Array.isArray(rows)) return 'unknown';
   const field = Object.hasOwn(schema.fields ?? {}, 'sub') ? schema.fields.sub : undefined;
   if (field?.type !== 'boolean') return 'unknown';
-  for (const [i, row] of rows.entries()) {
-    if (!row || typeof row !== 'object' || Array.isArray(row)) return 'unknown';
-    const raw: unknown = Object.hasOwn(row, 'sub') ? (row as Record<string, unknown>).sub : undefined;
+  for (const [i, stored] of rows.entries()) {
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return 'unknown';
+    const row = effectiveItem(state, schema, stored as Record<string, unknown>);
+    const raw: unknown = Object.hasOwn(row, 'sub') ? row.sub : undefined;
     if (raw !== undefined && raw !== null && typeof raw !== 'boolean') return 'unknown';
     if (i > 0 && (raw ?? field.default) === true) return 'submenu';
   }
@@ -310,7 +312,7 @@ class Checker {
           }
           // The checked header goes by what this placement's links show, so it is never kept as the component's verdict.
           if (checkedHeader(def)) {
-            const menu = headerMenu(def, n);
+            const menu = headerMenu(this.state, def, n);
             return menu === 'flat' ? null : { blocker: menu, name: placed };
           }
           return this.definition(def);
