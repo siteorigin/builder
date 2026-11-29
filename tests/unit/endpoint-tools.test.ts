@@ -395,6 +395,10 @@ describe('the endpoint tools’ host', () => {
     const stopped = await host({ preview: null });
     put(stopped.dir, 'src/routes/api/posts/+server.ts', 'export const GET = () => {};');
     expect(await stopped.h.test({ method: 'GET', path: '/api/posts' })).toMatchObject({ ok: false, retry: true });
+    // An escaped character could reach another route than the one checked.
+    expect(await h.test({ method: 'GET', path: '/api/posts/%66eatured' })).toMatchObject({ ok: false, message: expect.stringContaining('%-escapes') });
+    expect(await h.test({ method: 'GET', path: '/api/posts/a%2Fb' })).toMatchObject({ ok: false });
+    expect(net.seen).toHaveLength(1);
   });
 
   it('does nothing once the run may no longer use the project’s endpoints', async () => {
@@ -409,6 +413,55 @@ describe('the endpoint tools’ host', () => {
     for (const r of [await viewer.h.create('/api/new', 'ts', 'export const GET = () => {};'), await viewer.h.save(LEAD, 'export const GET = () => {};', 'a'.repeat(64)), await viewer.h.declare(['CRM_URL'])]) expect(r).toMatchObject({ ok: false, message: 'This project is open read-only.' });
     expect(existsSync(join(viewer.dir, 'src/routes/api/new'))).toBe(false);
     expect(existsSync(join(viewer.dir, ENV_NAMES_FILE))).toBe(false);
+  });
+});
+
+describe('the endpoint tools’ host, its checks', () => {
+  it('parses code with a closing script tag in a string, and still finds where code that does not parse fails', async () => {
+    const { s } = await project();
+    await s.beginRun('run_parse');
+    const h = createAgentEndpoints({ session: s, runId: 'run_parse', signal: new AbortController().signal, blocked: async () => null, stillAllowed: () => true, preview: () => null, restartPreview: () => undefined });
+    expect(h.check('ts', "export const GET = () => new Response('<script></script>', { headers: { 'content-type': 'text/html' } });\n")).toEqual({ ok: true });
+    expect(h.check('js', "// </script>\nexport function GET() {\n  return new Response('x';\n}\n")).toMatchObject({ ok: false, line: 3 });
+    expect(h.check('ts', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toEqual({ ok: true });
+    expect(h.check('js', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toMatchObject({ ok: false, line: 1 });
+  });
+
+  it('names a vendor JSON type as JSON, never in its own words, and lists an edited copy of the declarations as the developer’s', async () => {
+    const { dir, s } = await project();
+    await s.beginRun('run_kind');
+    put(dir, 'src/routes/api/feed/+server.ts', 'export const GET = () => {};');
+    const fetch = (async () => new Response('{"a":1}', { status: 200, headers: { 'content-type': 'application/vnd.acme-secret-tenant+json; charset=utf-8' } })) as typeof globalThis.fetch;
+    const h = createAgentEndpoints({ session: s, runId: 'run_kind', signal: new AbortController().signal, blocked: async () => null, stillAllowed: () => true, preview: () => 'http://127.0.0.1:5173', restartPreview: () => undefined, fetch });
+    const r = await h.test({ method: 'GET', path: '/api/feed' });
+    expect(r).toMatchObject({ ok: true, contentType: 'json', root: 'object', size: 1 });
+    expect(JSON.stringify(r)).not.toContain('acme');
+    put(dir, ENV_DECLARATIONS_FILE, ENV_DECLARATIONS.replace('(value) => value', '(value) => value.trim()'));
+    const listed = await h.list();
+    expect(listed.ok && listed.environment.declarations).toBe('own');
+  });
+
+  it('shows the whole of a long new endpoint to the author, and asks about none too long to read', async () => {
+    const { dir, s } = await project();
+    const long = `${Array.from({ length: 150 }, (_, i) => `const line${i} = ${i};`).join('\n')}\nexport const GET = () => new Response(String(line149));\n`;
+    const huge = `export const GET = () => new Response(${JSON.stringify('x'.repeat(70_000))});\n`;
+    const adapter = new FakeAdapter([
+      () => [call('c1', 'create_endpoint', { route: '/api/long', language: 'js', text: long })],
+      (req) => {
+        expect(lastResult(req)).toMatchObject({ ok: true });
+        return [call('c2', 'create_endpoint', { route: '/api/huge', language: 'js', text: huge })];
+      },
+      (req) => {
+        expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('too large for the author to read') } });
+        return finish('Made /api/long.');
+      }
+    ]);
+    const { send, questions } = orchestrator(s, adapter);
+    await send('Add /api/long and /api/huge endpoints');
+    expect(questions()).toHaveLength(1);
+    expect(questions()[0].detail).toBe(long.replace(/\n$/, ''));
+    expect(existsSync(join(dir, 'src/routes/api/long/+server.js'))).toBe(true);
+    expect(existsSync(join(dir, 'src/routes/api/huge'))).toBe(false);
   });
 });
 

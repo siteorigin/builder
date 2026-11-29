@@ -280,6 +280,60 @@ describe('an AI run’s endpoint files', () => {
     expect(text(dir, LEAD)).toBe('ai lead');
   });
 
+  it('say which endpoint an Undo left, when another editor saves it in the moment before it moves', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_k');
+    await rename(s, 'run_k', 'AI name');
+    await s.writeRunFiles('run_k', [{ path: LEAD, expected: null, next: 'ai lead' }]);
+    await s.completeRun('AI: lead');
+    fault.beforePut = (path) => {
+      if (path === LEAD) writeFileSync(at(dir, LEAD), 'author lead');
+    };
+    const r = await s.undo();
+    fault.beforePut = null;
+    expect(r).toMatchObject({ ok: true, kept: [LEAD] });
+    expect(s.state.site.name).toBe('Lead site');
+    expect(text(dir, LEAD)).toBe('author lead');
+  });
+
+  it('keep a multi-step Undo from moving when a file the steps end where they began was changed meanwhile', async () => {
+    const { dir, s } = await make();
+    put(dir, QUOTE, 'v1');
+    await s.beginRun('run_one');
+    await rename(s, 'run_one', 'One');
+    await s.writeRunFiles('run_one', [{ path: QUOTE, expected: 'v1', next: 'v2' }]);
+    await s.completeRun('AI: one');
+    const first = historyOf(s).entries.at(-1)!.id;
+    await s.beginRun('run_two');
+    await rename(s, 'run_two', 'Two');
+    await s.writeRunFiles('run_two', [{ path: QUOTE, expected: 'v2', next: 'v1' }]);
+    await s.completeRun('AI: two');
+    writeFileSync(at(dir, QUOTE), 'author');
+    expect(await s.stepTo(first, 'undo')).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+    expect(s.state.site.name).toBe('Two');
+    expect(text(dir, QUOTE)).toBe('author');
+  });
+
+  it('bring back no endpoint a crash left mid-Redo beside one made for its route while the app was closed', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_r');
+    await rename(s, 'run_r', 'AI name');
+    await s.writeRunFiles('run_r', [{ path: LEAD, expected: null, next: 'ai lead' }]);
+    await s.completeRun('AI: lead');
+    expect((await s.undo()).ok).toBe(true);
+    fault.beforePut = () => {
+      throw new Error('power cut');
+    };
+    await expect(s.redo()).rejects.toThrow('power cut');
+    fault.beforePut = null;
+    await s.releaseLock();
+    put(dir, 'src/routes/api/lead/+server.js', 'export const GET = () => {};');
+    const again = await reopen(dir);
+    expect(again.state.site.name).toBe('AI name');
+    expect(has(dir, LEAD)).toBe(false);
+    expect(again.recoveryNotes.join(' ')).toContain(LEAD);
+  });
+
   it('are taken back when a crash stops the run, leaving one the author changed since', async () => {
     const { dir, s } = await make();
     put(dir, QUOTE, 'v1');

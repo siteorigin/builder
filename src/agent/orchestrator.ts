@@ -192,7 +192,7 @@ export interface RunSession {
   /** The main process's single-use grant for a form routing review the user allowed when the app asked; null when it no longer holds. */
   grantFormRouting(reviewId: string): FormRoutingGrant | null;
   diagnostics(): Diagnostic[];
-  undoGroup(runId: string): Promise<{ ok: boolean; error?: { message: string } }>;
+  undoGroup(runId: string): Promise<{ ok: boolean; error?: { message: string }; kept?: string[] }>;
   /**
    * Undo or redo `steps` History entries for the run, which the author asked for (#1405): the toolbar's step, the
    * author's own. Only a run that has changed nothing can, once; the run goes on from where the step leaves the project (#2012).
@@ -1990,6 +1990,8 @@ export class Orchestrator {
     // A request still running holds the project, even once its changes are kept while it captures a review edition (#1984).
     if (this.editing) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
     const r = await session.undoGroup(runId);
+    // An endpoint saved outside the app in the moment before it went back is the author's, and stays (#1974).
+    if (r.ok && r.kept?.length) return { ok: true, message: `Undone, except ${r.kept.join(', ')}, which changed outside the app just then and was left as it is.` };
     return r.ok ? { ok: true } : { ok: false, message: r.error?.message };
   }
 

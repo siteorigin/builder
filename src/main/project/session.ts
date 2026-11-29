@@ -2429,7 +2429,7 @@ export class ProjectSession extends EventEmitter {
       if (whole && runFiles && typeof runFiles === 'object') {
         for (const [path, d] of Object.entries(runFiles)) if (d && d.before !== d.after && (stepFiles[path]?.before !== d.before || stepFiles[path]?.after !== d.after)) whole = false;
         // Nor a file the marked run never changed: the step is exactly the run's.
-        for (const [path, d] of Object.entries(stepFiles)) if (!Object.hasOwn(runFiles, path) || runFiles[path]?.before !== d?.before || runFiles[path]?.after !== d?.after) whole = false;
+        for (const [path, d] of Object.entries(stepFiles)) if (!Object.hasOwn(runFiles, path) || runFiles[path]?.before === runFiles[path]?.after || runFiles[path]?.before !== d?.before || runFiles[path]?.after !== d?.after) whole = false;
       } else if (whole && Object.keys(stepFiles).length && markerText !== null) whole = false;
       // A marker that is there must be this run's (one already cleared by an earlier recovery is fine).
       const sameRun = markerText === null || (readable && run?.id === journal.finishRun);
@@ -2519,13 +2519,17 @@ export class ProjectSession extends EventEmitter {
     // The project files an Undo or Redo moved with its documents (#1974), each only while it holds what it started from.
     const leftFiles: string[] = [];
     const hashOrNull = (h: unknown): h is string | null => h === null || (typeof h === 'string' && /^[a-f0-9]{64}$/.test(h));
-    for (const f of Array.isArray(journal.runFiles) ? journal.runFiles : []) {
-      if (!f || !isRunFile(f.path) || !hashOrNull(f.from) || !hashOrNull(f.to)) continue;
-      const now = await readRunFile(this.dir, f.path).then(runFileHash, () => undefined);
+    const runFileMoves = (Array.isArray(journal.runFiles) ? journal.runFiles : []).filter((f) => !!f && isRunFile(f.path) && hashOrNull(f.from) && hashOrNull(f.to));
+    for (const f of runFileMoves) {
+      // One that cannot be read just now stops recovery, which the next opening tries again: never taken for an edit.
+      const now = await readRunFile(this.dir, f.path).then(runFileHash, (e: unknown) => ((e as { code?: unknown }).code === RUN_FILE_REFUSED ? undefined : Promise.reject(e)));
       if (now === f.to) continue;
       const text = f.to === null ? null : await this.getBlob(f.to).catch(() => undefined);
-      if (now !== f.from || text === undefined || !(await putRunFile(this.dir, f.path, f.from, text))) leftFiles.push(f.path);
+      // Nor brought back beside another endpoint made for its route while the app was closed.
+      const taken = f.from === null && isApiEndpointFile(f.path) && (await listEndpoints(this.dir)).some((e) => e.file !== f.path && e.route === endpointRoute(f.path));
+      if (now !== f.from || text === undefined || taken || !(await putRunFile(this.dir, f.path, f.from, text))) leftFiles.push(f.path);
     }
+    await this.syncFoldersOf(runFileMoves.map((f) => f.path));
     if (leftFiles.length) this.recoveryNotes.push(`An interrupted Undo or Redo left ${leftFiles.join(', ')} as ${leftFiles.length === 1 ? 'it is' : 'they are'}: changed outside the app since.`);
     // Held versions are recorded before the journal goes, so a second crash cannot lose them.
     await this.saveConflicts();
@@ -6057,15 +6061,15 @@ export class ProjectSession extends EventEmitter {
     // journaled change as the documents and undo position (Journal.runFiles), so a crash never separates them.
     const fileMoves: NonNullable<PersistOptions['runFiles']> = [];
     for (const [path, m] of moves) {
-      if (m.from === m.to) continue;
       let disk: string | null;
       try {
         disk = await readRunFile(this.dir, path);
       } catch (e) {
         return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${(e as Error).message}`, recoverable: false } };
       }
+      // Held where the steps start even when they end where they began: otherwise the steps are not what is there.
       if (runFileHash(disk) !== m.from) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what} because ${path} has changed since.`, recoverable: false } };
-      fileMoves.push({ path, from: m.from, to: m.to, text: m.to === null ? null : await this.getBlob(m.to) });
+      if (m.from !== m.to) fileMoves.push({ path, from: m.from, to: m.to, text: m.to === null ? null : await this.getBlob(m.to) });
     }
     // An endpoint brought back may not share its route with one made since (in the other language, or a group).
     const backs = fileMoves.filter((f) => f.from === null && f.to !== null && isApiEndpointFile(f.path));
@@ -6116,10 +6120,12 @@ export class ProjectSession extends EventEmitter {
       throw e;
     }
     const moved = fileMoves.filter((f) => f.moved).map((f) => f.path);
+    // One saved outside the app in the moment before it moved is the author's: left, and said.
+    const kept = fileMoves.filter((f) => !f.moved).map((f) => f.path);
     if (moved.length) this.emit('run-files', moved);
     this.emit('history');
     // What it changed and the step it took, so the editor can say so when that is not on the page it shows (#903).
-    return { ok: true, revision: this.revision, changed, ...(steps.length === 1 ? { label: steps[0].label } : {}) };
+    return { ok: true, revision: this.revision, changed, ...(steps.length === 1 ? { label: steps[0].label } : {}), ...(kept.length ? { kept } : {}) };
   }
 
   undo(): Promise<ApplyResult> {
@@ -6742,7 +6748,7 @@ export class ProjectSession extends EventEmitter {
       for (const [i, c] of changes.entries()) {
         let put: boolean;
         try {
-          put = allowed() && (await putRunFile(this.dir, c.path, runFileHash(c.expected), c.next));
+          put = allowed() && (await putRunFile(this.dir, c.path, runFileHash(c.expected), c.next, allowed));
         } catch (e) {
           // This one may have been written: the marker keeps it. Those after it never were.
           await unwritten(changes.slice(i + 1));

@@ -11,7 +11,7 @@ import { parse } from 'svelte/compiler';
 import { endpointAnswers, endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointLanguage } from '@shared/endpoints';
 import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, MAX_ENV_NAMES, readEnvNames } from '@shared/endpoint-env';
 import type { EndpointMediaType, EndpointSyntax, EndpointTestCheck, EndpointTestRequest, EndpointTestResult, EndpointToolHost, EndpointWriteResult, JsonKind } from '@agent/endpoint-tools';
-import { endpointHash, endpointRefusal, listEndpoints, readEndpoint } from './endpoints';
+import { endpointHash, endpointRefusal, listEndpoints, MAX_LISTED, readEndpoint } from './endpoints';
 import { declarationsManaged, readEndpointEnvironment } from './endpoint-env';
 import { readRunFile } from './run-files';
 import { sendEndpointRequest } from '../runtime/endpoint-request';
@@ -43,13 +43,12 @@ const scriptOpen = (language: EndpointLanguage) => `<script module${language ===
 
 /**
  * Whether an endpoint's text parses as a JavaScript or TypeScript module, without running or resolving anything: read
- * by the Svelte compiler's parser (acorn, with TypeScript), as a component's module script. Text that would close the
- * script early cannot be read that way, and is let through.
+ * by the Svelte compiler's parser (acorn, with TypeScript), as a component's module script.
  */
 export function endpointSyntax(language: EndpointLanguage, text: string): EndpointSyntax {
-  if (/<\/script/i.test(text)) return { ok: true };
   try {
-    parse(`${scriptOpen(language)}${text}</script>`, { modern: true });
+    // A closing tag in a string or comment would end the script early: the same number of characters that cannot.
+    parse(`${scriptOpen(language)}${text.replace(/<\/(script)/gi, '<_$1')}</script>`, { modern: true });
     return { ok: true };
   } catch (e) {
     const start = (e as { start?: { line?: unknown; column?: unknown } }).start;
@@ -120,8 +119,9 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       const no = await deps.blocked(false);
       if (no) return { ok: false, message: no };
       try {
-        const [endpoints, environment] = await Promise.all([apiEndpoints(), readEndpointEnvironment(dir)]);
-        return { ok: true, endpoints, environment };
+        const [endpoints, environment, declarations] = await Promise.all([apiEndpoints(), readEndpointEnvironment(dir), readRunFile(dir, ENV_DECLARATIONS_FILE).catch(() => null)]);
+        // An edited copy of the panel's declarations is the developer's, as declare treats it.
+        return { ok: true, endpoints, environment: environment.declarations === 'managed' && declarations !== null && declarations !== ENV_DECLARATIONS ? { ...environment, declarations: 'own' } : environment };
       } catch (e) {
         return { ok: false, message: message(e) };
       }
@@ -230,10 +230,14 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       if (no) return { ok: false, message: no };
       const pathname = req.path.split(/[?#]/, 1)[0];
       if (!pathname.startsWith('/api/')) return { ok: false, message: 'Test an address under /api/, where the site\'s endpoints are.' };
+      // Spelled plainly, as SvelteKit matches it: an escaped character could reach another route than the one checked.
+      if (!/^\/api(?:\/[A-Za-z0-9._~!$&'()*+,;=:@-]+)+\/?$/.test(pathname)) return { ok: false, message: 'Write the address plainly, in letters, numbers and - . _ ~, with no %-escapes; put anything else in the query.' };
       try {
         // Every endpoint of the project's that could answer, wherever it is: SvelteKit picks one, which must be among
         // the site's API endpoints this request may test (a route in a group above /api/ is not).
         const all = await listEndpoints(dir);
+        // A list cut at its limit may leave out the one that would answer.
+        if (all.length >= MAX_LISTED) return { ok: false, message: `The project has more endpoints than can be checked here (${MAX_LISTED}), so no test request is sent. The author can test it in Site settings > Endpoints.` };
         const answering = all.filter((e) => endpointAnswers(e.route, pathname));
         const api = all.filter((e) => isApiEndpointFile(e.file));
         if (!answering.length) return { ok: false, message: `No endpoint of the site answers at ${pathname}.${api.length ? ` Its endpoints: ${api.map((e) => e.route).join(', ')}.` : ' It has none yet.'}` };

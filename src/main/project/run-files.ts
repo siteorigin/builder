@@ -46,8 +46,11 @@ export async function readRunFile(dir: string, path: string): Promise<string | n
 /** The hash a run file's text is recorded by: null for none. */
 export const runFileHash = (text: string | null): string | null => (text === null ? null : sha(text));
 
-/** Put `text` at `abs` only where nothing is: a file that turned up meanwhile is never replaced. */
-async function createOnly(abs: string, text: string): Promise<boolean> {
+/**
+ * Put `text` at `abs` only where nothing is: a file that turned up meanwhile is never replaced. `last` is asked just
+ * before it appears.
+ */
+async function createOnly(abs: string, text: string, last: () => Promise<boolean>): Promise<boolean> {
   const dir = dirname(abs);
   await ensureDir(dir);
   const tmp = join(dir, `.${randomBytes(6).toString('hex')}.tmp`);
@@ -59,22 +62,16 @@ async function createOnly(abs: string, text: string): Promise<boolean> {
     } finally {
       await handle.close();
     }
+    if (!(await last())) return false;
     try {
       // Whole before it appears, and never over another.
       await fs.link(tmp, abs);
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
       if (code === 'EEXIST') return false;
-      // A volume without links: made in place, still never over another.
+      // A volume without links: still whole before it appears, put in place only while nothing is there.
       if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'EXDEV' && code !== 'ENOSYS') throw e;
-      const handle = await fs.open(abs, 'wx').catch((err: NodeJS.ErrnoException) => (err.code === 'EEXIST' ? null : Promise.reject(err)));
-      if (!handle) return false;
-      try {
-        await handle.writeFile(text);
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
+      return atomicWrite(abs, text, { beforeReplace: last, retryCheck: last });
     }
     await syncDir(dir);
     return true;
@@ -85,18 +82,18 @@ async function createOnly(abs: string, text: string): Promise<boolean> {
 
 /**
  * Put `next` in run file `path` (null removes it), only while it still holds the text whose hash is `expected` (null:
- * nothing there), checked just before it is replaced. Says false, writing nothing, when it does not. A removed
- * endpoint's folders go with it once empty, up to src/routes/api.
+ * nothing there) and `allowed` says yes, both asked just before it is replaced. Says false, writing nothing, when it
+ * does not, or when what is there is someone else's (RUN_FILE_REFUSED); a file that cannot be read just now throws, so
+ * the caller tries again later rather than taking it for an outside edit. A removed endpoint's folders go with it once
+ * empty, up to src/routes/api.
  */
-export async function putRunFile(dir: string, path: string, expected: string | null, next: string | null): Promise<boolean> {
+export async function putRunFile(dir: string, path: string, expected: string | null, next: string | null, allowed: () => boolean = () => true): Promise<boolean> {
   const { abs, kind } = lookPlain(dir, path);
   if (kind === 'other') return false;
   const unchanged = async () => {
-    try {
-      return runFileHash(await readRunFile(dir, path)) === expected;
-    } catch {
-      return false;
-    }
+    if (!allowed()) return false;
+    const now = await readRunFile(dir, path).catch((e: unknown) => ((e as { code?: unknown }).code === RUN_FILE_REFUSED ? undefined : Promise.reject(e)));
+    return now !== undefined && runFileHash(now) === expected;
   };
   if (!(await unchanged())) return false;
   if (next === null) {
@@ -104,6 +101,6 @@ export async function putRunFile(dir: string, path: string, expected: string | n
     if (isApiEndpointFile(path)) await removeEmptyDirs(dirname(abs), join(dir, 'src', 'routes', 'api'));
     return true;
   }
-  if (expected === null) return createOnly(abs, next);
+  if (expected === null) return createOnly(abs, next, unchanged);
   return atomicWrite(abs, next, { beforeReplace: unchanged, retryCheck: unchanged });
 }

@@ -16,7 +16,7 @@ export type { EndpointWrite };
 const MANIFEST_PATH = 'siteorigin/generated-manifest.json';
 /** How deep below src/routes the list looks, and how many endpoints it lists at most. */
 const MAX_DEPTH = 12;
-const MAX_LISTED = 500;
+export const MAX_LISTED = 500;
 
 /** The hash an endpoint's text is known by, so a save can tell it was not changed meanwhile. */
 export const endpointHash = (text: string): string => createHash('sha256').update(text).digest('hex');

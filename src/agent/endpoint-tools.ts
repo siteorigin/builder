@@ -180,29 +180,21 @@ const KEEP = 'Don’t save';
 const ALLOW_TEST = 'Send it';
 const SKIP_TEST = 'Don’t send';
 
-/** The most of a change or request the author is shown under the question, in lines and characters. */
-const DETAIL_LINES = 80;
-const DETAIL_CHARS = 8000;
+/**
+ * The most of a change or request the author can be shown whole under one question, in characters: what is allowed is
+ * always shown whole, so one larger is never asked about (it is sent as smaller changes).
+ */
+export const MAX_REVIEW_CHARS = 60_000;
 
-/** `text` cut to what the author is shown, saying how much more there is. */
-function capped(lines: string[]): string {
-  const shown: string[] = [];
-  let size = 0;
-  for (const l of lines) {
-    if (shown.length >= DETAIL_LINES || size + l.length > DETAIL_CHARS) break;
-    shown.push(l);
-    size += l.length + 1;
-  }
-  const more = lines.length - shown.length;
-  return more > 0 ? `${shown.join('\n')}\n… ${more} more line${more === 1 ? '' : 's'}` : shown.join('\n');
-}
+const whole = (lines: string[]) => lines.join('\n');
+const TOO_LARGE = (what: string) => toolError('INVALID_ARGUMENT', `${what} is too large for the author to read whole before allowing it (over ${MAX_REVIEW_CHARS.toLocaleString('en')} characters). Nothing was ${what.startsWith('This test') ? 'sent' : 'saved'}: send it as smaller changes.`);
 
 /**
  * What the author is shown of a save, under its question: a new endpoint's code, or the lines a change takes out
  * (`- `) and puts in (`+ `), with three lines either side.
  */
 export function saveDetail(before: string | null, after: string): string {
-  if (before === null) return capped(after.replace(/\n$/, '').split('\n'));
+  if (before === null) return whole(after.replace(/\n$/, '').split('\n'));
   const a = before.split('\n');
   const b = after.split('\n');
   let start = 0;
@@ -217,12 +209,12 @@ export function saveDetail(before: string | null, after: string): string {
     ...b.slice(start, b.length - end).map((l) => `+ ${l}`),
     ...b.slice(b.length - end, Math.min(b.length, b.length - end + 3)).map((l) => `  ${l}`)
   ];
-  return capped(lines);
+  return whole(lines);
 }
 
 /** What the author is shown of a test request, under its question: the request as it will be sent. */
 export function testDetail(req: EndpointTestRequest): string {
-  return capped([`${req.method} ${req.path}`, ...(req.body ? [`Content-Type: ${CONTENT_TYPE_NAMES[req.contentType ?? 'json']}`, '', ...req.body.split('\n')] : [])]);
+  return whole([`${req.method} ${req.path}`, ...(req.body ? [`Content-Type: ${CONTENT_TYPE_NAMES[req.contentType ?? 'json']}`, '', ...req.body.split('\n')] : [])]);
 }
 const CONTENT_TYPE_NAMES = { json: 'application/json', form: 'application/x-www-form-urlencoded', text: 'text/plain' } as const;
 
@@ -315,7 +307,9 @@ export async function runCreateEndpoint(a: z.infer<typeof CREATE_ENDPOINT_ARGS>,
   const path = `src/routes${route}/+server.${a.language}`;
   const unfit = fitToSave(ep, a.language, text);
   if (unfit) return unfit;
-  const refused = await allowSave(host, saveQuestion(path, route, null, text), saveDetail(null, text));
+  const detail = saveDetail(null, text);
+  if (detail.length > MAX_REVIEW_CHARS) return TOO_LARGE('This endpoint');
+  const refused = await allowSave(host, saveQuestion(path, route, null, text), detail);
   if (refused) return refused;
   const r = await ep.create(route, a.language, text);
   if (!r.ok) return toolError(r.conflict ? 'CONFLICT' : 'INVALID_ARGUMENT', r.message);
@@ -339,8 +333,10 @@ export async function runUpdateEndpoint(a: z.infer<typeof UPDATE_ENDPOINT_ARGS>,
   if (next === r.text) return { ok: true, content: { file: a.file, hash: r.hash, changed: false, note: 'The file already holds this: nothing was saved.' } };
   const unfit = fitToSave(ep, endpointLanguage(a.file), next);
   if (unfit) return unfit;
+  const detail = saveDetail(r.text, next);
+  if (detail.length > MAX_REVIEW_CHARS) return TOO_LARGE('This change');
   const route = (await ep.list().then((l) => (l.ok ? l.endpoints.find((e) => e.file === a.file)?.route : undefined))) ?? a.file;
-  const refused = await allowSave(host, saveQuestion(a.file, route, r.text, next), saveDetail(r.text, next));
+  const refused = await allowSave(host, saveQuestion(a.file, route, r.text, next), detail);
   if (refused) return refused;
   const saved = await ep.save(a.file, next, a.expectedHash);
   if (!saved.ok) return toolError(saved.conflict ? 'STALE_REVISION' : 'INVALID_ARGUMENT', saved.message);
@@ -378,7 +374,9 @@ export async function runTestEndpoint(a: z.infer<typeof TEST_ENDPOINT_ARGS>, hos
   if (!ep) return cannot();
   if (a.body && (a.method === 'GET' || a.method === 'HEAD')) return toolError('INVALID_ARGUMENT', `A ${a.method} request has no body: send it with POST, PUT or PATCH.`);
   const req: EndpointTestRequest = { method: a.method, path: a.path, ...(a.body ? { contentType: a.contentType ?? 'json', body: a.body } : {}), ...(a.expect ? { expect: a.expect } : {}) };
-  const answer = await confirm(host, testQuestion(req), [ALLOW_TEST, SKIP_TEST], testDetail(req));
+  const detail = testDetail(req);
+  if (detail.length > MAX_REVIEW_CHARS) return TOO_LARGE('This test request');
+  const answer = await confirm(host, testQuestion(req), [ALLOW_TEST, SKIP_TEST], detail);
   if (host.signal?.aborted) return toolError('CANCELLED', 'Canceled', { recoverable: false });
   if (!allows(answer, ALLOW_TEST)) return toolError('SCOPE_MISMATCH', 'The author did not send this test request. Do not send it again unless they ask.', { recoverable: false });
   const r = await ep.test(req);
