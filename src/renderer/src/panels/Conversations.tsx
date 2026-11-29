@@ -5,7 +5,7 @@ import type { Conversation, ConversationSummary } from '@shared/api';
 import { cleanTitle, matchConversation, TITLE_MAX, type ConversationMatch } from '@shared/conversations';
 import { api, confirmDialog, errorText, getState, setState, toast, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
-import { draftFor, imagesFor, withDraft, withImages } from '../lib/chatDrafts';
+import { draftFor, imagesFor, textFilesFor, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
 import { retargetDrops } from '../lib/chat-drop';
 import { activityPhrase, matchExcerpt, runLabel } from '../lib/conversations';
 import { isImeComposing } from '../lib/ime';
@@ -219,7 +219,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
   const remove = async (c: ConversationSummary, index: number) => {
     if (busy || editBlocked) return;
     const s = getState();
-    const unsent = !!draftFor(s.chatDrafts, c.id).trim() || imagesFor(s.chatImages, c.id).length > 0;
+    const unsent = !!draftFor(s.chatDrafts, c.id).trim() || imagesFor(s.chatImages, c.id).length > 0 || textFilesFor(s.chatTextFiles, c.id).length > 0;
     const first = c.prompts[0];
     const yes = await confirmDialog({
       title: 'Delete this conversation?',
@@ -264,6 +264,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
     setState({
       chatDrafts: withDraft(now.chatDrafts, c.id, ''),
       chatImages: withImages(now.chatImages, c.id, []),
+      chatTextFiles: withTextFiles(now.chatTextFiles, c.id, []),
       ...(now.conversation?.id === c.id ? { conversation: r.active } : {})
     });
     toast(`Deleted “${shownTitle(c)}”.`, 'info');

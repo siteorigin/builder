@@ -9,7 +9,7 @@ import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } fro
 import { checkLocalBaseURL, keyDoubt, localKeyProblem } from '@shared/local';
 import { AskAiShortcut } from './ShortcutSettings';
 import { sendOnEnterHint } from '../lib/shortcut-keys';
-import { AI_IMAGE_PRIVACY } from '../lib/ai-privacy';
+import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
 
 /** A connection test's outcome, shown only while what it tested is still what is on screen. */
@@ -680,7 +680,7 @@ export function SettingsModal() {
         ) : (
           'When you use Local model, your requests and page content stay on this computer.'
         )}{' '}
-        {AI_IMAGE_PRIVACY}
+        {AI_TEXT_FILE_PRIVACY} {AI_IMAGE_PRIVACY}
       </span>
     </div>
   );

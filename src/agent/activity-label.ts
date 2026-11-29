@@ -237,6 +237,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     return `${a.action === 'start' ? 'Starting' : 'Changing'} the ${collectionName(state, o?.id) ?? 'collection'} ${which}`;
   },
   update_theme_component: (a, { state }) => `Updating ${componentName(state, a.definitionId) ?? 'a component'} to the theme's newer version`,
+  read_attached_file: () => 'Reading an attached file',
   set_preview: (a) => previewLabel(a),
   step_history: (a) => {
     const n = Number.isInteger(a.steps) && (a.steps as number) > 1 ? (a.steps as number) : 1;

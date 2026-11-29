@@ -40,8 +40,9 @@ import { editLabel, fieldLabel, placeWords, subjectWords } from './edit-label';
 import { listEditLabel } from './list-editor';
 import { heldContent, removalKey, type HeldContent } from './delete-content';
 import { dropRefusal, savingProblems } from './insert-drop';
-import { draftFor, imagesFor, withDraft } from './chatDrafts';
+import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
 import { compactSidePanels } from './layout';
+import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
 import { admittedRemote, aiHandoffOffered, guestAiWaits, isRemoteShell } from './remote-session';
 import type { SlotTarget } from './slot-target';
@@ -1377,7 +1378,8 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
     return openSeoChat(h, true);
   }
   let conversation = s.conversation;
-  if (draftFor(s.chatDrafts, conversation.id).trim() || imagesFor(s.chatImages, conversation.id).length) {
+  // Files still being added to it make it the author's message too: the request never joins them.
+  if (draftFor(s.chatDrafts, conversation.id).trim() || imagesFor(s.chatImages, conversation.id).length || textFilesFor(s.chatTextFiles, conversation.id).length || draftPending(conversation.id)) {
     seoOpening = true;
     try {
       conversation = await api.ai.newConversation();

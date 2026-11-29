@@ -162,6 +162,7 @@ const api: BuilderApi = {
     deleteConversation: invoke('ai:deleteConversation'),
     clearHistory: invoke('ai:clearHistory'),
     send: invoke('ai:send'),
+    chooseTextFiles: invoke('ai:chooseTextFiles'),
     stop: invoke('ai:stop'),
     answer: invoke('ai:answer'),
     undoTurn: invoke('ai:undoTurn'),

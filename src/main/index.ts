@@ -57,6 +57,7 @@ import { desktopForLaunch, headlessSwitches, launchMode } from './headless-deskt
 import { setEditorHandOff } from './external-editor';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
+import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
 import { installSourceTestHosts } from './sources/test-hosts';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
@@ -1208,6 +1209,11 @@ function registerIpc() {
     return readOnlyReason() ? (await orchestrator.loadConversations()).active : orchestrator.clearHistory();
   });
   // A question may be asked of a project another app is editing; the orchestrator decides (it writes nothing).
+  // Text files to attach to a message (#1925): only those the chooser returned are read.
+  handle('ai:chooseTextFiles', async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Attach text files', properties: ['openFile', 'multiSelections'], filters: TEXT_FILE_FILTERS });
+    return r.canceled || !r.filePaths.length ? null : readChosenTextFiles(r.filePaths);
+  });
   handle('ai:send', (text: string, ctx, conversationId?: string, recipient?: unknown) => sendAi(text, ctx, typeof conversationId === 'string' ? conversationId : undefined, recipient));
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
   handle('ai:stop', (runId?: unknown) => (typeof runId === 'string' ? orchestrator.stopRun(runId) : orchestrator.stop()));
