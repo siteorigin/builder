@@ -144,8 +144,7 @@ describe('a slot picked by its empty box (#652)', () => {
     expect(styleSelection(st, p.placement)).not.toBeNull();
   });
 
-  // Release gap: shownOnceSlots (src/engine/slots.ts) counts no slot of a code component as shown once.
-  it.fails('gives the shipped theme’s Section’s Content slot, picked by its box, an Add button inside it', () => {
+  it('gives the shipped theme’s Section’s Content slot, picked by its box, an Add button inside it', () => {
     const p = split();
     const sectionSlot: ElementRef = { owner: p.owner, instancePath: [], nodeId: p.section, slot: 'content' };
     expect(addPoints(p.state(), p.owner, sectionSlot).map((x) => [x.side, x.slot, x.role])).toEqual([['inside', 'content', 'element']]);

@@ -80,8 +80,7 @@ describe('Component showcase starter', () => {
     expect(held.map((id) => s.components[(blocks.nodes[id] as InstanceNode).definitionId].componentId).sort()).toEqual([...blockIds].sort());
   });
 
-  // Release gap: shownOnceSlots (src/engine/slots.ts) counts no slot of a code component as shown once.
-  it.fails('puts each block inside a layout', () => {
+  it('puts each block inside a layout', () => {
     const { s, blocks, roots, blockIds } = blocksPage();
     // Only the layouts are sections; every block sits in one of their slots.
     expect(roots.map((n) => n.kind === 'instance' && s.components[n.definitionId].componentId)).toEqual(['layout.section', 'layout.split']);

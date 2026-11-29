@@ -39,7 +39,7 @@ const ref = (owner: OwnerRef, nodeId: string, instancePath: string[] = []): Elem
 
 /**
  * A Section built in the editor, as the project's own design: a section and its container around one Content slot,
- * which it shows once. Foundation's Section is code, whose slots the editor cannot count, so it can pass no new slot on.
+ * which it shows once. Foundation's Section is code: the editor counts its Content once only as the app ships it.
  */
 function withSection(s: ProjectState): ProjectState {
   projectDesign(s, {

@@ -86,8 +86,7 @@ describe('Add buttons above and below a section of the page', () => {
     ]);
   });
 
-  // Release gap: shownOnceSlots (src/engine/slots.ts) counts no slot of a code component as shown once.
-  it.fails('a Foundation Section placed from the theme gets one inside it too, for its Content', () => {
+  it('a Foundation Section placed from the theme gets one inside it too, for its Content', () => {
     const { state, owner, section, points } = shippedSection();
     const inside = points.find((x) => x.side === 'inside');
     expect(inside?.role).toBe('element');

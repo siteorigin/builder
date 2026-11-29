@@ -460,9 +460,7 @@ describe('a live session hosted by the open project', () => {
     expect(c.snapshot()!.saveFailure ?? null).toBeNull();
   });
 
-  // Release gap: shownOnceSlots (src/engine/slots.ts) counts no slot of a code component as shown once, so shownOnceIn
-  // (src/engine/copy-editor.ts) refuses text placed in the release's Section as shown once for each item of a list.
-  it.fails('lets a copy editor reword text in the shipped theme’s Section over the live protocol', async () => {
+  it('lets a copy editor reword text in the shipped theme’s Section over the live protocol', async () => {
     const dir = await makeProject('acme');
     const { c, sent } = controller();
     const { guest } = await hosting(c, sent, dir, 'copy-editor');
@@ -476,6 +474,7 @@ describe('a live session hosted by the open project', () => {
     const paragraph = (await host([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'paragraph', text: 'Opening hours vary.' }]))[0].nodeId as string;
     const before = c.session!.revision;
     expect(await rpc(guest, 'project.apply', [{ operations: [{ type: 'node.setContent', owner, nodeId: paragraph, field: 'text', value: 'Open every day.' }], expectedRevision: before }])).toMatchObject({ ok: true, result: { revision: before + 1 } });
+    expect(c.session!.state.pages[owner.id].nodes[paragraph]).toMatchObject({ text: 'Open every day.' });
   });
 
   it('holds a copy editor made a collaborator to its new grant only once its edits are a collaborator’s', async () => {

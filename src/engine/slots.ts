@@ -5,6 +5,7 @@
 import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, ProjectState, SlotDef, SlotPrimitive } from '@shared/types';
 import { COMPONENT_CATEGORIES, SLOT_PRIMITIVES, slotFallback } from '@shared/types';
 import { findParent } from './tree';
+import { shippedOnceSlots } from './shipped-copy';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
@@ -176,7 +177,8 @@ const MANY = 2;
 /**
  * The slots a component's design shows exactly once, so what is put in one shows once: through its own elements, or
  * handed to a component placed in it that shows it once itself; not inside a repeat (once per item, or never), nor from
- * two places. In the order it declares them. A code component renders its slots as its code likes, so none counts.
+ * two places. In the order it declares them. A code component renders its slots as its code likes, so none counts,
+ * but for a layout Builder ships exactly as it ships it (shippedOnceSlots).
  */
 export function shownOnceSlots(state: ProjectState, definitionId: string): string[] {
   const counts = slotCounts(state, definitionId, new Map(), new Set());
@@ -195,7 +197,9 @@ function slotCounts(state: ProjectState, definitionId: string, done: Map<string,
   const counts = new Map<string, number>();
   if (!def) return counts;
   if (def.kind !== 'managed' || !def.tree || path.has(def.id)) {
-    for (const name of Object.keys(def.slots ?? {})) counts.set(name, MANY);
+    // Code shows a slot as often as it likes, but for the layouts Builder ships, as it ships them.
+    const once = def.kind === 'code' ? shippedOnceSlots(def) : [];
+    for (const name of Object.keys(def.slots ?? {})) counts.set(name, once.includes(name) ? 1 : MANY);
     return counts;
   }
   const tree = def.tree;

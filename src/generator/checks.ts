@@ -30,7 +30,7 @@ import { selectedVariants, selectedVariantStyles, startingVariants } from '@shar
 import { itemStylesOf, liveItemStyles } from '@shared/item-styles';
 import { CODE_TEXT_ATTR, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { findTheme } from '@catalogue/index';
-import { shippedAsIs } from '@engine/shipped-copy';
+import { shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
 import { headingInMarkdownOnly, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
 
 const BUTTONS = new Set(['primary', 'secondary', 'text', 'light']);
@@ -479,7 +479,9 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         const shownIn = frame.scope.shownIn ?? (frame.def?.tree ? { instances: frame.scope.instances ?? [], repeats: repeatsAbove(frame.def.tree, n.id), path: frame.scope.path ?? [] } : undefined);
         // Shown where the slot is: inside a panel or dialog its state keeps hidden, the content is hidden with it.
         const keptHidden = from.frame.scope.keptHidden || frame.scope.keptHidden;
-        const target = { ...from.frame, origin: supplier, scope: { ...from.frame.scope, multiple, slots, ...(shownIn ? { shownIn } : {}), ...(keptHidden ? { keptHidden } : {}) } };
+        // Handed on into code, it is shown as that code likes, however the supplier shows it.
+        const codeSlot = from.frame.scope.codeSlot || frame.scope.codeSlot;
+        const target = { ...from.frame, origin: supplier, scope: { ...from.frame.scope, multiple, slots, ...(shownIn ? { shownIn } : {}), ...(keptHidden ? { keptHidden } : {}), ...(codeSlot ? { codeSlot } : {}) } };
         for (const c of slotChildren({ slots: from.content }, n.slot)) walk(target, c, inner);
         break;
       }
@@ -518,9 +520,15 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
           visit.code?.(def, props, reportId, `${frame.scope.trail ?? ''}/${n.id}${frame.scope.item ? `[${String(frame.scope.item.id ?? '')}]` : ''}`, n, frame.scope, !!frame.def);
           // Code that places `so_id` as an id (a converted section does, on its root) carries the placement's id.
           if (ownId && SO_ID_ATTR.test(def.source ?? '')) visit.id?.(ownId, reportId);
-          // Code places its slot content where its own markup says; count all of it as rendered, as often as it likes.
+          // Code places its slot content where its own markup says; count all of it as rendered, as often as it likes,
+          // but what a layout Builder ships shows once (shippedOnceSlots) shows as often as the placement does, within
+          // it (the component the pointer is in, for a drop anywhere in it). Placed in a list's item, it is shown within
+          // that item, which the layout's own scope would not tell apart from the others.
           const placed = frame.scope.multiple ? frame : { ...frame, origin: frame.origin ?? frame, scope: { ...frame.scope, multiple: true, codeSlot: true } };
-          for (const slot of Object.keys(n.slots ?? {})) for (const c of slotChildren(n, slot)) walk(placed, c, inner);
+          const once = shippedOnceSlots(def);
+          const inItem = !!(frame.scope.repeats || frame.scope.path?.length || frame.scope.shownIn?.repeats.length);
+          const within = once.length && !inItem ? { ...frame, scope: { ...frame.scope, shownIn: { instances: [...(frame.scope.instances ?? []), n.id], repeats: [], path: [] } } } : frame;
+          for (const slot of Object.keys(n.slots ?? {})) for (const c of slotChildren(n, slot)) walk(once.includes(slot) ? within : placed, c, inner);
         }
         break;
       }
