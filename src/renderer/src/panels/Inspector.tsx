@@ -3658,6 +3658,7 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
         {/* The Home page is the website's front door: it is always published. */}
         {!isHome && (
           <SwitchRow
+            id="page-draft"
             checked={draft}
             onChange={(v) => upd({ draft: v }, v ? 'Keep page as draft' : 'Publish page')}
             label="Keep as draft"
@@ -3670,8 +3671,8 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
       <PageLanguage page={page} state={state} />
       <Section title="Header & footer" id="page-shell" level={LEVEL} defaultOpen={false} scope={shellSummary(showsPart(page, 'header'), showsPart(page, 'footer'))}>
         <div className="insp-shell" role="group" aria-label="Shared header and footer on this page">
-          <SwitchRow checked={showsPart(page, 'header')} onChange={(v) => upd({ showHeader: v }, v ? 'Show shared header on page' : 'Hide shared header on page')} label="Show shared header" />
-          <SwitchRow checked={showsPart(page, 'footer')} onChange={(v) => upd({ showFooter: v }, v ? 'Show shared footer on page' : 'Hide shared footer on page')} label="Show shared footer" />
+          <SwitchRow id="page-show-header" checked={showsPart(page, 'header')} onChange={(v) => upd({ showHeader: v }, v ? 'Show shared header on page' : 'Hide shared header on page')} label="Show shared header" />
+          <SwitchRow id="page-show-footer" checked={showsPart(page, 'footer')} onChange={(v) => upd({ showFooter: v }, v ? 'Show shared footer on page' : 'Hide shared footer on page')} label="Show shared footer" />
         </div>
         <PageStaticHtml page={page} state={state} upd={upd} />
       </Section>

@@ -8,7 +8,7 @@ import { ENTRY_TYPE_FACTS, MAPPED_TYPES, PRICED_TYPES, defaultEntryType, fieldSt
 import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
 import type { EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, feedsByDefault, inSiteFeed, collectionRoutes, findEntry, hasArchivePages, hasDetailPages, isCollectionId, isSyncedCollection, isTermId, orderedEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionHasBody, entryNoun, collectionKind, feedsByDefault, inSiteFeed, collectionRoutes, findEntry, hasArchivePages, hasDetailPages, isCollectionId, isSyncedCollection, isTermId, orderedEntries } from '@shared/collections';
 import { numberedSlug, slugify, suggestRoute } from '@shared/routes';
 import { canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { checkPropName } from '@engine/schema';
@@ -231,13 +231,7 @@ export function customCollectionOps(state: ProjectState, c: CustomCollection): {
   };
 }
 
-/** What one entry of a collection is called, capitalised: its singular name, "Post" for the blog, else "Entry". */
-export function entryNoun(collection: Pick<Collection, 'settings'> | undefined): string {
-  const s = collection?.settings;
-  const own = typeof s?.singularName === 'string' ? s.singularName.trim() : '';
-  if (own) return own;
-  return !s || s.id === POSTS_COLLECTION_ID || collectionKind(s) === 'editorial' ? 'Post' : 'Entry';
-}
+export { entryNoun };
 
 /**
  * A word with its indefinite article, by how it is said rather than spelled: "an essay", "a user story", "an hour",
