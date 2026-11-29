@@ -23,7 +23,8 @@
   .notes-popover .notes-body { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
   .notes-popover .notes-meta { font-size: 11px; color: var(--text-2); overflow-wrap: anywhere; }
   .notes-popover .notes-row.resolved .notes-body { text-decoration: line-through; color: var(--text-2); }
-  .notes-popover .notes-delete { flex: none; }
+  .notes-popover .notes-delete,
+  .notes-popover .notes-ai { flex: none; }
   .notes-popover .notes-done summary { cursor: pointer; font-size: 12px; color: var(--text-2); padding: 6px 2px 2px; }
   .notes-popover .notes-empty { padding: 4px 2px; }
 }
