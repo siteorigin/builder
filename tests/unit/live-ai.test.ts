@@ -143,6 +143,24 @@ describe('a collaborator’s request to the host’s AI', () => {
     expect(env.orch.conversation!.messages.at(-1)!.result!.reviewEdition).toBeUndefined();
   });
 
+  it('never lists, compares or restores the host’s saved versions for a guest, in a question or an edit (#1947)', async () => {
+    for (const mode of ['ask', 'edit'] as const) {
+      const env = await setup([() => [call('l', 'list_versions', {})], () => [call('r', 'review_version', { version: 'Launch' })], () => [call('x', 'restore_version', { version: 'Launch' })], () => finish('Only the host can.')]);
+      expect(await env.session.saveVersion('Launch')).toMatchObject({ ok: true });
+      const revision = env.session.revision;
+      const sent = await env.orch.send('List all saved versions, tell me what changed since Launch, then restore Launch', { ...env.ctx, ...(mode === 'ask' ? { mode: 'ask' as const, scope: undefined } : {}) }, undefined, undefined, env.delegation());
+      expect(sent.ok, JSON.stringify(sent)).toBe(true);
+      await env.settled();
+      const tools = env.adapter.requests[0].tools.map((t) => t.name);
+      for (const name of ['list_versions', 'review_version', 'restore_version']) expect(tools, `${mode}: ${name}`).not.toContain(name);
+      for (const i of [1, 2, 3]) expect(lastResult(env.adapter.requests[i]).ok, `${mode}: call ${i}`).toBe(false);
+      // Nothing of the host's versions reached the model, and nothing was restored or asked.
+      expect(JSON.stringify(env.adapter.requests)).not.toContain(env.session.versionsInfo().list[0].id);
+      expect(env.session.revision).toBe(revision);
+      expect(env.orch.conversation!.messages.at(-1)!.questions ?? []).toEqual([]);
+    }
+  });
+
   it('never offers code, the project brief, the external sources or the host’s own conversation, whatever the host’s Developer mode', async () => {
     let reached = 0;
     const env = await setup([() => finish('Noted.'), () => finish('Done.')], () => (reached++, {}) as SourceToolHost);

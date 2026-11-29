@@ -36,6 +36,7 @@ import { MANAGED_COMPONENT_ARGS, MANAGED_COMPONENT_BRIEF, MANAGED_COMPONENT_DESC
 import { runSelectionTool, SELECTION_ARGS, SELECTION_BRIEFS, SELECTION_DESCRIPTIONS, selectionTakesBackground, selectionTools, type SelectionTarget } from './selection';
 import { DEFINITION_ARGS, DEFINITION_BRIEFS, DEFINITION_DESCRIPTIONS, definitionAbridged, definitionTools, runDefinitionTool, type DefinitionTarget, type DefinitionToolName } from './definition';
 import { examplesFor, exampleSection } from './examples';
+import { LIST_VERSIONS_ARGS, LIST_VERSIONS_BRIEF, LIST_VERSIONS_DESCRIPTION, RESTORE_VERSION_ARGS, RESTORE_VERSION_BRIEF, RESTORE_VERSION_DESCRIPTION, REVIEW_VERSION_ARGS, REVIEW_VERSION_BRIEF, REVIEW_VERSION_DESCRIPTION, runListVersions, runRestoreVersion, runReviewVersion, type VersionToolHost } from './version-tools';
 import { ENTRY_FIELDS, PAGE_FIELDS, SITE_FIELDS, locate } from '@engine/locate';
 import { CODE_OPERATIONS, developerModeReason } from '@engine/developer-mode';
 import { changedComponents, componentWarnings, introducedReusability } from './reusability';
@@ -193,7 +194,13 @@ export const TOOL_ARGS = {
     page: z.string().min(1).max(600).optional().describe('For section, optional: the page it is on (ID, route or title) when the author names one; otherwise the page they are on. For outline, optional: the page whose headings to show. For page_settings and page_seo: the page whose settings open.'),
     query: z.string().min(1).max(200).optional().describe('For find_replace, optional: the words to look for, exactly as the author wrote them, when they named any.')
   }),
-  save_version: z.object({ name: z.string().min(1).max(200).describe('The name the author gave the version, as they wrote it.') }),
+  save_version: z.object({
+    name: z.string().min(1).max(200).describe('The name the author gave the version, as they wrote it.'),
+    when: z.enum(['now', 'after_changes']).describe('now: the site as it is before this request changes anything ("save a backup first"). after_changes: the site as the changes this request makes leave it, saved once they are checked and kept ("…, then save a version").')
+  }),
+  list_versions: LIST_VERSIONS_ARGS,
+  review_version: REVIEW_VERSION_ARGS,
+  restore_version: RESTORE_VERSION_ARGS,
   list_review_editions: z.object({}),
   capture_review_edition: z.object({
     routes: z.array(z.string().min(1).max(600)).min(1).max(50).describe('The address of each page to capture, such as / or /about/, in the order the client should see them.'),
@@ -331,7 +338,10 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   insert_saved_component:
     "Insert a component from the author's personal library (savedId and digest from search_components) into this project, placed on a page: among its sections, or inside parentId (slot, index). Its design, the components it needs, its site styles and images come with it, as one change of this request's. One with code needs Developer mode and the author's say-so, which the app asks for: when they decline, nothing is inserted. Returns the definitionId and the nodeId placed.",
   save_version:
-    'Save the site as it is now as a named version (History, Versions), when the author asks to save a version or snapshot. name is the name they gave; ask for one if they gave none. It changes nothing in the site and adds no Undo step. Call it before any change this request makes: once the request has changed the site it is refused. Say it was saved only after this succeeds.',
+    'Save a named version of the site (History, Versions), when the author asks to save a version or snapshot. name is the name they gave; ask for one if they gave none. when "now" saves the site as it is before this request changes anything: for a version asked for first ("save a backup, then redesign…") or with no changes; it is refused once the request has changed the site. when "after_changes" saves the site as this request\'s changes leave it, once they are checked and kept after your reply: for a version asked for after the changes ("…, then save a version called v2"); it is not saved if the request does not finish. It changes nothing in the site and adds no Undo step. Say a "now" version was saved only after this succeeds, and an "after_changes" one only that it will be saved once your changes are kept.',
+  list_versions: LIST_VERSIONS_DESCRIPTION,
+  review_version: REVIEW_VERSION_DESCRIPTION,
+  restore_version: RESTORE_VERSION_DESCRIPTION,
   list_review_editions:
     "List the project's client review editions, newest first: each one's ID, when it was captured, its pages and widths, and how many of its pictures were taken. Use it when the author asks which review editions there are. It changes nothing.",
   capture_review_edition:
@@ -397,7 +407,10 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   locate_field: 'Where the author changes one thing: a component content field, a site setting or color, a page setting, or an entry field. Its value and the exact labels on the way to it, with a button that opens it.',
   open_page: 'Show a page in the editor (canvas and Pages), only when the author asks to go to one; changes nothing. page: ID, route or title. Not found: say so. Several match: ask which.',
   open_in_editor: 'Open an entry (view "entry", target, collection), a section (view "section", target, page), a page outline (view "outline", page), Find and replace (view "find_replace", query), a component (view "component_studio", target), a collection layout (view "entry_layout" or "archive_layout", collection), a page\'s settings (view "page_settings" or "page_seo", page) or an editor view (site_styles, seo, content, pages, layers, insert, assets, settings, project_health, history, versions, project_brief, export, client_review, share, redirects, code_workspace) when the author asks; changes nothing. Not found or several fit: say so or ask.',
-  save_version: 'Save a named version of the site, when the author asks; before any change, and never an Undo step. name: theirs.',
+  save_version: 'Save a named version of the site, when the author asks. name: theirs. when: "now" (before any change) or "after_changes" (saved once your changes are kept). Never an Undo step.',
+  list_versions: LIST_VERSIONS_BRIEF,
+  review_version: REVIEW_VERSION_BRIEF,
+  restore_version: RESTORE_VERSION_BRIEF,
   list_review_editions: "The project's client review editions, newest first: ID, date, pages, widths, pictures taken. Changes nothing.",
   capture_review_edition: 'Capture a client review edition of routes at widths (default Desktop 1440, Phone 390), when the author asks. Captured after your reply, once your changes are kept; never say it was captured. Once per request.',
   save_component_to_library: "Save a project component to the author's library for every project, when they ask; replaced and notes say what to tell them. No Undo step.",
@@ -701,7 +714,7 @@ export const asksToFindText = (text: string): boolean =>
 
 /** A file the author asked for to save (#1926): offered by toolsForRun when the request asks for one. */
 const DOWNLOAD_TOOLS: ToolName[] = ['create_download'];
-const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
+const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
  * health diagnostics and a build of its components in memory (validate_project), measurements of its pages in the
@@ -711,7 +724,7 @@ const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT
 export const ASK_TOOLS: readonly ToolName[] = ['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'search_site_content', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification'];
 /** inspect_layout as a small model's question has it: the whole page at a width, never chosen elements. */
 const ASK_FOCUSED_INSPECT_BRIEF = 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots.';
-export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'write_source_converter', 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS]);
+export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'restore_version', 'write_source_converter', 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS]);
 
 /** Below this window a model only gets the focused tools: the general operation schema alone would crowd it out. */
 export { FOCUSED_WINDOW_TOKENS };
@@ -915,8 +928,8 @@ function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
  * narrowing and paging through long lists would cost a window that small more than they give it (a 12,288-token one
  * has no room left for them).
  */
-export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean; reviewRequest?: boolean; captureRequest?: boolean; attachedFiles?: boolean; downloadRequest?: boolean }): RunTools {
-  const chosen = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
+export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean; versionReadRequest?: boolean; restoreRequest?: boolean; reviewRequest?: boolean; captureRequest?: boolean; attachedFiles?: boolean; downloadRequest?: boolean }): RunTools {
+  const chosen = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask, versions: !!opts.versionReadRequest || (!!opts.restoreRequest && !opts.ask), restore: !!opts.restoreRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
   // Text files the user attached are read whatever the task, a question's and a small model's runs included (#1925).
   const read = opts.attachedFiles ? { ...chosen, tools: [...chosen.tools, plainTool('read_attached_file')] } : chosen;
   // So is a file to save, when the request asks for one (#1926): a question's too, as it changes nothing on the site.
@@ -1150,14 +1163,16 @@ function runTools(opts: {
  * The editor's navigation beside a run's own tools, each only when the request asks for it, in every mode a request
  * can be typed in, as the editor's own controls can be clicked from any of them: open_page when it asks to go to a page
  * (asksToOpenPage, #1357), open_in_editor when it asks to open an entry, a section or a view (asksToOpenInEditor), and
- * save_version, from a request that may change the site, when it asks to save a version (asksToSaveVersion, #1406), and
+ * save_version, from a request that may change the site, when it asks to save a version (asksToSaveVersion, #1406),
+ * list_versions and review_version when it asks about saved versions (asksAboutVersions, #1947), restore_version, from a
+ * request that may change the whole site, when it asks to restore one (asksToRestoreVersion), and
  * list_review_editions, from the author's own request that may change the site, when it asks about client review
  * editions (asksForReviewEdition, #1984), and capture_review_edition when it asks to capture one (asksToCaptureReviewEdition).
  * None changes the site, so none widens a run; a request that never asks for them is never offered them, so no edit
  * moves the editor. Create component keeps its own set. Ambiguity is asked about in the same run, which a set without
  * the question tool could not do.
  */
-function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; version: boolean; review: boolean; capture: boolean }): RunTools {
+function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; version: boolean; versions: boolean; restore: boolean; review: boolean; capture: boolean }): RunTools {
   if (run.task) return run;
   const has = (name: ToolName) => run.tools.some((t) => t.name === name);
   const extra = (
@@ -1165,6 +1180,9 @@ function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; ver
       ['open_page', asked.page],
       ['open_in_editor', asked.open],
       ['save_version', asked.version],
+      ['list_versions', asked.versions],
+      ['review_version', asked.versions],
+      ['restore_version', asked.restore],
       ['list_review_editions', asked.review],
       ['capture_review_edition', asked.capture]
     ] as const
@@ -1458,8 +1476,17 @@ export interface ToolHost {
   controlPreview?(settings: PreviewControlSettings): Promise<PreviewControlResult>;
   /** Step the project's History for this run (step_history); without it the tool says it cannot run. */
   stepHistory?(direction: 'undo' | 'redo', steps: number): Promise<{ ok: boolean; revision: number; label?: string; error?: ToolError }>;
-  /** Save a named version of the site for this run (save_version, #1406); without it the tool says it cannot run. */
-  saveVersion?(name: string): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>;
+  /**
+   * Save a named version of the site for this run (save_version, #1406): `now`, or queued to be saved once the run's
+   * changes are kept (`after_changes`, #1947; `queued` in the answer). Without it the tool says it cannot run.
+   */
+  saveVersion?(name: string, when: 'now' | 'after_changes'): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[]; queued?: boolean }>;
+  /** The project's saved versions (list_versions, review_version, restore_version, #1947); without it those tools say they cannot run. */
+  versions?: VersionToolHost['versions'];
+  /** What restoring a saved version would change in the site now (review_version, restore_version). */
+  reviewVersion?: VersionToolHost['reviewVersion'];
+  /** Restore a saved version the author confirmed (restore_version); without it the tool says it cannot run. */
+  restoreVersion?: VersionToolHost['restoreVersion'];
   /** The project's client review editions, newest first (list_review_editions, #1984); without it the tool says it cannot run. */
   reviewEditions?(): Promise<ReviewEditionManifest[]>;
   /**
@@ -2315,14 +2342,25 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const a = args as z.infer<(typeof TOOL_ARGS)['save_version']>;
       if (!host.saveVersion) return toolError('SCOPE_MISMATCH', 'A version cannot be saved from this request. The author can save one from History, Versions.', { recoverable: false });
       if (!a.name.trim()) return toolError('INVALID_ARGUMENT', 'Give the version a name: ask the author what to call it.');
-      const r = await host.saveVersion(a.name);
+      const r = await host.saveVersion(a.name, a.when);
       if (!r.ok) return toolError('CONFLICT', `The version was not saved: ${r.message ?? 'it could not be saved.'}`, { recoverable: false });
+      if (r.queued)
+        return {
+          ok: true,
+          content: { revision: host.revision(), queued: { name: r.name ?? a.name, when: 'after_changes' }, note: `The version "${r.name ?? a.name}" will be saved once this request's changes are checked and kept, holding the site as they leave it. Make the changes, then say it will be saved once they are kept; never say it was saved. If the request does not finish, it is not saved.` }
+        };
       const missing = r.missing?.length ? ` ${r.missing.length} image ${r.missing.length === 1 ? 'file it names is' : 'files it names are'} missing from the project folder, so the version records ${r.missing.length === 1 ? 'it' : 'them'} as missing: tell the author.` : '';
       return {
         ok: true,
         content: { revision: host.revision(), saved: { name: r.name ?? a.name, id: r.id }, note: `Saved the version "${r.name ?? a.name}". It is listed in History, Versions; nothing in the site changed, and there is nothing to undo.${missing}` }
       };
     }
+    case 'list_versions':
+      return runListVersions(args as z.infer<typeof LIST_VERSIONS_ARGS>, host);
+    case 'review_version':
+      return runReviewVersion(args as z.infer<typeof REVIEW_VERSION_ARGS>, host);
+    case 'restore_version':
+      return runRestoreVersion(args as z.infer<typeof RESTORE_VERSION_ARGS>, host);
     case 'list_review_editions': {
       if (!host.reviewEditions) return toolError('SCOPE_MISMATCH', 'Review editions cannot be listed from this request. The author can see them in Client review.', { recoverable: false });
       const editions = await host.reviewEditions();

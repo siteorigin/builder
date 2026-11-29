@@ -5488,6 +5488,7 @@ export class ProjectSession extends EventEmitter {
         components: 0,
         library: false,
         tasks: false,
+        documents: false,
         files: [],
         replaced: [],
         left: [],
@@ -5531,6 +5532,7 @@ export class ProjectSession extends EventEmitter {
       review.replaced = plan.files.filter((f) => f.replaces).map((f) => f.path);
       review.left = plan.left;
       review.others = plan.others;
+      review.documents = differs;
       review.unchanged = !differs && !plan.files.length;
       return { ok: true, review };
     }, false);
@@ -5549,6 +5551,61 @@ export class ProjectSession extends EventEmitter {
     return this.serialize(async () => {
       const why = (await this.versionsBlocked()) ?? (await this.pendingVersionBlocks());
       if (why) return { ok: false, message: why };
+      return this.restoreNow(id, expectedRevision, reviewed);
+    });
+  }
+
+  /**
+   * Restore saved version `id` for the AI request `runId`, once the author confirmed its review in the chat (#1947):
+   * the same restore as History's, with its version of the work it replaces and its Undo step, recorded as the
+   * author's. As with stepHistoryForRun, the run lets go of the project for it, so it must have changed nothing, and the
+   * project must be where the run started and the review was worked out. A restore that changed nothing (refused, or
+   * nothing to change) leaves the run holding the project as it was; once it has, the run holds nothing.
+   */
+  restoreVersionForRun(runId: string, id: string, expectedRevision: number, reviewed: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean): Promise<RestoreVersionResult> {
+    return this.serialize(async () => {
+      const run = this.activeRun;
+      if (!run || run.id !== runId) return { ok: false, message: 'This request no longer holds the project.' };
+      if (this.runChanged()) return { ok: false, revision: this.revision, message: 'This request has already changed the site, so it cannot also restore a version. Nothing was restored: the author can restore it from History, Versions, once this request finishes.' };
+      if (this.revision !== run.startRevision || this.revision !== expectedRevision) return { ok: false, stale: true, revision: this.revision, message: 'The project changed since this request started, so the review the author confirmed may no longer hold. Nothing was restored: ask them to send the request again.' };
+      const blocked = await this.writeBlocked();
+      const why = (blocked ? (blocked.error?.message ?? LOCK_UNCHECKED) : this.versions.problem) ?? (await this.pendingVersionBlocks());
+      if (why) return { ok: false, message: why };
+      if (stopped?.()) return { ok: false, message: 'Canceled' };
+      // Unchanged since its checkpoint, the run's project is the author's as it was: letting go of it restores nothing.
+      // Its marker goes first, before anything of the restore is written, so reopening never takes a file the restore
+      // wrote for one the run meant to write (a save of the run's that never landed can leave such a marker).
+      const at = this.revision;
+      try {
+        await removeDurable(this.local('sessions', 'active-run.json'));
+      } catch (e) {
+        return { ok: false, message: `Nothing was restored: ${(e as Error).message}` };
+      }
+      this.activeRun = null;
+      let r: RestoreVersionResult;
+      try {
+        r = await this.restoreNow(id, expectedRevision, reviewed, stopped);
+      } catch (e) {
+        // Saved, and something after the save failed (a listener): the restore landed, and is reported as it stands, with
+        // the History step it made when that is the newest.
+        if (this.revision !== at && !this.unsettled) {
+          const name = this.versions.versions.find((x) => x.id === id)?.name;
+          const step = this.history.entries[this.history.cursor - 1];
+          return { ok: true, revision: this.revision, ...(step && name !== undefined && step.label === `Restore “${name}”` ? { entryId: step.id } : {}) };
+        }
+        if (this.revision === at && !this.unsettled) this.activeRun = run;
+        throw e;
+      }
+      // Nothing written (refused before it began, stopped, or put back as it was): the run holds the project again,
+      // unchanged, and a change it goes on to make writes its marker anew. Otherwise the restore is the author's step.
+      if ((!r.ok || r.unchanged) && this.revision === at && !this.unsettled) this.activeRun = run;
+      return r;
+    });
+  }
+
+  /** restoreVersion's work, run inside serialize once nothing stops a restore. */
+  private async restoreNow(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean): Promise<RestoreVersionResult> {
+    {
       const v = this.versions.versions.find((x) => x.id === id);
       if (!v) return { ok: false, message: 'That saved version is no longer there.' };
       const stale = { ok: false, stale: true, message: 'The project changed since this version was reviewed. Review it again before restoring.' };
@@ -5613,6 +5670,8 @@ export class ProjectSession extends EventEmitter {
       }
       const way = { id: backup.id, name: backup.name };
       this.emit('history');
+      // Stopped while the work it replaces was saved: nothing of the restore is written, and that version stays.
+      if (stopped?.()) return { ok: false, message: 'Canceled', backup: way };
       const label = `Restore “${v.name}”`;
       const written: Array<{ path: string; hash: string; prior: string | null }> = [];
       let ev: SessionEvent | null = null;
@@ -5626,6 +5685,8 @@ export class ProjectSession extends EventEmitter {
       try {
         // The version's files and the documents saved with them reach the preview as one update.
         ev = await this.publishing(async () => {
+          // Stopped while the way back was noted or the preview held: nothing is written yet, and nothing will be.
+          if (stopped?.()) throw new RestoreStopped('Canceled');
           for (const f of plan.files) {
             const before = prior.get(f.path) ?? null;
             if (before === f.hash) continue;
@@ -5670,7 +5731,7 @@ export class ProjectSession extends EventEmitter {
       } else if (damaged) notice = 'The project’s version history is damaged, so the site as restored was not added to it.';
       await clear();
       return { ok: true, revision: this.revision, entryId: ev?.entryId, backup: way, replaced: written.filter((w) => w.prior).length, left: plan.left, ...others, ...(notice ? { notice } : {}) };
-    });
+    }
   }
 
   /**
@@ -6462,7 +6523,37 @@ export class ProjectSession extends EventEmitter {
    * taken away while it finished).
    */
   completeRun(label: string, guestName?: string, stillWanted?: () => boolean): Promise<boolean> {
+    return this.serialize(() => this.commitRun(label, guestName, stillWanted));
+  }
+
+  /**
+   * completeRun for a request that asked for named versions of the site as its changes leave it (#1947): once the run
+   * is committed, each is saved in the same turn of the queue, so no edit of the author's lands between the AI's
+   * changes and the version that holds them. A run that kept nothing saves none (`committed` false). `stopped`: the
+   * request was stopped after its changes were kept, so a version not yet saved is never listed.
+   */
+  completeRunWithVersions(label: string, names: string[], stillWanted?: () => boolean, stopped?: () => boolean): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }> {
     return this.serialize(async () => {
+      const committed = await this.commitRun(label, undefined, stillWanted);
+      const versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> = [];
+      if (!committed) return { committed, versions };
+      for (const name of names) {
+        // Stopped once the changes are kept: no version not yet begun is captured.
+        if (stopped?.()) {
+          versions.push({ name, ok: false, message: 'Canceled' });
+          continue;
+        }
+        // One version that fails says so on its own, and the others it follows or precedes keep their outcomes.
+        const r = await (async () => this.storeVersion(name, await this.versionsBlocked(), stopped))().catch((e: unknown) => ({ ok: false, message: (e as Error).message, name: undefined }));
+        versions.push({ ...r, name: r.name ?? name });
+      }
+      return { committed, versions };
+    });
+  }
+
+  /** completeRun's work, run inside serialize. */
+  private async commitRun(label: string, guestName?: string, stillWanted?: () => boolean): Promise<boolean> {
+    {
       const run = this.activeRun;
       if (!run) return false;
       // Another app took the project over, the lock could not be checked, or a save of the run did not finish:
@@ -6518,7 +6609,7 @@ export class ProjectSession extends EventEmitter {
       if (planned && (planned.pruned || --this.gcCountdown <= 0)) this.sweepSoon();
       this.emit('history');
       return !!planned;
-    });
+    }
   }
 
   /** Restore the pre-run state (failure or cancellation). */
