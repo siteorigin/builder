@@ -292,6 +292,15 @@ function packFonts(packsDirs) {
   return [...fonts.values()].sort((a, b) => compare(a.name, b.name) || compare(a.family, b.family)).map((f) => ({ ...f, packs: [...f.packs].sort() }));
 }
 
+/** The font library's families (resources/font-library, #1916), one entry each, with the licence its folder carries. */
+function libraryFonts(libraryDir) {
+  if (!libraryDir || !existsSync(join(libraryDir, 'library.json'))) return [];
+  const library = readJson(join(libraryDir, 'library.json'));
+  return Object.entries(library)
+    .map(([id, f]) => ({ name: f.family, family: f.package, licence: f.license, notice: readFileSync(join(libraryDir, id, 'LICENSE'), 'utf8').replace(/\r\n?/g, '\n').trim(), library: true }))
+    .sort((a, b) => compare(a.name, b.name));
+}
+
 /** The bundles' packages, from the manifests the Vite plugin wrote. Every target must have built. */
 function bundledPackages(manifestDir, targets = ['main', 'preload', 'renderer']) {
   const out = {};
@@ -339,7 +348,7 @@ function renderNotices({ packages, fonts }) {
     for (const t of pkg.texts) lines.push(`--- ${t.file} ---`, '', t.text, '');
   }
   for (const f of fonts) {
-    lines.push(RULE, `Font: ${f.name} (${f.family})`, `Licence: ${f.licence}`, `Included in theme packs: ${f.packs.join(', ')}`, '', f.notice, '');
+    lines.push(RULE, `Font: ${f.name} (${f.family})`, `Licence: ${f.licence}`, f.library ? 'Included in: the font library' : `Included in theme packs: ${f.packs.join(', ')}`, '', f.notice, '');
   }
   return `${lines.join('\n').trimEnd()}\n`;
 }
@@ -348,7 +357,7 @@ function renderNotices({ packages, fonts }) {
  * Read every package `parts` names (`{ part: [package folder or readPackage result] }`) and the fonts in `packsDirs`,
  * and render the file. `missing` lists the packages that carry no licence text, for the build to warn about.
  */
-function buildNotices({ parts, packsDirs = [] }) {
+function buildNotices({ parts, packsDirs = [], libraryDir }) {
   const packages = [];
   const seen = new Map();
   for (const [part, items] of Object.entries(parts)) {
@@ -363,7 +372,7 @@ function buildNotices({ parts, packsDirs = [] }) {
     }
   }
   const missing = [...new Set(packages.filter((p) => p.pkg.missing).map((p) => `${p.pkg.name}@${p.pkg.version} (${p.pkg.licence})`))].sort();
-  return { text: renderNotices({ packages, fonts: packFonts(packsDirs) }), missing };
+  return { text: renderNotices({ packages, fonts: [...packFonts(packsDirs), ...libraryFonts(libraryDir)] }), missing };
 }
 
 /** The production packages installed under `root`, as package-lock.json records them (no development-only ones). */
@@ -382,7 +391,7 @@ function warnMissing(missing, log = console.warn) {
   if (missing.length) log(`Third-party notices: ${missing.length} package(s) carry no licence text, so only their declared licence is listed:\n  ${missing.join('\n  ')}`);
 }
 
-module.exports = { LICENCE_FILE, CODE_FILE, NOTICES_FILE, findInstalled, virtualProvider, PARTS, packageRootOf, declaredLicence, readPackage, licenceFiles, readmeLicence, packagesUnder, bundledPackagesPlugin, bundledPackages, packFonts, renderNotices, buildNotices, productionPackages, warnMissing };
+module.exports = { LICENCE_FILE, CODE_FILE, NOTICES_FILE, findInstalled, virtualProvider, PARTS, packageRootOf, declaredLicence, readPackage, licenceFiles, readmeLicence, packagesUnder, bundledPackagesPlugin, bundledPackages, packFonts, libraryFonts, renderNotices, buildNotices, productionPackages, warnMissing };
 
 // `node build/notices.cjs`: the development build's notices, from the bundles just built and the installed packages.
 if (require.main === module) {
@@ -390,7 +399,8 @@ if (require.main === module) {
   const manifestDir = join(root, '.tmp', 'notices');
   const { text, missing } = buildNotices({
     parts: { ...bundledPackages(manifestDir), shipped: productionPackages(root), npm: [join(root, 'node_modules', 'npm'), ...packagesUnder(join(root, 'node_modules', 'npm', 'node_modules'))] },
-    packsDirs: [join(root, 'resources', 'packs'), join(root, 'resources', 'packs-dev')]
+    packsDirs: [join(root, 'resources', 'packs'), join(root, 'resources', 'packs-dev')],
+    libraryDir: join(root, 'resources', 'font-library')
   });
   writeFileSync(join(manifestDir, NOTICES_FILE), text);
   warnMissing(missing);

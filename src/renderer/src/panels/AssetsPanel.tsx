@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Check, ChevronRight, Component, FileDown, FilePlus, FileSearch, FileText, FileUp, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, MapPin, Newspaper, PanelTop, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Type, Upload } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Component, FileDown, FilePlus, FileSearch, FileText, FileUp, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, Library, MapPin, Newspaper, PanelTop, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Type, Upload } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
 import { isDocumentLink } from '@engine/apply';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
@@ -9,6 +9,7 @@ import { Disclosure, DisclosureMark, Field, DraftInput, Segmented, Spinner, Tabs
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isValidFontAsset } from '@shared/fonts';
 import { FontList } from './FontFiles';
+import { FontLibraryDialog } from './FontLibraryDialog';
 import { inSeries, sortAssets } from '@shared/asset-order';
 import { AssetOrderControls, shortName, useAssetSeries } from '../components/AssetOrder';
 import { Picture, Thumb } from '../components/AssetPicture';
@@ -640,6 +641,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [pickQ, setPickQ] = useState('');
   const [filter, setFilter] = useState<'all' | 'unused' | 'missing'>('all');
   const [importing, setImporting] = useState(false);
+  const [fontLibrary, setFontLibrary] = useState(false);
   // Files are being written: only once the author has confirmed what comes in, never while they review it.
   const [adding, setAdding] = useState(false);
   const [section, setSection] = useState<Section>('images');
@@ -1960,11 +1962,17 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     <>
       <div className="panel-head">
         <h3>Assets</h3>
+        {browsing && section === 'fonts' && (
+          <button className="btn btn-sm asset-add" onClick={() => setFontLibrary(true)} disabled={importing} title="Add open-licence fonts that come with SiteOrigin Builder, or any from Fontsource">
+            <Library /> Font library
+          </button>
+        )}
         {browsing && (section === 'fonts' || (section === 'images' ? assets.length : documents.length) > 0) && (
-          <button className="btn btn-sm asset-add" onClick={add.run} disabled={importing} title={add.title}>
+          <button className={`btn btn-sm${section === 'fonts' ? '' : ' asset-add'}`} onClick={add.run} disabled={importing} title={add.title}>
             {add.icon} {add.label}
           </button>
         )}
+        {fontLibrary && <FontLibraryDialog onClose={() => setFontLibrary(false)} />}
       </div>
       <div className="asset-host" {...dropProps} onKeyDown={sel ? onEscape(replacing ? closeReplace : back) : undefined}>
         {adding && (
@@ -1998,7 +2006,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                       <FontList fonts={fonts} usage={usage} missingOf={missingOf} reveal={shownFont} onRevealed={fontRevealed} />
                     ) : (
                       <p className="asset-section-note">
-                        No fonts yet. Add WOFF2, WOFF, TTF or OTF files, then choose them for headings or body text in{' '}
+                        No fonts yet. Add families from the{' '}
+                        <button className="link-btn" onClick={() => setFontLibrary(true)}>
+                          font library
+                        </button>{' '}
+                        or WOFF2, WOFF, TTF or OTF files, then choose them for headings or body text in{' '}
                         <button className="link-btn" onClick={() => openSiteStyles()}>
                           Site styles
                         </button>

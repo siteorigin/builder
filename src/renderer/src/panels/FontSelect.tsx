@@ -1,12 +1,16 @@
-import { useId } from 'react';
+import { useId, useRef, useState, useEffect } from 'react';
 import type { FontCategory, ProjectState } from '@shared/types';
 import { FAMILY_KEYWORDS, importedFontStack, isFontCategory, projectFontFamilies, projectFontStack, stackFallback, withFallback } from '@shared/fonts';
 import { fontFamilies, installedFonts } from '@catalogue/fonts';
-import { Upload } from 'lucide-react';
+import { Library, Upload } from 'lucide-react';
+import { FONT_LIBRARY, type LibraryFontRef } from '@catalogue/font-library';
 import { api, getState, toast } from '../store';
+import { FontLibraryDialog } from './FontLibraryDialog';
 
 /** The entry shown while a font follows another; choosing a font gives it its own. */
 const FOLLOWING = '__following';
+/** The value of a font library family not yet in the project: choosing it adds it, then uses it (#1916). */
+const LIBRARY = '__library:';
 /** Fonts that need no download; the project's installed web fonts are listed above them. */
 const SYSTEM_FONT_CHOICES = [
   { label: 'System sans-serif', value: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" },
@@ -66,6 +70,31 @@ export function FontSelect({
   const primary = fontFamilies(stack)[0]?.toLowerCase();
   const selected = all.find((f) => f.value === stack) ?? all.find((f) => fontFamilies(f.value)[0]?.toLowerCase() === primary);
   const fallbackId = `${useId()}-fallback`;
+  const [browsing, setBrowsing] = useState(false);
+  const [adding, setAdding] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    []
+  );
+  // The font library's families the project doesn't have yet, offered where a font can be added (#1916).
+  const have = new Set(projectFontFamilies(state).map((f) => f.family.toLowerCase()));
+  const library = importable ? FONT_LIBRARY.filter((f) => !have.has(f.name.toLowerCase()) && f.name.toLowerCase() !== exclude?.toLowerCase()) : [];
+  /** Add a family from the font library and use it here, once the project has it. */
+  const addFromLibrary = async (ref: LibraryFontRef, name: string) => {
+    const key = getState().snapshot?.workspaceKey;
+    if (!key || adding) return;
+    setAdding(name);
+    const r = await api.project.addLibraryFont(ref, key).catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.addLibraryFont>>);
+    if (mounted.current) setAdding(null);
+    // An answer for a project since closed, or for a picker since gone, chooses nothing.
+    if (!mounted.current || getState().snapshot?.workspaceKey !== key) return;
+    if (!r.ok || !r.stack) return toast(r.message ?? `${name} could not be added.`, 'error');
+    if (r.note) toast(r.note, 'info');
+    onChoose(r.stack);
+  };
   // An imported font whose files do not say what kind of face it is: the author says which fallback it ends in (#1490).
   // A bare keyword ("serif") is no font, even beside an imported family of that name.
   const askFallback = !follows && !!selected && 'unknownKind' in selected && selected.unknownKind === true && !FAMILY_KEYWORDS.has(stack.split(',')[0].trim().toLowerCase());
@@ -88,9 +117,14 @@ export function FontSelect({
       className="select sm"
       aria-label={label}
       value={follows ? FOLLOWING : (selected?.value ?? '')}
+      disabled={!!adding}
+      aria-busy={adding ? true : undefined}
       onChange={(e) => {
         const v = e.target.value;
-        if (v && v !== FOLLOWING) onChoose(v);
+        if (v.startsWith(LIBRARY)) {
+          const f = FONT_LIBRARY.find((x) => x.id === v.slice(LIBRARY.length));
+          if (f) void addFromLibrary({ source: 'bundled', id: f.id }, f.name);
+        } else if (v && v !== FOLLOWING) onChoose(v);
       }}
     >
       {follows ? <option value={FOLLOWING}>Same as {follows}</option> : !selected && <option value="">{stack ? `Custom: ${familyName(stack)}` : 'Choose a font…'}</option>}
@@ -110,14 +144,27 @@ export function FontSelect({
           </option>
         ))}
       </optgroup>
+      {library.length > 0 && (
+        <optgroup label="Font library (added when chosen)">
+          {library.map((f) => (
+            <option key={f.id} value={`${LIBRARY}${f.id}`}>
+              {f.name} ({f.category})
+            </option>
+          ))}
+        </optgroup>
+      )}
     </select>
   );
   const control = importable ? (
     <div className="font-select">
       {select}
-      <button type="button" className="icon-btn sm" title="Add a font file and use it here" aria-label={`Add a font file for ${importable}`} onClick={() => void importFont()}>
+      <button type="button" className="icon-btn sm" title="Browse the font library and use a font here" aria-label={`Browse the font library for ${importable}`} disabled={!!adding} onClick={() => setBrowsing(true)}>
+        <Library />
+      </button>
+      <button type="button" className="icon-btn sm" title="Add a font file and use it here" aria-label={`Add a font file for ${importable}`} disabled={!!adding} onClick={() => void importFont()}>
         <Upload />
       </button>
+      {browsing && <FontLibraryDialog purpose={`Use for ${importable}`} onClose={() => setBrowsing(false)} onAdded={(f) => onChoose(f.stack)} />}
     </div>
   ) : (
     select
@@ -126,6 +173,11 @@ export function FontSelect({
   return (
     <div className="font-select-group">
       {control}
+      {adding && (
+        <p className="font-select-status muted" role="status">
+          Adding {adding}…
+        </p>
+      )}
       {askFallback && (
         <div className="font-select-fallback">
           <label htmlFor={fallbackId}>Fallback</label>

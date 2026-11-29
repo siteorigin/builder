@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNote, ExportResult, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
-import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
+import type { AltReview, AssetRecord, FontSource, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, TrustRequest, Unpacking } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
@@ -70,7 +70,9 @@ import { atomicWrite, readIfExists, safeJoin, sha, stageWrites, syncStaged, toJs
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner } from '@shared/collections';
 import { fontCoverage } from './project/media';
-import { isValidFontAsset } from '@shared/fonts';
+import { isValidFontAsset, projectFontStack } from '@shared/fonts';
+import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily } from './font-library';
+import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
 import { LibraryImageReader } from './project/library-image';
 import { watchTree, type FolderWatch } from './folder-watch';
 import { importSamples, type SampleCache } from './project/starter-samples';
@@ -293,6 +295,25 @@ function safeMissingDiagnostics(s: ProjectSession) {
   } catch {
     return [];
   }
+}
+
+/** A family from the font library being imported (#1916): into this session only, each file with where it came from. */
+interface LibraryImport {
+  session: ProjectSession;
+  sources: ReadonlyMap<string, FontSource>;
+  label: string;
+}
+
+const sameFontSource = (a: FontSource | undefined, b: FontSource) => !!a && a.package === b.package && a.license === b.license && a.notice === b.notice && a.unicodeRange === b.unicodeRange;
+
+/** What adding a family from the font library did: the family the project now has and the stack that uses it. */
+export interface LibraryFontResult {
+  ok: boolean;
+  family?: string;
+  stack?: string;
+  assetIds?: string[];
+  message?: string;
+  note?: string;
 }
 
 export function resourcesDir(): string {
@@ -4179,9 +4200,15 @@ export class Controller {
    * Import files. `only` limits a picker that can only use one kind, before anything is written to the project.
    * `choices` is what the author confirmed in a review (see reviewImport): it holds for the opening it was made in.
    */
-  async importAssets(paths?: string[], only?: 'image' | 'font' | 'document', choices?: ImportChoices): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }> {
+  async importAssets(
+    paths?: string[],
+    only?: 'image' | 'font' | 'document',
+    choices?: ImportChoices,
+    library?: LibraryImport
+  ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }> {
     const s = this.session;
     if (!s) return { ok: false, assetIds: [] };
+    if (library && library.session !== s) return { ok: false, assetIds: [], message: 'The project was closed before the font could be added.' };
     if (s.readOnly) return { ok: false, assetIds: [], message: s.readOnly.reason };
     if (choices && choices.opening !== this.workspaceKey) return { ok: false, assetIds: [], message: 'The project was closed before the files could be added.' };
     // Only no paths at all opens the chooser: an empty list (a review that left nothing to add) adds nothing.
@@ -4244,13 +4271,18 @@ export class Controller {
               // A later match is not added, so nothing about it says it was.
               if (note) notes.push(note);
             }
-            if (font) backfills.push({ type: 'asset.update' as const, assetId: record.id, font });
+            // A library font's file says where it came from, and the same file already imported by hand learns it.
+            const fontSource = library?.sources.get(picked[i]);
+            if (fontSource && !existing) record.fontSource = fontSource;
+            if (font || (fontSource && existing && !sameFontSource(record.fontSource, fontSource))) backfills.push({ type: 'asset.update' as const, assetId: record.id, ...(font ? { font } : {}), ...(fontSource && existing ? { fontSource } : {}) });
             if (!existing) ops.push({ type: 'asset.add' as const, asset: record });
           }
           for (const { record, names } of matched.values()) {
             if (names.length > 1) notes.push(`${listNames(names)} match, so Assets keeps only one file for them: ${record.originalName ?? record.name}.`);
           }
           if (started >= 0) errors.push(`${picked.length - started === 1 ? `${basename(picked[started])} was` : `${picked.length - started} files were`} not added because the project was closed.`);
+          // A library family lands whole or not at all: never upright without its italic, or without a subset.
+          if (library && errors.length) return { answer: { ok: false, assetIds: [], message: errors.join(' ') } };
           // Project health and Assets stop saying a restored font is missing as soon as the answer arrives.
           if (restored.length) await this.checkAssetFiles(s);
           if (backfills.length) {
@@ -4265,7 +4297,7 @@ export class Controller {
             const kinds = ['font', 'image', 'document'] as const;
             const one = kinds.find((k) => ops.every((o) => o.asset.kind === k));
             const noun = one ? [one, `${one}s`] : ['file', 'files'];
-            const r = await s.apply({ operations: ops }, { label: ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`, source: 'user' });
+            const r = await s.apply({ operations: ops }, { label: library?.label ?? (ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`), source: 'user' });
             if (!r.ok) {
               for (const a of waiting) claimed.delete(a.id);
               // A font's file already put back stays back, and is said so.
@@ -4283,6 +4315,68 @@ export class Controller {
         throw e;
       }
     });
+  }
+
+  /**
+   * Add a family from the font library (#1916) to the project in the opening `key`: one the app ships, or a variable
+   * family downloaded from Fontsource. Its files are imported as the project's own fonts, each recording the package
+   * and licence it came from, all of them or none, and only into the project that asked: a project closed meanwhile
+   * (or a duplicate opened in its place, which may hold the same IDs) gets nothing. A family the project already has
+   * from these very files is the same family, with no new history entry. Answers with the family and its stack, for
+   * the picker that asked to choose.
+   */
+  async addLibraryFont(ref: LibraryFontRef, key: string): Promise<LibraryFontResult> {
+    const s = this.openedAs(key);
+    if (!s) return { ok: false, message: 'That project is no longer open.' };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    if ((ref.source !== 'bundled' && ref.source !== 'fontsource') || typeof ref.id !== 'string' || !FONTSOURCE_ID_RE.test(ref.id) || (ref.source === 'bundled' && !libraryFamily(ref.id)))
+      return { ok: false, message: 'That font is not in the font library.' };
+    let got: Awaited<ReturnType<typeof acquireFamily>>;
+    try {
+      got = await acquireFamily(ref, { resources: resourcesDir() });
+    } catch (e) {
+      return { ok: false, message: e instanceof FontLibraryError ? e.message : `The font could not be added: ${(e as Error).message}` };
+    }
+    if (this.openedAs(key) !== s) return { ok: false, message: 'The project was closed before the font could be added.' };
+    // The importer reads files: the family is written to a folder of its own, gone once the import has answered.
+    const dir = await fs.mkdtemp(join(tmpdir(), 'siteorigin-font-'));
+    try {
+      const sources = new Map<string, FontSource>();
+      for (const f of got.files) {
+        const path = join(dir, f.name);
+        await fs.writeFile(path, f.bytes);
+        sources.set(path, f.fontSource);
+      }
+      const r = await this.importAssets([...sources.keys()], 'font', undefined, { session: s, sources, label: `Add ${got.family}` });
+      if (!r.ok) return { ok: false, message: r.message ?? `${got.family} could not be added.` };
+      // The family as the project names it now: one already there keeps its name.
+      const fonts = s.state.assets.assets;
+      const family = r.assetIds.map((id) => (Object.hasOwn(fonts, id) ? fonts[id]?.font?.family : undefined)).find((f): f is string => !!f);
+      if (!family) return { ok: false, message: `${got.family} could not be added.` };
+      return { ok: true, family, stack: projectFontStack(s.state, family), assetIds: r.assetIds, ...(got.note || r.note ? { note: [got.note, r.note].filter(Boolean).join(' ') } : {}) };
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  /** A file of a font library family to preview it with, and the words to show (#1916). */
+  async fontLibraryPreview(ref: LibraryFontRef): Promise<{ ok: true; bytes: Uint8Array; sample: string } | { ok: false; message: string }> {
+    if ((ref.source !== 'bundled' && ref.source !== 'fontsource') || typeof ref.id !== 'string' || !FONTSOURCE_ID_RE.test(ref.id)) return { ok: false, message: 'That font is not in the font library.' };
+    try {
+      const { bytes, sample } = await previewFamily(ref, { resources: resourcesDir() });
+      return { ok: true, bytes: new Uint8Array(bytes), sample };
+    } catch (e) {
+      return { ok: false, message: e instanceof FontLibraryError ? e.message : 'The preview could not be loaded.' };
+    }
+  }
+
+  /** Fontsource's variable families under a licence the font library takes, for its search (#1916). */
+  async fontsourceFamilies(): Promise<{ ok: true; families: FontsourceListing[] } | { ok: false; message: string }> {
+    try {
+      return { ok: true, families: await fontsourceListing() };
+    } catch (e) {
+      return { ok: false, message: e instanceof FontLibraryError ? e.message : 'Fontsource could not be reached. Check your internet connection and try again.' };
+    }
   }
 
   /**

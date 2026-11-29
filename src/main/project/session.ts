@@ -3942,6 +3942,9 @@ export class ProjectSession extends EventEmitter {
       // Removing a file of a font the site uses changes how its text is drawn: the author decides, having seen what changes.
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.remove' && o.fontUses !== undefined))
         return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can remove a file of a font the site uses. Change the styles that use the font first, or ask the user to remove the file in Assets, where they see what changes.', recoverable: true } };
+      // A font's licence and origin are the font library's record of where its file came from, never the assistant's word.
+      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => (o.type === 'asset.update' && o.fontSource !== undefined) || (o.type === 'asset.add' && o.asset.fontSource !== undefined)))
+        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the font library can record where a font file came from. Ask the user to add the font from the font library.', recoverable: true } };
       let next: ProjectState;
       let results;
       const applying = perf.span('session.applyOperations');

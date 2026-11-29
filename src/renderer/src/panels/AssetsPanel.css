@@ -174,6 +174,24 @@
   .font-select-fallback { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--text-2); }
   .font-select-fallback .select { flex: 1; min-width: 0; }
   .font-select .select { flex: 1; min-width: 0; }
+  .font-select-status { margin: 0; font-size: 12px; }
+  /* The font library (#1916): families on the left, the chosen one previewed in itself on the right. */
+  .font-library { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .font-library-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .font-library-body { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; min-height: 0; }
+  .font-library-list { list-style: none; margin: 0; padding: 0; max-height: 380px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .font-library-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); text-align: left; cursor: pointer; }
+  .font-library-row:hover { background: var(--hover); }
+  .font-library-row[aria-pressed='true'] { background: var(--accent-soft); }
+  .font-library-name { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+  .font-library-detail { font-size: 12px; color: var(--text-2); }
+  .font-library-state { padding: 6px 8px; font-size: 12px; }
+  .font-library-preview { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .font-library-preview h3 { margin: 0; font-size: 15px; }
+  .font-library-preview p { margin: 0; }
+  .font-library-sample { font-size: 32px; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
+  .font-library-note { font-size: 12px; line-height: 1.5; }
+  @media (max-width: 640px) { .font-library-body { grid-template-columns: minmax(0, 1fr); } }
   /* Removing a used file: the choices are the app's option cards in a fieldset whose legend asks the question. */
   .font-remove-uses { margin: -4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; line-height: 1.45; }
   .font-remove-choices { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }

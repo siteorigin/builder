@@ -11,6 +11,7 @@
     "dev": "npm run build:packs -- --committed && electron-vite dev",
     "build": "npm run build:packs -- --committed && electron-vite build && node build/notices.cjs",
     "build:packs": "tsx --tsconfig tsconfig.node.json scripts/build-packs.ts",
+    "fonts:library": "tsx --tsconfig tsconfig.node.json scripts/font-library.ts",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p relay/tsconfig.json",
     "typecheck:changed": "npm run typecheck",

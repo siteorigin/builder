@@ -7,6 +7,8 @@ import type { AssetRecord, FontCategory, OwnerRef, ProjectState } from './types'
 /** A family becomes a quoted CSS name, so only plain characters are allowed. */
 export const FONT_FAMILY_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,59}$/u;
 export const FONT_WEIGHT_RE = /^([1-9]\d{0,2}|1000)( ([1-9]\d{0,2}|1000))?$/;
+/** A CSS unicode-range: one or more `U+0000-00FF` ranges or `U+4??` wildcards, comma separated. */
+export const UNICODE_RANGE_RE = /^U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?(,\s*U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?)*$/;
 /** Where a font's file may be: a name the importer could have given it, in static/assets/. */
 export const FONT_FILE_RE = /^static\/assets\/[a-z0-9][a-z0-9-]*\.woff2?$/;
 
@@ -304,18 +306,58 @@ export function dropFontFamily(state: ProjectState, family: string, replaceWith:
 /** The public URL of a file under static/. */
 const publicUrl = (file: string) => '/' + file.replace(/^static\//, '');
 
+/**
+ * The characters a font file draws, when the font library recorded them (one subset of a family, #1916): a browser
+ * then loads the file only for a page that has some of them. Checked here too, since assets.json can be edited by hand.
+ */
+export function fontUnicodeRange(a: AssetRecord): string | undefined {
+  const range = a.fontSource?.unicodeRange;
+  return typeof range === 'string' && range.length <= 4000 && UNICODE_RANGE_RE.test(range) ? range : undefined;
+}
+
 /** @font-face rules for every imported font, in a stable order. */
 export function fontFaceCss(state: ProjectState): string {
   const rules: string[] = [];
   for (const { family, faces } of projectFontFamilies(state)) {
     for (const a of [...faces].sort((x, y) => byText(x.file, y.file) || byText(x.id, y.id))) {
       const format = a.file.endsWith('.woff2') ? 'woff2' : 'woff';
+      const range = fontUnicodeRange(a);
       rules.push(
-        `@font-face {\n\tfont-family: '${family}';\n\tsrc: url('${publicUrl(a.file)}') format('${format}');\n\tfont-weight: ${a.font!.weight};\n\tfont-style: ${a.font!.style};\n\tfont-display: swap;\n}`
+        `@font-face {\n\tfont-family: '${family}';\n\tsrc: url('${publicUrl(a.file)}') format('${format}');\n\tfont-weight: ${a.font!.weight};\n\tfont-style: ${a.font!.style};\n\tfont-display: swap;${range ? `\n\tunicode-range: ${range};` : ''}\n}`
       );
     }
   }
-  return rules.length ? `/* Fonts imported into this project. */\n${rules.join('\n')}\n\n` : '';
+  return rules.length ? `/* Fonts imported into this project.${fontLicenseNotice(state) ? ` Licences: /${FONT_LICENSES_FILE.slice('static/'.length)}` : ''} */\n${rules.join('\n')}\n\n` : '';
+}
+
+/** The public file listing the licences of the project's library fonts. */
+export const FONT_LICENSES_FILE = 'static/font-licenses.txt';
+
+/**
+ * The licence notices of the fonts the project added from the font library (#1916), one per package, for
+ * FONT_LICENSES_FILE beside the files the site serves; null when it has none.
+ */
+export function fontLicenseNotice(state: ProjectState): string | null {
+  const packages = new Map<string, { families: Set<string>; license: string; notice: string }>();
+  for (const { family, faces } of projectFontFamilies(state)) {
+    for (const a of faces) {
+      const src = a.fontSource;
+      if (!src || typeof src.package !== 'string' || typeof src.license !== 'string' || typeof src.notice !== 'string' || !src.notice.trim()) continue;
+      // One package whose files carry two different notices (edited by hand) lists both.
+      const key = `${src.package}\0${src.license}\0${src.notice}`;
+      const entry = packages.get(key) ?? { families: new Set<string>(), license: src.license, notice: src.notice };
+      entry.families.add(family);
+      packages.set(key, entry);
+    }
+  }
+  if (!packages.size) return null;
+  const sections = [...packages.entries()]
+    .sort(([a], [b]) => byText(a, b))
+    .map(([key, { families, license, notice }]) => {
+      const head = `${[...families].sort(byText).join(', ')}: ${key.split('\0')[0]} (${license})`;
+      return `${head}\n${'-'.repeat(head.length)}\n\n${notice.trim()}\n`;
+    });
+  return `Fonts this site serves from /assets, with the licence each comes with.\n\n${sections.join('\n')}`;
 }
 
 /**
