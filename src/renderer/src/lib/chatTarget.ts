@@ -171,7 +171,8 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
   // Whole site, chosen with a post, a layout or a component's design open (#1961): it still names what is open, which
   // "this" means, and nothing selected in it. A question changes nothing, so it never says so.
   const wide = !!opts.wide && !opts.ask && !!targetKey(scope);
-  // A post names itself: no selection, component or scope, so nothing on the page under the writer is its target.
+  // A post names itself: no selection or component, and no scope unless the whole site was chosen, so nothing on the
+  // page under the writer is its target.
   if (scope.post)
     return {
       pageId: page ? page.id : home,
@@ -187,7 +188,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       ...mentionsOf(opts.mentions),
       ...(opts.ask ? { mode: 'ask' as const } : {})
     };
-  // A layout names itself too: no selection, component or scope, so the page behind it is never its target.
+  // A layout names itself too, so the page behind it is never its target.
   if (scope.template)
     return {
       pageId: page ? page.id : home,
