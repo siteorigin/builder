@@ -13,7 +13,7 @@ import { ASK_TOOLS } from '@agent/tools';
 import { inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from '@agent/component-inspection';
 import { InspectionLog } from '@agent/report';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
-import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, upsertToolSchema, withStoredFields } from '@agent/macros';
+import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, UPSERT_BRIEF, upsertToolSchema, withStoredFields } from '@agent/macros';
 import { checkAuthority, type Authority } from '@agent/scope';
 import type { ToolHost } from '@agent/tools';
 import { applyOperations } from '@engine/apply';
@@ -236,6 +236,8 @@ describe('upsert_page_with_sections', () => {
     expect(form.heading.description).toBeUndefined();
     // Any other section keeps its types alone.
     expect(JSON.stringify(propsOf('intro.page'))).not.toContain('description');
+    // A constrained run's grammar keeps no descriptions: its brief says the same of the name.
+    expect(UPSERT_BRIEF).toContain('A contact form reads formName only when provider is "netlify": leave it out otherwise.');
   });
 
   it('puts a child page’s header link under its parent’s link, and leaves the footer flat (#169)', async () => {

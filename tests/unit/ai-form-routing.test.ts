@@ -173,6 +173,16 @@ describe('where a form sends, as an AI batch would leave it', () => {
       ['setting', 'formName', 'sales'],
       ['setting', 'provider', 'endpoint']
     ]);
+    // And so does one that moves between two other services.
+    const moving = (prop: string, value: unknown): EditOperation => ({ type: 'instance.setProp', owner: home, nodeId: form, prop, value });
+    expect(changes(placed.state, [moving('provider', 'web3forms'), moving('formName', 'sales')])).toEqual([
+      ['setting', 'formName', 'sales'],
+      ['setting', 'provider', 'web3forms']
+    ]);
+    // A form the project has changed from the one the app ships may read the name some other way: it is asked about.
+    const own = structuredClone(placed.state);
+    own.components[FORM].properties.heading = { ...own.components[FORM].properties.heading, label: 'Title' } as (typeof own.components)[string]['properties'][string];
+    expect(changes(own, [moving('formName', 'sales')])).toEqual([['setting', 'formName', 'sales']]);
   });
 
   it('never puts together a new form from settings of different forms', () => {
