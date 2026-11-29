@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -15,7 +15,6 @@ import { tokenUsageCounts } from '@engine/tokens';
 import { slotFill } from '@engine/slots';
 import { validateOperation } from '@shared/ops';
 import { withPublished } from '@shared/published';
-import { todayArticleDate } from '@shared/articles';
 import { pageMetadata } from '@generator/seo-metadata';
 import { managedFoundation, useManaged } from './fixtures/engine-designs';
 import { metaOf } from './fixtures/packs';
@@ -1892,20 +1891,33 @@ describe('a duplicated page says which page it is, not the original (#1942)', ()
 
   it('keeps the navigation label of a copy given the same title', () => {
     const { s, about } = calibres();
+    about.updatedAt = '2021-06-01';
     const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id, title: ' About ' }]);
     const copy = r.state.pages[r.results[0].pageId as string];
     expect(copy.navLabel).toBe('Calibres');
     expect(copy.route).not.toBe(about.route);
     expect(copy.seo.canonical).toBeUndefined();
+    expect(copy.seo.title).toBeUndefined();
+    // An ordinary page's revision date is its content's, which the copy shares.
+    expect(copy.updatedAt).toBe('2021-06-01');
+  });
+
+  it('drops the navigation label of a copy given a title of its own', () => {
+    const { s, about } = calibres();
+    const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id, title: 'Calibre MS-02' }]);
+    expect(r.state.pages[r.results[0].pageId as string].navLabel).toBeUndefined();
   });
 
   it('dates a copy of an article today, keeping its byline and excerpt', () => {
     const { s, about } = calibres();
     about.article = { date: '2020-03-14', byline: 'Ana Ruiz', excerpt: 'A new movement.' };
     about.updatedAt = '2021-06-01';
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2031, 4, 6, 12));
     const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id }]);
+    vi.useRealTimers();
     const copy = r.state.pages[r.results[0].pageId as string];
-    expect(copy.article).toEqual({ date: todayArticleDate(), byline: 'Ana Ruiz', excerpt: 'A new movement.' });
+    expect(copy.article).toEqual({ date: '2031-05-06', byline: 'Ana Ruiz', excerpt: 'A new movement.' });
     // Its revision date was the original's, from before the copy was published.
     expect(copy.updatedAt).toBeUndefined();
     expect(r.state.pages[about.id].article?.date).toBe('2020-03-14');
