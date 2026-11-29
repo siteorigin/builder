@@ -124,6 +124,42 @@ export function asksToSaveVersion(text: string): boolean {
   );
 }
 
+/** Words for a saved version of the site (#1947). */
+const VERSION_WORDS = /\b(?:versions?|snapshots?|checkpoints?|restore\s+points?|backups?)\b/iu;
+/** Asking what changed since something was saved, or how the site differs from it: "What changed since Before Rebrand?". */
+const SINCE_SAVED = /\b(?:changed|changes|different|differs?)\s+(?:since|from|compared\s+(?:to|with))\b|\bcompare\b|\bdiff\b/iu;
+/** Asking to take the site back to how it was saved: "restore Before Rebrand", "roll back to v2". */
+const RESTORE_WORDS = /\b(?:restore|roll(?:\s+|-)?back|revert)\b/iu;
+/** Going back to a saved version, named as one: "go back to the saved version Launch". */
+const GO_BACK_TO_VERSION = /\bgo\s+back\s+to\s+(?:the\s+|my\s+|our\s+|an?\s+)?(?:(?:saved|earlier|previous|last|old)\s+)?(?:versions?|snapshots?|backups?|checkpoints?|restore\s+points?)\b/iu;
+/** The request without the client review editions it names (#1984), which are never versions of the site. */
+const withoutEditions = (text: string) => text.replace(new RegExp(REVIEW_EDITION.source, 'giu'), ' ');
+
+/**
+ * Whether a request asks about the project's saved versions (#1947): which there are, what changed since one, or to
+ * restore one. Only reads are offered for it, so a loose match costs a tool and nothing more; a "mobile version" says
+ * nothing of saved ones, but listing them changes nothing either.
+ */
+export function asksAboutVersions(text: string): boolean {
+  const t = withoutEditions(text);
+  return VERSION_WORDS.test(t) || SINCE_SAVED.test(t) || RESTORE_WORDS.test(t);
+}
+
+/** Version names (or IDs) as a request names them: whole words, ignoring case and Unicode spelling. */
+const namesVersion = (text: string, names: readonly string[]) => names.some((n) => n.trim().length > 0 && new RegExp(`(?:^|[^\\p{L}\\p{N}])${n.normalize('NFC').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`, 'iu').test(text.normalize('NFC')));
+
+/**
+ * Whether a request asks to restore a saved version of the site (#1947): a word for restoring with a version named,
+ * as a version ("roll back to the version from Monday") or by the name of one of `names`, the project's saved
+ * versions ("restore Before Rebrand"), or going back to one named as a version. Restoring something else ("revert the
+ * button colour") is an edit. Asking how to is a question, answered in words. The restore itself asks the author first.
+ */
+export function asksToRestoreVersion(text: string, names: readonly string[] = []): boolean {
+  if (HOW_TO.test(text)) return false;
+  const t = withoutEditions(text);
+  return GO_BACK_TO_VERSION.test(t) || (RESTORE_WORDS.test(t) && (VERSION_WORDS.test(t) || namesVersion(t, names)));
+}
+
 /** The library, as a request names it: "my library", "the component library", "my personal library". */
 const LIBRARY = String.raw`(?:the\s+|my\s+|our\s+|your\s+)?(?:(?:personal|own|component|components|saved)\s+){0,2}librar(?:y|ies)\b`;
 

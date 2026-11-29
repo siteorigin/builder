@@ -331,6 +331,8 @@ export interface VersionReview {
   library: boolean;
   /** The project's to-do list changes: the version holds other tasks, or none (#1927). */
   tasks: boolean;
+  /** Any of the project's documents change, so the restore is a History step that Undo takes back (#1947); otherwise it puts back files only. */
+  documents: boolean;
   /** Files put back in the project folder: missing now, or holding something else. */
   files: string[];
   /** Of those, the files there now holding something else: Undo leaves them as the version has them. */

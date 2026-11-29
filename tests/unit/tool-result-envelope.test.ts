@@ -151,6 +151,12 @@ const authorEdit = (session: ProjectSession) => session.apply({ operations: [{ t
 /** A category the author adds to the blog, for the term tool to rename. */
 const addNewsCategory = (session: ProjectSession) => session.apply({ operations: [{ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News', termId: 'news' }] }, { label: 'Add News', source: 'user' });
 
+/** A saved version, then the author's own change after it, for review_version and restore_version (#1947) to find a difference. */
+const savedThenEdited = async (session: ProjectSession) => {
+  expect(await session.saveVersion('Launch')).toMatchObject({ ok: true });
+  return authorEdit(session);
+};
+
 /** The editor's answer to set_preview, as its toolbar would give it at phone width. */
 const previewAnswer = async (): Promise<PreviewControlResult> => ({ now: { width: 390, preset: 'phone', scheme: 'system', mode: 'edit', darkPalette: false }, changed: ['viewport'], refused: [] });
 
@@ -278,7 +284,10 @@ const CASES = {
   read_attached_file: { where: 'ask', context: { textFiles: [NOTES_FILE] }, ok: () => ({ fileId: NOTES_FILE.id }), fail: () => ({ fileId: 'tf_missing' }), code: 'INVALID_ARGUMENT' },
   // A file the author asked to save (#1926), made from a question as from an edit: JSON that does not parse is refused.
   create_download: { where: 'ask', request: 'Export the pages as a JSON file I can download', ok: () => ({ filename: 'pages', format: 'json', content: '[{"title":"Home"}]' }), fail: () => ({ filename: 'pages', format: 'json', content: '[{"title":' }), code: 'INVALID_ARGUMENT' },
-  save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch' }), fail: () => ({ name: '   ' }), code: 'INVALID_ARGUMENT' },
+  save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch', when: 'now' }), fail: () => ({ name: '   ', when: 'now' }), code: 'INVALID_ARGUMENT' },
+  list_versions: { where: 'ask', seed: (session) => session.saveVersion('Launch'), request: 'Which saved versions do I have?', ok: () => ({}), fail: () => ({ offset: -1 }), code: 'INVALID_ARGUMENT' },
+  review_version: { where: 'ask', seed: savedThenEdited, request: 'What changed since Launch?', ok: () => ({ version: 'Launch' }), fail: () => ({ version: 'Nowhere' }), code: 'INVALID_ARGUMENT' },
+  restore_version: { where: 'site', seed: savedThenEdited, request: 'Restore the version Launch', ok: () => ({ version: 'Launch' }), fail: () => ({ version: 'Nowhere' }), code: 'INVALID_ARGUMENT' },
   list_review_editions: { where: 'site', request: 'Which client review editions do I have?', ok: () => ({}), fail: () => 'all of them', code: 'INVALID_ARGUMENT' },
   capture_review_edition: { where: 'site', request: 'Capture a client review edition of Home', ok: () => ({ routes: ['/'] }), fail: () => ({ routes: ['/nowhere/'] }), code: 'INVALID_ARGUMENT' },
   save_component_to_library: { where: 'site', request: 'Save the Split hero to my component library', ok: (_s, _r, ids) => ({ definitionId: ids.design }), fail: () => ({ definitionId: 'def_gone' }), code: 'INVALID_ARGUMENT' },
@@ -361,6 +370,13 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     saveVersion: async (name) => {
       if (session.activeRun?.id !== 'run_envelope') await session.beginRun('run_envelope');
       return session.saveVersionForRun('run_envelope', name);
+    },
+    // As the author's own run reads and restores saved versions (#1947).
+    versions: () => session.versionsInfo(),
+    reviewVersion: (id) => session.reviewVersion(id),
+    restoreVersion: async (id, _name, review) => {
+      if (session.activeRun?.id !== 'run_envelope') await session.beginRun('run_envelope');
+      return session.restoreVersionForRun('run_envelope', id, review.revision, { files: review.files, replaced: review.replaced, others: review.others });
     },
     // As a run the author asked for a client review edition lists and queues one (#1984).
     reviewEditions: async () => [],

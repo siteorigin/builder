@@ -196,7 +196,10 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     }
     return `Opening ${typeof a.view === 'string' ? (own(EDITOR_VIEW_NAMES, a.view) ?? 'the editor view') : 'the editor view'}`;
   },
-  save_version: (a) => `Saving the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),
+  save_version: (a) => `${a.when === 'after_changes' ? 'Queuing' : 'Saving'} the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),
+  list_versions: () => 'Listing the saved versions',
+  review_version: (a) => `Comparing ${text(a.version) ? `"${text(a.version)}"` : 'a saved version'} with the site`,
+  restore_version: (a) => `Restoring ${text(a.version) ? `"${text(a.version)}"` : 'a saved version'}`,
   list_review_editions: () => 'Listing the client review editions',
   capture_review_edition: () => 'Queuing a client review edition',
   save_component_to_library: (a, { state }) => `Saving ${componentName(state, a.definitionId) ?? 'a component'} to your library`,
