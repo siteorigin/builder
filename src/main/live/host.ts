@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import type { AiEvent, ChatMessage, LiveActivity, LiveAiGrant, LiveCommandResult, LiveHostState, LiveJoinRequest, LivePresence, LiveRun, LiveSpotlight, LiveStartResult, RunStatus } from '@shared/api';
+import { turnQuestions, type AiEvent, type ChatMessage, type LiveActivity, type LiveAiGrant, type LiveCommandResult, type LiveHostState, type LiveJoinRequest, type LivePresence, type LiveRun, type LiveSpotlight, type LiveStartResult, type RunStatus } from '@shared/api';
 import type { RunDelegation } from '@agent/orchestrator';
 import { LIVE_AI_REPLY_MAX, LIVE_AI_TERMINAL, LIVE_AI_TURN_LIMIT_MAX, liveAiAbout, liveAiSetupFailure, liveAiTurn, NO_AI_ACCESS, scrubPrivateAddresses, type LiveAiAbout, type LiveAiAccess, type LiveAiAnswerValue, type LiveAiContext, type LiveAiTurn, type LiveAiTurnEvent } from '@shared/live/ai';
 import { checkRpcRequest, type LiveCall, type LiveEditBatch } from '@shared/live/capabilities';
@@ -1495,7 +1495,11 @@ export class LiveHostManager {
         void ai.stop(runId).catch(() => undefined);
         return answer({ ok: true, result: { stopped: true } });
       }
-      return answer({ ok: true, result: ai.answer(runId, call.args[1], call.args[2]) });
+      // A guest answers with a picture only from those its question offered it: never another of the host's images,
+      // which the assistant would take as the author's own choice (#1968).
+      const given = call.args[2];
+      if (typeof given !== 'string' && !offeredImage(mine.message, call.args[1], given.assetId)) return answer({ ok: true, result: false });
+      return answer({ ok: true, result: ai.answer(runId, call.args[1], given) });
     }
     if (turnsLeft(held) === 0) return refuse('PERMISSION_DENIED', 'You have made all the AI requests the host allowed.', false);
     if (run.aiSending.has(guestId)) return refuse('BUSY', 'Your last AI request is still on its way.', true);
@@ -1883,4 +1887,10 @@ function spend(budgets: Map<string, { tokens: number; at: number }>, key: string
   if (budget.tokens < 1) return false;
   budget.tokens--;
   return true;
+}
+
+/** Whether the question `questionId` of a guest's run offered the library image `assetId` as a choice. */
+function offeredImage(message: ChatMessage | null, questionId: string, assetId: string): boolean {
+  const q = message ? turnQuestions(message).find((x) => x.id === questionId) : undefined;
+  return !!q?.images?.some((i) => i.kind === undefined && i.assetId === assetId);
 }

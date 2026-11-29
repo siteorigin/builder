@@ -1426,7 +1426,7 @@ describe('the host’s AI for collaborators (#769)', () => {
   });
 
   it('lets a guest stop or answer only its own request while it runs', async () => {
-    const { socket, ai } = await running();
+    const { socket, ai, h } = await running();
     aiCall(socket, 'q1', 'ai.stop', ['run-host']);
     expect(await answerTo(socket, 'q1')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     aiCall(socket, 'q2', 'ai.answer', ['run-host', 'qn', 'Yes']);
@@ -1434,11 +1434,17 @@ describe('the host’s AI for collaborators (#769)', () => {
     aiCall(socket, 'q3', 'ai.answer', ['run-1', 'qn', 'Yes']);
     expect(await answerTo(socket, 'q3')).toMatchObject({ ok: true, result: true });
     expect(ai.answers).toEqual([['run-1', 'qn', 'Yes']]);
-    // An offered picture is chosen by its ID alone, which the host's assistant checks was offered (#2029).
+    // A picture answers only from those the question offered (#2029): never another of the host's images, nor one for a
+    // question that offered none, nor a document it listed.
+    h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { questions: [{ id: 'qn', text: 'Which photo?', choices: [], images: [{ assetId: 'img-1', name: 'Hero' }, { assetId: 'img-2', name: 'Hero' }, { assetId: 'doc-1', name: 'Menu', kind: 'document' }] }, { id: 'qt', text: 'Which?', choices: ['A'] }] }) }));
     aiCall(socket, 'q3b', 'ai.answer', ['run-1', 'qn', { assetId: 'img-2' }]);
     expect(await answerTo(socket, 'q3b')).toMatchObject({ ok: true, result: true });
-    aiCall(socket, 'q3c', 'ai.answer', ['run-host', 'qn', { assetId: 'img-2' }]);
-    expect(await answerTo(socket, 'q3c')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    for (const [id, args] of [['q3c', ['run-1', 'qn', { assetId: 'img-9' }]], ['q3d', ['run-1', 'qn', { assetId: 'doc-1' }]], ['q3e', ['run-1', 'qt', { assetId: 'img-1' }]], ['q3f', ['run-1', 'qx', { assetId: 'img-1' }]]] as const) {
+      aiCall(socket, id, 'ai.answer', [...args]);
+      expect(await answerTo(socket, id), id).toMatchObject({ ok: true, result: false });
+    }
+    aiCall(socket, 'q3g', 'ai.answer', ['run-host', 'qn', { assetId: 'img-2' }]);
+    expect(await answerTo(socket, 'q3g')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     expect(ai.answers).toEqual([['run-1', 'qn', 'Yes'], ['run-1', 'qn', { assetId: 'img-2' }]]);
     aiCall(socket, 'q4', 'ai.stop', ['run-1']);
     expect(await answerTo(socket, 'q4')).toMatchObject({ ok: true });

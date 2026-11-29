@@ -562,7 +562,10 @@ export function RemoteChat() {
             </p>
           )}
           <p className="question-hint" id="remote-question-hint">
-            {questionHint({ choices: asking.question.choices, widen: asking.question.widen, images: asking.question.images })}
+            {/* A guest answers with one of the pictures offered, or in words: it has no image button of its own. */}
+            {asking.question.images?.length
+              ? `Open a picture to see it larger. The Choose button under a picture answers with it. You can also ${asking.question.choices.length ? 'pick an option, or ' : ''}type your own answer below.`
+              : questionHint({ choices: asking.question.choices, widen: asking.question.widen })}
             {text.trim() ? ' Your unsent request is kept for afterwards.' : ''}
           </p>
           {(!!asking.question.images?.length || asking.question.choices.length > 0) && (
@@ -573,6 +576,7 @@ export function RemoteChat() {
                 <ImageChoices
                   key={answerKey}
                   images={asking.question.images}
+                  disabled={answerPending === answerKey}
                   onChoose={(img) => {
                     answer({ assetId: img.assetId });
                     focusComposer();

@@ -262,7 +262,8 @@ function liveAiLocation(l: FieldLocation, words: (text: unknown, max: number) =>
  * recovery files) stays on the host; a request the host's AI setup stopped says only that.
  */
 export function liveAiTurn(request: string, message: ChatMessage, status: RunStatus | null, scrub: (text: string) => string, mode: ChatMode = 'edit', about?: LiveAiAbout): LiveAiTurn {
-  const s = (text: unknown, max: number) => cut(scrubPrivateAddresses(scrub(typeof text === 'string' ? text : '')), max);
+  const scrubAll = (text: string) => scrubPrivateAddresses(scrub(text));
+  const s = (text: unknown, max: number) => cut(scrubAll(typeof text === 'string' ? text : ''), max);
   const questions = turnQuestions(message);
   const waiting = questions.find((q) => q.id && q.answered === undefined) ?? null;
   const r = message.result;
@@ -278,7 +279,7 @@ export function liveAiTurn(request: string, message: ChatMessage, status: RunSta
     reply: s(message.text, LIVE_AI_REPLY_MAX),
     status: r ? r.status : status,
     activities: (message.activities ?? []).slice(-ACTIVITIES_MAX).map((a) => ({ label: a.tool === 'provider' ? PROVIDER_STEP : s(a.label, SHORT_MAX), status: a.status })),
-    question: !r && waiting ? { id: waiting.id!, text: s(waiting.text, SUMMARY_MAX), choices: waiting.choices.slice(0, CHOICES_MAX).map((c) => s(c, SHORT_MAX)), ...(waiting.widen ? { widen: true as const } : {}), ...questionImages(waiting.images, s, scrub) } : null,
+    question: !r && waiting ? { id: waiting.id!, text: s(waiting.text, SUMMARY_MAX), choices: waiting.choices.slice(0, CHOICES_MAX).map((c) => s(c, SHORT_MAX)), ...(waiting.widen ? { widen: true as const } : {}), ...questionImages(waiting.images, s, scrubAll) } : null,
     // A summary that only repeats the reply is not sent twice.
     result: r
       ? {
@@ -294,8 +295,8 @@ export function liveAiTurn(request: string, message: ChatMessage, status: RunSta
                 : r.summary === message.text
                   ? ''
                   : guestContinue(s(r.summary, SUMMARY_MAX)),
-          changes: r.changes.slice(0, CHANGES_MAX).map((c) => liveAiChange(c, s, scrub)),
-          ...resultLocations(r.locations, s, scrub),
+          changes: r.changes.slice(0, CHANGES_MAX).map((c) => liveAiChange(c, s, scrubAll)),
+          ...resultLocations(r.locations, s, scrubAll),
           ...(liveAiSetupFailure(r) ? { setupFailure: true as const } : {}),
           ...(r.incomplete ? { incomplete: true as const } : {})
         }

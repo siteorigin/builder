@@ -363,7 +363,9 @@ describe('where a collaborator’s turn points (#2029)', () => {
         { label: 'Changed Card', owner: { kind: 'component', id: 'card' }, definitionId: 'card' },
         { label: 'Changed a post', collectionId: 'blog', entryId: 'e1' },
         { label: 'Wrote /Users/host/notes', pageId: '/Users/host/page' },
-        { label: 'Odd', pageId: 'home', owner: { kind: 'shell', id: 'footer' }, nodeId: 'n3' }
+        { label: 'Odd', pageId: 'home', owner: { kind: 'shell', id: 'footer' }, nodeId: 'n3' },
+        { label: 'Local', pageId: 'http://192.168.1.2/p' },
+        { label: 'Long', pageId: 'x'.repeat(129) }
       ]
     });
     expect(turn.result!.changes).toEqual([
@@ -375,7 +377,10 @@ describe('where a collaborator’s turn points (#2029)', () => {
       { label: 'Changed a post' },
       // An ID the host's scrub would change goes nowhere rather than somewhere else.
       { label: 'Wrote …/notes' },
-      { label: 'Odd' }
+      { label: 'Odd' },
+      // Nor one naming an address on the host's network, nor one that would have to be cut.
+      { label: 'Local' },
+      { label: 'Long' }
     ]);
     expect(JSON.stringify(turn)).not.toContain('instance.setProp');
     expect(readAiTurnEvent({ kind: 'turn', turn })).toEqual({ kind: 'turn', turn });
@@ -393,7 +398,8 @@ describe('where a collaborator’s turn points (#2029)', () => {
         { destination: { kind: 'colors', scheme: 'dark', token: 'primary' }, path: ['Colors', 'Primary'] },
         { destination: { kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' }, path: ['Blog', 'Post', 'Title'] },
         { destination: { kind: 'prop', owner: { kind: 'template', id: 'blog' }, nodeId: 'n2', prop: 'text' }, path: ['Blog layout', 'Text'] },
-        { destination: { kind: 'prop', owner: { kind: 'component', id: 'card' }, nodeId: 'n3', prop: 'text' }, path: ['Card', 'Text'] }
+        { destination: { kind: 'prop', owner: { kind: 'component', id: 'card' }, nodeId: 'n3', prop: 'text' }, path: ['Card', 'Text'] },
+        { destination: { kind: 'prop', owner: { kind: 'page', id: 'home' }, nodeId: '/Users/host/n', prop: 'text' }, path: ['Home', 'Text'] }
       ]
     });
     expect(turn.result!.locations).toEqual([
@@ -434,6 +440,7 @@ describe('where a collaborator’s turn points (#2029)', () => {
       withResult({ locations: [{ destination: prop, path: [] }] }),
       withResult({ locations: [{ destination: { ...prop, owner: { kind: 'component', id: 'card' } }, path: ['Card'] }] }),
       withResult({ locations: [{ destination: { ...prop, owner: { kind: 'shell', id: 'sidebar' } }, path: ['Side'] }] }),
+      withResult({ locations: [{ destination: { ...prop, owner: { kind: 'page', id: 'home', extra: 1 } }, path: ['Title'] }] }),
       withResult({ locations: [{ destination: { ...prop, itemId: 'i1' }, path: ['Title'] }] }),
       withResult({ locations: [{ destination: { ...prop, nodeId: long }, path: ['Title'] }] }),
       withResult({ locations: [{ destination: { ...prop, value: 'secret' }, path: ['Title'] }] }),

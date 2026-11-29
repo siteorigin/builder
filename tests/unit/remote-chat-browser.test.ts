@@ -361,6 +361,8 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     })()`);
     const choices = page!.getByRole('list', { name: 'Pictures to choose from' });
     await choices.waitFor();
+    // A guest has no image button of its own, so it is never told of one.
+    expect(await page!.locator('#remote-question-hint').textContent()).not.toContain('image button');
     // Told apart by their IDs, since they share a name.
     expect(await choices.locator('.image-chip-id').allTextContents()).toEqual(['img-1', 'img-2']);
     await choices.getByRole('listitem').nth(1).getByRole('button', { name: /^Choose/ }).click();
