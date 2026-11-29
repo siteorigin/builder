@@ -237,6 +237,19 @@ describe('Component showcase starter', () => {
     registerBeside(author.define(defs));
     expect(starterProblem('showcase', 'narrow')).toMatch(/^The Narrow theme cannot make the Component showcase: its Header menu holds 3 links, and the showcase has 10 pages\./);
     expect(starterProblem('blank', 'narrow')).toBeNull();
+    // Every showcase link is at the top level, so a top level holding fewer than the whole menu is what counts.
+    const shallow = testPack('shallow', { name: 'Shallow', license: 'MIT' });
+    registerBeside(
+      shallow.define(
+        components.map((c) => {
+          const d = shallow.adopt(c);
+          const links = d.componentId === 'shell.header' ? d.properties.links : undefined;
+          if (links?.type === 'list') links.maxTopLevel = 4;
+          return d;
+        })
+      )
+    );
+    expect(starterProblem('showcase', 'shallow')).toMatch(/its Header menu holds 4 links, and the showcase has 10 pages\./);
   });
 
   it('lists kind pages in a page list, each card taking its title from its page', () => {

@@ -200,7 +200,9 @@ export function createStarterState(starter: StarterId, siteName: string, withSam
     const links = (def: typeof header) => {
       const schema = Object.hasOwn(def.properties, 'links') ? def.properties.links : undefined;
       if (schema?.type !== 'list') throw new Error(`its ${def.name} has no menu of links.`);
-      if (site.nav.length > (schema.max ?? Infinity)) throw new Error(`its ${def.name} menu holds ${schema.max} links, and the showcase has ${site.nav.length} pages.`);
+      // Each link is at the top level, so a top-level limit lower than the whole menu's is the one that counts.
+      const most = Math.min(schema.max ?? Infinity, schema.maxTopLevel ?? Infinity);
+      if (site.nav.length > most) throw new Error(`its ${def.name} menu holds ${most} links, and the showcase has ${site.nav.length} pages.`);
       return site.nav.map((n, i) => ({ id: `i${i + 1}`, label: n.label, link: pageLink(n.pageId) }));
     };
     s.site.shell.header = tree(inst(s, 'shell.header', { siteName, links: links(header) }));

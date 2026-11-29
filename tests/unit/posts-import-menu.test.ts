@@ -74,7 +74,8 @@ async function reviewed({ picture = true, fullMenu = false } = {}) {
   let site = createStarterState('business', 'Riverside Bakery', false);
   if (fullMenu) {
     const menu = headerMenu(site)!;
-    const value = Array.from({ length: menu.schema.max! }, (_, i) => ({ label: `Link ${i + 1}`, link: { type: 'page' as const, target: site.site.homePageId } }));
+    // Its top level full, where the blog's link would go.
+    const value = Array.from({ length: menu.schema.maxTopLevel! }, (_, i) => ({ label: `Link ${i + 1}`, link: { type: 'page' as const, target: site.site.homePageId } }));
     site = applyOperations(site, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menu.node.id, prop: 'links', value }]).state;
   }
   await (await ProjectSession.create(dir, site)).close();
