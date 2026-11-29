@@ -142,6 +142,33 @@ describe('buildSeoGraph', () => {
     ]);
   });
 
+  it('keeps only the pages below a localized Home page, and heads an entry with the nearest of nested ones', () => {
+    const { state, home } = seoSite();
+    const s = run(
+      state,
+      { type: 'page.create', pageId: 'pg_intl', title: 'International', route: '/intl/' },
+      { type: 'page.create', pageId: 'pg_ar', title: 'الرئيسية', route: '/intl/ar/' },
+      { type: 'page.update', pageId: 'pg_ar', language: 'ar', linkTranslationTo: home },
+      { type: 'page.create', pageId: 'pg_es', title: 'Inicio', route: '/es/' },
+      { type: 'page.update', pageId: 'pg_es', language: 'es', linkTranslationTo: home },
+      { type: 'page.create', pageId: 'pg_es_de', title: 'Startseite', route: '/es/de/' },
+      { type: 'page.update', pageId: 'pg_es_de', language: 'de', linkTranslationTo: home },
+      { type: 'page.create', pageId: 'pg_ar_x', title: 'المعارض', route: '/intl/ar/exhibitions/' },
+      { type: 'page.update', pageId: 'pg_ar_x', language: 'ar' },
+      { type: 'collection.update', collectionId: 'posts', route: '/es/de/blog/' }
+    );
+    const crumbs = (subject: SeoSubject) => graphOf(s, subject)!['@graph'].find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement;
+    expect(crumbs({ kind: 'page', pageId: 'pg_ar_x' })).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://example.com/studio/intl/ar/' },
+      { '@type': 'ListItem', position: 2, name: 'المعارض', item: 'https://example.com/studio/intl/ar/exhibitions/' }
+    ]);
+    expect(crumbs(SPRING)).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'Startseite', item: 'https://example.com/studio/es/de/' },
+      { '@type': 'ListItem', position: 2, name: 'Posts', item: 'https://example.com/studio/es/de/blog/' },
+      { '@type': 'ListItem', position: 3, name: 'Spring pottery classes', item: 'https://example.com/studio/es/de/blog/spring-pottery-classes/' }
+    ]);
+  });
+
   it('gives no graph to a document search engines are not to list, or without a public URL', () => {
     const { state, services } = seoSite();
     expect(graphOf(run(state, { type: 'page.update', pageId: services, noindex: true }), { kind: 'page', pageId: services })).toBeNull();
