@@ -224,6 +224,17 @@ describe('upsert_page_with_sections', () => {
     expect(schema.required).not.toContain('draft');
   });
 
+  it('builds a page whose sections arrive as a JSON string, without a second turn (#2045)', async () => {
+    const { session, adapter, run } = await setup([() => [call('j1', 'upsert_page_with_sections', { ...services, sections: JSON.stringify(services.sections) })], () => finish()]);
+    await run('Add a services page');
+    expect(lastResult(adapter.requests[1]).ok).toBe(true);
+    expect(adapter.requests).toHaveLength(2);
+    expect(componentsOn(session.state, '/services/')).toEqual(['intro.page', 'features.grid', 'cta.banner']);
+    // The history keeps the call as the model sent it.
+    const sent = adapter.requests[1].items.flatMap((i) => (i.kind === 'assistant' ? i.toolCalls : []));
+    expect(typeof JSON.parse(sent[0].arguments).sections).toBe('string');
+  });
+
   it('puts a child page’s header link under its parent’s link, and leaves the footer flat (#169)', async () => {
     const { session, run } = await setup([
       () => [call('c1', 'upsert_page_with_sections', { slug: '/about/team/', title: 'Team', addToHeaderNav: true, addToFooterNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Our team' } }] })],

@@ -244,6 +244,15 @@ describe('upsert_managed_component: its schema (#359)', () => {
 });
 
 describe('upsert_managed_component: the role Insert gives it (#670)', () => {
+  it('keeps the held design when a repair sends its nodes as a JSON string (#2045)', async () => {
+    const { s, call } = await session();
+    const nodes = [{ kind: 'element', id: 'root', tag: 'div', children: ['line'] }, { kind: 'divider', id: 'line' }];
+    expect((await call({ name: 'Banner', nodes: JSON.stringify([{ ...nodes[0], children: ['line', 'gone'] }, nodes[1]]) })).ok).toBe(false);
+    const repaired = await call({ name: 'Banner', repair: true, nodes: JSON.stringify([nodes[0]]) });
+    expect(repaired.ok).toBe(true);
+    expect(Object.keys(s.state.components[repaired.content.definitionId].tree!.nodes)).toHaveLength(2);
+  });
+
   it('records insertAs, keeps it through a rebuild that leaves it out, and keeps it for a repair', async () => {
     const { s, call } = await session();
     const card = { name: 'Card', nodes: [{ kind: 'element', id: 'root', tag: 'div' }] };
