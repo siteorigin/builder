@@ -82,7 +82,15 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
   let page: Page | null = null;
   let errors: string[] = [];
   const project = JSON.stringify(createStarterState('business', 'Acme', false)).replace(/</g, '\\u003c');
-  const box = () => page!.getByLabel('Ask the host’s AI');
+  const box = () => page!.getByLabel('Your request to the host’s AI');
+  /** What the scope chip says the request is about: its first words, the page or the element. */
+  const about = () => page!.locator('.scope-chip > .ellipsis').first().textContent();
+  const home = () => page!.evaluate<string>(`window.__project.pages[window.__project.site.homePageId].title`);
+  /** Choose what the request is about from the scope chip's menu, as the guest would. */
+  const choose = async (name: RegExp) => {
+    await page!.locator('button.scope-chip').click();
+    await page!.getByRole('menuitemradio', { name }).click();
+  };
   const failed = (runId: string, summary: string, setupFailure: boolean) => ({
     runId,
     request: 'Make the heading bigger',
@@ -104,8 +112,8 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     page!.evaluate(`(() => { const p = window.__project; const home = p.site.homePageId; window.__store.setState({ selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: Object.keys(p.pages[home].nodes)[0] } }); })()`);
   const sendDraft = async (text: string) => {
     await box().fill(text);
-    await page!.getByRole('radio', { name: /This page/ }).check();
-    await page!.evaluate(`document.querySelector('.remote-chat-composer').requestSubmit()`);
+    await choose(/This page/);
+    await box().press('Enter');
     await page!.waitForFunction(`window.__sent.length > 0`);
   };
 
@@ -144,11 +152,12 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     await expect.poll(() => box().inputValue()).toBe('');
     // An element is selected meanwhile: a fresh request would be about it.
     await select();
-    await expect.poll(() => page!.getByRole('radio', { name: /Selection/ }).isChecked()).toBe(true);
+    const title = await home();
+    await expect.poll(about).not.toBe(title);
     await ended(failed('run-1', LIVE_AI_SETUP_PROBLEM, true));
     await expect.poll(() => box().inputValue()).toBe('Make the heading bigger');
     // About what it was about when it was sent, not the element selected since.
-    expect(await page!.getByRole('radio', { name: /This page/ }).isChecked()).toBe(true);
+    expect(await about()).toBe(title);
     expect(await box().isDisabled()).toBe(false);
   });
 
@@ -178,12 +187,13 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     await open();
     await select();
     await sendDraft('Make the heading bigger');
-    await page!.getByRole('radio', { name: /Selection/ }).check();
+    // While it is on its way, the guest makes the words about the selected element instead.
+    await choose(/^Only /);
     await answerSend('run-1');
     await running('run-1');
     await page!.waitForTimeout(100);
     expect(await box().inputValue()).toBe('Make the heading bigger');
-    expect(await page!.getByRole('radio', { name: /Selection/ }).isChecked()).toBe(true);
+    expect(await about()).not.toBe(await home());
   });
 
   it('empties the box for a request that ended another way before the host’s answer came', async () => {

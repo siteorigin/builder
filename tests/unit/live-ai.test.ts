@@ -199,12 +199,26 @@ describe('a collaborator’s request to the host’s AI', () => {
     expect(env.orch.busy).toBe(false);
   });
 
-  it('refuses a request that is not an edit of the page or selection, or names a model', async () => {
+  it('takes a question about the page, reading the project as guests are given it, and an edit of the whole site (#1806)', async () => {
+    const env = await setup([() => finish('The services sit side by side.'), () => finish('Nothing to change.')]);
+    const d = env.delegation();
+    const asked = await env.orch.send('Why are the services cramped?', { ...env.ctx, mode: 'ask', scope: undefined }, undefined, undefined, d);
+    expect(asked).toMatchObject({ ok: true });
+    await env.settled();
+    // A guest's question hears nothing of the author's brief, as its edits do not.
+    expect(JSON.stringify(env.adapter.requests[0])).not.toContain('BRIEF-DESCRIPTION');
+    const site = await env.orch.send('Warm up every button', { ...env.ctx, scope: 'site' }, undefined, undefined, d);
+    expect(site).toMatchObject({ ok: true });
+    await env.settled();
+    expect(d.accepted).toEqual([asked.runId, site.runId]);
+  });
+
+  it('refuses a request that is neither an edit with a scope nor a question without one, or names a model', async () => {
     const env = await setup([]);
     const d = env.delegation();
     for (const [ctx, recipient] of [
-      [{ ...env.ctx, mode: 'ask' as const, scope: undefined }, undefined],
-      [{ ...env.ctx, scope: 'site' as const }, undefined],
+      [{ ...env.ctx, mode: 'ask' as const }, undefined],
+      [{ ...env.ctx, scope: undefined }, undefined],
       [{ ...env.ctx, assetIds: ['a1'] }, undefined],
       [{ ...env.ctx, task: 'component' as const }, undefined],
       [env.ctx, { provider: 'openai', model: 'gpt-x' }]
