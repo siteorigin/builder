@@ -1,8 +1,14 @@
 /** A fenced code block in an AI reply offers Copy (#2009): the button names the block and the code is shown without its fences. */
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
-import { Md } from '../../src/renderer/src/panels/Chat';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+/** Renderer code, outside the Node type-check project: loaded by path at run time. */
+const CHAT_PATH = '../../src/renderer/src/panels/Chat';
+let Md: (props: { text: string }) => ReturnType<typeof createElement>;
+beforeAll(async () => {
+  ({ Md } = (await import(/* @vite-ignore */ CHAT_PATH)) as { Md: typeof Md });
+});
 
 const html = (text: string) => renderToStaticMarkup(createElement(Md, { text }));
 
