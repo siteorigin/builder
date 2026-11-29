@@ -569,6 +569,8 @@ const orchestrator = new Orchestrator({
   controlPreview,
   fileDiagnostics: () => controller.fileDiagnostics(),
   performance: () => controller.performanceStatus(),
+  reviewEditions: () => controller.reviewEditions(),
+  captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
   inspectComponent: (steps, signal, scheme) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) }, signal),
   sources: (signal) => controller.agentSources(signal),
   onBusyChange: (busy) => {
@@ -899,7 +901,9 @@ function registerIpc() {
   // these only when a text field owns history; project history goes through project:undo and project:redo.
   handle('edit:undo', () => win?.webContents.undo());
   handle('edit:redo', () => win?.webContents.redo());
-  handle('project:undo', () => learnHistory('undo', () => controller.session?.undo()));
+  // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).
+  const aiHolds = (direction: 'undo' | 'redo') => ({ ok: false, revision: controller.session?.revision ?? 0, error: { code: 'BUSY' as const, message: `Stop the AI before ${direction === 'undo' ? 'undoing' : 'redoing'}.`, recoverable: true } });
+  handle('project:undo', () => (controller.aiBusy() ? aiHolds('undo') : learnHistory('undo', () => controller.session?.undo())));
   handle('project:undoEntry', (entryId: unknown, key: unknown) =>
     typeof entryId === 'string' && typeof key === 'string'
       ? learnHistory('history', () => controller.undoEntry(entryId, key))
@@ -914,7 +918,7 @@ function registerIpc() {
       ? learnHistory('review', () => controller.revertAiTurn(entryId, { revision: revision as number, history }, key))
       : { ok: false, revision: controller.session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: false } };
   });
-  handle('project:redo', () => learnHistory('redo', () => controller.session?.redo()));
+  handle('project:redo', () => (controller.aiBusy() ? aiHolds('redo') : learnHistory('redo', () => controller.session?.redo())));
   // What History showed: the revision it stood at and how many changes the step takes.
   const shown = (v: unknown): v is { revision: number; count: number } => {
     const o = v as Record<string, unknown> | null;

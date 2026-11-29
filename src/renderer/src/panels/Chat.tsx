@@ -542,6 +542,8 @@ export function Chat() {
   /** When the last typed answer went in: an Enter right after it never sends the message that comes back. */
   const answeredAt = useRef(0);
   const working = msgs.find((m) => m.runId === activeRunId && m.role === 'assistant');
+  /** The request running is capturing the client review edition it asked for (#1984): its changes are kept, so Stop stops only the capture. */
+  const capturing = useStore((s) => s.runCapturing);
   const workingUser = working ? msgs[msgs.indexOf(working) - 1] : null;
   // Two destinations, never confused: the model the running turn went to (fixed on the turn when it started), and
   // the one Settings choose for the next message.
@@ -714,7 +716,7 @@ export function Chat() {
       if (runStatus === 'awaiting-input') {
         // Announced once per question, when it arrives; the composer is already where it is answered.
         if (asking && askingKey) sayOnce(`${askingKey}:asked`, `The AI needs your answer to continue: ${asking.question.text}${asking.question.widen ? ` ${widenNote(conversation, asking.messageId)}` : ''}`);
-      } else if (runStatus === 'stopping') sayOnce(`${activeRunId}:stopping`, runMode === 'ask' ? 'Stopping the question.' : 'Stopping the AI. Its changes are being undone.');
+      } else if (runStatus === 'stopping') sayOnce(`${activeRunId}:stopping`, runMode === 'ask' ? 'Stopping the question.' : capturing ? 'Stopping the review edition capture. The changes are kept.' : 'Stopping the AI. Its changes are being undone.');
       else {
         // The step the strip names, if one is under way: said once each, in the strip's words.
         const step = [...(working?.activities ?? [])].reverse().find((a) => a.status === 'running');
@@ -748,7 +750,7 @@ export function Chat() {
     // The outcome, with the same check counts the card shows beside it.
     if (done?.result) sayOnce(`${run}:done`, `${[outcome(done.result).label, ...checkCounts(done.result)].join(', ')}. ${summaryOf(done.result)}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runStatus, activeRunId, conversation]);
+  }, [runStatus, activeRunId, conversation, capturing]);
 
   // A starter that needs more than this page widens the scope for its own draft only, kept per conversation: the
   // scope is Whole site while that draft is in front of the author (again after coming back to it), and the earlier
@@ -900,7 +902,9 @@ export function Chat() {
     runStatus === 'stopping'
       ? askRun
         ? 'Stopping'
-        : 'Stopping · undoing changes'
+        : capturing
+          ? 'Stopping the capture'
+          : 'Stopping · undoing changes'
       : runStatus === 'awaiting-input'
         ? PHASE['awaiting-input']
         : askRun
@@ -1719,7 +1723,7 @@ export function Chat() {
             {anyRunStatus !== 'stopping' && (
               <button
                 className="btn btn-sm btn-ghost run-stop"
-                title={anyRunMode === 'ask' ? 'Stop that question' : 'Stop that request and undo its changes'}
+                title={anyRunMode === 'ask' ? 'Stop that question' : capturing ? 'Stop capturing the client review edition; the changes are kept' : 'Stop that request and undo its changes'}
                 onClick={() => {
                   // That request only, and its thread as it is now: the request may end before the thread opens.
                   const id = runThreadId;
@@ -1727,7 +1731,7 @@ export function Chat() {
                   toRunThread(id);
                 }}
               >
-                <Square fill="currentColor" aria-hidden="true" /> {anyRunMode === 'ask' ? 'Stop' : 'Stop and undo'}
+                <Square fill="currentColor" aria-hidden="true" /> {anyRunMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
               </button>
             )}
           </span>
@@ -1768,21 +1772,21 @@ export function Chat() {
           {runStatus === 'stopping' ? (
             <span className="run-actions held" aria-hidden="true">
               <span className="btn btn-sm btn-ghost run-stop">
-                <Square fill="currentColor" /> {runMode === 'ask' ? 'Stop' : 'Stop and undo'}
+                <Square fill="currentColor" /> {runMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
               </span>
             </span>
           ) : (
             <span className="run-actions">
               <button
                 className="btn btn-sm btn-ghost run-stop"
-                title={runMode === 'ask' ? 'Stop this question' : 'Stop this request and undo its changes'}
+                title={runMode === 'ask' ? 'Stop this question' : capturing ? 'Stop capturing the client review edition; the changes are kept' : 'Stop this request and undo its changes'}
                 onClick={() => {
                   // This request only: one that ended meanwhile is not followed by another being stopped.
                   if (activeRunId) void api.ai.stop(activeRunId);
                   focusComposer();
                 }}
               >
-                <Square fill="currentColor" aria-hidden="true" /> {runMode === 'ask' ? 'Stop' : 'Stop and undo'}
+                <Square fill="currentColor" aria-hidden="true" /> {runMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
               </button>
             </span>
           )}
@@ -2302,6 +2306,36 @@ function DeveloperModeOffer({ question = false, waiting = false }: { question?: 
   );
 }
 
+/**
+ * "Save HTML review sheet…" for the client review edition a turn captured (#1984): the edition saved as one file that
+ * opens from disk, as Client review saves it. Closing the chooser says nothing; what came of it is said in a toast.
+ */
+function SaveReviewSheet({ editionId }: { editionId: string }) {
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (saving) return;
+    const opening = getState().snapshot?.workspaceKey;
+    setSaving(true);
+    try {
+      const r = await api.project.exportReviewSheet(editionId);
+      // Another project opened meanwhile: what came of it is not this one's to say.
+      if (getState().snapshot?.workspaceKey !== opening) return;
+      if (r.ok) toast(r.message, 'success', { label: 'Show file', run: () => void api.projects.reveal(r.path) });
+      else if (r.message) toast(r.message, 'error');
+    } catch (e) {
+      if (getState().snapshot?.workspaceKey === opening) toast(`The review pages were not saved: ${(e as Error).message}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+  // Held, not disabled, while the chooser is open: the button keeps focus for when it closes.
+  return (
+    <button className="btn btn-sm btn-primary" onClick={() => void save()} aria-disabled={saving || undefined} aria-busy={saving || undefined}>
+      <FileText /> Save HTML review sheet…
+    </button>
+  );
+}
+
 function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; recipient: TurnModel | null; latest?: boolean; children?: ReactNode }) {
   const history = useStore((s) => s.snapshot?.history);
   const devMode = useStore((s) => !!s.settings?.developerMode);
@@ -2620,6 +2654,8 @@ function ResultCard({
   const openAiSettings = () => setState({ modal: { kind: 'settings', tab: 'ai' } });
   const { issues, unverified, passes } = checksOf(r);
   const locations = storedLocations(r.locations);
+  /** The client review edition the turn captured (#1984), offered to be saved however its changes ended. */
+  const edition = typeof r.reviewEdition?.editionId === 'string' ? r.reviewEdition.editionId : null;
   const [showPasses, setShowPasses] = useState(false);
   const [showReport, setShowReport] = useState(false);
   // What the final checks found, said beside the outcome so a finished turn never reads cleaner than it was.
@@ -2899,8 +2935,9 @@ function ResultCard({
       </div>
       {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} />}
       {/* Retrying puts the request back in the composer, so it is offered only while there is one to write in. */}
-      {((r.canUndo && undoable) || reviewEntry || retryable || repair || onContinue || onRetry) && (
+      {((r.canUndo && undoable) || reviewEntry || retryable || repair || onContinue || onRetry || edition) && (
         <div className="result-foot">
+          {edition && <SaveReviewSheet editionId={edition} />}
           {onContinue && (
             // Continue sends a new message at once: what goes with it, when that is news to the model, is read with it.
             <button className="btn btn-sm btn-primary" onClick={onContinue} aria-describedby={continueNote}>
