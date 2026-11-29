@@ -144,7 +144,7 @@ describe('workspace starters', () => {
     it('asks nothing of the opening of an entry with no body', () => {
       const state = withCollection(biz(), 'team', { hasBody: false });
       const scope = { post: { collectionId: 'team', entryId: 'e1', title: 'Ana' } };
-      expect(texts(run(state, scope, { entryNoun: 'person' }))[1]).toBe('Fill in any missing details of the person “Ana”');
+      expect(texts(run(state, scope, { entryNoun: 'person' }))).toEqual(['Proofread the person “Ana” and fix spelling and grammar', 'Ask me for any details the person “Ana” is missing, then fill them in']);
       expect(texts(run(state, scope, { ask: true, entryNoun: 'person' }))[1]).toBe('Which details of the person “Ana” are missing or unclear?');
     });
 
@@ -196,6 +196,17 @@ describe('workspace starters', () => {
       expect(texts(edit)).toEqual(['Make the heading stand out more', 'Improve the spacing around the heading on phones']);
       expect(texts(run(state, scope, { ask: true, toSelection: true }))[0]).toBe('What does the heading in “Split hero” show, and where does it come from?');
       expect(texts(run(state, scope))[0]).toBe('Make the spacing in “Split hero” work better on phones');
+    });
+
+    it('offers no change kept to a selected slot outlet that draws nothing, but does to one with a fallback', () => {
+      const state = biz();
+      const outlet = (children?: string[]) =>
+        ({ id: component.id, name: 'Split hero', kind: 'managed', owner: 'project', tree: { rootIds: ['n_slot'], nodes: { n_slot: { id: 'n_slot', kind: 'slot', slot: 'content', ...(children ? { children } : {}) }, n_fallback: { id: 'n_fallback', kind: 'text', tag: 'p', text: 'Fallback' } } } }) as unknown as ComponentDefinition;
+      const scope = { component, selection: { ...heading, nodeId: 'n_slot' } as ElementRef, selectionLabel: 'Content' };
+      state.components[component.id] = outlet();
+      expect(run(state, scope, { toSelection: true })).toEqual([]);
+      state.components[component.id] = outlet(['n_fallback']);
+      expect(texts(run(state, scope, { toSelection: true }))).toEqual(['Make the content stand out more', 'Improve the spacing around the content on phones']);
     });
 
     it('offers a code component’s source changes only with Developer mode on', () => {

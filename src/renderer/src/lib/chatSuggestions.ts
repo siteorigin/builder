@@ -534,6 +534,13 @@ export interface WorkspaceStarterInput {
   entryNoun?: string;
 }
 
+/** A slot outlet with no fallback of its own: it draws nothing, so an edit kept to it has nothing to restyle. */
+function emptyOutlet(state: ProjectState, componentId: string, nodeId: string): boolean {
+  const def = own(state.components, componentId);
+  const node = def?.kind === 'managed' && def.tree ? own(def.tree.nodes, nodeId) : undefined;
+  return node?.kind === 'slot' && !node.children?.length;
+}
+
 const AUDIT_STARTER = 'Audit the site’s SEO and AI readiness and fix what you can';
 const SITE_TEXTS_STARTER = 'Improve the search titles and meta descriptions of the site’s pages';
 
@@ -573,7 +580,7 @@ function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
     if (ask) return workspaceList([`Summarize the ${noun} ${title} in a few sentences`, body ? `What would make the opening of the ${noun} ${title} clearer?` : `Which details of the ${noun} ${title} are missing or unclear?`], kind);
     // A synced collection's entries change at their source, never here.
     if (isSyncedCollection(c?.settings)) return [];
-    return workspaceList([`Proofread the ${noun} ${title} and fix spelling and grammar`, body ? `Tighten the opening paragraph of the ${noun} ${title}` : `Fill in any missing details of the ${noun} ${title}`], kind);
+    return workspaceList([`Proofread the ${noun} ${title} and fix spelling and grammar`, body ? `Tighten the opening paragraph of the ${noun} ${title}` : `Ask me for any details the ${noun} ${title} is missing, then fill them in`], kind);
   }
   if (scope.template) {
     const layout = `${quoted(scope.template.name.trim() || 'Collection')} ${scope.template.archive ? 'index layout' : 'entry layout'}`;
@@ -595,6 +602,7 @@ function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
     if (code) return input.developerMode ? workspaceList([`Make the layout of ${name} work better on phones`, `Fix any accessibility issues in the markup of ${name}`], kind) : [];
     // A selected element inside the component: its look alone, which an edit kept to it can always change. Its words
     // may come from the component's properties or a repeated item, which an edit of the element cannot rewrite.
+    if (selected && emptyOutlet(state, scope.component.id, scope.selection!.nodeId)) return [];
     if (selected) return workspaceList([`Make the ${sel} stand out more`, `Improve the spacing around the ${sel} on phones`], kind);
     return workspaceList([`Make the spacing in ${name} work better on phones`, `Improve the contrast and readability of the text in ${name}`], kind);
   }
