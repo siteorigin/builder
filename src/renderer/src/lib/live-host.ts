@@ -48,8 +48,9 @@ export function applyLiveRequest(request: LiveJoinRequest): void {
     waiting = [];
     // Only those still waiting by now, in the session they asked to join: one let in or gone meanwhile is not news.
     const now = shownLive(getState());
-    const still = new Set(waitingGuests(now).map((g) => g.guestId));
-    const text = joinNotice(asked.filter((r) => sameRun(liveRun(now), r) && still.has(r.guestId)).map((r) => r.displayName));
+    // Each by the name the host sees in Share, so two guests asking under one name are told apart (#1796).
+    const still = new Map(waitingGuests(now).map((g) => [g.guestId, g.displayName]));
+    const text = joinNotice(asked.filter((r) => sameRun(liveRun(now), r) && still.has(r.guestId)).map((r) => still.get(r.guestId)!));
     if (text) setState({ liveNotice: { id: ++noticeId, text } });
   }, 150);
 }

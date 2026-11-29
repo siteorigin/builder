@@ -1,0 +1,150 @@
+/**
+ * Guests who join a live session under one name are told apart in the host's Share popover (#1796): each waiting
+ * request and each guest in the session, by what it shows and by the names of its controls, and a request still shown
+ * for a guest who has gone keeps its name, so the one waiting after it is never shown under the same name beside it.
+ * The real Share control and the app's own styles run in a real browser.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://share-same-name.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  `import ${renderer('styles/index.css')};`,
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { ShareControl } from ${renderer('panels/SharePopover')};`,
+  `import { useStore } from ${renderer('store')};`,
+  'window.__store = useStore;',
+  'const state = window.__project;',
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', pageId: state.site.homePageId, live: window.__live, liveClock: null, shareOpen: true, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [], history: { canUndo: false, canRedo: false } }, selection: null }));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(ShareControl)));"
+].join('\n');
+
+/** The preload bridge: every call answers nothing. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<{ script: string; styles: string }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)]))
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'share-same-name',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: {
+        input: '\0entry',
+        output: { format: 'iife', codeSplitting: false }
+      }
+    }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('Share did not bundle');
+  const styles = files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n');
+  return { script: chunk.code, styles };
+}
+
+describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', { timeout: 120_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string };
+  let page: Page | null = null;
+  let errors: string[] = [];
+  const NOW = Date.parse('2026-11-28T10:00:00Z');
+  const project = createStarterState('business', 'Test Studio', false);
+  const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+  const admitted = (guestId: string, displayName: string) => ({ guestId, displayName, status: 'admitted', role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true });
+  const waiting = (guestId: string, displayName: string) => ({ guestId, displayName, status: 'pending' });
+  const live = (participants: unknown[]) => ({
+    ...{ phase: 'active', workspaceKey: 'w1', runId: 'run-1', roomId: 'abcdefghijkmnpqrstuvwxyz', inviteUrl: 'http://relay.test/s/abcdefghijkmnpqrstuvwxyz', projectName: 'Test Studio' },
+    ...{ duration: '2h', startedAt: NOW, expiresAt: NOW + 7_200_000, relayClockOffsetMs: 0, locked: false, guestNotes: false, previewReady: true, lastError: null, ai: {} },
+    participants
+  });
+
+  beforeAll(async () => {
+    built = await bundle();
+    browser = await chromium.launch({ headless: true });
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page?.context().close();
+    page = null;
+    expect(errors).toEqual([]);
+  });
+
+  const open = async (participants: unknown[]): Promise<Page> => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, reducedMotion: 'reduce' });
+    const p = await context.newPage();
+    page = p;
+    errors = [];
+    p.on('pageerror', (e) => errors.push(e.message));
+    await p.clock.setFixedTime(NOW);
+    await p.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(project)}; window.__live = ${json(live(participants))};</script><script src="/app.js"></script></body>`
+      });
+    });
+    await p.goto(`${SITE}/`);
+    await p.locator('.share-popover').waitFor();
+    return p;
+  };
+  const labels = (p: Page, selector: string) => p.evaluate<Array<string | null>>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.getAttribute('aria-label'))`);
+  const names = (p: Page, selector: string) => p.locator(`${selector} .live-name strong`).allInnerTexts();
+
+  it('names each guest in the session apart, in what it shows and in its controls', async () => {
+    const p = await open([admitted('g1', 'Clara Copy'), admitted('g2', 'Clara Copy')]);
+    expect(await names(p, '.live-roster')).toEqual(['Clara Copy', 'Clara Copy (2)']);
+    expect(await labels(p, '.live-roster button.live-remove')).toEqual(['Remove Clara Copy', 'Remove Clara Copy (2)']);
+    expect(await labels(p, '.live-roster select')).toEqual([
+      'Role for Clara Copy',
+      'Access for Clara Copy',
+      'AI requests for Clara Copy',
+      'Role for Clara Copy (2)',
+      'Access for Clara Copy (2)',
+      'AI requests for Clara Copy (2)'
+    ]);
+  });
+
+  it('names each waiting request apart, and keeps a request gone from the roster under its own name while it shows', async () => {
+    const p = await open([waiting('g1', 'Clara Copy'), waiting('g2', 'Clara Copy')]);
+    expect(await names(p, '.live-waiting')).toEqual(['Clara Copy', 'Clara Copy (2)']);
+    expect(await labels(p, '.live-waiting .live-answers')).toEqual(['Answer Clara Copy', 'Answer Clara Copy (2)']);
+    // The first gives up: their request stays a moment, saying so, and the one still waiting keeps its number.
+    await p.evaluate(`window.__store.setState({ live: ${json(live([waiting('g2', 'Clara Copy')]))} })`);
+    await p.locator('.live-waiting .live-row.settled').waitFor();
+    expect(await names(p, '.live-waiting')).toEqual(['Clara Copy', 'Clara Copy (2)']);
+    expect(await labels(p, '.live-waiting .live-row.settled')).toEqual([expect.stringMatching(/^Clara Copy: /)]);
+    expect(await labels(p, '.live-waiting .live-answers')).toEqual(['Answer Clara Copy (2)']);
+  });
+});

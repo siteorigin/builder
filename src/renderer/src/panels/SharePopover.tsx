@@ -336,8 +336,15 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
   useEffect(() => {
     if (reconnecting) menu.close();
   }, [reconnecting]); // eslint-disable-line react-hooks/exhaustive-deps
-  const waiting = waitingGuests(live);
-  const admitted = admittedGuests(live);
+  const [held, setHeld] = useState<Held[]>([]);
+  // The queue as last drawn, to see who has just left it, and whether focus was in the popover.
+  const drawn = useRef<QueueRow[]>([]);
+  // A request still on screen for a guest the roster has let go of keeps its name, so a guest waiting under the same
+  // one is numbered apart from it (#1796).
+  const present = new Set(live.participants.map((p) => p.guestId));
+  const shown = [...held.map((h) => h.guest), ...drawn.current.map((r) => r.guest)].filter((g) => !present.has(g.guestId)).map((g) => g.displayName);
+  const waiting = waitingGuests(live, shown);
+  const admitted = admittedGuests(live, shown);
   const timed = live.duration !== 'project';
   const left = remainingMs(live, at);
   const extend = extendChoices(live);
@@ -358,10 +365,7 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
   const open = unanswered(waiting, answers);
   // Admit all acts as Enter is let go, as each Admit does, so a held key's repeats never press what takes its place.
   const [admitAllPress] = useState(freshPress);
-  const [held, setHeld] = useState<Held[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
-  // The queue as last drawn, to see who has just left it, and whether focus was in the popover.
-  const drawn = useRef<QueueRow[]>([]);
   const focusWasIn = useRef(false);
   // The guest whose row last had focus: their result line is where focus goes after answering them.
   const focusedGuest = useRef<string | null>(null);
