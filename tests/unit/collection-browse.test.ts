@@ -19,6 +19,7 @@ import { validateState } from '@engine/validate';
 import { RUNTIME_DIR, generateProject, publishedState } from '@generator/index';
 import { BROWSE_COMPONENT_FILE, BROWSE_HELPER_FILE, BROWSE_SVELTE, browseControls, browseIndexFile, browseJs, buildBrowseIndex } from '@generator/collection-browse';
 import { archiveFile } from '@generator/archive';
+import { archivePages } from '@shared/archives';
 import { collectionsSummary } from '@agent/context';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -304,11 +305,42 @@ describe('the index page', () => {
     const index = files.get(`${RUNTIME_DIR}/${browseIndexFile('homes')}`)!;
     expect(index).toContain('"en_cliff"');
     expect(index).not.toContain('Secret Draft');
-    // Later pages and category archives stay as they are.
-    expect(files.get(archiveFile('/homes/page/2/'))).not.toContain('SoBrowse');
-    expect(files.get(archiveFile('/homes/page/3/'))).not.toContain('SoBrowse');
+    // Every later page of the index keeps the same controls over the whole collection, around its own share of the
+    // entries and its page links, so a visitor who follows Next or opens a shared page 2 can still browse (#1894).
+    for (const later of ['/homes/page/2/', '/homes/page/3/']) {
+      const other = files.get(archiveFile(later))!;
+      expect(other, later).toContain(`<SoBrowse controls={${JSON.stringify(browseControls(publishedState(homes(FULL)), 'homes'))}}`);
+      expect(other, later).toContain(`load={() => import("../../../../lib/siteorigin/runtime/${browseIndexFile('homes')}")}`);
+      expect(other, later).toContain('size={2}');
+      const within = other.slice(other.indexOf('<SoBrowse'), other.indexOf('</SoBrowse>'));
+      expect(within, later).toContain('so-archive__grid');
+      expect(within, later).toContain('so-archive__pages');
+      expect(within, later).toContain('{#snippet results(entries)}');
+      // Only the first page leads with a large card.
+      expect(within, later).not.toContain('so-archive__card--lead');
+      // Its count of pages sits in the same section as the controls, and hides while they list matches.
+      expect(other, later).toContain('.so-archive:has(:global(.so-browse[data-matching])) .so-archive__count');
+      expect(other.indexOf('so-archive__count'), later).toBeLessThan(other.indexOf('<SoBrowse'));
+      expect(other.slice(other.indexOf('so-archive__count'), other.indexOf('<SoBrowse')), later).not.toContain('</section>');
+      expect(svelteWarnings(other, `src/routes${later}+page.svelte`), later).toEqual([]);
+    }
     // Nothing the site ships names the Builder's own code.
     for (const f of [page, index, files.get(`${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`)!, browseJs()]) expect(f).not.toMatch(/@shared|@generator|siteorigin\/cache/);
+  });
+
+  it("keeps a category's and a tag's archive pages without the index's controls", () => {
+    let s = run(homes(FULL), {
+      type: 'collection.update',
+      collectionId: 'homes',
+      taxonomies: { region: { label: 'Region', terms: { north: { label: 'North Coast' }, south: { label: 'South Bay' }, east: { label: 'East Hills' } } }, categories: { label: 'Categories', terms: { coastal: { label: 'Coastal' } } }, tags: { label: 'Tags', terms: { views: { label: 'Views' } } } }
+    } as EditOperation);
+    for (const entryId of ['en_cliff', 'en_harbour', 'en_dune']) s = run(s, { type: 'entry.update', collectionId: 'homes', entryId, terms: { categories: ['coastal'], tags: ['views'] } } as EditOperation);
+    const published = publishedState(s);
+    const files = generateProject(published);
+    const terms = archivePages(published).filter((p) => p.collectionId === 'homes' && p.term);
+    expect(terms.map((p) => `${p.term!.taxonomy}:${p.page}`).sort()).toEqual(['categories:1', 'categories:2', 'tags:1', 'tags:2']);
+    for (const p of terms) expect(files.get(archiveFile(p.route)), p.route).not.toContain('SoBrowse');
+    expect(files.get(archiveFile('/homes/page/2/'))).toContain('<SoBrowse ');
   });
 
   it('styles the matches it may list, even when the page itself shows no picture or category', () => {
