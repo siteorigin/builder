@@ -33,12 +33,16 @@ import type { ChatFocusRequest } from './lib/page-start';
 import type { RelayClock } from './lib/live-session';
 import { createTransport } from './lib/transport';
 
-/** Words of a post's text: the paragraph or list item they are in (by block and item, as the writer draws them) and where in it. */
+/**
+ * Words of a post's text: the paragraph or list item they are in (by block and item, as the writer draws them), where
+ * in it, and the words themselves, to find them again when the writer's text has moved (see lib/post-dom revealWords).
+ */
 export interface PostTextAt {
   block: number;
   item?: number;
   start: number;
   end: number;
+  words: string;
 }
 
 /**

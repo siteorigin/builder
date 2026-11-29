@@ -28,7 +28,7 @@ import { assetArrived, reviewImport } from '../lib/import-review';
 import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../lib/pending';
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
 import { setTypedAheadField } from '../lib/typed-ahead';
-import { articleProblem, blockAtCaret, blockAtPoint, caretIn, figureElement, fillFigure, insertFigure, pastedArticle, pasteArticle, placeCaret, readArticle, renderArticle, selectWords, setBlock, spaceShortcut, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
+import { articleProblem, blockAtCaret, blockAtPoint, caretIn, figureElement, fillFigure, insertFigure, pastedArticle, pasteArticle, placeCaret, readArticle, renderArticle, revealWords, setBlock, spaceShortcut, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
 import { MAX_POST_TITLE, futureDateWarning, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
 import { PostTermFields } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -510,12 +510,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (!reveal || reveal.entryId !== post.entryId || hidden) return;
     if (reveal.text) {
       const el = root.current;
-      const block = el?.children[reveal.text.block];
-      const at = reveal.text.item === undefined ? block : block?.children[reveal.text.item];
-      if (!el || !(at instanceof HTMLElement)) return;
+      if (!el) return;
+      // Once: coming back to the writer later leaves the caret where the author put it.
+      setState({ postReveal: null });
       el.focus({ preventScroll: true });
-      selectWords(at, reveal.text.start, reveal.text.end);
-      at.scrollIntoView({ block: 'center' });
+      revealWords(el, reveal.text)?.scrollIntoView({ block: 'center' });
       return;
     }
     if (!reveal.picture) return;

@@ -570,8 +570,9 @@ export function selectWords(el: HTMLElement, start: number, end: number): void {
       continue;
     }
     const t = n as Text;
+    // A start at a line break (the block opens with one) goes to the text after it.
     if (!started && start <= pos + t.data.length) {
-      range.setStart(t, start - pos);
+      range.setStart(t, Math.max(start - pos, 0));
       started = true;
     }
     if (started && end <= pos + t.data.length) {
@@ -582,6 +583,38 @@ export function selectWords(el: HTMLElement, start: number, end: number): void {
   }
   sel.removeAllRanges();
   sel.addRange(range);
+}
+
+/** The words of a paragraph or list item as Find counts them: its text, a line break as one character. */
+function wordsOf(el: Element): string {
+  let out = '';
+  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) out += n.nodeType === Node.TEXT_NODE ? (n as Text).data : n.nodeName === 'BR' ? '\n' : '';
+  return out;
+}
+
+/**
+ * Select words of the writer's text that Find and Replace found: where it found them when they are still there, else
+ * the first paragraph or list item that holds them (the text moved since it was saved: typed here, or a blank line
+ * the save left out). The paragraph or item selected in, or null when the words are no longer in the text.
+ */
+export function revealWords(root: HTMLElement, at: { block: number; item?: number; start: number; end: number; words: string }): HTMLElement | null {
+  const block = root.children[at.block];
+  const hinted = at.item === undefined ? block : block?.children[at.item];
+  if (hinted instanceof HTMLElement && wordsOf(hinted).slice(at.start, at.end) === at.words) {
+    selectWords(hinted, at.start, at.end);
+    return hinted;
+  }
+  if (!at.words) return null;
+  for (const b of Array.from(root.children)) {
+    for (const el of b.tagName === 'UL' || b.tagName === 'OL' ? Array.from(b.children) : [b]) {
+      const i = wordsOf(el).indexOf(at.words);
+      if (i < 0 || !(el instanceof HTMLElement)) continue;
+      selectWords(el, i, i + at.words.length);
+      return el;
+    }
+  }
+  return null;
 }
 
 /** The block of the writer's root the caret is in (a direct child of `root`), or null. */

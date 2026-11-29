@@ -1,6 +1,7 @@
 /**
  * Opening a Find and Replace match in a post's text (#1850) selects its words in the writer, in a real browser: the
- * writer draws the text (renderArticle) and selectWords counts it as Find does, a line break as one character.
+ * writer draws the text (renderArticle) and selectWords counts it as Find does, a line break as one character;
+ * revealWords finds the words again when the writer's text has moved since Find read it.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -13,6 +14,15 @@ const browserInstalled = existsSync(chromium.executablePath());
 
 let browser: Browser;
 let page: Page;
+
+/** The writer's text drawn fresh from `body` (with `edit` typed above it, unsaved), then `run` on its root; returns what `run` gives. */
+const inWriter = <T>(body: RichText, run: string, edit = '') =>
+  page.evaluate<T>(`(() => {
+    const root = document.getElementById('body');
+    postDom.renderArticle(root, ${JSON.stringify(body)}, { pages: {}, collections: {}, assets: { assets: {} } }, null);
+    root.insertAdjacentHTML('afterbegin', ${JSON.stringify(edit)});
+    return (${run})(root);
+  })()`);
 
 describe.skipIf(!browserInstalled)('selecting a match in the post writer', () => {
   beforeAll(async () => {
@@ -36,21 +46,23 @@ describe.skipIf(!browserInstalled)('selecting a match in the post writer', () =>
       { type: 'p', spans: [{ text: 'Read the ' }, { text: 'Driftglass', strong: true }, { text: ' Register\n476 now' }] },
       { type: 'ul', items: [[{ text: 'one' }], [{ text: 'Two ' }, { text: 'Driftglass', em: true }]] }
     ];
-    const select = (block: number, item: number | null, start: number, end: number) =>
-      page.evaluate(
-        ([body, block, item, start, end]) => {
-          const root = document.getElementById('body')!;
-          const w = window as unknown as { postDom: { renderArticle: (...a: unknown[]) => void; selectWords: (el: Element, s: number, e: number) => void } };
-          w.postDom.renderArticle(root, body, { pages: {}, collections: {}, assets: { assets: {} } }, null);
-          const b = root.children[block as number];
-          w.postDom.selectWords(item === null ? b : b.children[item as number], start as number, end as number);
-          return getSelection()!.toString();
-        },
-        [body, block, item, start, end] as const
-      );
+    const select = (path: string, start: number, end: number) => inWriter<string>(body, `(root) => (postDom.selectWords(root.${path}, ${start}, ${end}), getSelection().toString())`);
     // "Read the " is 9 characters; the line break after "Register" is one.
-    expect(await select(0, null, 9, 32)).toBe('Driftglass Register\n476');
-    expect(await select(0, null, 29, 36)).toBe('476 now');
-    expect(await select(1, 1, 4, 14)).toBe('Driftglass');
+    expect(await select('children[0]', 9, 32)).toBe('Driftglass Register\n476');
+    expect(await select('children[0]', 29, 36)).toBe('476 now');
+    expect(await select('children[1].children[1]', 4, 14)).toBe('Driftglass');
+  });
+
+  it('starts at the text when the paragraph opens with a line break, and finds words that moved', async () => {
+    const reveal = (body: RichText, at: { block: number; item?: number; start: number; end: number; words: string }, edit = '') =>
+      inWriter<[number, string]>(body, `(root) => { const el = postDom.revealWords(root, ${JSON.stringify(at)}); return [el ? Array.prototype.indexOf.call(root.children, el.closest('#body > *')) : -1, getSelection().toString()]; }`, edit);
+    const opensWithBreak: RichText = [{ type: 'p', spans: [{ text: '\nSee ' }, { text: 'the pier', link: { type: 'url', target: 'https://example.com/' } }] }];
+    expect(await reveal(opensWithBreak, { block: 0, start: 0, end: 0, words: '' })).toEqual([0, '']);
+    expect(await reveal(opensWithBreak, { block: 0, start: 5, end: 13, words: 'the pier' })).toEqual([0, 'the pier']);
+    const body: RichText = [{ type: 'p', spans: [{ text: 'Intro.' }] }, { type: 'p', spans: [{ text: 'The Driftglass Register' }] }];
+    // Typed in the writer and not saved yet: a paragraph above the words.
+    expect(await reveal(body, { block: 1, start: 4, end: 14, words: 'Driftglass' }, '<p>New words</p>')).toEqual([2, 'Driftglass']);
+    // Words no longer in the text select nothing.
+    expect((await reveal(body, { block: 1, start: 4, end: 14, words: 'Seaglass' }))[0]).toBe(-1);
   });
 });

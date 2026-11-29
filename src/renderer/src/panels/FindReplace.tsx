@@ -705,9 +705,9 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
       <Lock aria-hidden />
       {matches.every((m) => m.field.entry?.synced)
         ? 'These are synced from an external source. Change them there.'
-        : matches.every((m) => m.field.entry && !readOnlyEntry(m))
+        : !needInspector && needWriter
           ? 'Open each match to change it in the writer.'
-          : matches.every(readOnlyEntry)
+          : !needInspector
             ? 'These can’t be changed here. Open each match to see why.'
             : inspectBlock
               ? 'Open each match to see it in the inspector.'

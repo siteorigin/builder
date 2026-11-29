@@ -115,6 +115,20 @@ export interface ContentMatch {
   after: string;
   /** Why this match cannot be replaced here. It can still be opened. */
   blocked?: string;
+  /** For a match in an entry's text: where its words are in the writer, to select there (see entryTextAt). */
+  writer?: EntryTextAt;
+}
+
+/**
+ * Words of an entry's text as the writer draws it: the paragraph or list item (by block and item), where the words
+ * are in it (a line break counts as one character), and the words themselves, to find them again if the text moved.
+ */
+export interface EntryTextAt {
+  block: number;
+  item?: number;
+  start: number;
+  end: number;
+  words: string;
 }
 
 export interface FindOptions {
@@ -345,10 +359,15 @@ function textProblem(body: unknown): string | null {
 function looseText(v: unknown): RichText {
   if (typeof v === 'string') return [{ type: 'p', spans: [{ text: v }] }];
   if (!Array.isArray(v)) return [];
-  const words = (spans: unknown) => ({ text: Array.isArray(spans) ? spans.map((sp) => (sp && typeof sp === 'object' && typeof (sp as RichSpan).text === 'string' ? (sp as RichSpan).text : '')).join('') : '' });
+  // Each span's words (none when they are not text), and its link while it is one, so where it goes is found too.
+  const spans = (v: unknown): RichSpan[] =>
+    (Array.isArray(v) ? v : []).map((sp) => {
+      const x = (sp && typeof sp === 'object' ? sp : {}) as { text?: unknown; link?: unknown };
+      return { text: typeof x.text === 'string' ? x.text : '', ...(isLink(x.link) ? { link: x.link } : {}) };
+    });
   return v.flatMap((b): RichText => {
     const x = (b && typeof b === 'object' ? b : {}) as { items?: unknown; spans?: unknown };
-    return Array.isArray(x.items) ? [{ type: 'ul', items: x.items.map((it) => [words(it)]) }] : [{ type: 'p', spans: [words(x.spans)] }];
+    return Array.isArray(x.items) ? [{ type: 'ul', items: x.items.map((it) => spans(it)) }] : [{ type: 'p', spans: spans(x.spans) }];
   });
 }
 
@@ -565,6 +584,7 @@ function matchAt(f: ContentField, part: Part, start: number, end: number, held?:
   const to = Math.min(part.text.length, end + 60);
   const blocked = blockedReason(f, part, start, end) ?? held;
   const shown = (t: string) => oneLine(part.spans ? breaksShown(t) : t);
+  const writer = writerAt(f, part, start, end);
   return {
     id: `${f.key}|${part.path}|${start}`,
     field: f,
@@ -575,8 +595,24 @@ function matchAt(f: ContentField, part: Part, start: number, end: number, held?:
     before: (from > 0 ? '…' : '') + shown(part.text.slice(from, start)),
     match: shown(part.text.slice(start, end)),
     after: shown(part.text.slice(end, to)) + (to < part.text.length ? '…' : ''),
-    ...(blocked ? { blocked } : {})
+    ...(blocked ? { blocked } : {}),
+    ...(writer ? { writer } : {})
   };
+}
+
+/**
+ * Where a match in an entry's text is in the writer: its own words, or for a destination the words it is linked from.
+ * None for text the writer is not given as it is stored (see textProblem), which it could not count the same way.
+ */
+function writerAt(f: ContentField, part: Part, start: number, end: number): EntryTextAt | undefined {
+  if (f.entry?.field !== 'body' || f.entry.problem || part.block === undefined) return undefined;
+  const at = { block: part.block, ...(part.item !== undefined ? { item: part.item } : {}) };
+  if (part.kind === 'text') return { ...at, start, end, words: part.text.slice(start, end) };
+  if (!part.spans || part.span === undefined) return undefined;
+  const text = part.spans.map((s) => s.text).join('');
+  const from = part.spans.slice(0, part.span).reduce((n, s) => n + s.text.length, 0);
+  const to = from + part.spans.slice(part.span, part.spanEnd ?? part.span + 1).reduce((n, s) => n + s.text.length, 0);
+  return { ...at, start: from, end: to, words: text.slice(from, to) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1121,18 +1157,8 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
   return { pageId, selection, section: 'content', reveal: { prop: s.prop, itemId: s.itemId, ...(s.field ? { field: s.field } : {}) } };
 }
 
-/**
- * Where a match in an entry's text is in the writer: its paragraph or list item (by block and item, as the writer draws
- * them) and the words in it, to select there. None for text the writer is not given as it is stored (see textProblem).
- */
-export function entryTextAt(m: ContentMatch): { block: number; item?: number; start: number; end: number } | undefined {
-  if (m.field.entry?.field !== 'body' || m.field.entry.problem) return undefined;
-  const at = /^b(\d+)(?:\.(\d+))?(?:@\d+)?$/.exec(m.part);
-  if (!at) return undefined;
-  // A destination selects the words it is on: they are what the writer edits it from.
-  const words = m.kind === 'text' ? { start: m.start, end: m.end } : { start: 0, end: 0 };
-  return { block: Number(at[1]), ...(at[2] !== undefined ? { item: Number(at[2]) } : {}), ...words };
-}
+/** Where a match in an entry's text opens in the writer: its words, selected (see writerAt). None for any other match. */
+export const entryTextAt = (m: ContentMatch): EntryTextAt | undefined => m.writer;
 
 /** Where an entry's title, excerpt or text opens: the entry in the writer, at that field. Null when the entry has gone. */
 export function entryTarget(state: ProjectState, field: ContentField): { collectionId: string; entryId: string; field: EntryField } | null {
