@@ -90,6 +90,13 @@ await pause(300);
 // Rest: Home is the current page and the inspector shows the page itself.
 await shot('rest', '[data-page][aria-selected="true"]');
 
+// The page itself selected (Page settings from its menu): the current row takes its ring as well as its tile and fill.
+await row('Home').click({ button: 'right' });
+await pause(300);
+await win.getByRole('menuitem', { name: 'Page settings' }).click();
+await pause(600);
+await shot('page-selected', '.editor:not(.page-quiet) [data-page][aria-selected="true"]', BOTH);
+
 // Editing on another page: About is current and something on the canvas is selected (the usual state).
 await row('About').click();
 await frame.locator('h1').first().waitFor({ timeout: 30000 });

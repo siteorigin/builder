@@ -1,4 +1,4 @@
-// The Pages panel header (#556): Pages, Edit menu and Add page fit inside it, with their right padding intact, at the
+// The Pages panel header (#556): Pages, Menu and Add page fit inside it, with their right padding intact, at the
 // default sidebar width and every width down to the sidebar's minimum.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -29,7 +29,7 @@ for (const width of [null, 260, 270, 280, 240, 233, 220, 200]) {
   }, width);
   assert.ok(m.scroll <= m.client, `no horizontal overflow at ${width ?? 'the untouched default'}px: ${JSON.stringify(m)}`);
   assert.ok(m.addRight <= m.headRight - 10 + 0.5, `Add page keeps its right padding at ${width ?? 'the untouched default'}px: ${JSON.stringify(m)}`);
-  assert.ok(m.menuW > 0 && m.menuRight <= m.addLeft + 0.5, `Edit menu is visible and clear of Add page at ${width ?? 'the untouched default'}px`);
+  assert.ok(m.menuW > 0 && m.menuRight <= m.addLeft + 0.5, `Menu is visible and clear of Add page at ${width ?? 'the untouched default'}px`);
 }
 
 assert.deepEqual(errors, [], 'no renderer errors');
