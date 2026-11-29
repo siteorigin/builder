@@ -30,7 +30,7 @@ import { activityLabel } from './activity-label';
 import { asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, asksForCollection, asksToFindText, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -41,7 +41,7 @@ import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank,
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { mentionedNow, MENTION_GUIDANCE } from './mentions';
 import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
-import { authorityCheck, authorityLabel, canEditContracts, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, widenChoices, type Authority } from './scope';
+import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, widenChoices, type Authority } from './scope';
 import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@engine/developer-mode';
@@ -108,7 +108,7 @@ const QUESTION_TOOLS = new Set(['request_clarification', 'request_wider_scope'])
  * Reads of the project, the catalogue, images and the live preview: none changes anything or asks the author, so the
  * ones a response asks for one after another run together (#976), each still reported in its turn.
  */
-const OVERLAPPING_TOOLS = new Set(['read_attached_file', 'read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'list_collection_entries', 'read_collection_entry', 'audit_seo', 'audit_performance', 'locate_field', 'inspect_layout']);
+const OVERLAPPING_TOOLS = new Set(['read_attached_file', 'read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'search_site_content', 'list_collection_entries', 'read_collection_entry', 'audit_seo', 'audit_performance', 'locate_field', 'inspect_layout']);
 /** A message that only asks to carry on with the previous request, as the Continue button sends it. */
 const CONTINUE = /^\s*(please )?(continue|carry on|keep going|go on|resume|finish( it| the rest| up)?)( please)?[\s.!]*$/i;
 
@@ -878,8 +878,13 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '');
+  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '');
 }
+
+/** Finding words across the site (#1948): one search, rather than reading every page and entry. */
+const CONTENT_SEARCH_GUIDANCE = '\n\nTo find where words appear across the site, call search_site_content rather than reading each page.';
+/** Replacing words across the site (#1948): one undoable batch, rather than rewriting each page. */
+const CONTENT_REPLACE_GUIDANCE = `${CONTENT_SEARCH_GUIDANCE} When the author asks to change the same words wherever they appear (a name, phone number or email), call replace_site_text once rather than rewriting each page, and report what it left alone.`;
 
 /** Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the site. */
 const OPEN_EDITOR_GUIDANCE =
@@ -2047,6 +2052,8 @@ export class Orchestrator {
     const collectionAsked = !ask && (asksForCollection(userMsg.text, session.state) || (CONTINUE.test(userMsg.text) && !!request && asksForCollection(request, session.state)));
     const sourceAsked = asksForSource(userMsg.text, session.state) || (CONTINUE.test(userMsg.text) && !!request && asksForSource(request, session.state));
     const performanceAsked = asksForPerformance(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksForPerformance(request));
+    /** The author asks to find words, or change them wherever they are (#1948): only then is a run that may change the site offered the site-wide search and replace. */
+    const contentAsked = asksToFindText(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksToFindText(request));
     /** The author asks to go to a page (#1357): only then is the run offered open_page. A collaborator's request never moves the host's editor. */
     const pageAsked = !run.delegation && asksToOpenPage(userMsg.text, session.state);
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
@@ -2181,6 +2188,7 @@ export class Orchestrator {
         ...(collectionAsked || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post)) ? { collectionRequest: true } : {}),
         ...(sourceAsked ? { sourceRequest: true } : {}),
         ...(performanceAsked ? { performanceRequest: true } : {}),
+        ...(contentAsked ? { contentRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),
         ...(pageAsked ? { pageRequest: true } : {}),
         ...(openAsked ? { openRequest: true } : {}),
@@ -2621,6 +2629,17 @@ export class Orchestrator {
       layoutLimit: () => (authority.kind === 'template' ? { owner: authority.owner, label: authority.label } : null),
       // A question changes nothing, whatever it was sent with.
       siteWide: () => !ask && authority.kind === 'site',
+      // What the run may change, asked of edits a tool plans before it sends them (replace_site_text keeps only matches in reach).
+      outsideReach: (operations: EditOperation[]) => {
+        if (ask) return READ_ONLY_REFUSAL;
+        // A guest's request changes only what the guest could change by hand (see apply).
+        const guest = delegation ? checkEditBatch('collaborator', { operations }) : null;
+        if (guest && !guest.ok) return guest.error.message;
+        // One edit is checked against the project as it is, as the first step of a walk would: without the walk's setup.
+        const step = operations.length === 1 ? authorityCheck(session.state, operations, authority) : null;
+        if (typeof step === 'function') return step(session.state, operations[0]);
+        return operations.length === 1 ? step : checkAuthority(session.state, operations, authority);
+      },
       state: readState,
       revision: readRevision,
       // A question reads the problems the project had as it was asked about.
