@@ -71,9 +71,13 @@ describe('alt text checks read back as a project opens', () => {
     const removed = applyOperations(after, [{ type: 'node.remove', owner, nodeId }]).state;
     expect(readAltReviews(snap(removed, history([['e1', true]]), true), saved)).toEqual(saved);
     expect(readAltReviews(snap(removed, history([['e1', true]])), saved)).toEqual([]);
+    // Its images removed too, as an AI run can before it is stopped.
+    const emptied = applyOperations(removed, [{ type: 'asset.remove', assetId: 'a_tide' }, { type: 'asset.remove', assetId: 'a_mussels' }]).state;
+    expect(readAltReviews(snap(emptied, history([['e1', true]]), true), saved)).toEqual(saved);
+    expect(readAltReviews(snap(emptied, history([['e1', true]])), saved)).toEqual([]);
   });
 
-  it('keeps a Locate file check of a picture since replaced while its step can be redone, and lets it go once it can’t', () => {
+  it('keeps a Locate file check of a picture since replaced, hidden, for an Undo or Redo to bring back', () => {
     const { after } = replaced();
     const first = relink(after, 'pool');
     const second = relink(first.state, 'kelp');
@@ -81,8 +85,11 @@ describe('alt text checks read back as a project opens', () => {
     expect(readAltReviews(snap(first.state, history([['e1', true]])), saved)).toEqual(saved);
     // A later Locate file gave it another picture: the first can come back only through Undo.
     expect(readAltReviews(snap(second.state, history([['e1', true], ['e2', true]])), saved)).toEqual(saved);
-    // Undone, and its Redo discarded by a later edit: the uses still match, but it can never stand again.
-    expect(readAltReviews(snap(after), saved)).toEqual([]);
+    // History has let go of its step but kept the later one, whose Undo puts this picture back.
+    expect(readAltReviews(snap(second.state, history([['e2', true]])), saved)).toEqual(saved);
+    // Undone, and its Redo discarded by a later edit: kept, and shown only if the same picture comes back.
+    expect(readAltReviews(snap(after), saved)).toEqual(saved);
+    expect(altNotes(snap(after), 'a_mussels', saved)).toEqual([]);
   });
 });
 

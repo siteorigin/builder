@@ -689,6 +689,10 @@ describe('a project whose picture was moved out of its folder', () => {
     expect(r.altReview?.length).toBeGreaterThan(0);
     expect(r.altReview?.length).toBe(altChecks(s.state, 'a_reading', r.altReview!).length);
     expect(r.altReview!.every((x) => (x.reason === 'custom' ? !!x.alt.trim() : !x.alt.trim()))).toBe(true);
+    // Kept with the workspace at once, as a check of this picture, so closing before the editor hears of it loses
+    // nothing (#1864).
+    expect(r.hash).toBe(relinked.hash);
+    expect(c.snapshot()!.localState.altReviews).toEqual([{ entryId: r.entryId, assetId: 'a_reading', withId: 'a_reading', review: r.altReview, picture: relinked.hash }]);
     await until(() => !c.snapshot()!.missingAssets.length, 'the relinked image to be found');
     expect(c.snapshot()!.diagnostics.some((d) => d.code === 'ASSET_FILE_MISSING')).toBe(false);
 

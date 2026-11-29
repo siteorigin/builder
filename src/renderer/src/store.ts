@@ -908,7 +908,9 @@ export function keepSamples(values: string[], keep: boolean) {
 export function keepAltReview(review: SavedAltReview, made: { workspaceKey: string; revision: number }) {
   const s = getState();
   if (s.snapshot?.workspaceKey !== made.workspaceKey) return;
-  saveAltReviews([...s.altReviews.filter((r) => r.entryId !== review.entryId), { ...review, arrivesAt: made.revision }]);
+  // A Locate file that put back a picture already being checked starts that picture's check afresh.
+  const kept = s.altReviews.filter((r) => r.entryId !== review.entryId && !(review.picture !== undefined && r.withId === review.withId && r.picture === review.picture));
+  saveAltReviews([...kept, { ...review, arrivesAt: made.revision }]);
 }
 
 /** Done with a replacement's alt text check: it is not offered again. */

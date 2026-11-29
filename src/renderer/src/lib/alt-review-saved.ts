@@ -37,9 +37,10 @@ const isPlace = (u: unknown): u is AltReview => {
 
 /**
  * The checks saved with the project's workspace, as it opens (#1864). One whose replacement stands with nothing left
- * to check is over, as is one neither of whose images is left, and one that doesn't stand whose step History has let
- * go (it can't be redone); one undone is kept for Redo. While the AI works, what its edits removed may come back when
- * it stops, so nothing is let go then. Anything that isn't a check (a hand-edited file) is left out.
+ * to check is over, as is one neither of whose images is left. One that doesn't stand (undone, or of a picture Locate
+ * file has since replaced) is kept: Redo, or an Undo of the later picture, brings it back. While the AI works, what its
+ * edits removed may come back when it stops, so nothing is let go then. Anything that isn't a check (a hand-edited
+ * file) is left out.
  */
 export function readAltReviews(snap: HistorySnap & Pick<ProjectSnapshot, 'aiBusy'>, saved: unknown): AltReviewRecord[] {
   if (!Array.isArray(saved)) return [];
@@ -52,7 +53,7 @@ export function readAltReviews(snap: HistorySnap & Pick<ProjectSnapshot, 'aiBusy
     if (!r.review.length) return [];
     if (snap.aiBusy) return [r];
     if (!Object.hasOwn(assets, assetId) && !Object.hasOwn(assets, withId)) return [];
-    if (!altReviewStands(r, snap)) return snap.history.entries.some((e) => e.id === entryId) ? [r] : [];
+    if (!altReviewStands(r, snap)) return [r];
     return altStillToCheck(snap.state, withId, r.review).length ? [r] : [];
   });
 }
