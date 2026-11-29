@@ -12,7 +12,7 @@ import { XmlError, childElement, childElements, childText, parseXml, textOf, typ
 import { decodeEntities, emptyReport, htmlToPlain, htmlToRichText, type Footnote, type HtmlImage } from './html';
 import { MediaTable } from './media';
 import { readContained } from './files';
-import { MAX_EXPORT_BYTES, MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm } from './source';
+import { MAX_EXPORT_BYTES, MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { wordpressSeo } from './wordpress-seo';
 
@@ -213,8 +213,11 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   const keys = new Set<string>();
   /** The item's own old address in full, when it is a path of the site (no query): what a page's link to a post keeps. */
   const ownUrl = (item: XmlElement): { url?: URL; full?: string } => {
+    // No link is no address: read against the site's own, it would be taken for the Home page's.
+    const link = childText(item, 'link').trim();
+    if (!link) return {};
     try {
-      const url = new URL(childText(item, 'link').trim(), siteOrigin ? `${siteOrigin}/` : undefined);
+      const url = new URL(link, siteOrigin ? `${siteOrigin}/` : undefined);
       return { url, ...(!url.search && /^https?:$/.test(url.protocol) ? { full: `${url.origin}${url.pathname}` } : {}) };
     } catch {
       return {};
@@ -268,7 +271,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     if (id && !byId.has(id)) byId.set(id, target);
     // The front page's address is the site's own: a link there goes to the project's Home, never to the imported page.
     const path = url && !url.search ? sitePath(url.pathname) : null;
-    if (path && path !== `${home}/` && !byPath.has(path.toLowerCase())) byPath.set(path.toLowerCase(), target);
+    if (path && path !== sitePath(`${home}/`) && !byPath.has(path.toLowerCase())) byPath.set(path.toLowerCase(), target);
   }
   pageItems.length = 0;
 
@@ -335,6 +338,9 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       const route = websitePath(url.pathname);
       const earlier = asPage || !inSite(url) ? undefined : p !== null ? (atHome(url) && earlierIds && Object.hasOwn(earlierIds, p) ? earlierIds[p] : undefined) : selected || route === null ? undefined : earlierPath(route.toLowerCase());
       if (earlier) return entryLink(earlier, t, query, section, newTab, links);
+      // A page an earlier import of this site brought, still in the project, by its ID: wherever it is now.
+      const earlierPage = p !== null && siteKey && inSite(url) && atHome(url) ? importedPageId(siteKey, p) : undefined;
+      if (earlierPage && Object.hasOwn(pages, earlierPage)) return pageLink(pages[earlierPage].route, t, rest, section, pages, newTab, links);
       // A page of the project at the same address, its section kept; never for an address WordPress read by its query.
       const page = selected || route === null ? null : pageLink(route, t, url.search, section, pages, newTab, links);
       if (page) return page;

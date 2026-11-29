@@ -1174,7 +1174,14 @@ export function PostsPanel() {
   const withPages = !collection || collection.settings.id === POSTS_COLLECTION_ID;
   const importItems: MenuItem[] = [
     { heading: importTitle },
-    { label: 'WordPress export (.xml)…', icon: <FileDown />, description: postsRefused ?? `In WordPress: Tools → Export.${withPages ? ' Its pages come in as pages of the site.' : ''} Put the site’s uploads folder beside it for its pictures.`, disabled: !!postsRefused, onSelect: () => void importFrom('wordpress') },
+    {
+      label: 'WordPress export (.xml)…',
+      icon: <FileDown />,
+      // Its pages need nothing of Posts: an export of pages alone still comes in while the posts can't.
+      description: postsRefused ? (withPages ? `${postsRefused} An export of pages alone can still be imported.` : postsRefused) : `In WordPress: Tools → Export.${withPages ? ' Its pages come in as pages of the site.' : ''} Put the site’s uploads folder beside it for its pictures.`,
+      disabled: !!postsRefused && !withPages,
+      onSelect: () => void importFrom('wordpress')
+    },
     { label: 'Folder of Markdown posts…', icon: <FileDown />, description: postsRefused ?? 'Jekyll, Hugo, Eleventy or Astro posts, with their pictures.', disabled: !!postsRefused, onSelect: () => void importFrom('markdown') }
   ];
   const openImport = (el: HTMLElement) => menu.openAt(el, importItems, importTitle);

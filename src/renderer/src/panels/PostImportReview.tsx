@@ -184,7 +184,10 @@ function PlainPages({ pages }: { pages: PostImportPreviewPage[] }) {
             <b>{p.title}</b>
             {p.draft && <span className="badge amber">Draft</span>}
           </span>
-          <span className="import-review-meta">{pageMeta(p)}</span>
+          {/* Its whole address and the one it had, wrapping rather than cut short. */}
+          <span className="post-import-line-more">
+            <span className="import-review-meta">{pageMeta(p)}</span>
+          </span>
         </li>
       ))}
     </ul>
@@ -199,12 +202,13 @@ const OLD_LINKS_SHOWN = 5;
  * old site, which the new site may replace at the same address. One kept working says where it now sends visitors.
  */
 function OldSiteLinks({ links, site }: { links: PostImportPreview['oldSiteLinks']; site?: string }) {
-  const pages = links.some((l) => l.pages);
-  const label = `The ${pages ? 'posts and pages' : 'posts'} link to ${plural(links.length, 'address', 'addresses')} of the old site`;
+  // Named as the posts, the pages, or both, as they are the ones that link.
+  const kinds = [links.some((l) => l.posts) ? 'posts' : '', links.some((l) => l.pages) ? 'pages' : ''].filter(Boolean).join(' and ') || 'posts';
+  const label = `The ${kinds} link to ${plural(links.length, 'address', 'addresses')} of the old site`;
   const list = (
     <>
       <p className="import-review-what">
-        The {pages ? 'posts and pages' : 'posts'} keep these links as they are. Once this site is published at {site ?? 'the old site’s address'}, a link to an address it has no page at leads to Page not found: Project health then lists those on published posts.
+        The {kinds} keep these links as they are. Once this site is published at {site ?? 'the old site’s address'}, a link to an address it has no page at leads to Page not found: Project health then lists those on published {kinds}.
       </p>
       <ul className="import-names single" data-testid="post-import-old-links">
         {links.map((l) => (
@@ -500,7 +504,7 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
     <Modal
       title={
         blocked
-          ? `These ${withPosts ? 'posts' : 'pages'} can’t be imported`
+          ? `These ${withPosts && preview.pages.length ? 'posts and pages' : withPosts || !preview.pages.length ? 'posts' : 'pages'} can’t be imported`
           : nothing
             ? !withPosts
               ? pagesHere.length === 1

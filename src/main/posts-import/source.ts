@@ -3,6 +3,7 @@
  * pictures they show (found beside the export, never fetched), and what was left out. The main process plans the
  * import from it against the open project (see plan.ts).
  */
+import { createHash } from 'node:crypto';
 import type { RichText } from '@shared/types';
 
 export type SourceKind = 'wordpress' | 'markdown';
@@ -17,6 +18,14 @@ export interface SourceTerm {
 export const POST_LINK_PREFIX = 'post:';
 /** A link in a post's or page's text to a page of the same import (#1847): its target is that page's key. */
 export const PAGE_LINK_PREFIX = 'page:';
+
+/**
+ * The ID of the page made from WordPress page `postId` of site `siteKey` (ParsedSource.siteKey): the same one each time
+ * that page is imported, so a later import of the site knows it, and links to it, wherever the page is now.
+ */
+export function importedPageId(siteKey: string, postId: string): string {
+  return `pg_wp${createHash('sha256').update(`${siteKey}\n${postId}`).digest('hex').slice(0, 24)}`;
+}
 
 /** A post's search settings as the source gave them (#1514): each one left out falls back as an entry's does. */
 export interface SourceSeo {

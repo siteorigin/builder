@@ -108,6 +108,7 @@ const applied = s1.history.entries.filter((e) => e.applied).map((e) => e.label);
 assert.equal(applied.at(-1), 'Import 3 posts and a page', `one change in History: ${applied}`);
 const aboutPage = Object.values(s1.state.pages).find((p) => p.route === '/about-2/');
 assert.equal(aboutPage?.title, 'About us', 'the export’s page is a page of the site beside the address it had');
+assert.match(JSON.stringify(aboutPage.nodes), /We bake\./, 'the page keeps its text');
 await win.locator('.post-body').waitFor();
 assert.match(await win.locator('.post-body').innerText(), /Join us for a bread-making workshop/, 'the first post opens in the writer');
 assert.match(await win.locator('.toast').filter({ hasText: 'Imported 3 posts' }).innerText(), /Imported 3 posts and 1 page/);

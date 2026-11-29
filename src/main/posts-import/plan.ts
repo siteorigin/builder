@@ -5,7 +5,6 @@
  * before anything changes, and turns into one batch of operations: one change in the project's history, undone in one
  * step.
  */
-import { createHash } from 'node:crypto';
 import type { AssetRecord, CollectionTaxonomy, EntryDoc, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionHasBody, collectionKind, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isSyncedCollection, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
@@ -21,7 +20,7 @@ import { MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, MAX_RICH_BLOCKS, MAX_RI
 import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
-import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm } from './source';
+import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm } from './source';
 import { redirectRecords, redirectSourceProblem } from '@shared/redirects';
 import { siteMount } from '@shared/crawler-policy';
 
@@ -143,7 +142,7 @@ export interface PostImportPlan {
    * route in lowercase: where each sends visitors, and whether only once that post is published. A link the posts or
    * pages keep to one of them says so (see oldSiteLinks).
    */
-  postAddresses: Record<string, { to: string; pending?: true }>;
+  postAddresses: Record<string, { to: string; pending?: true; entryId: string }>;
   /**
    * The old site's category and tag archive addresses (`/category/<slug>/`, `/tag/<slug>/`, and any other the posts
    * link to), kept working by sending visitors to the new archive: `pending` while no published post is filed under
@@ -185,10 +184,7 @@ export interface OldSiteLink {
   pending?: true;
 }
 
-/** The ID of the page made from WordPress page `postId` of site `siteKey`: the same one each time that page is imported. */
-export function importedPageId(siteKey: string, postId: string): string {
-  return `pg_wp${createHash('sha256').update(`${siteKey}\n${postId}`).digest('hex').slice(0, 24)}`;
-}
+export { importedPageId };
 
 /**
  * The path a WordPress site is installed at, from its key, as a route spells it ("" at the host's root, "/news" for
@@ -363,8 +359,11 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
   // The old site's links of the posts imported, each saying where it is sent when it is one of those.
   const sent = new Map(archiveRedirects.map((r) => [lower(r.from), r]));
   const home = plan.source.kind === 'wordpress' && plan.source.siteKey ? homeOf(plan.source.siteKey) : null;
+  // Updating a published post already here into a draft leaves its old addresses waiting until it is published again.
+  const drafted = new Set(existing === 'update' ? posts.flatMap((p) => (p.existing && p.draft && !p.existing.draft ? [p.entryId] : [])) : []);
+  const postAddresses = Object.fromEntries(Object.entries(plan.postAddresses).map(([at, a]) => [at, drafted.has(a.entryId) ? { ...a, pending: true as const } : a]));
   const oldSiteLinks = plan.source.site
-    ? linksToOldSite(posts, plan.pages, plan.source.site, plan.postAddresses, plan.mount).map((l) => {
+    ? linksToOldSite(posts, plan.pages, plan.source.site, postAddresses, plan.mount).map((l) => {
         const old = home !== null ? oldTermAddress(l.url, home, plan.mount) : null;
         const from = old ? websiteRoute(plan.mount, old.address) : null;
         const r = from ? sent.get(lower(from)) : undefined;
@@ -426,9 +425,10 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   // A new Posts collection has an archive at its address; an existing one, only when it says so.
   const archived = !existing || hasArchivePages(existing.settings);
   const target = postImportTargetProblem(state, opts.collectionId ?? null);
-  if (target) problems.push(target);
-  // An export of pages alone makes no collection, and needs none (#1847).
+  // An export of pages alone makes no collection, and needs none (#1847): only posts need one they can go into.
   const withPosts = source.posts.length > 0;
+  const pagesIn = source.pages ?? [];
+  if (target && (withPosts || !pagesIn.length)) problems.push(target);
   if (!existing && !target && withPosts) {
     const holder = taken.get(lower(route))?.label ?? owners.find((o) => underArchiveFolder(route, o.route))?.label ?? archiveRouteOwner(state, route)?.label;
     if (holder) problems.push(`The posts would go to ${route}, which is the address of ${holder}. Move that first, then import again.`);
@@ -504,6 +504,35 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     entryIds.set(p.key, id);
   }
 
+  // The pages' IDs (#1847), before any address is planned.
+  const textSection = pagesIn.length ? pageTextProps(state) : null;
+  if (pagesIn.length && !textSection) skipped.push(`${pagesIn.length === 1 ? 'A page' : `${pagesIn.length} pages`}: the site’s design has no text section to hold ${pagesIn.length === 1 ? 'its' : 'their'} text.`);
+  const sourcePages = textSection ? pagesIn : [];
+  const pageIds = new Map<string, string>();
+  // A page imported before, still in the project, is left as it is: links to it go to it where it now is.
+  const pagesHere = new Set<string>();
+  for (const p of sourcePages) {
+    const known = source.kind === 'wordpress' && source.siteKey && p.postId ? importedPageId(source.siteKey, p.postId) : null;
+    if (known && Object.hasOwn(state.pages, known)) pagesHere.add(p.key);
+    let id = known ?? newId('pg', 10);
+    while (!known && (Object.hasOwn(state.pages, id) || [...pageIds.values()].includes(id))) id = newId('pg', 10);
+    pageIds.set(p.key, id);
+  }
+  // A page imported before and undone takes its ID back, and with it the addresses an export delivered for it, which
+  // the website keeps working for it again (see addressesLeft): they are held as the page's own old addresses.
+  const recorded = state.published?.pages;
+  if (recorded && typeof recorded === 'object')
+    for (const p of sourcePages) {
+      const id = pageIds.get(p.key)!;
+      if (pagesHere.has(p.key)) continue;
+      for (const [from, owner] of Object.entries(recorded)) if (owner === id && !taken.has(lower(from))) taken.set(lower(from), { kind: 'redirect', route: from, pageId: id, label: `the old address of “${clip(p.title, 200).text}”` });
+    }
+  /** Whether `r` is held by an address an export delivered for page `id`, which that page takes back. */
+  const ownAddress = (r: string, id: string | undefined) => {
+    const held = taken.get(lower(r));
+    return !!id && held?.kind === 'redirect' && held.pageId === id;
+  };
+
   // Every post's address first, so an old address is never one a later post takes.
   const planned = new Map<string, string>();
   const slugs = source.posts.map((p) => {
@@ -522,26 +551,14 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   });
   // The pages (#1847): each made at its own old address while that is free, so the address keeps working with nothing
   // to send on, else at one of its own beside it, numbered as a post's slug is.
-  const pagesIn = source.pages ?? [];
-  const textSection = pagesIn.length ? pageTextProps(state) : null;
-  if (pagesIn.length && !textSection) skipped.push(`${pagesIn.length === 1 ? 'A page' : `${pagesIn.length} pages`}: the site’s design has no text section to hold ${pagesIn.length === 1 ? 'its' : 'their'} text.`);
-  const sourcePages = textSection ? pagesIn : [];
-  const pageIds = new Map<string, string>();
-  // A page imported before, still in the project, is left as it is: links to it go to it where it now is.
-  const pagesHere = new Set<string>();
-  for (const p of sourcePages) {
-    const known = source.kind === 'wordpress' && source.siteKey && p.postId ? importedPageId(source.siteKey, p.postId) : null;
-    if (known && Object.hasOwn(state.pages, known)) pagesHere.add(p.key);
-    let id = known ?? newId('pg', 10);
-    while (!known && (Object.hasOwn(state.pages, id) || [...pageIds.values()].includes(id))) id = newId('pg', 10);
-    pageIds.set(p.key, id);
-  }
   const pageRoutes = new Map<string, string>();
   const pageRoute = new Map<string, string>();
   // The collection's own address and its archive folders, while the import makes it or files posts in it.
   const forCollection = (r: string) => withPosts && !target && (lower(r) === lower(route) || (archived && underArchiveFolder(route, r)));
-  const freeForPage = (r: string) => r !== '/' && !validateRoute(r) && !taken.has(lower(r)) && !planned.has(lower(r)) && !pageRoutes.has(lower(r)) && !forCollection(r) && !archiveRouteOwner(state, r);
+  const freeForPage = (r: string, id?: string) => r !== '/' && !validateRoute(r) && (!taken.has(lower(r)) || ownAddress(r, id)) && !planned.has(lower(r)) && !pageRoutes.has(lower(r)) && !forCollection(r) && !archiveRouteOwner(state, r);
   const oldAt = (p: SourcePage) => (p.oldPath ? onWebsite(mount, p.oldPath) : null);
+  // The new posts' old addresses, which a page's new address never takes: each is kept working for its post.
+  const postsOld = new Set(source.posts.flatMap((p) => (p.oldPath && !already.has(p.key) ? [onWebsite(mount, p.oldPath)] : [])).flatMap((at) => (at ? [lower(at)] : [])));
   // Every page at its own old address first, so a page's new address is never one another page had.
   for (const p of sourcePages) {
     if (pagesHere.has(p.key)) {
@@ -549,7 +566,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       continue;
     }
     const at = oldAt(p);
-    if (at !== null && freeForPage(at)) {
+    if (at !== null && freeForPage(at, pageIds.get(p.key))) {
       pageRoutes.set(lower(at), p.key);
       pageRoute.set(p.key, at);
     }
@@ -557,17 +574,19 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   for (const p of sourcePages) {
     if (pageRoute.has(p.key)) continue;
     const at = oldAt(p);
+    const id = pageIds.get(p.key);
     const wanted = at !== null && at !== '/' ? normalizeRoute(at) : null;
-    let r = wanted && freeForPage(wanted) ? wanted : null;
+    let r = wanted && freeForPage(wanted, id) && !postsOld.has(lower(wanted)) ? wanted : null;
     if (!r) {
-      // Beside where it was (`/about/team-2/`), as a post's slug is numbered; at the top when that can't be.
-      const stem = addressSlug(p.slug) || addressSlug(p.title) || 'page';
+      // Beside where it was (`/about/team-2/`), as a post's slug is numbered; at the top when that can't be. Named as
+      // WordPress named it, else as its old address ends, else by its title.
+      const stem = addressSlug(p.slug) || addressSlug(wanted?.slice(0, -1).split('/').pop() ?? '') || addressSlug(p.title) || 'page';
       const slug = validateSegment(stem) ? 'page' : stem;
       const folder = wanted && !validateRoute(wanted) ? wanted.slice(0, wanted.slice(0, -1).lastIndexOf('/') + 1) : '/';
       const pick = (at: string, most: number) => {
         for (let n = 1; n <= most; n++) {
           const c = `${at}${n === 1 ? slug : numberedSlug(slug, n)}/`;
-          if (freeForPage(c)) return c;
+          if (freeForPage(c, id) && !postsOld.has(lower(c))) return c;
         }
         return null;
       };
@@ -580,7 +599,10 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const pageLinksOf = (body: RichText) => body.flatMap((b) => spanRuns(b).flat()).flatMap((s) => (s.link?.type === 'page' && s.link.target.startsWith(PAGE_LINK_PREFIX) ? [s.link.target.slice(PAGE_LINK_PREFIX.length)] : []));
   // Each page's text, so a post or page linking to one that arrives as a draft can say so.
   const pageTexts = sourcePages.map((p) => {
-    if (pagesHere.has(p.key)) return { sections: [], cut: false, notes: [], linked: [] };
+    if (pagesHere.has(p.key)) {
+      if (opts.consume) (p as { body: RichText }).body = [];
+      return { sections: [], cut: false, notes: [], linked: [] };
+    }
     const notes: string[] = [];
     const linked = pageLinksOf(p.body);
     const text = planPageText(p, pageIds, notes);
@@ -779,7 +801,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const n = Object.keys(taxonomies[tax]?.terms ?? {}).length + over[tax].size;
     (overNew[tax] ? problems : updateProblems).push(`The posts bring ${newTerms[tax].length + over[tax].size} new ${tax}, which would give the collection ${n}: it can have at most ${MAX_TERMS}.`);
   }
-  if (!source.posts.length && !pagesIn.length) problems.push(`${source.label} has no posts${source.pages ? ' or pages' : ''} to import.`);
+  if (!source.posts.length && !sourcePages.length) problems.push(`${source.label} has no posts${source.pages ? ' or pages' : ''} to import.`);
 
   // Each new page's old address, once the posts have theirs: its route when it kept it, sent on to it where it can be.
   const pageClaims = new Map<string, number>();
@@ -817,13 +839,16 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     if (p.oldPath && at === null) {
       lostAddress = p.oldPath;
       notes.push(`Its old address (${p.oldPath}) can’t keep working, because ${outside(mount)}.`);
-    } else if (at !== null && lower(at) !== lower(pr)) {
+    } else if (at !== null && lower(at) !== lower(pr) && !ownAddress(at, pageId)) {
       const k = lower(at);
       // A draft keeps its old address as a published page does: the website sends visitors there once it is published.
+      // An old address may be deeper than a page's can be (see redirectSourceProblem), but kept only as it is spelled.
       const why =
-        at === '/' || validateRoute(at)
-          ? `${validateRoute(at) ?? 'it is the Home page'}`
-          : withPosts && !target && k === lower(route)
+        at === '/'
+          ? 'it is the Home page'
+          : normalizeRoute(at) !== at
+            ? `${validateRoute(at) ?? `it is not spelled as the website’s addresses are (${normalizeRoute(at)})`}`
+            : withPosts && !target && k === lower(route)
             ? `it is the address of the ${name} collection`
             : taken.has(k)
               ? heldBy(taken.get(k)!)
@@ -865,12 +890,17 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   // The old addresses kept working for a post, by the website's route: the new posts' own, then any an earlier import
   // kept (or the author did) for an entry with a page of its own.
   const postAddresses: PostImportPlan['postAddresses'] = {};
-  for (const p of posts) if (p.redirectFrom) postAddresses[lower(p.redirectFrom)] = { to: p.route, ...(p.draft ? { pending: true as const } : {}) };
+  for (const p of posts) {
+    if (p.existing) continue;
+    // Its own old address, sent on to it, or the very address it is at.
+    const at = p.redirectFrom ?? (p.oldPath && !p.lostAddress ? onWebsite(mount, p.oldPath) : null);
+    if (at && (p.redirectFrom || lower(at) === lower(p.route))) postAddresses[lower(at)] = { to: p.route, entryId: p.entryId, ...(p.draft ? { pending: true as const } : {}) };
+  }
   const entryRoutes = new Map(owners.flatMap((o) => (o.kind === 'entry' ? [[o.entryId, o.route] as const] : [])));
   for (const o of owners) {
     if (o.kind !== 'redirect' || !o.entryId || Object.hasOwn(postAddresses, lower(o.route))) continue;
     const to = entryRoutes.get(o.entryId);
-    if (to) postAddresses[lower(o.route)] = { to, ...(findEntry(state, o.entryId)?.entry.draft ? { pending: true as const } : {}) };
+    if (to) postAddresses[lower(o.route)] = { to, entryId: o.entryId, ...(findEntry(state, o.entryId)?.entry.draft ? { pending: true as const } : {}) };
   }
 
   // The old site's addresses the posts still link to, and its category and tag archives: each, for a term the import
@@ -1035,11 +1065,14 @@ function linksToOldSite(posts: PlannedPost[], pages: PlannedPage[], site: string
     .sort((a, b) => b.posts + (b.pages ?? 0) - a.posts - (a.pages ?? 0) || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
 }
 
-/** The website's route, in lowercase, an old site's address (without a query) is kept at; null for any other. */
+/**
+ * The website's route, in lowercase, an old site's address is kept at; null for any other, and for one WordPress read
+ * by its query (`/?p=7`), which names something other than what is at its path.
+ */
 function keptAddressOf(url: string, mount: string): string | null {
   try {
     const u = new URL(url);
-    if (u.search) return null;
+    if (['p', 'page_id', 'cat', 'tag'].some((k) => !!u.searchParams.get(k)?.trim())) return null;
     const path = `${decodeURIComponent(u.pathname).replace(/\/+$/, '')}/`;
     const at = onWebsite(mount, path);
     return at === null ? null : lower(at);
@@ -1220,30 +1253,38 @@ function planPageText(p: SourcePage, pageIds: Map<string, string>, notes: string
   let tables = 0;
   let code = 0;
   let nested = 0;
+  let rules = 0;
   for (const b of p.body) {
     if (isImageBlock(b)) pictures++;
     else if (isTableBlock(b)) tables++;
+    else if (isRuleBlock(b)) rules++;
     else if (b.type === 'pre') code++;
     else if (isListBlock(b) && b.depth) nested++;
   }
-  const blocks = withoutArticleForms(p.body.filter((b) => !isRuleBlock(b)).map((b) => mapRuns(b, relink)));
+  // A list or paragraph longer than a section holds is parted where it can be, so the rest of the text still fits.
+  const blocks = withoutArticleForms(p.body.filter((b) => !isRuleBlock(b)).map((b) => mapRuns(b, relink))).flatMap(fitBlock);
   if (pictures) notes.push(`${pictures === 1 ? 'A picture in its text was' : `${pictures} pictures in its text were`} left out: a page’s text holds no pictures. Add ${pictures === 1 ? 'it' : 'them'} to the page in a section of ${pictures === 1 ? 'its' : 'their'} own.`);
   if (tables) notes.push(`${tables === 1 ? 'Its table' : `Its ${tables} tables`} became lines of text, one a row: a page’s text holds no tables.`);
   if (code) notes.push(`${code === 1 ? 'Its block of code' : `Its ${code} blocks of code`} became ordinary text.`);
   if (nested) notes.push('Lists inside its lists became items of the lists around them.');
+  if (rules) notes.push(`${rules === 1 ? 'Its dividing line was' : `Its ${rules} dividing lines were`} left out: a page’s text holds none.`);
   const sections: RichText[] = [];
   let current: RichText = [];
   let chars = 0;
   let kept = 0;
   let cut = false;
   for (const b of blocks) {
-    const n = spanRuns(b).flat().reduce((m, s) => m + s.text.length, 0);
+    const n = blockChars(b);
     if (current.length >= MAX_RICH_BLOCKS || chars + n > MAX_RICH_CHARS) {
+      // A heading goes on with the text under it, never left at the foot of a section.
+      const last = current[current.length - 1];
+      const heading = current.length > 1 && last && (last.type === 'h3' || last.type === 'h4') && blockChars(last) + n <= MAX_RICH_CHARS ? current.pop()! : null;
       if (current.length) sections.push(current);
-      current = [];
-      chars = 0;
+      current = heading ? [heading] : [];
+      chars = heading ? blockChars(heading) : 0;
       // Past the most sections, or one paragraph longer than a section holds: the rest is cut.
       if (sections.length >= MAX_PAGE_SECTIONS || n > MAX_RICH_CHARS) {
+        if (heading) kept--;
         cut = true;
         break;
       }
@@ -1255,6 +1296,63 @@ function planPageText(p: SourcePage, pageIds: Map<string, string>, notes: string
   if (!cut && current.length) sections.push(current);
   if (cut) notes.push(`Its text was longer than a page holds, so it ends after ${kept} of its ${blocks.length} paragraphs.`);
   return { sections, cut };
+}
+
+/** The characters a block of text holds, as the engine counts them against MAX_RICH_CHARS. */
+const blockChars = (b: RichBlock) => spanRuns(b).flat().reduce((m, s) => m + s.text.length, 0);
+
+/**
+ * A block of a page's text as text sections can hold it: a list longer than one holds parted between its items (a
+ * numbered one counts on from where it was parted only on the page it goes on, so it may start again), and a paragraph
+ * between its words. A single item longer than a section holds is kept whole, and is what cuts the text.
+ */
+function fitBlock(b: RichBlock): RichBlock[] {
+  if (blockChars(b) <= MAX_RICH_CHARS) return [b];
+  if (isListBlock(b)) {
+    const out: RichBlock[] = [];
+    let items: RichSpan[][] = [];
+    let chars = 0;
+    for (const item of b.items) {
+      const n = item.reduce((m, s) => m + s.text.length, 0);
+      if (items.length && chars + n > MAX_RICH_CHARS) {
+        out.push({ ...b, items });
+        items = [];
+        chars = 0;
+      }
+      items.push(item);
+      chars += n;
+    }
+    if (items.length) out.push({ ...b, items });
+    return out;
+  }
+  if (b.type === 'h3' || b.type === 'h4' || !('spans' in b)) return [b];
+  // A paragraph: its spans, each cut at a space where one is too long, gathered into paragraphs that each fit.
+  const out: RichBlock[] = [];
+  let spans: RichSpan[] = [];
+  let chars = 0;
+  const flush = () => {
+    if (spans.length) out.push({ ...b, spans });
+    spans = [];
+    chars = 0;
+  };
+  for (const s of b.spans) {
+    let text = s.text;
+    while (text) {
+      const room = MAX_RICH_CHARS - chars;
+      if (text.length <= room) {
+        spans.push({ ...s, text });
+        chars += text.length;
+        break;
+      }
+      const at = text.lastIndexOf(' ', room);
+      const cut = at > room / 2 ? at : room;
+      if (cut > 0) spans.push({ ...s, text: text.slice(0, cut) });
+      flush();
+      text = text.slice(cut).trimStart();
+    }
+  }
+  flush();
+  return out;
 }
 
 /**

@@ -7568,6 +7568,8 @@ export const postsImport: Scenario = {
     expect(added.length === WP_POSTS, `the import added ${added.length} posts, not ${WP_POSTS} (the collection had ${had})`);
     expect(after.revision === before.revision + 1, `the import moved the project ${after.revision - before.revision} revisions, not one`);
     expect(after.history.entries.filter((e) => e.applied).at(-1)?.label === `Import ${WP_POSTS} posts and ${WP_PAGES} pages`, 'the import is not the last step in History');
+    const pageRoutes = Object.values(after.state.pages).map((p) => p.route);
+    expect(Array.from({ length: WP_PAGES }, (_, i) => `/page-${i + 1}/`).every((r) => pageRoutes.includes(r)), `the import did not make the export's ${WP_PAGES} pages at their old addresses`);
     expect(added.filter((e) => e.draft).length === WP_DRAFTS, `the import added ${added.filter((e) => e.draft).length} drafts, not ${WP_DRAFTS}`);
     const pictures = Object.keys(after.state.assets.assets).length - Object.keys(before.state.assets.assets).length;
     expect(pictures === WP_PICTURES, `the import added ${pictures} pictures, not ${WP_PICTURES}`);

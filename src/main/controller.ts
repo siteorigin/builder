@@ -4726,9 +4726,12 @@ export class Controller {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    // A collection posts can't go into says so before a chooser opens.
+    // A collection posts can't go into says so before a chooser opens. An import into Posts brings a WordPress export's
+    // pages too (#1847), which need nothing of Posts: one of pages alone still comes in, and the review says why the
+    // posts of any other can't.
     const target = postImportTargetProblem(s.state, collectionId);
-    if (target) return { ok: false, message: target };
+    const pagesMayCome = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID) && Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
+    if (target && !pagesMayCome) return { ok: false, message: target };
     this.setPostImport(null);
     const generation = ++this.postReviews;
     let file = path;

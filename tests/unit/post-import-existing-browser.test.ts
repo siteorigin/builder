@@ -237,10 +237,11 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 page');
     expect(await page.getByText(/^Into$/).count()).toBe(0);
     expect(await page.getByText(/^Posts$/).count()).toBe(0);
-    await page.evaluate('window.__result = { ok: true, imported: 0, updated: 0, importedPages: 1 }');
+    // What the import did, as it answers: never the review's count in its place.
+    await page.evaluate('window.__result = { ok: true, imported: 0, updated: 0, importedPages: 2 }');
     await page.getByTestId('post-import-confirm').click();
     await page.waitForFunction('window.__modal === null');
-    expect(await page.evaluate('window.__toasts')).toEqual(['Imported 1 page.']);
+    expect(await page.evaluate('window.__toasts')).toEqual(['Imported 2 pages.']);
     await page.context().close();
     await open(preview([], { pages: [wpPage('Contact', { existing: true })], update: undefined }), 'post-import-pages-count');
     await page.getByRole('heading', { name: 'This page is already in the project' }).waitFor();

@@ -165,6 +165,12 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     const about = Object.values(c.snapshot()!.state.pages).find((x) => x.route === '/about/')!;
     expect(about.title).toBe('About us');
     expect(c.snapshot()!.history.undoLabel).toBe('Import 3 posts and a page');
+    // Named, Posts brings them too: this one is already here.
+    const named = await c.reviewPostImport('wordpress', key(), 'posts', file);
+    if (!named.ok) throw new Error(named.message);
+    expect(env.withPages.at(-1)).toBe(true);
+    expect(named.preview.pages.map((x) => [x.title, !!x.existing])).toEqual([['About us', true]]);
+    c.cancelPostImport(named.preview.id);
     // One change: undoing it takes the page away with the posts.
     expect((await c.stepHistory(r.entryId!, 'undo', { revision: r.revision }, key())).ok).toBe(true);
     expect(Object.keys(c.snapshot()!.state.pages)).toEqual(pagesBefore);
@@ -173,8 +179,27 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect(notices.ok).toBe(true);
     const into = await c.reviewPostImport('wordpress', key(), 'notices', file);
     if (!into.ok) throw new Error(into.message);
-    expect(env.withPages).toEqual([true, false]);
+    expect(env.withPages).toEqual([true, true, false]);
     expect(into.preview.pages).toEqual([]);
     expect(into.preview.skipped).toContain('1 page (“About us”): pages come in only when posts are imported into Posts.');
+  });
+
+  it('imports an export of pages alone into a project whose Posts can’t take posts, leaving Posts as it is (#1847)', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const made = await c.apply({ operations: [{ type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'editorial', route: '/blog/', hasBody: false, pages: { detail: true, archive: true } }] });
+    expect(made.ok, made.error?.message).toBe(true);
+    const settings = c.snapshot()!.state.collections.posts.settings;
+    const dir = temp('pages');
+    writeFileSync(
+      join(dir, 'export.xml'),
+      '<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version><item><title>Contact</title><link>https://old.example/contact-us/</link><content:encoded><![CDATA[<p>Call us.</p>]]></content:encoded><wp:post_id>9</wp:post_id><wp:status>publish</wp:status><wp:post_type>page</wp:post_type></item></channel></rss>'
+    );
+    const p = await review(c, join(dir, 'export.xml'));
+    expect([p.problems, p.posts, p.pages.map((x) => x.route)]).toEqual([[], [], ['/contact-us/']]);
+    expect(await c.commitPostImport(p.id, key(), false)).toMatchObject({ ok: true, imported: 0, updated: 0, importedPages: 1 });
+    expect(Object.values(c.snapshot()!.state.pages).find((x) => x.route === '/contact-us/')?.title).toBe('Contact');
+    expect(c.snapshot()!.state.collections.posts.settings).toEqual(settings);
+    expect(c.snapshot()!.history.undoLabel).toBe('Import a page');
   });
 });
