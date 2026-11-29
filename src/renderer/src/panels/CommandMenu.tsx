@@ -331,7 +331,7 @@ export function CommandMenu() {
     // Only the fields a guest reaches are searched, so those it does not never take the places of those it does.
     const all = t.length < 2 ? [] : findContent(snap.state, t, { limit: 400 }, role ? fields.filter(reachesField) : fields);
     // What a guest is not shown here is still found in Find and replace, which the last row opens.
-    const elsewhere = !!role && t.length >= 2 && all.length === 0 && findContent(snap.state, t, { limit: 1 }, fields).length > 0;
+    const elsewhere = !!role && t.length >= 2 && all.length === 0 && findContent(snap.state, t, { limit: 1 }, fields.filter((f) => !reachesField(f))).length > 0;
     const hits = all.filter((m) => (seen.has(m.field.key) ? false : (seen.add(m.field.key), true)));
     const words = hits.slice(0, 5).map((m) => {
       // Keeps the match near the start of the row, so a long run of words before it cannot push it out of view.
@@ -414,7 +414,9 @@ export function CommandMenu() {
   const exactPage = matched.filter((c) => !!c.detail && c.detail.toLowerCase() === typed);
   const exactName = matched.filter((c) => !exactPage.includes(c) && !c.id.startsWith('page:') && !unavailable(c) && c.label.replace(/…$/, '').toLowerCase() === typed);
   // Too short a search to look through the content: the way to search it never sits ahead of a command that matched.
-  const onSite = found.filter((c) => c.id !== 'find:all' || found.length > 1 || !matched.length);
+  // A search long enough has the row only when the content holds it (for a guest, perhaps only where Find and replace
+  // reaches it), which is worth offering beside any command.
+  const onSite = found.filter((c) => c.id !== 'find:all' || found.length > 1 || !matched.length || q.trim().length >= 2);
   const ranked = exactPage.length ? exactPage : [...exactName, ...onSite, ...matched.filter((c) => !exactName.includes(c))];
   // Past the row cap, the weakest answers are the ones left out, wherever they would have been listed.
   const kept = ranked.length <= MAX_ROWS ? ranked : new Set(ranked.map((c, i) => ({ c, i, r: exactName.includes(c) ? -1 : rankOf(c) })).sort((a, b) => a.r - b.r || a.i - b.i).slice(0, MAX_ROWS).map((x) => x.c));
@@ -443,7 +445,8 @@ export function CommandMenu() {
   const shownCount = shown.length;
   // The keyboard walks the rows in the order they are shown, group by group.
   const filtered = groups.flatMap((g) => g.items);
-  const noMatches = !!typed && filtered.every((c) => c.id === 'find:all');
+  // The content search's row, for a search long enough, says the content holds it: never "No matches" above it.
+  const noMatches = !!typed && filtered.every((c) => c.id === 'find:all') && !(typed.length >= 2 && filtered.length > 0);
   // One character is too few to look through the words on the site, which is not the same as finding nothing: the
   // menu says so whenever it skipped them.
   const short = typed.length === 1;

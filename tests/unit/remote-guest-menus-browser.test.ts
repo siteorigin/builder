@@ -193,10 +193,15 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
   it('finds words on the pages for a collaborator, and leaves a copy editor to Find and replace for them', async () => {
     const heading = 'Calm, considered spaces';
     await load('collaborator');
-    expect((await menuRows(heading)).some((row) => row.includes(heading))).toBe(true);
+    expect((await menuRows(heading)).some((row) => row.includes(heading) && !row.includes('“'))).toBe(true);
     await load('copy-editor');
     const rows = await menuRows(heading);
     expect(rows.some((row) => row.includes(heading) && !row.includes('“'))).toBe(false);
     expect(rows.some((row) => row.startsWith('Search all site content for') || row.startsWith('Open'))).toBe(true);
+    expect(await page.locator('.cmdk-empty').count()).toBe(0);
+    // Also when a page or command answers the search too: Find and replace is still offered for the words.
+    const both = await menuRows('phone');
+    expect(both).toContain('Preview at phone width');
+    expect(both.some((row) => row.startsWith('Search all site content for') || row.startsWith('Open'))).toBe(true);
   });
 });
