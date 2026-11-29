@@ -88,9 +88,14 @@ describe('reading a file of records for a collection', () => {
     const { c, opening } = await opened();
     const files = tmp('so-records-files-');
     writeFileSync(join(files, 'courses.csv'), '﻿title,code\r\nBotany,"B-1, B-2"\r\n');
-    expect(await c.readRecordFile(opening, 'courses', join(files, 'courses.csv'))).toEqual({ ok: true, table: { name: 'courses.csv', format: 'csv', columns: ['title', 'code'], rows: [['Botany', 'B-1, B-2']] } });
+    expect(await c.readRecordFile(opening, 'courses', join(files, 'courses.csv'))).toEqual({ ok: true, table: { name: 'courses.csv', format: 'csv', columns: ['title', 'code'], rows: [['Botany', 'B-1, B-2']], rowNumbers: [2] } });
     writeFileSync(join(files, 'unicode.csv'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('title\tcode\r\nKōwhai\tK-1\r\n', 'utf16le')]));
     expect(await c.readRecordFile(opening, 'courses', join(files, 'unicode.csv'))).toMatchObject({ ok: true, table: { columns: ['title', 'code'], rows: [['Kōwhai', 'K-1']] } });
+    writeFileSync(join(files, 'big-endian.csv'), Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from('title,code\r\nPōhutukawa,P-1\r\n', 'utf16le').swap16()]));
+    expect(await c.readRecordFile(opening, 'courses', join(files, 'big-endian.csv'))).toMatchObject({ ok: true, table: { columns: ['title', 'code'], rows: [['Pōhutukawa', 'P-1']] } });
+    // A file of exactly the most an import takes is read.
+    writeFileSync(join(files, 'full.csv'), `title\n${'x'.repeat(MAX_RECORD_FILE_BYTES - 7)}\n`);
+    expect(await c.readRecordFile(opening, 'courses', join(files, 'full.csv'))).toMatchObject({ ok: true, table: { rows: [['x'.repeat(MAX_RECORD_FILE_BYTES - 7)]] } });
     writeFileSync(join(files, 'courses.json'), JSON.stringify({ items: [{ title: 'Clay', tuition: 7 }] }));
     expect(await c.readRecordFile(opening, 'courses', join(files, 'courses.json'))).toMatchObject({ ok: true, table: { format: 'json', columns: ['title', 'tuition'], rows: [['Clay', 7]] } });
   });
@@ -117,13 +122,17 @@ describe('reading a file of records for a collection', () => {
 });
 
 describe('exporting a collection as a spreadsheet', () => {
-  it('writes every entry outside the project, which reads back as the same records', async () => {
+  it('writes every entry outside the project, drafts too, which reads back as the same records', async () => {
     const { c, dir, opening } = await opened();
+    expect((await c.session!.apply({ operations: [{ type: 'entry.create', collectionId: 'courses', title: 'Clay', slug: 'clay', publishedAt: '2020-01-01', draft: true }] }, { label: 'Add', source: 'user' })).ok).toBe(true);
     const out = join(tmp('so-records-out-'), 'courses.csv');
-    expect(await c.exportCollectionCsv(opening, 'courses', out)).toEqual({ ok: true, path: out, entries: 1 });
+    expect(await c.exportCollectionCsv(opening, 'courses', out)).toEqual({ ok: true, path: out, entries: 2 });
     const text = readFileSync(out, 'utf8');
-    expect(text).toBe('﻿slug,title,excerpt,code,tuition\r\nsoil,"Soil science, part 1",,S-1,1200\r\n');
-    expect(readCsvTable('courses.csv', text).rows).toEqual([['soil', 'Soil science, part 1', '', 'S-1', '1200']]);
+    expect(text).toBe('﻿slug,title,excerpt,code,tuition\r\nsoil,"Soil science, part 1",,S-1,1200\r\nclay,Clay,,,\r\n');
+    expect(readCsvTable('courses.csv', text).rows).toEqual([
+      ['soil', 'Soil science, part 1', '', 'S-1', '1200'],
+      ['clay', 'Clay', '', '', '']
+    ]);
     // Inside the project, it would be one of the project's own files, outside its history.
     expect(await c.exportCollectionCsv(opening, 'courses', join(dir, 'courses.csv'))).toEqual({ ok: false, message: 'Choose a location outside the project folder.' });
     expect(await c.exportCollectionCsv(opening, 'gone', out)).toEqual({ ok: false, message: 'That collection is no longer in the project.' });
@@ -133,5 +142,6 @@ describe('exporting a collection as a spreadsheet', () => {
     const { c, opening } = await opened({ synced: true });
     const out = join(tmp('so-records-out-'), 'courses.csv');
     expect(await c.exportCollectionCsv(opening, 'courses', out)).toMatchObject({ ok: true, entries: 1 });
+    expect(readFileSync(out, 'utf8')).toContain('soil,"Soil science, part 1",,S-1,1200');
   });
 });

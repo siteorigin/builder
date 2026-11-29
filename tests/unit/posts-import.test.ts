@@ -2275,6 +2275,24 @@ describe('importing posts into a collection other than Posts (#1917)', () => {
     // The posts imported before are linked to in whichever collection holds them.
     const ids = Object.values(knownPosts(after, 'posts').ids)[0];
     expect(Object.values(ids).every((id) => Object.hasOwn(after.collections.notices.entries, id))).toBe(true);
+    // Imported into both, a post is linked to in the collection imported into, by its ID and by an old address alike,
+    // whichever copy the address was kept for.
+    const intoPosts = planPostImport(after, await readWordPress(join(dir, 'export.xml'), pages(after)), '2026-11-24', { collectionId: 'posts' });
+    expect(intoPosts.problems).toEqual([]);
+    const { state: both } = applyOperations(after, planOperations(intoPosts, new Map(intoPosts.media.map((m, i) => [m.key, `a_${i}`])), []));
+    for (const [into, other] of [['posts', 'notices'], ['notices', 'posts']] as const) {
+      const known = knownPosts(both, into);
+      const linked = [...Object.values(Object.values(known.ids)[0]), ...Object.values(known.paths).map((p) => p.entryId)];
+      expect(Object.keys(known.paths).length).toBeGreaterThan(0);
+      expect(linked.every((id) => Object.hasOwn(both.collections[into].entries, id) && !Object.hasOwn(both.collections[other].entries, id))).toBe(true);
+    }
+  });
+
+  it('refuses a collection of articles without pages of its own, which would leave the posts no addresses', async () => {
+    const s = twoCollections();
+    s.collections.notices.settings.pages = { detail: false, archive: false };
+    const source = await readMarkdownFolder(markdownFolder(), pages(s));
+    expect(planPostImport(s, source, '2026-11-24', { collectionId: 'notices' }).problems).toEqual(['The Notices collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.']);
   });
 
   it('refuses a collection of records, a synced one, and one no longer in the project, naming why', async () => {

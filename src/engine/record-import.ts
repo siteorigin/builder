@@ -35,6 +35,8 @@ export type ExistingRecords = 'skip' | 'update';
 
 const TITLE_MAX = 200;
 const EXCERPT_MAX = 320;
+/** The most numbered slugs tried for one title before saying none is free. */
+const MAX_NUMBERED = 1000;
 
 const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
 const lower = (s: string) => s.toLowerCase();
@@ -81,7 +83,9 @@ const loose = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
  */
 export function suggestMapping(collection: Pick<Collection, 'settings'>, columns: readonly string[]): RecordMapping {
   const targets = recordTargets(collection);
-  const exact = new Map<string, RecordTarget>();
+  // As spelled first (fields "courseID" and "courseId" are two), then in any case, then in other words.
+  const spelled = new Map<string, RecordTarget | null>();
+  const cased = new Map<string, RecordTarget | null>();
   const near = new Map<string, RecordTarget | null>();
   const offer = (map: Map<string, RecordTarget | null>, key: string, t: RecordTarget) => {
     if (!key) return;
@@ -89,14 +93,18 @@ export function suggestMapping(collection: Pick<Collection, 'settings'>, columns
     map.set(key, map.has(key) && map.get(key) !== t ? null : t);
   };
   for (const t of targets) {
-    exact.set(lower(exportHeader(t)), t);
-    if (t.startsWith('field:')) exact.set(lower(`field.${t.slice(6)}`), t);
+    const names = [exportHeader(t), ...(t.startsWith('field:') ? [`field.${t.slice(6)}`] : [])];
+    for (const n of names) {
+      offer(spelled, n, t);
+      offer(cased, lower(n), t);
+    }
   }
   for (const t of targets) {
     offer(near, loose(t.startsWith('field:') ? t.slice(6) : t), t);
     offer(near, loose(targetLabel(collection, t)), t);
   }
-  const wanted = columns.map((c) => exact.get(lower(c.trim())) ?? near.get(loose(c)) ?? null);
+  const first = (...found: Array<RecordTarget | null | undefined>) => found.find((t) => t !== undefined) ?? null;
+  const wanted = columns.map((c) => first(spelled.get(c.trim()), cased.get(lower(c.trim())), near.get(loose(c))));
   const counts = new Map<RecordTarget, number>();
   for (const t of wanted) if (t) counts.set(t, (counts.get(t) ?? 0) + 1);
   return wanted.map((t) => (t && counts.get(t) === 1 ? t : null));
@@ -127,6 +135,15 @@ function cellText(state: ProjectState, schema: CollectionFieldSchema, v: unknown
 }
 
 /**
+ * Text a spreadsheet would run as a formula (one starting =, +, -, @, a tab or a return): a file of a collection writes
+ * it after an apostrophe, which spreadsheets read as "this is text", and reading the file back takes the apostrophe
+ * off. Numbers and yes-or-no cells are never formulas, and are written as they are.
+ */
+const FORMULA = /^[=+\-@\t\r]/;
+const asText = (s: string) => (FORMULA.test(s) ? `'${s}` : s);
+const fromText = (s: string) => (s.startsWith("'") && FORMULA.test(s.slice(1)) ? s.slice(1) : s);
+
+/**
  * Collection `collectionId`'s entries as a spreadsheet's rows: a header row (`slug`, `title`, `excerpt`, then each field
  * a file can fill), then one row per entry, drafts too, in the collection's order. A field an entry has no value of its
  * own for is blank, so it keeps showing the field's default once imported back.
@@ -136,7 +153,11 @@ export function collectionSheet(state: ProjectState, collectionId: string): stri
   if (!c) return [];
   const fields = recordFields(c);
   const header = ['slug', 'title', 'excerpt', ...fields.map(([name]) => exportHeader(`field:${name}`))];
-  const rows = orderedEntries(c).map((e) => [e.slug, e.title, e.excerpt ?? '', ...fields.map(([name, schema]) => cellText(state, schema, own(e.values ?? {}, name)))]);
+  const cell = (schema: CollectionFieldSchema, v: unknown) => {
+    const text = cellText(state, schema, v);
+    return schema.type === 'number' || schema.type === 'boolean' ? text : asText(text);
+  };
+  const rows = orderedEntries(c).map((e) => [e.slug, asText(e.title), asText(e.excerpt ?? ''), ...fields.map(([name, schema]) => cell(schema, own(e.values ?? {}, name)))]);
   return [header, ...rows];
 }
 
@@ -148,6 +169,10 @@ function textOf(v: unknown): string | undefined {
   return undefined;
 }
 
+/** Whether a JSON number is a whole number too long for its digits to have been read exactly ("9007199254740993"). */
+const inexact = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && !Number.isSafeInteger(v);
+const INEXACT = 'it is a number too long to read exactly: write it in quotes, as text';
+
 /** Whether a cell is blank: an empty or all-space text, or a JSON null. A cell left out (`undefined`) is not. */
 const isBlank = (v: unknown) => v === null || (typeof v === 'string' && !v.trim());
 
@@ -155,8 +180,8 @@ const isBlank = (v: unknown) => v === null || (typeof v === 'string' && !v.trim(
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 const YES = /^(true|yes|y|1)$/i;
 const NO = /^(false|no|n|0)$/i;
-/** A day, alone or with a time after it ("2026-11-18", "2026-11-18T09:00:00Z"). */
-const DAY = /^(\d{4}-\d{2}-\d{2})(?:$|[Tt ]\d{2}:\d{2})/;
+/** A day, alone or with a time of day after it ("2026-11-18", "2026-11-18T09:00:00Z", "2026-11-18 09:00+13:00"). */
+const DAY = /^(\d{4}-\d{2}-\d{2})(?:[Tt ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/;
 
 class CellProblem extends Error {}
 const refuse = (message: string): never => {
@@ -165,10 +190,15 @@ const refuse = (message: string): never => {
 
 /** A cell as the value its field is given, before the engine checks it; throws CellProblem saying why it can't be. */
 function cellValue(schema: CollectionFieldSchema, cell: unknown): unknown {
-  if (schema.type === 'link' || schema.type === 'richtext') {
-    // Formatted text and links in a JSON file may be given as the project stores them.
-    if (cell && typeof cell === 'object') return cell;
+  // Formatted text and links in a JSON file may be given as the project stores them: blocks, or a link with its kind.
+  if (schema.type === 'richtext' && Array.isArray(cell)) return cell;
+  if (schema.type === 'link' && cell && typeof cell === 'object' && !Array.isArray(cell)) {
+    const kind = (cell as { type?: unknown }).type;
+    // One without its kind would be read as no link at all, clearing the field: refused instead.
+    if (typeof kind !== 'string' || !kind || kind === 'none') return refuse('it is not a link the project can read: write the link’s address as text');
+    return cell;
   }
+  if (inexact(cell) && schema.type !== 'number') return refuse(INEXACT);
   const t = textOf(cell);
   if (t === undefined) return refuse(`it holds a list or an object, where ${schema.label} takes ${schema.type === 'richtext' ? 'text' : 'one value'}`);
   const s = t.trim();
@@ -200,8 +230,8 @@ function cellValue(schema: CollectionFieldSchema, cell: unknown): unknown {
       // Read as Markdown, as the inspector's text form writes it.
       return t;
     default:
-      // Text keeps its own spacing, but not the spaces a spreadsheet may leave around it.
-      return s;
+      // Text keeps its own spacing, but not the spaces a spreadsheet may leave around it, unless it holds lines.
+      return schema.type === 'string' && schema.multiline ? t : s;
   }
 }
 
@@ -258,6 +288,9 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
   const slugAt = columnOf('slug');
   const excerptAt = columnOf('excerpt');
   const at = (row: number, column: number) => `${recordName(table, row)}, ${columnName(table, column)}`;
+  // A CSV file's text, as its collection's file wrote it: a formula's apostrophe off.
+  const csv = table.format === 'csv';
+  const rows = csv ? table.rows.map((r) => r.map((v) => (typeof v === 'string' ? fromText(v) : v))) : table.rows;
   // Every slug given first: a record's slug names the entry it is, and no slug made from a title may take it.
   const bySlug = new Map<string, EntryDoc>(Object.values(c.entries).flatMap((e) => (typeof e.slug === 'string' ? [[lower(e.slug), e] as const] : [])));
   const prefix = pagesPrefix(c);
@@ -267,9 +300,10 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
   let untitled = 0;
   const firstWith = new Map<string, number>();
   if (slugAt >= 0)
-    table.rows.forEach((cells, row) => {
+    rows.forEach((cells, row) => {
       const cell = cells[slugAt];
       if (cell === undefined || isBlank(cell)) return;
+      if (inexact(cell)) return void problems.push(`${at(row, slugAt)}: ${INEXACT}.`);
       const raw = textOf(cell)?.trim() ?? '';
       const slug = raw ? normalizeRoute(raw).slice(1, -1) : '';
       if (!slug || slug.includes('/') || validateSegment(slug)) return void problems.push(`${at(row, slugAt)}: “${raw.slice(0, 80)}” is not a slug. Use up to 60 lowercase letters, numbers and hyphens, starting with a letter or number.`);
@@ -292,7 +326,7 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
     const route = `${prefix}${slug}/`;
     return !taken.has(lower(route)) && !archiveRouteOwner(state, route);
   };
-  table.rows.forEach((cells, row) => {
+  rows.forEach((cells, row) => {
     const slug = given.get(row);
     const entry = slug !== undefined ? bySlug.get(lower(slug)) : undefined;
     if (entry) {
@@ -309,8 +343,9 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
     };
     // The title: a new entry needs one; an entry here keeps its own when the record leaves it out.
     const titleCell = cell(titleAt);
-    const title = titleCell === undefined || isBlank(titleCell) ? '' : textOf(titleCell)?.replace(/\s+/g, ' ').trim();
-    if (title === undefined) problem(titleAt, 'it holds a list or an object, where the title is text');
+    // Trimmed as the engine trims it, and no more: the title an entry has reads back as it is.
+    const title = titleCell === undefined || isBlank(titleCell) ? '' : inexact(titleCell) ? undefined : textOf(titleCell)?.trim();
+    if (title === undefined) problem(titleAt, inexact(titleCell) ? INEXACT : 'it holds a list or an object, where the title is text');
     else if (title.length > TITLE_MAX) problem(titleAt, `the title is longer than ${TITLE_MAX} characters`);
     else if (title && title !== entry?.title) op.title = title;
     // Without a title column, every new entry lacks one: said once, after the records.
@@ -320,7 +355,7 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
     } else if (!title && (!entry || titleCell !== undefined)) problem(titleAt, 'the title is blank, and an entry needs one');
     const excerptCell = cell(excerptAt);
     if (excerptCell !== undefined) {
-      const excerpt = isBlank(excerptCell) ? '' : textOf(excerptCell)?.replace(/\s+/g, ' ').trim();
+      const excerpt = isBlank(excerptCell) ? '' : textOf(excerptCell)?.trim();
       if (excerpt === undefined) problem(excerptAt, 'it holds a list or an object, where the excerpt is text');
       else if (excerpt.length > EXCERPT_MAX) problem(excerptAt, `the excerpt is longer than ${EXCERPT_MAX} characters`);
       else if (excerpt !== (entry?.excerpt ?? '')) op.excerpt = excerpt || null;
@@ -333,17 +368,30 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
       const v = cells[column];
       if (v === undefined) return;
       const stored = entry ? own(entry.values ?? {}, name) : undefined;
-      // A blank cell clears the entry's own value, so it shows the field's default; there is nothing to clear on one without.
-      if (isBlank(v)) {
-        if (stored !== undefined && cellText(state, schema, stored) !== '') values[name] = null;
+      // A blank cell clears the entry's own value, so it shows the field's default. A CSV file's blank is also how it
+      // writes an own value that is empty, so that one stays; a JSON file says which it means, with null or "".
+      if (v === null || (typeof v === 'string' && !v.trim() && (csv || schema.type !== 'string'))) {
+        if (stored !== undefined && (!csv || cellText(state, schema, stored) !== '')) values[name] = null;
         return;
       }
       // A value as the collection's spreadsheet wrote it is the one the entry has: unchanged, never read again.
-      if (stored !== undefined && typeof v === 'string' && v.trim() === cellText(state, schema, stored).trim()) return;
+      if (stored !== undefined && typeof v === 'string' && v === cellText(state, schema, stored)) return;
+      let given: unknown;
       try {
-        const kept = fieldValue(state, schema, cellValue(schema, v), schema.label, stored);
+        given = cellValue(schema, v);
+        let kept = fieldValue(state, schema, given, schema.label, stored);
+        // A link given by its address alone keeps the settings the entry's link had (a new tab, its rel).
+        if (schema.type === 'link' && stored && typeof stored === 'object') {
+          const was = stored as LinkValue;
+          const now = kept as LinkValue;
+          const carried = { ...(was.newTab && now.type !== 'none' ? { newTab: true } : {}), ...(was.rel && was.type === 'url' && now.type === 'url' && !now.rel ? { rel: was.rel } : {}) };
+          if (Object.keys(carried).length && typeof given !== 'object') kept = fieldValue(state, schema, { ...now, ...carried }, schema.label, stored);
+        }
         if (stored === undefined || JSON.stringify(kept) !== JSON.stringify(stored)) values[name] = kept;
       } catch (e) {
+        // A link to an entry this import makes (by its address, or from text) is only there once it is made: the
+        // engine's check of the whole import says whether it is.
+        if (!(e instanceof CellProblem) && (schema.type === 'link' || schema.type === 'richtext')) return void (values[name] = given);
         problem(column, e instanceof CellProblem ? e.message : (e as Error).message.replace(new RegExp(`^${schema.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `), '').replace(/\.$/, ''));
       }
     });
@@ -357,7 +405,9 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
       if (made === undefined) {
         const stem = addressSlug(title ?? '') || 'entry';
         made = stem;
-        for (let n = 2; !free(made); n++) made = numberedSlug(stem, n);
+        for (let n = 2; !free(made) && n <= MAX_NUMBERED; n++) made = numberedSlug(stem, n);
+        // Every numbered slug is held (a project whose addresses overlap another collection's archive): said, never looped on.
+        if (!free(made)) return void problem(titleAt, `every slug made from its title is already an address of the site: give it a slug of its own`);
         planned.add(lower(made));
       }
       op.slug = made;
@@ -367,7 +417,7 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
   });
   if (untitled)
     problems.unshift(
-      `${untitled === table.rows.length ? (untitled === 1 ? 'The record' : `All ${untitled.toLocaleString('en')} records`) : `${untitled.toLocaleString('en')} of the records`} would be new entries, which need a title: choose the column with each entry’s title.`
+      `${untitled === rows.length ? (untitled === 1 ? 'The record' : `All ${untitled.toLocaleString('en')} records`) : `${untitled.toLocaleString('en')} of the records`} would be new entries, which need a title: choose the column with each entry’s title.`
     );
   if (!problems.length && check) checkRecordImport(state, table, plan);
   return plan;

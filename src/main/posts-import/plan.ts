@@ -245,11 +245,13 @@ export function knownPosts(state: ProjectState, collectionId: string | null = nu
       const ids = Object.hasOwn(out.ids, from.site) ? out.ids[from.site] : (out.ids[from.site] = {});
       if (!Object.hasOwn(ids, from.postId)) ids[from.postId] = e.id;
     }
+  // An old address kept for an imported post goes to that post's copy in the collection imported into, as its ID does,
+  // whichever copy the address was kept for.
   const records = redirectRecords(state);
   for (const c of collections)
     for (const r of records) {
       const from = r.entryId !== undefined && Object.hasOwn(c.entries, r.entryId) ? origin(c.entries[r.entryId]) : undefined;
-      if (from && !Object.hasOwn(out.paths, lower(r.from))) out.paths[lower(r.from)] = { entryId: r.entryId!, site: from.site };
+      if (from && !Object.hasOwn(out.paths, lower(r.from))) out.paths[lower(r.from)] = { entryId: out.ids[from.site]?.[from.postId] ?? r.entryId!, site: from.site };
     }
   return out;
 }
@@ -324,9 +326,9 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
 
 /**
  * Why posts can't be imported into collection `collectionId` of `state` (null: Posts, which the import makes when the
- * project has none), or null. A collection named must still be there. Posts are articles with text of their own: a
- * collection of records takes its entries from a spreadsheet instead, and one synced from a source has its entries
- * written by the source alone.
+ * project has none), or null. A collection named must still be there. Posts are articles with text and pages of their
+ * own: a collection of records takes its entries from a spreadsheet instead, and one synced from a source has its
+ * entries written by the source alone.
  */
 export function postImportTargetProblem(state: ProjectState, collectionId: string | null): string | null {
   const id = collectionId ?? POSTS_COLLECTION_ID;
@@ -336,6 +338,8 @@ export function postImportTargetProblem(state: ProjectState, collectionId: strin
   if (collectionKind(c.settings) !== 'editorial') return `The ${name} collection holds records rather than articles, so posts can’t be imported into it. Import them into a collection of articles.`;
   if (isSyncedCollection(c.settings)) return `The ${name} collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.`;
   if (!collectionHasBody(c.settings)) return `Entries of the ${name} collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.`;
+  // Imported posts keep their old permalinks working, which needs pages of their own to send visitors to.
+  if (!hasDetailPages(c.settings)) return `The ${name} collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.`;
   return null;
 }
 
@@ -358,10 +362,8 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const mount = siteMount(state.site);
   // A new Posts collection has an archive at its address; an existing one, only when it says so.
   const archived = !existing || hasArchivePages(existing.settings);
-  // Imported posts keep their old permalinks working, which needs pages of their own to send visitors to.
   const target = postImportTargetProblem(state, opts.collectionId ?? null);
   if (target) problems.push(target);
-  else if (existing && !hasDetailPages(existing.settings)) problems.push(`The ${name} collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.`);
   if (!existing && !target) {
     const holder = taken.get(lower(route))?.label ?? owners.find((o) => underArchiveFolder(route, o.route))?.label ?? archiveRouteOwner(state, route)?.label;
     if (holder) problems.push(`The posts would go to ${route}, which is the address of ${holder}. Move that first, then import again.`);

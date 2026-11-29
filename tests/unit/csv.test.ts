@@ -32,11 +32,28 @@ describe('reading a CSV file', () => {
     expect(csvSeparator('"a;b",c\n')).toBe(',');
     expect(csvSeparator('title\n')).toBe(',');
     expect(parseCsv('name;price\nLoaf;"3,50"')).toEqual([['name', 'price'], ['Loaf', '3,50']]);
+    // A quote inside unquoted text opens nothing, there as in the rows; separators in a quoted name are not counted.
+    expect(csvSeparator('5" size;title\n')).toBe(';');
+    expect(csvSeparator('"a;b;c ""x"" d",e\n')).toBe(',');
+  });
+
+  it('keeps a byte order mark inside a field, edge spaces around unquoted text, and an empty last field', () => {
+    expect(parseCsv('\ufeffa,b\nx\ufeffy, 5" tall \n')).toEqual([['a', 'b'], ['x\ufeffy', ' 5" tall ']]);
+    expect(parseCsv('a\n""')).toEqual([['a'], ['']]);
+  });
+
+  it('numbers each row as a spreadsheet does, blank rows counted, and refuses text after a closing quote', () => {
+    const at: number[] = [];
+    expect(parseCsv('a\r\n\r\nb\n"two\nlines"\n\nc', { at })).toEqual([['a'], ['b'], ['two\nlines'], ['c']]);
+    expect(at).toEqual([1, 3, 4, 6]);
+    expect(() => parseCsv('a\n"North"West\n')).toThrow(/row 2 has text after a quoted field’s closing quote/);
   });
 
   it('refuses a quote never closed, and stops at the most rows asked for', () => {
     expect(() => parseCsv('a,b\n"open,1\n2,3\n')).toThrow(/never closed/);
     expect(parseCsv('a\n1\n2\n3\n', { max: 2 })).toEqual([['a'], ['1']]);
+    // Past the most asked for, nothing more is read: not even a quote left open there.
+    expect(parseCsv('a\n1\n"open\n', { max: 2 })).toEqual([['a'], ['1']]);
   });
 });
 
@@ -52,6 +69,7 @@ describe('writing a CSV file', () => {
     expect(text.startsWith('﻿title,notes,price\r\n')).toBe(true);
     expect(text.endsWith('\r\n')).toBe(true);
     expect(text).toContain('"Soils, an introduction","He said ""dig""\nthen left",1200\r\n');
+    expect(text).toContain('" edge ","semi;colon","tab\there"\r\n');
     expect(parseCsv(text)).toEqual(rows);
     expect(parseCsv(csvText([['a'], [''], ['b']]))).toEqual([['a'], [''], ['b']]);
   });

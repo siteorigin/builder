@@ -3,7 +3,7 @@ import { FileDown, TriangleAlert } from 'lucide-react';
 import type { RecordTable } from '@shared/record-table';
 import { columnName } from '@shared/record-table';
 import { fieldsLeftOut, planRecordImport, recordTargets, suggestMapping, targetLabel, type ExistingRecords, type RecordMapping, type RecordTarget } from '@engine/record-import';
-import { api, commitOps, getState, toast, undoAction, useStore } from '../store';
+import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
 import { entryNounLower, pluralNoun, withArticle } from '../lib/content';
 import { ReviewHeading, ReviewSummary } from './ImportReview';
@@ -16,26 +16,33 @@ const SAMPLE_CHARS = 60;
 
 const counted = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
+/** Each review's own number, so a file read after another is a review of its own (its columns suggested afresh). */
+let reviews = 0;
+
 /**
- * Choose a spreadsheet (.csv) or JSON file of records for collection `collectionId` of the project open as `opening`
- * and read it: the table to review (RecordImportDialog), or null when there is none (the chooser closed, or the file
- * could not be read, which is said). Nothing changes until the author imports from the review.
+ * Choose a spreadsheet (.csv) or JSON file of records for collection `collectionId` of the project open as `opening`,
+ * read it, and show what importing it would do (RecordImportDialog). A file that can't be read says why. Nothing changes
+ * until the author imports from the review.
  */
-export async function chooseRecordFile(collectionId: string, opening: string): Promise<RecordTable | null> {
-  if (getState().snapshot?.workspaceKey !== opening || getState().leaving) return null;
+export async function reviewRecordFile(collectionId: string, opening: string): Promise<void> {
+  if (getState().snapshot?.workspaceKey !== opening || getState().leaving) return;
   const r = await api.project.readRecordFile(opening, collectionId).catch((e: Error) => ({ ok: false as const, message: e.message }));
-  if (getState().snapshot?.workspaceKey !== opening || getState().leaving) return null;
+  if (getState().snapshot?.workspaceKey !== opening || getState().leaving) return;
   if (!r.ok) {
     if (r.message) toast(r.message, 'error');
-    return null;
+    return;
   }
-  return r.table;
+  // Another dialog opened while the file was being read keeps what the author was doing in it.
+  if (getState().modal) return void toast('The file was read, but another dialog is open. Choose Import again once it is closed.', 'info');
+  setState({ modal: { kind: 'record-import', id: ++reviews, opening, collectionId, table: r.table } });
 }
 
 /** Save collection `collectionId` of the project open as `opening` as a spreadsheet, and say where it went. */
 export async function exportCollectionCsv(collectionId: string, opening: string): Promise<void> {
   if (getState().snapshot?.workspaceKey !== opening) return;
   const r = await api.project.exportCollectionCsv(opening, collectionId).catch((e: Error) => ({ ok: false, message: e.message, path: undefined, entries: undefined }));
+  // Said in the project it was asked in, never over the next one.
+  if (getState().snapshot?.workspaceKey !== opening) return;
   if (!r.ok) {
     if (r.message) toast(r.message, 'error');
     return;
@@ -61,10 +68,15 @@ function sample(table: RecordTable, column: number): string {
  * are skipped or updated, and every problem that stops it, by record and column. Importing makes one change the author
  * can undo; the plan follows the project as it is while the dialog is open.
  */
-export function RecordImportDialog({ collectionId, opening, table, onClose }: { collectionId: string; opening: string; table: RecordTable; onClose: () => void }) {
+export function RecordImportDialog({ collectionId, opening, table }: { collectionId: string; opening: string; table: RecordTable }) {
   const uid = useId();
+  const [own] = useState(() => getState().modal);
+  const onClose = () => {
+    if (getState().modal === own) setState({ modal: null });
+  };
   const snap = useStore((s) => s.snapshot);
-  const collection = snap && snap.workspaceKey === opening && Object.hasOwn(snap.state.collections, collectionId) ? snap.state.collections[collectionId] : undefined;
+  const state = snap && snap.workspaceKey === opening ? snap.state : undefined;
+  const collection = state && Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   const [mapping, setMapping] = useState<RecordMapping>(() => (collection ? suggestMapping(collection, table.columns) : table.columns.map(() => null)));
   const [existing, setExisting] = useState<ExistingRecords>('skip');
   const [busy, setBusy] = useState(false);
@@ -72,7 +84,8 @@ export function RecordImportDialog({ collectionId, opening, table, onClose }: { 
   useEffect(() => {
     if (!busy && !collection) onClose();
   });
-  const plan = useMemo(() => (snap && collection ? planRecordImport(snap.state, collectionId, table, mapping, existing) : null), [snap, collection, collectionId, table, mapping, existing]);
+  // Planned again only when the project or a choice changes, never for anything else the snapshot carries.
+  const plan = useMemo(() => (state && collection ? planRecordImport(state, collectionId, table, mapping, existing) : null), [state, collection, collectionId, table, mapping, existing]);
   if (!snap || !collection || !plan) return null;
   const name = collection.settings.name;
   const noun = entryNounLower(collection);
@@ -99,6 +112,7 @@ export function RecordImportDialog({ collectionId, opening, table, onClose }: { 
         undefined,
         snap.revision
       );
+      // Refused (the project changed meanwhile, which commitOps says): the review stays, planned again as it is now.
       if (!r?.ok) return;
       onClose();
       const done = [plan.creates ? `Imported ${counted(plan.creates, noun, nouns)} as ${plan.creates === 1 ? 'a draft' : 'drafts'}` : '', plan.updates ? `${plan.creates ? 'updated' : 'Updated'} ${counted(plan.updates, noun, nouns)}` : ''].filter(Boolean).join(' and ');
@@ -153,7 +167,7 @@ export function RecordImportDialog({ collectionId, opening, table, onClose }: { 
         ]}
       >
         {existing === 'update' && plan.existing > 0
-          ? 'Updating changes only the columns chosen below: a blank cell clears what it holds. Nothing changes until you import, and you can undo the import in one step.'
+          ? 'Updating changes only the columns chosen below: a blank cell clears its excerpt or field (a title can’t be blank). Nothing changes until you import, and you can undo the import in one step.'
           : 'Nothing changes until you import, and you can undo the import in one step.'}
       </ReviewSummary>
       {blocked && (
@@ -171,7 +185,9 @@ export function RecordImportDialog({ collectionId, opening, table, onClose }: { 
         <ReviewHeading id={`${uid}-columns`}>What each column holds</ReviewHeading>
         <ul className="record-import-columns">
           {table.columns.map((_, i) => {
-            const label = columnName(table, i);
+            const named = columnName(table, i);
+            // Two columns named alike are told apart by their place.
+            const label = table.columns.filter((_c, j) => columnName(table, j) === named).length > 1 ? `${named} (column ${i + 1})` : named;
             const seen = sample(table, i);
             return (
               <li key={i} className="record-import-column">

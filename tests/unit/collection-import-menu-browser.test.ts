@@ -24,6 +24,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostsPanel } from ${src('renderer/src/panels/PostsPanel')};`,
+  `import { RecordImportDialog } from ${src('renderer/src/panels/RecordImportDialog')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('engine/apply')};`,
@@ -32,12 +33,20 @@ const ENTRY = [
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
   "    leftTab: 'posts', post: null, postView: 'write', contentCollection: collection",
   '  }));',
-  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostsPanel), h(ConfirmHost))));",
+  // The review is the editor's own dialog, shown over whichever panel asked for it (Editor.tsx).
+  '  const Review = () => { const m = useStore((s) => s.modal); return m && m.kind === "record-import" ? h(RecordImportDialog, { key: m.id, collectionId: m.collectionId, opening: m.opening, table: m.table }) : null; };',
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostsPanel), h(Review), h(ConfirmHost))));",
   '};',
   // Main's side of an edit: checked against the revision it was planned for, applied by the engine, the project sent on.
   'window.edit = async (batch) => {',
   '  window.batches.push(batch);',
-  '  const s = useStore.getState().snapshot;',
+  '  let s = useStore.getState().snapshot;',
+  // Another change lands just before this one: the project is a revision on from the one the edit was planned for.
+  '  if (window.changeFirst) {',
+  '    const ops = window.changeFirst; window.changeFirst = null;',
+  '    useStore.setState({ snapshot: { ...s, state: applyOperations(s.state, ops).state, revision: s.revision + 1 } });',
+  '    s = useStore.getState().snapshot;',
+  '  }',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== s.revision) return { ok: false, revision: s.revision, error: { code: 'STALE_REVISION', message: 'Stale' } };",
   '  let r;',
   "  try { r = applyOperations(s.state, batch.operations); } catch (e) { return { ok: false, revision: s.revision, error: { code: 'VALIDATION_FAILED', message: e.message } }; }",
@@ -47,6 +56,7 @@ const ENTRY = [
   '};',
   'window.so = {',
   '  snapshot: () => useStore.getState().snapshot,',
+  '  changeFirst: (ops) => { window.changeFirst = ops; },',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   '  batches: () => window.batches,',
   '  asked: () => window.asked,',
@@ -189,13 +199,36 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await expect.poll(() => so('toasts')).toContain('Exported 1 entry to courses.csv.');
   });
 
-  it('a synced collection of records exports, but imports nothing', async () => {
+  it('a synced collection of records exports, but imports nothing, empty or not', async () => {
     const s = site();
     s.collections.courses.settings.sourceId = 'feed';
+    delete s.collections.courses.entries.en_summer01;
     await mount(s, 'courses');
     const names = await items('courses');
-    expect(names.some((t) => t.startsWith('Export as a spreadsheet'))).toBe(true);
+    expect(names.some((t) => t.startsWith('Export as a spreadsheet') && t.includes('to read in a spreadsheet'))).toBe(true);
     expect(names.some((t) => /^Import/.test(t))).toBe(false);
+    expect(await page.getByText('Courses has no entries yet.').count()).toBe(1);
+    expect(await page.getByTestId('records-import-empty').count()).toBe(0);
+  });
+
+  it('offers an empty collection of records its import', async () => {
+    const s = site();
+    delete s.collections.courses.entries.en_summer01;
+    await mount(s, 'courses');
+    await page.getByRole('button', { name: 'Import from a file into Courses…' }).click();
+    await expect.poll(() => so('asked')).toEqual([['readRecordFile', 'w', 'courses']]);
+    // The file could not be read (the bridge said so): no review opens.
+    expect(await page.getByRole('dialog').count()).toBe(0);
+  });
+
+  it('says why a collection of articles without pages of its own can’t take posts', async () => {
+    const s = site();
+    s.collections.notices.settings.pages = { detail: false, archive: false };
+    await mount(s, 'notices');
+    const menu = await options('notices');
+    const item = menu.getByRole('menuitem', { name: /Import a WordPress export/ });
+    expect(await item.getAttribute('aria-disabled')).toBe('true');
+    expect(await item.textContent()).toContain('turn entry pages on in Collection settings');
   });
 
   it('reviews a spreadsheet column by column, and imports it as one change of drafts and updates', async () => {
@@ -224,14 +257,21 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     // Left out, the fee column changes nothing.
     await dialog.getByTestId('record-import-column-3').selectOption('');
     await expect.poll(() => dialog.getByTestId('record-import-confirm').textContent()).toBe('Import 1 course and update 1');
+    // The project changes just before the import lands: refused, said, and the review stays, planned again as it is now.
+    await so('changeFirst', [{ type: 'entry.create', collectionId: 'courses', entryId: 'en_soils99', title: 'Soils', slug: 'soil-science' }]);
+    await dialog.getByTestId('record-import-confirm').click();
+    await expect.poll(() => so('toasts')).toContain('The project changed while you were choosing. Choose again.');
+    expect(await dialog.getByTestId('record-import-column-0').inputValue()).toBe('title');
+    await expect.poll(() => dialog.getByTestId('record-import-confirm').isEnabled()).toBe(true);
     await dialog.getByTestId('record-import-confirm').click();
     await dialog.waitFor({ state: 'detached' });
-    const batches = await so<Array<{ operations: Array<{ type: string }>; expectedRevision?: number }>>('batches');
-    expect(batches).toHaveLength(1);
-    expect(batches[0].expectedRevision).toBe(1);
-    expect(batches[0].operations.map((o) => o.type)).toEqual(['entry.create', 'entry.update']);
+    const batches = await so<Array<{ operations: Array<{ type: string; slug?: string }>; expectedRevision?: number }>>('batches');
+    expect(batches.map((b) => b.expectedRevision)).toEqual([1, 2]);
+    expect(batches[1].operations.map((o) => o.type)).toEqual(['entry.create', 'entry.update']);
+    // Planned again, the new course takes the next free slug.
+    expect(batches[1].operations[0].slug).toBe('soil-science-2');
     const after = await project();
-    const soil = Object.values(after.collections.courses.entries).find((e) => e.slug === 'soil-science');
+    const soil = Object.values(after.collections.courses.entries).find((e) => e.slug === 'soil-science-2');
     expect(soil).toMatchObject({ title: 'Soil science', draft: true, values: { code: 'SOIL-101' } });
     expect(after.collections.courses.entries.en_summer01).toMatchObject({ title: 'Summer school', draft: false, values: { tuition: 900, code: 'SUM-1' } });
     await expect.poll(() => so('toasts')).toContain('Imported 1 course as a draft and updated 1 course in Courses.');

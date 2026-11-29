@@ -28,7 +28,8 @@ const ENTRY = [
   "  flushSync(() => useStore.setState({ screen: 'editor', modal, snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null } }));",
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(PostImportReviewModal, { preview, opening: 'w' })));",
   '};',
-  'window.toasts = () => useStore.getState().toasts.map((t) => t.text);'
+  'window.toasts = () => useStore.getState().toasts.map((t) => t.text);',
+  'window.post = () => useStore.getState().post;'
 ].join('\n');
 
 /** The preload bridge: the import is recorded, and answered with `window.result`. */
@@ -133,6 +134,18 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   afterEach(async () => {
     await context?.close();
     expect(errors).toEqual([]);
+  });
+
+  it('opens the first post imported into another collection of articles there, with no link offered (#1917)', async () => {
+    const notices = applyOperations(site, [
+      { type: 'collection.create', collectionId: 'notices', name: 'Notices', kind: 'editorial', hasBody: true, pages: { detail: true, archive: true }, route: '/notices/' },
+      { type: 'entry.create', collectionId: 'notices', entryId: 'en_bread01', title: 'Bread', slug: 'bread' }
+    ]).state;
+    await mount(notices, preview(false, { collection: { id: 'notices', name: 'Notices', route: '/notices/', create: false } }), { ok: true, imported: 1, firstEntryId: 'en_bread01' });
+    expect(await box().count()).toBe(0);
+    expect(await page.getByRole('dialog').textContent()).toContain('Notices at /notices/');
+    expect((await importing()).slice(2)).toEqual([false, 'skip']);
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { post(): unknown }).post())).toEqual({ collectionId: 'notices', entryId: 'en_bread01' });
   });
 
   it('is ticked for a new blog, asks for the link and says it was added', async () => {

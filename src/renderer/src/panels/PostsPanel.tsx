@@ -14,8 +14,7 @@ import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './Post
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { SourceDialog } from './SourceDialog';
 import { SourceSyncNote } from './SourceSyncNote';
-import { RecordImportDialog, chooseRecordFile, exportCollectionCsv } from './RecordImportDialog';
-import type { RecordTable } from '@shared/record-table';
+import { exportCollectionCsv, reviewRecordFile } from './RecordImportDialog';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
 import { sourceFingerprint } from '@shared/sources';
 import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
@@ -431,8 +430,8 @@ export function PostsPanel() {
   const [addingCollection, setAddingCollection] = useState(false);
   /** The collection whose external source is being connected or changed. */
   const [connecting, setConnecting] = useState<string | null>(null);
-  /** A file of records read for a structured collection, under review (RecordImportDialog). */
-  const [recordImport, setRecordImport] = useState<{ collectionId: string; opening: string; table: RecordTable } | null>(null);
+  /** Held from the moment an import is asked for, before the entry being written is saved: one import at a time. */
+  const importing = useRef(false);
   /** The collection whose source is syncing now, said under the head until it is done. */
   const [syncing, setSyncing] = useState<string | null>(null);
   /** The head's menus: the collection switcher and the collection's options. */
@@ -800,11 +799,14 @@ export function PostsPanel() {
     // Asked for in this project, of this collection: saving the open post first changes neither.
     const into = collection?.settings.id ?? null;
     const opening = snap.workspaceKey;
-    if (reading || !(await openSaved())) return;
-    setReading(true);
+    if (reading || importing.current) return;
+    importing.current = true;
     try {
+      if (!(await openSaved())) return;
+      setReading(true);
       await reviewPostImport(kind, into, opening);
     } finally {
+      importing.current = false;
       setReading(false);
     }
   };
@@ -815,12 +817,14 @@ export function PostsPanel() {
    */
   const importRecords = async (collectionId: string) => {
     const opening = snap.workspaceKey;
-    if (reading || !(await openSaved())) return;
-    setReading(true);
+    if (reading || importing.current) return;
+    importing.current = true;
     try {
-      const table = await chooseRecordFile(collectionId, opening);
-      if (table) setRecordImport({ collectionId, opening, table });
+      if (!(await openSaved())) return;
+      setReading(true);
+      await reviewRecordFile(collectionId, opening);
     } finally {
+      importing.current = false;
       setReading(false);
     }
   };
@@ -1164,10 +1168,12 @@ export function PostsPanel() {
   };
 
   const importTitle = collection ? `Import into ${collection.settings.name}` : 'Import posts from';
+  // Posts need pages of their own (their old permalinks are kept) and text: a collection without either says so.
+  const postsRefused = collection && dated && (!hasDetailPages(collection.settings) || !collectionHasBody(collection.settings)) ? `Imported posts need pages and text of their own: turn ${!hasDetailPages(collection.settings) ? 'entry pages' : 'entry text'} on in Collection settings.` : null;
   const importItems: MenuItem[] = [
     { heading: importTitle },
-    { label: 'WordPress export (.xml)…', icon: <FileDown />, description: 'In WordPress: Tools → Export. Put the site’s uploads folder beside it for its pictures.', onSelect: () => void importFrom('wordpress') },
-    { label: 'Folder of Markdown posts…', icon: <FileDown />, description: 'Jekyll, Hugo, Eleventy or Astro posts, with their pictures.', onSelect: () => void importFrom('markdown') }
+    { label: 'WordPress export (.xml)…', icon: <FileDown />, description: postsRefused ?? 'In WordPress: Tools → Export. Put the site’s uploads folder beside it for its pictures.', disabled: !!postsRefused, onSelect: () => void importFrom('wordpress') },
+    { label: 'Folder of Markdown posts…', icon: <FileDown />, description: postsRefused ?? 'Jekyll, Hugo, Eleventy or Astro posts, with their pictures.', disabled: !!postsRefused, onSelect: () => void importFrom('markdown') }
   ];
   const openImport = (el: HTMLElement) => menu.openAt(el, importItems, importTitle);
 
@@ -1208,7 +1214,7 @@ export function PostsPanel() {
       ...(!dated && !readOnly
         ? [{ label: reading ? 'Reading…' : 'Import from a spreadsheet or JSON file…', icon: <FileDown />, description: 'Add or update entries from a .csv or .json file, a row for each.', disabled: reading, onSelect: () => void importRecords(id) }]
         : []),
-      ...(!dated ? [{ label: 'Export as a spreadsheet (.csv)…', icon: <FileUp />, description: `Every ${noun}, to edit in a spreadsheet and import again.`, onSelect: () => void exportRecords(id) }] : []),
+      ...(!dated ? [{ label: 'Export as a spreadsheet (.csv)…', icon: <FileUp />, description: readOnly ? `Every ${noun}, to read in a spreadsheet.` : `Every ${noun}, to edit in a spreadsheet and import again.`, onSelect: () => void exportRecords(id) }] : []),
       { label: 'Collection settings…', icon: <Settings2 />, description: 'Fields, groupings and pages.', onSelect: () => void openSaved().then((ok) => ok && setSchema(id)) },
       {
         label: 'Edit layout',
@@ -1458,7 +1464,6 @@ export function PostsPanel() {
       </span>
       {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
       {connecting && <SourceDialog collectionId={connecting} onClose={() => setConnecting(null)} />}
-      {recordImport && <RecordImportDialog {...recordImport} onClose={() => setRecordImport(null)} />}
       {managing && <TermsManager collectionId={collection.settings.id} onClose={() => setManaging(false)} onRenamed={(tax, from, to) => tax === 'categories' && category === from && setCategory(to)} />}
       {deleting && <DeletePostDialog target={deleting} onClose={() => setDeleting(null)} />}
       {filing && <BulkTermsDialog collectionId={collection.settings.id} ids={filing} onApply={(changes) => bulkTerms(filing, changes)} onClose={() => setFiling(null)} />}
@@ -1521,7 +1526,7 @@ export function PostsPanel() {
               </button>
             )}
             {!dated && !readOnly && (
-              <button className="btn btn-sm" aria-label={`Import into ${collection.settings.name} from a spreadsheet or JSON file…`} data-testid="records-import-empty" disabled={reading} onClick={() => void importRecords(collection.settings.id)}>
+              <button className="btn btn-sm" aria-label={`Import from a file into ${collection.settings.name}…`} title="A spreadsheet (.csv) or JSON file, a row for each entry" data-testid="records-import-empty" disabled={reading} onClick={() => void importRecords(collection.settings.id)}>
                 <FileDown aria-hidden="true" /> {reading ? 'Reading…' : 'Import from a file…'}
               </button>
             )}

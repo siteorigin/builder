@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 
 /** A stand-in for Electron's utility process (the preview's worker) that starts at once and exits when asked to stop. */
 class FakeWorker extends EventEmitter {
@@ -158,5 +159,16 @@ describe('importing posts into a collection of articles other than Posts (#1917)
     const opening = c.snapshot()!.workspaceKey;
     // No path: a chooser would open, unless the collection is refused first.
     expect(await c.reviewPostImport('markdown', opening, 'gone')).toEqual({ ok: false, message: 'That collection is no longer in the project. Choose Import posts from the collection to import into.' });
+    // Each collection posts can't go into, refused with no chooser (the stand-in dialog has none to open).
+    const settings = c.snapshot()!.state.collections.notices.settings;
+    const refused = async (change: object) => {
+      expect((await c.session!.apply({ operations: [{ type: 'collection.update', collectionId: 'notices', ...change } as EditOperation] }, { label: 'Change', source: 'user' })).ok).toBe(true);
+      const r = await c.reviewPostImport('markdown', opening, 'notices');
+      expect((await c.session!.undo()).ok).toBe(true);
+      return r;
+    };
+    expect(await refused({ kind: 'structured' })).toMatchObject({ ok: false, message: expect.stringContaining('holds records rather than articles') });
+    expect(await refused({ pages: { detail: false, archive: false } })).toMatchObject({ ok: false, message: expect.stringContaining('has no entry pages') });
+    expect(c.snapshot()!.state.collections.notices.settings).toEqual(settings);
   });
 });

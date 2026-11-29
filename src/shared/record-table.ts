@@ -22,6 +22,8 @@ export interface RecordTable {
   columns: string[];
   /** Each record's cells, by column: text from a CSV file, any JSON value from a JSON one, `undefined` where left out. */
   rows: unknown[][];
+  /** A CSV file's records' rows as a spreadsheet numbers them (its header is row 1; blank rows are counted, never read). */
+  rowNumbers?: number[];
 }
 
 /** Why a file can't be read as records: said to the author as it is. */
@@ -41,30 +43,33 @@ export function columnName(table: Pick<RecordTable, 'columns'>, i: number): stri
 }
 
 /** A record as the author finds it in the file: a spreadsheet's row number (its header is row 1), or a JSON record's place. */
-export function recordName(table: Pick<RecordTable, 'format'>, i: number): string {
-  return table.format === 'csv' ? `Row ${i + 2}` : `Record ${i + 1}`;
+export function recordName(table: Pick<RecordTable, 'format' | 'rowNumbers'>, i: number): string {
+  return table.format === 'csv' ? `Row ${table.rowNumbers?.[i] ?? i + 2}` : `Record ${i + 1}`;
 }
 
 /** The records of a CSV file's text, named `name`. */
 export function readCsvTable(name: string, text: string): RecordTable {
   let rows: string[][];
+  const at: number[] = [];
   try {
     // One past the most taken, so a file with more says so rather than losing its last rows.
-    rows = parseCsv(text, { max: MAX_RECORD_ROWS + 2 });
+    rows = parseCsv(text, { max: MAX_RECORD_ROWS + 2, at });
   } catch (e) {
     return fail(`${name} can’t be read: ${(e as Error).message}.`);
   }
   if (!rows.length) return fail(`${name} is empty: its first row names the columns, and each row after it is one entry.`);
+  // A blank first row would leave the next one, an entry, to name the columns.
+  if (at[0] !== 1) fail(`${name} starts with an empty row: its first row must name the columns. Name them, then import again.`);
   const [header, ...data] = rows;
   if (header.length > MAX_RECORD_COLUMNS) fail(`${name} has ${counted(header.length, 'column')}: a collection imports at most ${MAX_RECORD_COLUMNS}. Remove the columns it doesn’t need, then import again.`);
   if (data.length > MAX_RECORD_ROWS) fail(`${name} has more than ${counted(MAX_RECORD_ROWS, 'row')} of entries: a collection imports at most ${MAX_RECORD_ROWS.toLocaleString('en')} at a time. Split it into smaller files.`);
   if (!data.length) fail(`${name} has no rows under its header: each row after the first is one entry.`);
   const out = data.map((row, i) => {
     // Cells past the header's last column would be lost: refused, unless they are empty (a separator a spreadsheet left at the end).
-    if (row.length > header.length && row.slice(header.length).some((c) => c.trim())) fail(`Row ${i + 2} of ${name} has more cells than its first row names columns, so where they go can’t be told. Give every column a name, then import again.`);
+    if (row.length > header.length && row.slice(header.length).some((c) => c.trim())) fail(`Row ${at[i + 1]} of ${name} has more cells than its first row names columns, so where they go can’t be told. Give every column a name, then import again.`);
     return row.slice(0, header.length);
   });
-  return { name, format: 'csv', columns: header.map((h) => h.trim()), rows: out };
+  return { name, format: 'csv', columns: header.map((h) => h.trim()), rows: out, rowNumbers: at.slice(1, out.length + 1) };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
