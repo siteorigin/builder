@@ -884,7 +884,7 @@ function instructions(state: ProjectState, run: RunTools, constrained: boolean):
 /** Finding words across the site (#1948): one search, rather than reading every page and entry. */
 const CONTENT_SEARCH_GUIDANCE = '\n\nTo find where words appear across the site, call search_site_content rather than reading each page.';
 /** Replacing words across the site (#1948): one undoable batch, rather than rewriting each page. */
-const CONTENT_REPLACE_GUIDANCE = '\n\nTo find or change the same words across the site (a name, phone number or email), call search_site_content and replace_site_text rather than reading or rewriting each page, and report what replace_site_text left alone.';
+const CONTENT_REPLACE_GUIDANCE = `${CONTENT_SEARCH_GUIDANCE} When the author asks to change the same words wherever they appear (a name, phone number or email), call replace_site_text once rather than rewriting each page, and report what it left alone.`;
 
 /** Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the site. */
 const OPEN_EDITOR_GUIDANCE =
@@ -2635,7 +2635,10 @@ export class Orchestrator {
         // A guest's request changes only what the guest could change by hand (see apply).
         const guest = delegation ? checkEditBatch('collaborator', { operations }) : null;
         if (guest && !guest.ok) return guest.error.message;
-        return checkAuthority(session.state, operations, authority);
+        // One edit is checked against the project as it is, as the first step of a walk would: without the walk's setup.
+        const step = operations.length === 1 ? authorityCheck(session.state, operations, authority) : null;
+        if (typeof step === 'function') return step(session.state, operations[0]);
+        return operations.length === 1 ? step : checkAuthority(session.state, operations, authority);
       },
       state: readState,
       revision: readRevision,

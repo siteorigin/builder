@@ -19,6 +19,9 @@ const MAX_LISTED = 30;
 const MAX_NOT_REPLACED = 10;
 /** The most matches one replacement changes: more is a word too short to mean one thing, and its plan too slow to make. */
 export const MAX_REPLACE_MATCHES = 2000;
+/** The most matches either tool finds: a word this common is too short to search for, and listing it all would hold up the app. */
+export const MAX_FOUND = 10000;
+const TOO_COMMON = (query: string) => `"${clip(query, 60)}" matches more than ${MAX_FOUND} times. Use longer words, wholeWord or matchCase.`;
 
 const QUERY = z.string().min(1).max(200).describe('Literal words.');
 const MATCH_CASE = z.boolean().optional();
@@ -91,12 +94,15 @@ const ROWS_ROOM = 16000;
 
 export function runSearchContent(args: z.infer<typeof SEARCH_CONTENT_ARGS>, host: ToolHost): ToolOutcome {
   if (!args.query.trim()) return toolError('INVALID_ARGUMENT', 'query: give the words to find.');
-  const matches = findContent(host.state(), args.query, { matchCase: args.matchCase, wholeWord: args.wholeWord });
+  const matches = findContent(host.state(), args.query, { matchCase: args.matchCase, wholeWord: args.wholeWord, limit: MAX_FOUND + 1 });
+  // Counted as far as the cap: past it, the search names no total and lists the first ones.
+  const more = matches.length > MAX_FOUND;
+  if (more) matches.length = MAX_FOUND;
   const offset = Math.min(args.offset ?? 0, matches.length);
   // Paged by what fits as well as by limit, and on from the last match returned, so none is skipped.
   const page = fitting(matches.slice(offset, offset + (args.limit ?? DEFAULT_SEARCH_HITS)).map(hit), ROWS_ROOM);
   const next = offset + page.length < matches.length ? offset + page.length : null;
-  return { ok: true, content: { total: matches.length, offset, nextOffset: next, hits: page, ...(!matches.length ? { note: 'Nothing in the site matches. Check the spelling, or search for fewer words.' } : {}) } };
+  return { ok: true, content: { total: matches.length, ...(more ? { totalIsAtLeast: true, note: TOO_COMMON(args.query) } : {}), offset, nextOffset: next, hits: page, ...(!matches.length ? { note: 'Nothing in the site matches. Check the spelling, or search for fewer words.' } : {}) } };
 }
 
 /**
@@ -159,7 +165,8 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
   const revision = host.revision();
   if (args.expectedRevision !== undefined && args.expectedRevision !== revision) return toolError('STALE_REVISION', `The site changed since revision ${args.expectedRevision} (now ${revision}). Search again with search_site_content, then replace.`, { revision });
   const state = host.state();
-  const found = findContent(state, args.query, { matchCase: args.matchCase, wholeWord: args.wholeWord });
+  const found = findContent(state, args.query, { matchCase: args.matchCase, wholeWord: args.wholeWord, limit: MAX_FOUND + 1 });
+  if (found.length > MAX_FOUND) return toolError('INVALID_ARGUMENT', `${TOO_COMMON(args.query)} Nothing was replaced.`);
   let chosen = found;
   if (args.matchIds) {
     const byId = new Map(found.map((m) => [m.id, m]));
@@ -167,7 +174,6 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
     if (unknown.length) return toolError('INVALID_ARGUMENT', `No match of "${clip(args.query, 60)}" has the id ${unknown.slice(0, 3).map((id) => JSON.stringify(clip(id, 120))).join(', ')} at revision ${revision}. Nothing was replaced. Search again and use the ids it returns.`);
     chosen = [...new Set(args.matchIds)].map((id) => byId.get(id)!);
   }
-  if (chosen.length > MAX_REPLACE_MATCHES) return toolError('INVALID_ARGUMENT', `"${clip(args.query, 60)}" matches ${chosen.length} times, more than ${MAX_REPLACE_MATCHES} one replacement changes. Nothing was replaced. Use longer words, wholeWord or matchCase, or choose matches with matchIds.`);
   const notReplaced: Array<{ m: ContentMatch; reason: string }> = [];
   const outside = (m: ContentMatch, why: string) => notReplaced.push({ m, reason: `Outside what this request may change: ${why}` });
   // Destinations change only when asked: replacing a name never moves where a link goes.
@@ -191,6 +197,8 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
       return !why;
     });
   }
+  // Counted once the run's reach is known: matches it may not change cost no planning.
+  if (usable.length > MAX_REPLACE_MATCHES) return toolError('INVALID_ARGUMENT', `"${clip(args.query, 60)}" matches ${usable.length} times this request may change, more than ${MAX_REPLACE_MATCHES} one replacement changes. Nothing was replaced. Use longer words, wholeWord or matchCase, or choose matches with matchIds.`);
   let plan = planReplace(state, usable, args.replacement);
   // And edit by edit as planned (a list item's fields go together): one the run may not make leaves its matches alone.
   if (!plan.error && plan.operations.length && host.outsideReach) {

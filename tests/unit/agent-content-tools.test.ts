@@ -270,6 +270,10 @@ describe('replace_site_text', () => {
     const out = await executeTool('replace_site_text', JSON.stringify({ query: 'zq', replacement: 'q' }), host, 'c1');
     expect((out.content as { error: { code: string; message: string } }).error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining(`${MAX_REPLACE_MATCHES + 1} times`) });
     expect(applied).toHaveLength(0);
+    // Counted within what the run may change: a page run is not held up by the post's matches.
+    const page = await hostFor(state, { kind: 'page', pageId: state.site.homePageId, label: 'the Home page' });
+    const scoped = await call(page.host, 'replace_site_text', { query: 'zq', replacement: 'q' });
+    expect(scoped).toMatchObject({ ok: true, replaced: 0, notReplaced: MAX_REPLACE_MATCHES + 1 });
   });
 
   it('refuses a stale revision without changing anything', async () => {
@@ -325,7 +329,7 @@ describe('which runs are offered the tools', () => {
   });
 
   it('knows a request to find or change words wherever they are', () => {
-    for (const t of ['Where does our old phone number appear?', 'Rename Acme Widget to Acme Gadget everywhere', 'Replace “Test Studio” with “North Studio”', 'Update all mentions of the address', 'find every page that says spring sale', 'Change our phone number to 555 0199', "We're now called North Studio", 'update the email address to hi@north.example', 'Swap ‘Acme’ for ‘North Studio’'])
+    for (const t of ['Where does our old phone number appear?', 'Rename Acme Widget to Acme Gadget everywhere', 'Replace “Test Studio” with “North Studio”', 'Update all mentions of the address', 'find every page that says spring sale', 'Change our phone number to 555 0199', "We're now called North Studio", 'update the email address to hi@north.example', 'Swap ‘Acme’ for ‘North Studio’', 'Where is ‘Old Name’ used?'])
       expect(asksToFindText(t), t).toBe(true);
     for (const t of ['Make the hero heading bigger', 'Add a pricing section', 'Change the button color to green', 'Align the cards across the grid', 'Move it where the image is']) expect(asksToFindText(t), t).toBe(false);
   });
