@@ -24,8 +24,9 @@ export async function readChosenTextFiles(paths: readonly string[]): Promise<Cho
     try {
       opened = await openRegularFile(path);
       const { handle, stat } = opened;
-      // Too large is said before anything is read; a file that grew past the limit after its stat is too large too.
-      const bytes = stat.size > MAX_TEXT_FILE_BYTES ? null : await readAtMost(handle, stat.size, MAX_TEXT_FILE_BYTES);
+      // Too large is said before anything is read. Otherwise as much as the limit allows is read, whatever its stat said,
+      // so a file still being written is read whole, or is too large: never cut at the size it had a moment before.
+      const bytes = stat.size > MAX_TEXT_FILE_BYTES ? null : await readAtMost(handle, MAX_TEXT_FILE_BYTES, MAX_TEXT_FILE_BYTES);
       const r = decodeTextFile(name, bytes ?? new Uint8Array(), bytes ? bytes.byteLength : Math.max(stat.size, MAX_TEXT_FILE_BYTES + 1));
       if ('error' in r) out.refused.push(r.error);
       else out.files.push({ name, text: r.text });

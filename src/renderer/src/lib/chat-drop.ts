@@ -26,6 +26,12 @@ export function retargetDrops(from: string | null, to: string | null): void {
   for (const d of pending) if (from === null || d.to === from) d.to = to;
 }
 
+/** Whether files dropped or chosen for the unsent message of `conversationId` are still being added to it. */
+export function draftPending(conversationId: string): boolean {
+  for (const d of pending) if (d.to === conversationId) return true;
+  return false;
+}
+
 /**
  * Run `fn` for the unsent message of `conversationId`, which `target` names wherever it moves meanwhile, and null once
  * it is discarded (see retargetDrops): text files being read for it (#1925) follow it as dropped images do.

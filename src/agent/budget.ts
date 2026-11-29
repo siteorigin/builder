@@ -165,6 +165,11 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const pillar = body?.scope?.pillar ?? args.pillar ?? null;
     return { ...base, target: `seo-audit:${JSON.stringify([pageId, pillar, Number(args.offset ?? 0), Number(args.linkOffset ?? 0)])}` };
   }
+  if (item.name === 'read_attached_file') {
+    // Each part of a file the user attached (#1925) is its own read: the same part read again stands in for it.
+    const fileId = String(body?.fileId ?? args.fileId ?? '');
+    return fileId ? { ...base, target: `attached:${JSON.stringify([fileId, Number(body?.offset ?? args.offset ?? 0)])}` } : null;
+  }
   if (item.name === 'audit_performance') {
     // The page it was narrowed to, the part it showed, and the measurement it read: a newer export is a new read.
     const route = body?.scope?.route ?? args.route ?? null;
@@ -242,6 +247,13 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     const at = Number(body?.offset ?? args.offset ?? 0);
     const total = typeof body?.total === 'number' ? `, ${body.total} entries` : '';
     return `list_collection_entries ${String(body?.collectionId ?? args.collectionId).slice(0, 60)}${at ? ` from offset ${at}` : ''}${total}${rev}. List it again for the current entries.`;
+  }
+  if (read.name === 'read_attached_file') {
+    const at = Number(body?.offset ?? args.offset ?? 0);
+    const end = typeof body?.text === 'string' ? at + body.text.length : at;
+    const of = typeof body?.chars === 'number' ? ` of ${body.chars}` : '';
+    const name = typeof body?.name === 'string' ? ` "${body.name.slice(0, 60)}"` : '';
+    return `read_attached_file${name} (fileId ${String(body?.fileId ?? args.fileId).slice(0, 40)}), characters ${at}–${end}${of}. Read this part again (offset ${at}) before relying on its text.`;
   }
   if (read.name === 'audit_seo') {
     // A page the model named that no result confirmed is shown as far as a line allows.
@@ -358,6 +370,15 @@ export function applyContextBudget(
       for (const r of reads) {
         if (collapsed.has(r) || r.index >= protectedFrom || estimate <= available * HARD_LIMIT) continue;
         if (stale(r)) {
+          collapse(r);
+          collapsed.add(r);
+        }
+      }
+      // A part of a file the user attached never goes stale, but can be read again: the older parts go next, oldest
+      // first, so a small window can read a long file through (#1925).
+      for (const r of reads) {
+        if (collapsed.has(r) || r.index >= protectedFrom || estimate <= available * HARD_LIMIT) continue;
+        if (r.name === 'read_attached_file') {
           collapse(r);
           collapsed.add(r);
         }

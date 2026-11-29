@@ -620,7 +620,7 @@ export function Chat() {
   const reportedWindow = serverContext && serverContext.key === contextKey ? serverContext.window : null;
   // A message to a model that has not seen this conversation's recent messages says so before it is sent.
   // It is about the next message, so while a run is under way it waits until something is written for that message.
-  const notice = asking || (pending && !draft.trim() && !images.length) ? null : switchNotice(msgs, next);
+  const notice = asking || (pending && !draft.trim() && !images.length && !textFiles.length) ? null : switchNotice(msgs, next);
   const noticeId = useId();
   const headroomId = useId();
   const freshing = useRef(false);
@@ -961,7 +961,8 @@ export function Chat() {
     if (!conversation) return;
     setDroppingCount((n) => n + 1);
     void attachTextFilesToChat(() => api.ai.chooseTextFiles(), conversation.id)
-      .then(({ added, to }) => added && to === getState().conversation?.id && focusComposer())
+      // The composer is focused for them only while it shows their message, and nothing else has taken focus.
+      .then(({ added, to }) => added && to === getState().conversation?.id && (document.activeElement === document.body || document.activeElement === taRef.current) && focusComposer())
       .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
   };
   const addImages = (el: HTMLElement, focusLast = false) => {
@@ -1897,7 +1898,7 @@ export function Chat() {
             {/* A picture opens larger and a labelled Choose answers, which the hint says in the same words everywhere. */}
             {questionHint(asking.question, reviewing)}
             {answerElsewhere && inFlight ? ` Your answer goes to ${turnModelText(inFlight)}, which asked.` : ''}
-            {draft.trim() || images.length ? ' Your unsent message is kept for afterwards.' : ''}
+            {draft.trim() || images.length || textFiles.length ? ' Your unsent message is kept for afterwards.' : ''}
           </p>
           {/* A collaborator's request never gets code, whatever the host's setting, so only the user's own offers it. */}
           {!msgs.find((m) => m.id === asking.messageId)?.guest && SAYS_DEVELOPER_MODE.test(asking.question.text) && <DeveloperModeOffer waiting />}

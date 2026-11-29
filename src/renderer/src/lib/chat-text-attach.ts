@@ -4,7 +4,7 @@
  * to be UTF-8 text no larger than a file can be, and kept whole with the unsent message of the conversation it was
  * attached to, wherever that message moves while it is read. It is never imported into Assets.
  */
-import { decodeTextFile, isTextFileName, MAX_TEXT_FILE_BYTES } from '@shared/chat-text-files';
+import { decodeTextFile, isTextFileName, MAX_TEXT_FILE_BYTES, MAX_TEXT_FILES } from '@shared/chat-text-files';
 import { getState, setState, toast } from '../store';
 import { forDraft } from './chat-drop';
 import { attachTextFiles } from './chatDrafts';
@@ -23,15 +23,26 @@ export function splitDrop<F extends { name: string }>(files: readonly F[]): { te
   return { texts: files.filter((f) => isTextFileName(f.name)), others: files.filter((f) => !isTextFileName(f.name)) };
 }
 
-/** Dropped files read as text: those that can be attached, and why each other one can't be. */
+/**
+ * Dropped files read as text: those that can be attached, and why each other one can't be. No more are read than a
+ * message carries, and one that can't be read is said by name, the rest still read.
+ */
 export async function readDroppedTextFiles(files: readonly DroppedFile[]): Promise<ReadTextFiles> {
   const out: ReadTextFiles = { files: [], refused: [] };
   for (const f of files) {
-    // One too large is refused before anything of it is read.
-    const bytes = f.size > MAX_TEXT_FILE_BYTES ? new Uint8Array() : new Uint8Array(await f.slice(0, MAX_TEXT_FILE_BYTES + 1).arrayBuffer());
-    const r = decodeTextFile(f.name, bytes, Math.max(f.size, bytes.byteLength));
-    if ('error' in r) out.refused.push(r.error);
-    else out.files.push({ name: f.name, text: r.text });
+    if (out.files.length >= MAX_TEXT_FILES) {
+      out.refused.push(`“${f.name}” wasn’t attached: a message carries at most ${MAX_TEXT_FILES} text files.`);
+      continue;
+    }
+    try {
+      // One too large is refused before anything of it is read.
+      const bytes = f.size > MAX_TEXT_FILE_BYTES ? new Uint8Array() : new Uint8Array(await f.slice(0, MAX_TEXT_FILE_BYTES + 1).arrayBuffer());
+      const r = decodeTextFile(f.name, bytes, Math.max(f.size, bytes.byteLength));
+      if ('error' in r) out.refused.push(r.error);
+      else out.files.push({ name: f.name, text: r.text });
+    } catch (e) {
+      out.refused.push(`“${f.name}” couldn’t be read: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
   return out;
 }

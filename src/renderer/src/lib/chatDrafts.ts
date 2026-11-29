@@ -1,7 +1,7 @@
 import type { ChatImageRef, ChatTextFile, LocalWorkspaceState } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { documentFormat, documentTypeLabel } from '@shared/document-files';
-import { filesBytes, MAX_TEXT_FILES, readTextFile, textFileRoom, textFileRoomNote } from '@shared/chat-text-files';
+import { filesBytes, MAX_TEXT_FILES, readTextFile, textFileName, textFileRoom, textFileRoomNote } from '@shared/chat-text-files';
 import { newId } from '@shared/ids';
 import { plural } from './storage';
 
@@ -317,7 +317,8 @@ export function attachTextFiles(files: ChatTextFiles, conversationId: string, re
   const elsewhere = draftTextBytes(files) - filesBytes(held);
   const added: ChatTextFile[] = [];
   const notes: string[] = [];
-  for (const f of read) {
+  for (const r of read) {
+    const f = { name: textFileName(r.name), text: r.text };
     const why = textFileRoom(held, f, elsewhere + filesBytes(held));
     if (why) {
       notes.push(textFileRoomNote(f.name, why));

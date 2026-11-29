@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatTextFile } from '@shared/api';
-import { checkTextFiles, decodeTextFile, isTextFileName, MAX_TEXT_DRAFT_BYTES, MAX_TEXT_FILE_BYTES, MAX_TEXT_FILES, readTextFile, textFilePart } from '@shared/chat-text-files';
+import { checkTextFiles, decodeTextFile, isTextFileName, MAX_TEXT_DRAFT_BYTES, MAX_TEXT_FILE_BYTES, MAX_TEXT_FILES, readTextFile, textFileName, textFilePart } from '@shared/chat-text-files';
 import { readChosenTextFiles } from '../../src/main/chat-text-files';
 import { attachedFileMap, attachedFilesContext } from '@agent/attached-files';
 
@@ -44,7 +44,7 @@ const attach = (await import(/* @vite-ignore */ ATTACH)) as {
   readDroppedTextFiles(files: Array<{ name: string; size: number; slice(a: number, b: number): { arrayBuffer(): Promise<ArrayBuffer> } }>): Promise<Read>;
   attachTextFilesToChat(reading: () => Promise<Read | null>, id: string): Promise<{ added: number; to: string | null }>;
 };
-const { retargetDrops } = (await import(/* @vite-ignore */ DROP)) as { retargetDrops(from: string | null, to: string | null): void };
+const { retargetDrops, draftPending } = (await import(/* @vite-ignore */ DROP)) as { retargetDrops(from: string | null, to: string | null): void; draftPending(id: string): boolean };
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const file = (name: string, text: string): ChatTextFile => ({ id: `tf_${name.replace(/\W/g, '').toLowerCase()}`, name, text });
@@ -64,6 +64,9 @@ describe('which files can be attached, and how they are read', () => {
     expect(decodeTextFile('terms.md', enc('# Terms\r\n\n\tCafé “quoted”'))).toEqual({ text: '# Terms\r\n\n\tCafé “quoted”' });
     expect(decodeTextFile('a.csv', new Uint8Array([0xef, 0xbb, 0xbf, ...enc('a,b\n1,2')]))).toEqual({ text: 'a,b\n1,2' });
     expect(decodeTextFile('x.txt', new Uint8Array([0x68, 0x00, 0x69]))).toEqual({ error: '“x.txt” isn’t a text file.' });
+    // A vertical tab or form feed takes six characters as JSON: a part read of such a file would not fit one result.
+    expect(decodeTextFile('vt.txt', enc('a\u000bb'))).toEqual({ error: '“vt.txt” isn’t a text file.' });
+    expect(decodeTextFile('ff.txt', enc('a\u000cb'))).toEqual({ error: '“ff.txt” isn’t a text file.' });
     expect(decodeTextFile('latin.txt', new Uint8Array([0x63, 0x61, 0x66, 0xe9]))).toEqual({ error: '“latin.txt” isn’t UTF-8 text. Save it as UTF-8 and attach it again.' });
     expect(decodeTextFile('blank.md', enc('  \n '))).toEqual({ error: '“blank.md” is empty.' });
     expect(decodeTextFile('none.md', new Uint8Array())).toEqual({ error: '“none.md” is empty.' });
@@ -74,7 +77,8 @@ describe('which files can be attached, and how they are read', () => {
   it('sends a dropped text file to be read and the rest to be imported, reading none past the limit', async () => {
     const md = { name: 'terms.md' };
     const png = { name: 'hero.png' };
-    expect(attach.splitDrop([png, md])).toEqual({ texts: [md], others: [png] });
+    const pdf = { name: 'guide.pdf' };
+    expect(attach.splitDrop([png, md, pdf])).toEqual({ texts: [md], others: [png, pdf] });
     const ok = dropped('terms.md', enc('# Terms'));
     const big = dropped('big.json', enc('{}'), MAX_TEXT_FILE_BYTES + 1);
     const bin = dropped('x.txt', new Uint8Array([0, 1, 2]));
@@ -82,6 +86,18 @@ describe('which files can be attached, and how they are read', () => {
     expect(r.files).toEqual([{ name: 'terms.md', text: '# Terms' }]);
     expect(r.refused).toEqual(['“big.json” is 65 KB, more than the 64 KB a file can be. Attach a shorter copy.', '“x.txt” isn’t a text file.']);
     expect(big.read).toBe(false);
+  });
+
+  it('says which dropped file could not be read and keeps the rest, and reads no more than a message carries', async () => {
+    const broken = { name: 'gone.md', size: 4, slice: () => ({ arrayBuffer: async () => Promise.reject(new Error('the file is gone.')) }) };
+    const r = await attach.readDroppedTextFiles([dropped('a.md', enc('A')), broken, dropped('b.md', enc('B'))]);
+    expect(r.files.map((f) => f.name)).toEqual(['a.md', 'b.md']);
+    expect(r.refused).toEqual(['“gone.md” couldn’t be read: the file is gone.']);
+    const many = ['1', '2', '3', '4', '5', '6'].map((n) => dropped(`${n}.md`, enc(n)));
+    const capped = await attach.readDroppedTextFiles(many);
+    expect(capped.files.map((f) => f.name)).toEqual(['1.md', '2.md', '3.md', '4.md']);
+    expect(capped.refused).toEqual(['5', '6'].map((n) => `“${n}.md” wasn’t attached: a message carries at most ${MAX_TEXT_FILES} text files.`));
+    expect(many.map((f) => f.read)).toEqual([true, true, true, true, false, false]);
   });
 });
 
@@ -116,6 +132,25 @@ describe('a chosen file read by main', () => {
 });
 
 describe('text files with the unsent message', () => {
+  it('keeps a very long name short enough to send and reopen, with its extension', () => {
+    const long = `${'a'.repeat(250)}.md`;
+    const r = drafts.attachTextFiles({}, 'c_a', [{ name: long, text: '# Terms' }]);
+    const name = r.added[0].name;
+    expect(name).toBe(textFileName(long));
+    expect(name.length).toBe(200);
+    expect(name.endsWith('….md')).toBe(true);
+    expect(checkTextFiles(r.added)).toEqual({ files: r.added });
+    expect(drafts.cleanTextFiles(r.files)).toEqual(r.files);
+  });
+
+  it('counts a message’s room in bytes of UTF-8, not characters', () => {
+    // 22,000 characters of three bytes each: 66,000 bytes, more than a file can be.
+    expect(checkTextFiles([file('wide.md', '€'.repeat(22000))])).toMatchObject({ error: expect.stringMatching(/could not be read/) });
+    const wide = '€'.repeat(20000);
+    const r = drafts.attachTextFiles({}, 'c_w', [{ name: '1.md', text: wide }, { name: '2.md', text: wide }, { name: '3.md', text: wide }]);
+    expect(r.added.map((f) => f.name)).toEqual(['1.md', '2.md']);
+  });
+
   it('attaches each file once, while the message and the unsent messages have room', () => {
     const one = drafts.attachTextFiles({}, 'c_a', [{ name: 'terms.md', text: '# Terms' }, { name: 'terms.md', text: '# Terms' }]);
     expect(one.added).toHaveLength(1);
@@ -149,6 +184,7 @@ describe('text files with the unsent message', () => {
     const moved = drafts.moveTextFiles(files, 'c_old', 'c_new');
     expect(moved).toEqual({ c_new: [a] });
     expect(drafts.moveTextFiles(files, 'c_none', 'c_new')).toBe(files);
+    expect(drafts.moveTextFiles(files, 'c_old', 'c_old')).toBe(files);
     // One attached while the request was starting stays for the next message.
     expect(drafts.afterSendTextFiles({ c_new: [a, b] }, 'c_new', [a.id])).toEqual({ c_new: [b] });
     expect(drafts.afterSendTextFiles({ c_new: [a] }, 'c_new', [a.id])).toEqual({});
@@ -162,6 +198,8 @@ describe('text files with the unsent message', () => {
     const files: Files = { c_left: [file('terms.md', '# Terms')] };
     expect(drafts.unsentDrafts({}, [], 'c_open', {}, files)).toEqual([{ id: 'c_left', text: '', images: 1 }]);
     expect(drafts.unsentDrafts({}, [], 'c_open', { c_left: ['a_1'] }, files)).toEqual([{ id: 'c_left', text: '', images: 2 }]);
+    // A saved conversation's draft is in its own thread, never under Not sent yet.
+    expect(drafts.unsentDrafts({}, ['c_left'], 'c_open', {}, files)).toEqual([]);
     expect(drafts.restorePlan('c_left', 'c_active', [], {}, {}, files)).toEqual({ kind: 'fresh', from: 'c_left' });
     expect(drafts.restorePlan('c_left', 'c_active', [], {}, {}, {})).toEqual({ kind: 'active' });
   });
@@ -190,9 +228,13 @@ describe('attaching text files to the composer', () => {
   it('follows the message when its draft moves while the files are read, and attaches nothing once it is discarded', async () => {
     const moving = later();
     const pending = attach.attachTextFilesToChat(() => moving.promise, 'c_old');
+    // Still being read: the message is the author's, so a request handed to the chat never joins it.
+    expect(draftPending('c_old')).toBe(true);
     retargetDrops('c_old', 'c_new');
+    expect([draftPending('c_old'), draftPending('c_new')]).toEqual([false, true]);
     moving.done({ files: [{ name: 'terms.md', text: '# Terms' }], refused: [] });
     expect(await pending).toEqual({ added: 1, to: 'c_new' });
+    expect(draftPending('c_new')).toBe(false);
     expect(Object.keys(h.state.chatTextFiles as Files)).toEqual(['c_new']);
 
     const gone = later();
@@ -230,6 +272,11 @@ describe('what a request carries, as checked before it is sent', () => {
     const big = 'x'.repeat(50 * 1024);
     expect(checkTextFiles([file('1.md', big), file('2.md', big), file('3.md', big)])).toEqual({ error: 'The attached text files come to more than the 128 KB a message can carry. Remove a file or attach a shorter copy.' });
     expect(readTextFile({ id: 'tf_x', name: 'x.md' })).toBeNull();
+    // What no UTF-8 file decodes to: blank text, half a surrogate pair.
+    expect(readTextFile({ id: 'tf_x', name: 'x.md', text: '  \n' })).toBeNull();
+    expect(readTextFile({ id: 'tf_x', name: 'x.md', text: 'a\ud800b' })).toBeNull();
+    expect(readTextFile({ id: 'tf_x', name: 'x.md', text: 'a\udc00' })).toBeNull();
+    expect(readTextFile({ id: 'tf_x', name: 'x.md', text: 'a😀' })).toEqual({ id: 'tf_x', name: 'x.md', text: 'a😀' });
   });
 });
 

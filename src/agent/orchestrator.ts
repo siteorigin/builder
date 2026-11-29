@@ -3114,6 +3114,17 @@ export class Orchestrator {
             await stopAtLimit("the model's context limit", 'context limit');
             return;
           }
+          // The first request's attached files show less of their text (a quarter, then none), the rest one
+          // read_attached_file away, and the same step is asked again (#1925).
+          if (tooLong && turns === 1 && requestFiles.length && fileChars > 0) {
+            const quarter = Math.floor(attachedFileChars(capabilities.contextWindowTokens) / 4);
+            fileChars = fileChars > quarter ? quarter : 0;
+            requestItem.text = requestMessage();
+            turns--;
+            msg.text = finalText;
+            this.emitText(msg, runId);
+            continue outer;
+          }
           // Then the earlier conversation, summarised further and the same step asked again, as long as each refusal
           // leaves it smaller. Nothing has changed yet, so a refusal after that still loses no work.
           if (tooLong && foldForRefusal(system, tools, failed.context)) {
