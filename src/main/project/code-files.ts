@@ -399,11 +399,15 @@ async function unmake(made: string[]): Promise<void> {
   for (const d of [...made].reverse()) await fs.rmdir(d).catch(() => undefined);
 }
 
+/** A file as the disk numbers it, to tell it from another put at its name since. */
+type FileId = { dev: bigint; ino: bigint };
+
 /**
  * Write `data` as a new file at `abs`, never over anything there (a link included), with exactly `mode` when given:
- * false when something is there. A write that fails part way takes away the file it made, so nothing half written stays.
+ * the file made, as the disk numbers it, or false when something is there. A write that fails part way takes away the
+ * file it made, while that is still the file at its name, so nothing half written stays and nobody else's goes.
  */
-async function writeNew(abs: string, data: Buffer, mode?: number): Promise<boolean> {
+async function writeNew(abs: string, data: Buffer, mode?: number): Promise<FileId | false> {
   let handle: import('node:fs/promises').FileHandle;
   try {
     handle = await fs.open(abs, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0), mode ?? 0o666);
@@ -411,23 +415,26 @@ async function writeNew(abs: string, data: Buffer, mode?: number): Promise<boole
     if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
     throw e;
   }
+  let made: FileId | null = null;
   try {
+    const st = await handle.stat({ bigint: true });
+    made = { dev: st.dev, ino: st.ino };
     await handle.writeFile(data);
     // The umask can only take bits away from the mode asked for: chmod makes it exact.
     if (mode !== undefined) await handle.chmod(mode);
     await handle.sync();
   } catch (e) {
     await handle.close().catch(() => undefined);
-    await fs.rm(abs, { force: true }).catch(() => undefined);
+    if (made && (await stillThere(abs, made))) await fs.rm(abs, { force: true }).catch(() => undefined);
     throw e;
   }
   // Written and on disk: a close that fails now loses nothing.
   await handle.close().catch(() => undefined);
-  return true;
+  return made;
 }
 
 /** Whether `abs` is still the file `was` describes (the same one on the disk, reached without a link). */
-async function stillThere(abs: string, was: { dev: bigint; ino: bigint }): Promise<boolean> {
+async function stillThere(abs: string, was: FileId): Promise<boolean> {
   const st = await fs.lstat(abs, { bigint: true }).catch(() => null);
   return !!st && st.isFile() && st.dev === was.dev && st.ino === was.ino;
 }
@@ -520,35 +527,48 @@ export async function renameCodeFile(dir: string, from: unknown, to: unknown, ex
       const before = (await read.still()) ?? namePolicy(dest, opts.appWrites);
       if (before) return void (outcome = before);
       const made: string[] = [];
-      let placed: { abs: string; dev: bigint; ino: bigint } | null = null;
+      // The new name, once this rename has made it, and the file it names.
+      let placed: ({ abs: string } & FileId) | null = null;
       try {
         const folder = await folderFor(dir, dest, made);
         if (!folder.ok) return void (outcome = folder);
         const abs = join(folder.abs, dest.slice(dest.lastIndexOf('/') + 1));
-        let linked = true;
         try {
           await fs.link(read.abs, abs);
+          // A link names whatever file was at the old name just then. When that is no longer the one read, the name
+          // made names that other file (still at the old name too), which is the name to take away; when the new name
+          // names neither, something else took its place meanwhile, and it stays.
+          const st = await fs.lstat(abs, { bigint: true });
+          if (st.dev !== read.st.dev || st.ino !== read.st.ino) {
+            const old = await fs.lstat(read.abs, { bigint: true }).catch(() => null);
+            if (old && old.dev === st.dev && old.ino === st.ino) placed = { abs, dev: st.dev, ino: st.ino };
+            return void (outcome = changedSince(src));
+          }
+          placed = { abs, dev: read.st.dev, ino: read.st.ino };
         } catch (e) {
           const code = (e as NodeJS.ErrnoException).code ?? '';
           if (code === 'EEXIST') return void (outcome = taken(dest));
-          if (!NO_LINKS.has(code)) throw e;
-          linked = false;
-          if (!(await writeNew(abs, read.bytes, Number(read.st.mode & 0o7777n)))) return void (outcome = taken(dest));
+          if (!NO_LINKS.has(code)) return void (outcome = ofName(refuse('refused', `${dest} could not be made: ${(e as Error).message}`)));
+          let copied: FileId | false;
+          try {
+            copied = await writeNew(abs, read.bytes, Number(read.st.mode & 0o7777n));
+          } catch (err) {
+            return void (outcome = ofName(refuse('refused', `${dest} could not be made: ${(err as Error).message}`)));
+          }
+          if (!copied) return void (outcome = taken(dest));
+          placed = { abs, ...copied };
         }
-        const st = await fs.lstat(abs, { bigint: true });
-        placed = { abs, dev: st.dev, ino: st.ino };
-        // A link names whatever file was at the old name just then: it must be the one read.
-        if (linked && (st.dev !== read.st.dev || st.ino !== read.st.ino)) return void (outcome = changedSince(src));
-        // The old name is let go of next, so it is asked whether it still holds what was read, not whether the app
-        // holds it now: with a server hook's new name in place, the old one (src/hooks.server.js) is the generated one's.
+        // The new name is on disk before the old one goes, so a power loss leaves the file at one name or both.
+        await syncDir(folder.abs);
+        // Then, last before the old name goes: it still holds what was read (asked whether, not whether the app holds
+        // it now: with a server hook's new name in place, the old one, src/hooks.server.js, is the generated one's),
+        // and the new name still holds what this rename put there.
         const late = await read.still(false);
         if (late) return void (outcome = late);
         if (!(await stillThere(abs, placed))) {
           placed = null;
           return void (outcome = refuse('changed', `${dest} changed while ${src} was being renamed to it, so ${src} was kept.`));
         }
-        // The new name is on disk before the old one goes, so a power loss leaves the file at one name or both.
-        await syncDir(folder.abs);
         await fs.rm(read.abs);
         placed = null;
         made.length = 0;
@@ -559,7 +579,7 @@ export async function renameCodeFile(dir: string, from: unknown, to: unknown, ex
         outcome = refuse('refused', `${src} could not be renamed: ${(e as Error).message}`);
       } finally {
         // A rename that did not land leaves the file at its old name only: the new name this rename made goes, while
-        // it still holds what this rename put there.
+        // it still names what this rename put there.
         if (placed && (await stillThere(placed.abs, placed))) await fs.rm(placed.abs).catch(() => undefined);
         await unmake(made);
       }

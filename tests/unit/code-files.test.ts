@@ -404,6 +404,18 @@ describe('renameCodeFile (#1873)', () => {
     if (process.platform !== 'win32') expect(statSync(join(dir, 'src/lib/final.ts')).mode & 0o777).toBe(0o664);
   });
 
+  it('says a new name the disk will not take is the name’s to fix, and keeps the file', async () => {
+    const dir = project({ 'src/lib/draft.ts': 'one\n' });
+    const link = vi.spyOn(fsp, 'link').mockRejectedValueOnce(Object.assign(new Error('permission denied'), { code: 'EACCES' }));
+    try {
+      expect(await renameCodeFile(dir, 'src/lib/draft.ts', 'src/lib/locked/final.ts', hashOf(dir, 'src/lib/draft.ts'), changeOpts())).toMatchObject({ ok: false, reason: 'refused', target: true, message: expect.stringContaining('permission denied') });
+    } finally {
+      link.mockRestore();
+    }
+    expect(readFileSync(join(dir, 'src/lib/draft.ts'), 'utf8')).toBe('one\n');
+    expect(existsSync(join(dir, 'src/lib/locked'))).toBe(false);
+  });
+
   it('moves the project’s own src/hooks.server.js to src/hooks.server.ts, though the old name is the app’s once the new one is there', async () => {
     const dir = project({ 'src/hooks.server.js': 'export const handle = ({ event, resolve }) => resolve(event);\n' });
     const appWrites = (p: string) => p === 'src/hooks.server.js' && existsSync(join(dir, 'src/hooks.server.ts'));

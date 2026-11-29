@@ -29,6 +29,8 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'code-workspace' }, pageId: window.__pageId, runtime: { state: 'ready', url: window.__preview }, settings: { developerMode: window.__dev !== false, ai: {}, externalEditor: { kind: 'system' } }, providers: [], snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
   'flushSync(() => createRoot(document.getElementById(\'root\')).render(h(Fragment, null, h(CodeWorkspace, window.__start ? { start: window.__start } : {}), h(ConfirmHost, {}))));',
   // A change to the project from elsewhere (an undo, the AI): the component removed.
+  // The project taken over by another window: read-only from now on.
+  "window.__readOnly = (reason) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason } } })));",
   "window.__remove = (id) => flushSync(() => useStore.setState((s) => { const components = { ...s.snapshot.state.components }; delete components[id]; return { snapshot: { ...s.snapshot, revision: 2, state: { ...s.snapshot.state, components } } }; }));"
 ].join('\n');
 
@@ -274,6 +276,22 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.locator('.cw-file', { hasText: '+server.js' }).click();
     await ask.getByRole('button', { name: 'Discard changes' }).click();
     await page.locator('.code-title-name', { hasText: '+server.js' }).waitFor();
+  });
+
+  it('still asks before leaving edits made before the project became read-only, and offers no change to the file then (#1873)', async () => {
+    await open();
+    await openFile('util.js');
+    await page.locator('.cm-content').click();
+    await page.keyboard.type('// mine ');
+    await page.evaluate(`window.__readOnly('Another window has this project open.')`);
+    await page.locator('.code-foot-note', { hasText: 'Another window has this project open.' }).waitFor();
+    expect(await page.getByRole('button', { name: 'Rename', exact: true }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Delete', exact: true }).count()).toBe(0);
+    await page.locator('.cw-file', { hasText: '+server.js' }).click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog', { name: 'Discard your changes?' }));
+    await ask.getByRole('button', { name: 'Keep editing' }).click();
+    expect(await page.locator('.code-title-name').textContent()).toBe('util.js');
+    expect(await page.locator('.cm-content').textContent()).toContain('// mine');
   });
 
   it('offers the newer version when the file changed on disk, with Undo back to the edits', async () => {
