@@ -882,9 +882,9 @@ function instructions(state: ProjectState, run: RunTools, constrained: boolean):
 }
 
 /** Finding words across the site (#1948): one search, rather than reading every page and entry. */
-const CONTENT_SEARCH_GUIDANCE = '\n\nTo find where words appear (a name, phrase, phone number, email or address), call search_site_content rather than reading pages and entries one by one: it searches every page, the header and footer, tables, search settings and entries, and says where each match is.';
+const CONTENT_SEARCH_GUIDANCE = '\n\nTo find where words appear across the site, call search_site_content rather than reading each page.';
 /** Replacing words across the site (#1948): one undoable batch, rather than rewriting each page. */
-const CONTENT_REPLACE_GUIDANCE = `${CONTENT_SEARCH_GUIDANCE} To change the same words wherever they appear (rename a product, update a phone number), call replace_site_text once rather than editing or rewriting each page: it keeps formatting and links, changes only what this request may change, and says how many it replaced and what it left alone, which you report.`;
+const CONTENT_REPLACE_GUIDANCE = '\n\nTo find or change the same words across the site (a name, phone number or email), call search_site_content and replace_site_text rather than reading or rewriting each page, and report what replace_site_text left alone.';
 
 /** Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the site. */
 const OPEN_EDITOR_GUIDANCE =
