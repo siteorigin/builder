@@ -123,6 +123,19 @@ describe('preview server policy', () => {
             res.removeHeader('Content-Security-Policy');
             return res.end('removed');
           }
+          // A project asking for a renderer shared across its origin's site, every way a hook can.
+          if (req.url === '/shared-set') {
+            res.setHeader('origin-agent-cluster', '?0');
+            return res.end('shared');
+          }
+          if (req.url === '/shared-head') {
+            res.writeHead(200, { 'Origin-Agent-Cluster': '?0' });
+            return res.end('shared');
+          }
+          if (req.url === '/shared-removed') {
+            res.removeHeader('Origin-Agent-Cluster');
+            return res.end('shared');
+          }
           next();
         });
       }
@@ -133,18 +146,22 @@ describe('preview server policy', () => {
       const { port } = server.httpServer!.address() as { port: number };
       const get = async (path: string) => {
         const res = await fetch(`http://127.0.0.1:${port}${path}`);
-        return { status: res.status, body: await res.text(), csp: res.headers.get('content-security-policy') };
+        return { status: res.status, body: await res.text(), csp: res.headers.get('content-security-policy'), oac: res.headers.get('origin-agent-cluster') };
       };
       const expected: Array<[string, number, string]> = [['/early.txt', 200, 'early'], ['/logo.svg', 200, '<svg'], ['/index.html', 200, '<title>x</title>'], ['/missing', 404, '']];
       for (const [path, status, body] of expected) {
         const r = await get(path);
-        expect([r.status, r.body.includes(body), r.csp], path).toEqual([status, true, 'frame-ancestors app://editor']);
+        // Every response, so every page the preview serves asks for a renderer of its own origin (#1808).
+        expect([r.status, r.body.includes(body), r.csp, r.oac], path).toEqual([status, true, 'frame-ancestors app://editor', '?1']);
       }
       // A project's own policy is sent alongside the frame policy, never instead of it.
       expect((await get('/own-set')).csp).toBe("frame-ancestors app://editor, script-src 'self'");
       expect((await get('/own-head')).csp).toBe("frame-ancestors app://editor, img-src 'self'");
       // Removing the project's policy leaves the frame policy.
       expect((await get('/removed')).csp).toBe('frame-ancestors app://editor');
+      // The preview's pages stay an origin-keyed agent cluster whatever the project sends (#1808): the first page of an
+      // origin decides for all of them.
+      for (const path of ['/shared-set', '/shared-head', '/shared-removed', '/own-head']) expect((await get(path)).oac, path).toBe('?1');
     } finally {
       await server.close();
     }
