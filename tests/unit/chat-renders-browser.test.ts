@@ -81,6 +81,7 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'edit' });",
   '  }),',
   "  modal: () => useStore.getState().modal,",
+  "  chatMode: () => useStore.getState().chatMode,",
   "  developerMode: () => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, developerMode: true } })),",
   "  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),",
   // The app's own question, as the dialog host shows it, and the answer given to it.
@@ -365,7 +366,15 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // Once it is on, the turn says to ask again instead.
     await page.evaluate('so.developerMode()');
     await expect.poll(() => offer.innerText()).toContain('Developer mode is on now. Ask again, as an edit, for what needs code.');
-    expect(await offer.getByRole('button').count()).toBe(0);
+    // One click puts the request back in the box, as an edit, once the draft there may be replaced (#2049).
+    expect(await offer.getByRole('button').count()).toBe(1);
+    await offer.getByRole('button', { name: 'Edit and try again' }).click();
+    await expect.poll(() => page.evaluate('so.confirming()')).toBe('Replace your draft?');
+    await page.evaluate('so.confirm(true)');
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await expect.poll(() => box.inputValue()).toBe('And the last one?');
+    expect(await page.evaluate('so.chatMode()')).toBe('edit');
+    await expect.poll(() => box.evaluate((el) => el === document.activeElement)).toBe(true);
   });
 
   it('offers Settings under the user’s own waiting question that says the request needs Developer mode, never a guest’s (#1329)', async () => {

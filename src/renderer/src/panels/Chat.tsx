@@ -2326,17 +2326,28 @@ const openDeveloperMode = () => setState({ modal: { kind: 'settings', tab: 'gene
 /**
  * Where Developer mode is turned on, under a turn (or the user's own waiting question) that said the request needs it
  * while it is off (#1329). Turning it on stays the user's to do in Settings; once it is on, a finished turn says to ask
- * again for what needs code (only that: what the turn kept stays), as an edit when it was a question. A request still
- * waiting started without it, so says no more.
+ * again for what needs code (only that: what the turn kept stays), as an edit when it was a question, and puts the
+ * request back in the message box to trim and send while there is one to write in (#2049). A request still waiting
+ * started without it, so says no more.
  */
-function DeveloperModeOffer({ question = false, waiting = false }: { question?: boolean; waiting?: boolean }) {
+function DeveloperModeOffer({ question = false, waiting = false, onRetry }: { question?: boolean; waiting?: boolean; onRetry?: () => void }) {
   const devMode = useStore((s) => !!s.settings?.developerMode);
   if (devMode && waiting) return null;
   return (
     <div className="scope-note developer-mode-offer" role="note">
       <Info aria-hidden="true" />
       {devMode ? (
-        <span>Developer mode is on now. Ask again{question ? ', as an edit,' : ''} for what needs code.</span>
+        <span>
+          Developer mode is on now. Ask again{question ? ', as an edit,' : ''} for what needs code.
+          {onRetry && (
+            <>
+              {' '}
+              <button className="link" onClick={onRetry}>
+                Edit and try again
+              </button>
+            </>
+          )}
+        </span>
       ) : (
         <span>
           Custom code needs Developer mode, which is off. Turn it on in Settings › General, then ask again for what needs code{waiting ? ' once this request finishes' : ''}.{' '}
@@ -2379,7 +2390,7 @@ function SaveReviewSheet({ editionId }: { editionId: string }) {
   );
 }
 
-function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; recipient: TurnModel | null; latest?: boolean; children?: ReactNode }) {
+function Reply({ m, recipient, latest = false, canCompose = false, children }: { m: ChatMessage; recipient: TurnModel | null; latest?: boolean; canCompose?: boolean; children?: ReactNode }) {
   const history = useStore((s) => s.snapshot?.history);
   const devMode = useStore((s) => !!s.settings?.developerMode);
   const turn = turnState(m, history)!;
@@ -2408,7 +2419,7 @@ function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; rec
         <Md text={replyText} />
       </div>
       {locations.length > 0 && <Locations list={locations} />}
-      {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} />}
+      {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} onRetry={canCompose ? () => void putRequestBack(m, true) : undefined} />}
       <div className="reply-foot">
         {hasDetails ? (
           <button className="reply-toggle" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}>
@@ -2561,7 +2572,7 @@ const AssistantMessage = memo(function AssistantMessage({
       {/* A finished turn that changed nothing is its answer; any other is one card that leads with its result. What was
           asked and answered on the way sits inside either. */}
       {r && reply && (
-        <Reply m={m} recipient={modelLine ? null : recipient} latest={latest}>
+        <Reply m={m} recipient={modelLine ? null : recipient} latest={latest} canCompose={canCompose}>
           {answers.length > 0 ? answers : null}
         </Reply>
       )}
@@ -2653,6 +2664,102 @@ function openChange(c: ChatChange) {
   if (target.note) toast(target.note, 'info');
 }
 
+/**
+ * Puts a turn's request back in the message box, on what it was sent about, so it can be edited and sent again. A
+ * draft being written is never replaced without asking. `asEdit` sends it back as an edit whatever it was sent as: a
+ * question whose answer said the request needs Developer mode is asked again as an edit once it is on (#2049).
+ */
+async function putRequestBack(m: ChatMessage, asEdit = false) {
+  const conv = getState().conversation;
+  if (!conv) return;
+  const typed = draftFor(getState().chatDrafts, conv.id).trim();
+  const request = conv.messages[conv.messages.findIndex((x) => x.id === m.id) - 1];
+  const original = request?.text;
+  // The request's images come back with it, whether or not they are still in Assets: a missing one is shown so.
+  const originalImages = Array.isArray(request?.context?.assetIds) ? request.context.assetIds.filter((id): id is string => typeof id === 'string') : [];
+  const attached = imagesFor(getState().chatImages, conv.id);
+  // Its text files come back too, as they were when it was sent (#1925).
+  const originalFiles = Array.isArray(request?.context?.textFiles) ? request.context.textFiles.flatMap((f) => readTextFile(f) ?? []) : [];
+  const attachedFiles = textFilesFor(getState().chatTextFiles, conv.id);
+  const filesKey = (list: readonly { id: string }[]) => list.map((f) => f.id).join('\n');
+  const otherImages = (attached.length > 0 && attached.join('\n') !== originalImages.join('\n')) || (attachedFiles.length > 0 && filesKey(attachedFiles) !== filesKey(originalFiles));
+  // Never discard something the user is writing without asking.
+  if ((typed && typed !== original?.trim()) || otherImages) {
+    const ok = await confirmDialog({
+      title: 'Replace your draft?',
+      body: 'The original request goes back into the message box, so you can edit it and try again.',
+      details: [
+        { kind: 'lose', text: typed && typed !== original?.trim() ? (otherImages ? 'The message you’re writing now, and what’s attached to it, are replaced.' : 'The message you’re writing now is replaced.') : 'What’s attached to your message now is replaced.' },
+        { kind: 'final', text: 'What’s replaced can’t be brought back.' }
+      ],
+      confirmLabel: 'Replace draft',
+      tone: 'caution',
+      icon: 'replace'
+    });
+    // The request goes back into the conversation it came from, and only while that one is still open.
+    if (ok !== true || getState().conversation?.id !== conv.id) return;
+  }
+  const i = conv.messages.findIndex((x) => x.id === m.id);
+  const user = conv.messages[i - 1];
+  if (user) {
+    // Retry with the original target: same page, same component edited everywhere and same selection, not
+    // whatever is selected now. Each is checked against the project as it is now; a target that has since been
+    // deleted is dropped rather than restored, and the note below asks for a new one.
+    const ctx = user.context;
+    const s = getState();
+    const st = s.snapshot?.state;
+    const view = st ? retryView(st, ctx, { pageId: s.pageId, definitionMode: s.definitionMode }) : null;
+    // A request about a post goes back to that post, in the writer, before the request goes back into the box: one the
+    // writer cannot leave yet (text it could not save) stays open, and the box keeps what it holds.
+    if (view?.post && !(await openPost(view.post.collectionId, view.post.entryId))) return;
+    // Anything written into the box while the open post was saving is the author's own: it is never replaced unasked.
+    if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') || filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles)))
+      return void toast('The post is open. What you wrote meanwhile is kept, so the earlier request was not put back.', 'info');
+    // A request about a page leaves the Posts workspace or the SEO view, and a collection's layout behind it, whose
+    // post, view or layout would otherwise stay in front of the page it is about. A request about a layout goes back
+    // to that layout, in Edit, so the request put back is about it again (#679).
+    const covering = activeWorkspace(getState());
+    const previewing = postWorkspace(getState()) === 'preview';
+    // One from the SEO view's Overview or an archive goes back to the view, on what it showed (#1962): an archive the
+    // view no longer lists (its entries unpublished since) is said to have gone, and the view opens on its Overview. A
+    // window too narrow for the view beside Chat keeps Chat, where the request goes back, and stays where it is.
+    const seoSubjectBack = view?.seo?.subject && st && seoDocument(st, view.seo.subject) ? view.seo.subject : null;
+    const seoGone = !!view?.seo?.subject && !seoSubjectBack ? `The ${seoViewName(ctx?.seo)} archive` : null;
+    const backToSeo = view?.seo ? (compactSidePanels(window.innerWidth) ? {} : { leftTab: 'seo' as const, seoSubject: seoSubjectBack, ...(previewing ? { mode: 'edit' as const } : {}) }) : null;
+    const leavePosts = backToSeo
+      ? backToSeo
+      : ctx?.post === undefined && covering
+        ? { ...(getState().leftTab === 'posts' || getState().leftTab === 'seo' ? { leftTab: 'pages' as const } : {}), ...(previewing ? { mode: 'edit' as const } : {}) }
+        : {};
+    const layout = view?.template ? { templateMode: view.template, mode: 'edit' as const } : getState().templateMode && ctx?.post === undefined && !view?.definitionMode ? { templateMode: null } : {};
+    // Images still being added to the draft this replaces were for that draft, not this one.
+    retargetDrops(conv.id, null);
+    setState({
+      ...leavePosts,
+      ...layout,
+      chatDrafts: withDraft(getState().chatDrafts, conv.id, user.text),
+      chatImages: withImages(getState().chatImages, conv.id, originalImages),
+      chatTextFiles: withTextFiles(getState().chatTextFiles, conv.id, originalFiles),
+      // Editing a component everywhere happens in Edit, never in Preview.
+      ...(view ? { ...(view.pageId ? { pageId: view.pageId } : {}), definitionMode: view.definitionMode, ...(view.definitionMode ? { mode: 'edit' as const } : {}) } : {}),
+      selection: view?.selection ?? null,
+      // As far as it reached when it was sent: its element, its page, or the whole site.
+      chatContextEnabled: { page: true, scope: view?.scope ?? 'selection' },
+      // Tried again as it was sent: a question stays a question, unless it goes back as an edit.
+      chatMode: ctx?.mode === 'ask' && !asEdit ? 'ask' : 'edit'
+    });
+    // Kept with the draft it comes back with, so reopening the project cannot send it the other way.
+    saveLocal({ chatMode: ctx?.mode === 'ask' && !asEdit ? 'ask' : 'edit' });
+    const missing = view?.missing ?? seoGone;
+    if (missing) toast(`${missing} is no longer in the site. Choose what to change, then send again.`, 'info');
+  }
+  requestAnimationFrame(() => {
+    const ta = document.querySelector<HTMLTextAreaElement>('.composer textarea');
+    sizeToFit(ta);
+    ta?.focus();
+  });
+}
+
 function ResultCard({
   m,
   recipient,
@@ -2734,96 +2841,7 @@ function ResultCard({
   const foldPasses = (settled || (!latest && !reverted)) && steps.length > 0;
   // A failed, stopped or undone turn can be tried again from its original request, while there is a composer to write in.
   const retryable = (failedOrStopped || reverted) && canCompose;
-  const retry = async () => {
-    const conv = getState().conversation;
-    if (!conv) return;
-    const typed = draftFor(getState().chatDrafts, conv.id).trim();
-    const request = conv.messages[conv.messages.findIndex((x) => x.id === m.id) - 1];
-    const original = request?.text;
-    // The request's images come back with it, whether or not they are still in Assets: a missing one is shown so.
-    const originalImages = Array.isArray(request?.context?.assetIds) ? request.context.assetIds.filter((id): id is string => typeof id === 'string') : [];
-    const attached = imagesFor(getState().chatImages, conv.id);
-    // Its text files come back too, as they were when it was sent (#1925).
-    const originalFiles = Array.isArray(request?.context?.textFiles) ? request.context.textFiles.flatMap((f) => readTextFile(f) ?? []) : [];
-    const attachedFiles = textFilesFor(getState().chatTextFiles, conv.id);
-    const filesKey = (list: readonly { id: string }[]) => list.map((f) => f.id).join('\n');
-    const otherImages = (attached.length > 0 && attached.join('\n') !== originalImages.join('\n')) || (attachedFiles.length > 0 && filesKey(attachedFiles) !== filesKey(originalFiles));
-    // Never discard something the user is writing without asking.
-    if ((typed && typed !== original?.trim()) || otherImages) {
-      const ok = await confirmDialog({
-        title: 'Replace your draft?',
-        body: 'The original request goes back into the message box, so you can edit it and try again.',
-        details: [
-          { kind: 'lose', text: typed && typed !== original?.trim() ? (otherImages ? 'The message you’re writing now, and what’s attached to it, are replaced.' : 'The message you’re writing now is replaced.') : 'What’s attached to your message now is replaced.' },
-          { kind: 'final', text: 'What’s replaced can’t be brought back.' }
-        ],
-        confirmLabel: 'Replace draft',
-        tone: 'caution',
-        icon: 'replace'
-      });
-      // The request goes back into the conversation it came from, and only while that one is still open.
-      if (ok !== true || getState().conversation?.id !== conv.id) return;
-    }
-    const i = conv.messages.findIndex((x) => x.id === m.id);
-    const user = conv.messages[i - 1];
-    if (user) {
-      // Retry with the original target: same page, same component edited everywhere and same selection, not
-      // whatever is selected now. Each is checked against the project as it is now; a target that has since been
-      // deleted is dropped rather than restored, and the note below asks for a new one.
-      const ctx = user.context;
-      const s = getState();
-      const st = s.snapshot?.state;
-      const view = st ? retryView(st, ctx, { pageId: s.pageId, definitionMode: s.definitionMode }) : null;
-      // A request about a post goes back to that post, in the writer, before the request goes back into the box: one the
-      // writer cannot leave yet (text it could not save) stays open, and the box keeps what it holds.
-      if (view?.post && !(await openPost(view.post.collectionId, view.post.entryId))) return;
-      // Anything written into the box while the open post was saving is the author's own: it is never replaced unasked.
-      if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') || filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles)))
-        return void toast('The post is open. What you wrote meanwhile is kept, so the earlier request was not put back.', 'info');
-      // A request about a page leaves the Posts workspace or the SEO view, and a collection's layout behind it, whose
-      // post, view or layout would otherwise stay in front of the page it is about. A request about a layout goes back
-      // to that layout, in Edit, so the request put back is about it again (#679).
-      const covering = activeWorkspace(getState());
-      const previewing = postWorkspace(getState()) === 'preview';
-      // One from the SEO view's Overview or an archive goes back to the view, on what it showed (#1962): an archive the
-      // view no longer lists (its entries unpublished since) is said to have gone, and the view opens on its Overview. A
-      // window too narrow for the view beside Chat keeps Chat, where the request goes back, and stays where it is.
-      const seoSubjectBack = view?.seo?.subject && st && seoDocument(st, view.seo.subject) ? view.seo.subject : null;
-      const seoGone = !!view?.seo?.subject && !seoSubjectBack ? `The ${seoViewName(ctx?.seo)} archive` : null;
-      const backToSeo = view?.seo ? (compactSidePanels(window.innerWidth) ? {} : { leftTab: 'seo' as const, seoSubject: seoSubjectBack, ...(previewing ? { mode: 'edit' as const } : {}) }) : null;
-      const leavePosts = backToSeo
-        ? backToSeo
-        : ctx?.post === undefined && covering
-          ? { ...(getState().leftTab === 'posts' || getState().leftTab === 'seo' ? { leftTab: 'pages' as const } : {}), ...(previewing ? { mode: 'edit' as const } : {}) }
-          : {};
-      const layout = view?.template ? { templateMode: view.template, mode: 'edit' as const } : getState().templateMode && ctx?.post === undefined && !view?.definitionMode ? { templateMode: null } : {};
-      // Images still being added to the draft this replaces were for that draft, not this one.
-      retargetDrops(conv.id, null);
-      setState({
-        ...leavePosts,
-        ...layout,
-        chatDrafts: withDraft(getState().chatDrafts, conv.id, user.text),
-        chatImages: withImages(getState().chatImages, conv.id, originalImages),
-        chatTextFiles: withTextFiles(getState().chatTextFiles, conv.id, originalFiles),
-        // Editing a component everywhere happens in Edit, never in Preview.
-        ...(view ? { ...(view.pageId ? { pageId: view.pageId } : {}), definitionMode: view.definitionMode, ...(view.definitionMode ? { mode: 'edit' as const } : {}) } : {}),
-        selection: view?.selection ?? null,
-        // As far as it reached when it was sent: its element, its page, or the whole site.
-        chatContextEnabled: { page: true, scope: view?.scope ?? 'selection' },
-        // Tried again as it was sent: a question stays a question.
-        chatMode: ctx?.mode === 'ask' ? 'ask' : 'edit'
-      });
-      // Kept with the draft it comes back with, so reopening the project cannot send it the other way.
-      saveLocal({ chatMode: ctx?.mode === 'ask' ? 'ask' : 'edit' });
-      const missing = view?.missing ?? seoGone;
-      if (missing) toast(`${missing} is no longer in the site. Choose what to change, then send again.`, 'info');
-    }
-    requestAnimationFrame(() => {
-      const ta = document.querySelector<HTMLTextAreaElement>('.composer textarea');
-      sizeToFit(ta);
-      ta?.focus();
-    });
-  };
+  const retry = () => putRequestBack(m);
   return (
     <div className={`result-card ${r.status}${quiet ? ' settled' : ''}${reverted ? ' reverted' : ''}`}>
       <div className="result-head">
@@ -2993,7 +3011,7 @@ function ResultCard({
         )}
         {children && <div className="result-answers">{children}</div>}
       </div>
-      {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} />}
+      {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} onRetry={canCompose ? () => void putRequestBack(m, true) : undefined} />}
       {/* Retrying puts the request back in the composer, so it is offered only while there is one to write in. */}
       {((r.canUndo && undoable) || reviewEntry || retryable || repair || onContinue || onRetry || edition) && (
         <div className="result-foot">

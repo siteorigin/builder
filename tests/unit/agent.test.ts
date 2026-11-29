@@ -3792,6 +3792,22 @@ describe('tool definitions', () => {
     expect(JSON.stringify(off.adapter.requests[0])).toContain('Settings > General (you cannot)');
   });
 
+  it('reports a turn that made some changes but left code for Developer mode Partly done, never Completed (#2049)', async () => {
+    const said = 'Renamed the home page. The head code and custom CSS need Developer mode, which is off, so I left them out.';
+    const rename = (env: { session: { state: { site: { homePageId: string } } } }) => () => [call('r1', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: env.session.state.site.homePageId, title: 'Start here' }] })];
+    const off: { env?: Awaited<ReturnType<typeof setup>> } = {};
+    off.env = await setup([() => rename(off.env!)(), () => finish(said)], { codeEnabled: false });
+    const { result } = await off.env.run('Rename the home page to Start here, and add head code and custom CSS');
+    expect(result).toMatchObject({ status: 'partial', needs: 'developer-mode', canUndo: true });
+    expect(off.env.session.state.pages[off.env.session.state.site.homePageId].title).toBe('Start here');
+    // Nothing left to carry on with: what is left needs the setting, not another pass.
+    expect(result?.incomplete).toBeUndefined();
+    // With Developer mode on, the same words ask for nothing, and the turn is what it did.
+    const on: { env?: Awaited<ReturnType<typeof setup>> } = {};
+    on.env = await setup([() => rename(on.env!)(), () => finish(said)], { codeEnabled: true });
+    expect((await on.env.run('Rename the home page to Start here')).result).toMatchObject({ status: 'completed' });
+  });
+
   it('reads whether an answer says the request needs Developer mode, not that it only mentions it (#1329)', () => {
     for (const said of ['A calculator needs Developer mode.', 'Developer mode is required for this change.', 'This requires **Developer mode**.', 'Custom code requires Developer mode, which is off.']) expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(true);
     for (const said of ['They do not require Developer mode.', 'It doesn’t need Developer mode.', "Developer mode isn't required.", 'No Developer mode is required.', 'No **Developer mode** is required.', 'I built the tabs with Developer mode off.']) expect(SAYS_DEVELOPER_MODE.test(said), said).toBe(false);
