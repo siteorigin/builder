@@ -3509,7 +3509,7 @@ function PageStaticHtml({ page, state, upd }: { page: PageDoc; state: ProjectSta
       onChange={(v) => upd({ preferStaticHtml: v }, v ? 'Prefer static HTML for page' : 'Load scripts on page')}
       label="Prefer static HTML"
       hint={hint}
-      info="The website serves the page as plain HTML, without SvelteKit’s scripts, while nothing on it needs them: no form, search, tabs, carousel, entrance or menu that opens. The site’s own head code and integrations still load. The editor’s preview always runs the scripts."
+      info="The website serves the page as plain HTML, without SvelteKit’s scripts, while nothing on it needs them: no form, search, tabs, carousel, entrance or submenu. The site’s own head code and integrations still load. The editor’s preview always runs the scripts."
     />
   );
 }
