@@ -3019,7 +3019,7 @@ function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
     <li>
       <FileText className="generated-file-icon" aria-hidden="true" />
       <span className="generated-file-text">
-        <span className="generated-file-name">{file.name}</span>
+        <span className="generated-file-name">{file.name}</span>{' '}
         <span className="generated-file-meta">
           {format} · {sizeLabel(file.bytes)}
         </span>
