@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { HOST_PATH_PLACEHOLDER as P, liveSnapshot, scrubHostPaths } from '../../src/shared/live/snapshot';
+import type { Diagnostic } from '@shared/api';
+import { HOST_PATH_PLACEHOLDER as P, liveSnapshot, scrubHostPaths, withoutDiagnostics } from '../../src/shared/live/snapshot';
 
 const DIR = '/Users/ann/Sites/acme';
 const HOME = '/Users/ann';
@@ -38,12 +39,26 @@ function project(): ProjectState {
   return state;
 }
 
-const share = (state = project(), hostPaths = [DIR, HOME]) => liveSnapshot({ state, revision: 7, readOnly: true, aiBusy: true, runtime: 'starting', copyEditable: { theme_form: ['heading'] } }, hostPaths);
+/** Project health as the host found it: findings guests may see, and ones about what stays the author's. */
+const FINDINGS: Diagnostic[] = [
+  { severity: 'warning', code: 'IMAGE_UNFILLED', message: 'Home: Split hero shows an image with no picture chosen.', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_hero', site: 'n_hero|code|image' },
+  { severity: 'warning', code: 'LINK_BROKEN', message: `Home: the link to ${DIR}/drafts/plan.pdf goes nowhere.`, owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_link', site: `link:${DIR}/drafts/plan.pdf` },
+  { severity: 'error', code: 'SOURCE_INVALID', message: 'The source crm: SECRET-source-settings', owner: { kind: 'source', id: 'crm' } },
+  { severity: 'warning', code: 'SOURCE_MAPPING', message: 'The source “CRM” reads a field SECRET-field.', owner: { kind: 'source', id: 'crm' }, site: 'mapping:x' },
+  { severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: 'Lead 17: file:///Volumes/ClientIntake/SECRET-lead-17.json is not a source.', owner: { kind: 'entry', id: 'e1' }, site: 'source' },
+  { severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: 'Lead 17: where it was imported from is damaged.', owner: { kind: 'entry', id: 'e1' }, site: 'imported' },
+  { severity: 'error', code: 'SOURCE_ATTACHMENT', message: 'The Leads collection is synced from a source the project has no settings for.', owner: { kind: 'collection', id: 'leads' }, site: 'attached:crm' },
+  // An ID a code component writes out, which guests are never sent.
+  { severity: 'warning', code: 'HTML_ID_DUPLICATE', message: 'Home: 2 elements on the page have the ID “SECRET-code-id”, so a link to #SECRET-code-id reaches only the first.', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_a', site: 'id:SECRET-code-id' },
+  { severity: 'warning', code: 'HTML_ID_DUPLICATE', message: 'Home: 2 elements on the page have the ID “contact”.', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_b', site: 'id:contact' }
+];
+
+const share = (state = project(), hostPaths = [DIR, HOME]) => liveSnapshot({ state, revision: 7, readOnly: true, aiBusy: true, runtime: 'starting', copyEditable: { theme_form: ['heading'] }, diagnostics: FINDINGS }, hostPaths);
 
 describe('the project as guests are given it', () => {
   it('holds only the documents and whether they can be edited now', () => {
     const snap = share();
-    expect(Object.keys(snap).sort()).toEqual(['aiBusy', 'copyEditable', 'readOnly', 'revision', 'runtime', 'state']);
+    expect(Object.keys(snap).sort()).toEqual(['aiBusy', 'copyEditable', 'diagnostics', 'readOnly', 'revision', 'runtime', 'state']);
     expect(snap).toMatchObject({ revision: 7, readOnly: true, aiBusy: true, runtime: { state: 'starting' }, copyEditable: { theme_form: ['heading'] } });
     expect(Object.keys(snap.state).sort()).toEqual(['assets', 'collections', 'components', 'manifest', 'pages', 'site', 'themeLock', 'tokens'].sort());
   });
@@ -69,8 +84,65 @@ describe('the project as guests are given it', () => {
     expect(Object.keys(snap.state.site)).toContain(`${P}/note`);
     expect(JSON.stringify(snap).toLowerCase()).not.toContain(`${DIR}`.toLowerCase());
     // What a copy editor may change names properties as the shared designs do (#1318).
-    const named = liveSnapshot({ state: project(), revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: { theme_form: [`${DIR}/heading`] } }, [DIR, HOME]);
+    const named = liveSnapshot({ state: project(), revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: { theme_form: [`${DIR}/heading`] }, diagnostics: [] }, [DIR, HOME]);
     expect(named.copyEditable).toEqual({ theme_form: [`${P}/heading`] });
+  });
+
+  it('holds Project health’s findings for the documents (#1797), without those about what stays the author’s', () => {
+    const snap = share();
+    const twice = 'Elements here share an HTML ID, so a link to it, and anything else that refers to the ID, reaches only the first. Give each its own ID.';
+    expect(snap.diagnostics).toEqual([
+      FINDINGS[0],
+      // A host path in a finding's words or where it points is replaced, as in the documents.
+      { ...FINDINGS[1], message: `Home: the link to ${P}/drafts/plan.pdf goes nowhere.`, site: `link:${P}/drafts/plan.pdf` },
+      FINDINGS[5],
+      FINDINGS[6],
+      // An HTML ID used twice is not named, and each is still its own finding.
+      { ...FINDINGS[7], message: twice, site: 'id:1' },
+      { ...FINDINGS[8], message: twice, site: 'id:2' }
+    ]);
+    expect(JSON.stringify(snap.diagnostics)).not.toMatch(/SECRET/);
+    expect(JSON.stringify(snap).toLowerCase()).not.toContain(DIR.toLowerCase());
+    // The host's own list is left as it was.
+    expect(FINDINGS[1].site).toBe(`link:${DIR}/drafts/plan.pdf`);
+    // Without them, when the snapshot would not fit in a frame with them: everything else the same.
+    const { diagnostics: _d, ...rest } = snap;
+    expect(withoutDiagnostics(snap)).toEqual(rest);
+    expect(withoutDiagnostics(snap)).not.toHaveProperty('diagnostics');
+  });
+
+  it('replaces a Windows host folder in a finding that quotes a document as JSON (#1797)', () => {
+    const win = 'C:\\Users\\Ann';
+    const label = `Notes in ${win}\\client`;
+    const found: Diagnostic = { severity: 'error', code: 'LINK_SECTION_MISSING', message: `Home: the “${label}” link goes to #plans.`, owner: { kind: 'page', id: 'pg_home' }, site: JSON.stringify(['n1', 'rt', label, null, 'plans']) };
+    expect(found.site).toContain('C:\\\\Users\\\\Ann');
+    const snap = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [found] }, [win]);
+    expect(snap.diagnostics![0].message).toBe(`Home: the “Notes in ${P}\\client” link goes to #plans.`);
+    expect(snap.diagnostics![0].site).toBe(JSON.stringify(['n1', 'rt', `Notes in ${P}\\client`, null, 'plans']));
+    expect(JSON.stringify(snap.diagnostics).toLowerCase()).not.toContain('users');
+  });
+
+  it('sends no finding in which a host folder can still be read, however its words hold it (#1797)', () => {
+    const win = 'C:\\Users\\Ann';
+    const at = (site: string, message = 'Home: a link goes nowhere.'): Diagnostic => ({ severity: 'error', code: 'LINK_SECTION_MISSING', message, owner: { kind: 'page', id: 'pg_home' }, site });
+    const found = [
+      // Run into an escape: JSON's \n before the path.
+      at(JSON.stringify(['n1', `Line\n${win}\\client`])),
+      // Cut short right after it.
+      { ...at('n2'), code: 'HEADING_EMPTY', message: `Home: the heading “Notes in ${win}…” is skipped.` },
+      at('n3')
+    ];
+    const snap = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: found }, [win]);
+    expect(snap.diagnostics).toEqual([found[2]]);
+    // A POSIX home folder cut short the same way.
+    const posix = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [{ ...found[1], message: `Home: the heading “See ${HOME}…” is skipped.` }, found[2]] }, [DIR, HOME]);
+    expect(posix.diagnostics).toEqual([found[2]]);
+    // Never a finding that only names a longer folder, or a web address holding the same words.
+    const others = [at('n4', 'Home: the “/Users/anna” link goes to #plans.'), at(JSON.stringify(['n5', 'https://example.org/Users/ann/plans'])), at('n6', `Home: see ${HOME.toUpperCase()}-archive.`)];
+    expect(liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: others }, [DIR, HOME]).diagnostics).toEqual(others);
+    // A host folder named as Windows writes it in any case is still found.
+    const upper = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [{ ...found[1], message: `Home: the heading “NOTES IN C:\\USERS\\ANN…” is skipped.` }] }, [win]);
+    expect(upper.diagnostics).toEqual([]);
   });
 
   it('leaves web addresses and other people’s folders as they are', () => {

@@ -6,9 +6,9 @@ import type { LiveApplyResult, LiveProjectSnapshot } from '@shared/live/snapshot
 /**
  * The host's project, as the remote shell's editor shows it (#766). A guest is sent the host's documents and what it
  * needs to know about editing them now (shared/live/snapshot.ts), never the host's own snapshot; this makes the
- * editor's snapshot from it, with everything that is the host's alone (its folder, history, diagnostics, conflicts,
- * versions, exports and the place it left each page) empty, and the project read-only whenever this guest cannot
- * edit it now. Pure, so it is tested on its own.
+ * editor's snapshot from it, with everything that is the host's alone (its folder, history, conflicts, versions,
+ * exports and the place it left each page) empty, and the project read-only whenever this guest cannot edit it now.
+ * Project health shows what the host found wrong with the documents (#1797). Pure, so it is tested on its own.
  */
 
 /** The opening of the host's project the editor shows for one join: never one of this computer's own. */
@@ -60,6 +60,14 @@ export function remoteRuntime(remote: AdmittedRemote): RuntimeState {
 }
 
 /**
+ * What Project health says when the host sent its project without the findings, which would not fit in one frame
+ * with it: never "No problems" over problems the host has.
+ */
+export const HEALTH_WITHHELD: ProjectSnapshot['diagnostics'] = [
+  { severity: 'warning', code: 'LIVE_HEALTH_WITHHELD', message: 'The host’s project is too large to share what Project health finds in it during this live session. The host still sees each problem.' }
+];
+
+/**
  * The editor's snapshot of the host's project. The guest edits only through the host, so nothing here can undo,
  * export, version or save anything locally; the host's AI never shows as this editor's own (it would offer a Stop
  * for a run that is not this computer's), only as a reason editing waits.
@@ -70,7 +78,8 @@ export function remoteSnapshot(remote: AdmittedRemote, live: LiveProjectSnapshot
     state: live.state,
     revision: live.revision,
     history: { canUndo: false, canRedo: false, entries: [] },
-    diagnostics: [],
+    // The host's findings for these documents: some read code guests are never sent, so only the host can find them.
+    diagnostics: live.diagnostics ?? HEALTH_WITHHELD,
     runtime: remoteRuntime(remote),
     recoveryNotes: [],
     aiBusy: false,

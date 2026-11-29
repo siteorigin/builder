@@ -9,7 +9,7 @@ import { generateHostKeyPair, signHostChallenge, type HostKeyPair } from '@share
 import { checkGuestExpiry, checkSessionExpiry, guestAccessEndsAt, isExpired, isSessionDuration, type SessionDuration } from '@shared/live/expiry';
 import { GUEST_ID_RE, GUEST_ROLES, leastRole, LIVE_PROTOCOL_VERSION, MAX_ID_LENGTH, MAX_MESSAGE_LENGTH, narrower, PROJECT_NAME_MAX, type GuestRole } from '@shared/live/limits';
 import { encodeFrame, normalizeDisplayName, parseFrame, type ElementTarget, type Frame, type HostToRelay, type Participant, type Presence, type RpcError } from '@shared/live/messages';
-import { HOST_PATH_PLACEHOLDER, hostPathTail, scrubHostPaths, type LiveApplyResult, type LiveProjectChanged, type LiveProjectSnapshot } from '@shared/live/snapshot';
+import { HOST_PATH_PLACEHOLDER, hostPathTail, scrubHostPaths, type LiveApplyResult, type LiveProjectChanged, type LiveProjectSnapshot, withoutDiagnostics } from '@shared/live/snapshot';
 import { GUEST_NOTE_BURST, GUEST_NOTE_LIMIT, GUEST_NOTE_REFILL_MS, NOTE_KEPT, NOTES_CHANGED, type LiveNotes, type NoteDraft } from '@shared/live/notes';
 import { formatInviteLink, HOST_SOCKET_PATH, RELAY_URL_ENV, relaySocketUrl, roomSocketPath, type ResolvedRelayUrl } from '@shared/live/relay-url';
 import { PreviewProxy, type LoopbackPreview } from './preview-proxy';
@@ -1201,7 +1201,9 @@ export class LiveHostManager {
       // The guest is told which revision the preview serves now, so its canvas knows what the page it loads shows (#766).
       const previewRevision = this.previewRevision(run);
       if (!snapshot) return refuse('UNAVAILABLE', 'The host’s project is not available right now.', true);
-      answer({ ok: true, result: previewRevision === null ? snapshot : { ...snapshot, previewRevision } });
+      const result = (shared: LiveProjectSnapshot) => (previewRevision === null ? shared : { ...shared, previewRevision });
+      // Without Project health's findings when they would not fit in one frame with the documents, as they are sent.
+      this.answer(conn, frame, { ok: true, result: result(snapshot) }, snapshot.diagnostics ? { ok: true, result: result(withoutDiagnostics(snapshot)) } : undefined);
       // A guest asks for the project on joining and on coming back: whatever it missed of its AI access and its last
       // request meanwhile, it is told again.
       return this.resyncAi(run, frame.guestId);
@@ -1335,11 +1337,14 @@ export class LiveHostManager {
    * Answer a call on the connection it came on, while that still holds the room: the relay answers nobody's calls for
    * a connection it has let go. A result too large for one frame is refused as that, so the guest is never left waiting.
    */
-  private answer(conn: Connection, frame: Frame<'relay-to-host', 'rpc:request'>, result: { ok: true; result: unknown } | { ok: false; error: RpcError }): void {
+  private answer(conn: Connection, frame: Frame<'relay-to-host', 'rpc:request'>, result: { ok: true; result: unknown } | { ok: false; error: RpcError }, smaller?: { ok: true; result: unknown }): void {
     if (conn.closed || conn.run.conn !== conn) return;
     const head = { type: 'rpc:response', guestId: frame.guestId, requestId: frame.requestId, method: frame.method } as const;
     const encoded = encodeFrame('host-to-relay', result.ok ? { ...head, ok: true, result: result.result } : { ...head, ok: false, error: result.error });
     if (encoded.ok) return void this.write(conn, encoded.frame);
+    // A shorter answer that says enough, when the whole one is too large for a frame: sent as it is once it fits.
+    const shorter = smaller && encoded.error.code === 'TOO_LARGE' ? encodeFrame('host-to-relay', { ...head, ok: true, result: smaller.result }) : null;
+    if (shorter?.ok) return void this.write(conn, shorter.frame);
     // An edit that was made says so even when the IDs of everything it made are too many to send.
     const made = result.ok && frame.method === 'project.apply' ? (result.result as { revision?: unknown }).revision : undefined;
     if (typeof made === 'number' && this.sendOn(conn, { ...head, ok: true, result: { revision: made, results: [] } })) return;
@@ -1450,6 +1455,8 @@ export class LiveHostManager {
     };
     if (snapshot.runtime.state !== run.sentRuntime && send('runtime:status', snapshot.runtime) === true) run.sentRuntime = snapshot.runtime.state;
     let sent = send('project:changed', { kind: 'snapshot', snapshot } satisfies LiveProjectChanged);
+    // Project health's findings never keep the documents from being shared: without them when they would not fit.
+    if (typeof sent === 'object' && sent.code === 'TOO_LARGE' && snapshot.diagnostics) sent = send('project:changed', { kind: 'snapshot', snapshot: withoutDiagnostics(snapshot) } satisfies LiveProjectChanged);
     if (typeof sent === 'object' && sent.code === 'TOO_LARGE') sent = send('project:changed', { kind: 'too-large', revision: snapshot.revision } satisfies LiveProjectChanged);
     if (sent === true) run.sentSnapshot = snapshot;
   }

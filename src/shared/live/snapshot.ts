@@ -1,12 +1,13 @@
-import type { RuntimeState } from '../api';
+import type { Diagnostic, RuntimeState } from '../api';
 import type { AssetRecord, AssetsDoc, Collection, ComponentDefinition, EntryDoc, ProjectManifest, ProjectState } from '../types';
 import type { RpcError } from './messages';
 
 /**
  * The project as a live session's guests are given it (#765): `project.snapshot` answers with it and `project:changed`
  * carries it. It is the host's project documents and what a guest needs to know about editing them now, and nothing
- * of the host's computer or editor: no folder, no opening, no exports, versions, history, conflicts, chat drafts,
- * diagnostics or error text. The host's own snapshot (ProjectSnapshot) never leaves the main process.
+ * of the host's computer or editor: no folder, no opening, no exports, versions, history, conflicts, chat drafts or
+ * error text. Of Project health it holds only what the documents themselves have wrong (#1797), never a check of the
+ * host's disk. The host's own snapshot (ProjectSnapshot) never leaves the main process.
  */
 export interface LiveProjectSnapshot {
   revision: number;
@@ -21,6 +22,12 @@ export interface LiveProjectSnapshot {
    * copyEditableProps), so a copy editor's editor offers those and no others (#1318). The host checks every edit again.
    */
   copyEditable: Record<string, string[]>;
+  /**
+   * What Project health finds wrong with these documents, as the host works it out (#1797): guests are never sent the
+   * code that some of it reads, so they could not work it out themselves. Absent when the snapshot would not fit in one
+   * frame with it.
+   */
+  diagnostics?: Diagnostic[];
 }
 
 /**
@@ -63,6 +70,8 @@ export interface LiveSnapshotSource {
   aiBusy: boolean;
   runtime: RuntimeState['state'];
   copyEditable: Record<string, string[]>;
+  /** What Project health finds wrong with `state`'s documents: none of the host's disk checks, nor its file conflicts. */
+  diagnostics: readonly Diagnostic[];
 }
 
 /** Stands in for a host path wherever one turns up in text. */
@@ -139,6 +148,59 @@ function scrub(value: unknown, pattern: RegExp): unknown {
   return out;
 }
 
+/**
+ * Whether a finding may go to guests: not one about a source's settings, which stay the author's (they name the secrets
+ * a source signs in with), nor about where a synced entry came from, which can be a file on the host's computer.
+ */
+const shareable = (d: Diagnostic) => d.owner?.kind !== 'source' && !(d.code === 'ENTRY_SOURCE_INVALID' && d.site === 'source');
+
+/**
+ * Findings as guests are given them: an HTML ID used twice is not named (engine/accessibility.ts DUPLICATE_ID_CODE),
+ * since code can write it out, and guests are never sent code. Each is still told apart from the others.
+ */
+function forGuests(findings: readonly Diagnostic[]): Diagnostic[] {
+  let ids = 0;
+  return findings.filter(shareable).map((d) =>
+    d.code === 'HTML_ID_DUPLICATE'
+      ? { ...d, message: 'Elements here share an HTML ID, so a link to it, and anything else that refers to the ID, reaches only the first. Give each its own ID.', site: `id:${++ids}` }
+      : { ...d }
+  );
+}
+
+/**
+ * Text with case, escapes and separators set aside: a path reads the same however it was written into it. JSON's
+ * escapes for a line break or a tab (however often escaped) read as the space they stand for; a host path is set
+ * aside the same way, so one holding such a pair still matches.
+ */
+const plain = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/\\+"/g, '"')
+    .replace(/\\+[nrtbf]/g, ' ')
+    .replace(/[\\/]+/g, '/');
+
+/**
+ * Findings as guests are sent them, with every host path in their text replaced (JSON's doubled backslashes too: a
+ * finding can locate itself by JSON text quoting a document). The words around a path are the engine's, which may
+ * escape it, cut it short or run it into other text, so a finding in which a host path can still be read is not
+ * sent at all.
+ */
+function shareFindings(findings: readonly Diagnostic[], hostPaths: readonly string[]): Diagnostic[] {
+  const shared = forGuests(findings);
+  const pattern = hostPathPattern([...hostPaths, ...hostPaths.map((p) => p.replace(/[\\/]/g, '\\\\'))]);
+  if (!pattern) return shared;
+  // As a path of its own, as hostPathPattern finds one: never inside a longer folder's name or a web address.
+  const left = new RegExp(`(?<![\\w.~%-])(?:${[...new Set([...hostPathForms(hostPaths)].map(plain))].map(escape).join('|')})(?![\\w-]|\\.\\w)`);
+  return shared.map((d) => scrub(d, pattern) as Diagnostic).filter((d) => !left.test(plain(JSON.stringify(d))));
+}
+
+/** A snapshot without its findings: what is sent when it would not fit in one frame with them. */
+export function withoutDiagnostics(snapshot: LiveProjectSnapshot): LiveProjectSnapshot {
+  if (!snapshot.diagnostics) return snapshot;
+  const { diagnostics: _diagnostics, ...rest } = snapshot;
+  return rest;
+}
+
 function shareComponent(def: ComponentDefinition): LiveProjectState['components'][string] {
   const { sourcePath: _path, source: _source, ...rest } = def;
   return rest;
@@ -177,6 +239,8 @@ export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly str
     aiBusy: source.aiBusy,
     runtime: { state: source.runtime },
     // Named as the documents are: a property's name holding a host path is scrubbed in both.
-    copyEditable: pattern ? (scrub(source.copyEditable, pattern) as Record<string, string[]>) : source.copyEditable
+    copyEditable: pattern ? (scrub(source.copyEditable, pattern) as Record<string, string[]>) : source.copyEditable,
+    // A finding's text can quote a document, or a path the host typed into one: scrubbed as the documents are.
+    diagnostics: shareFindings(source.diagnostics, hostPaths)
   };
 }
