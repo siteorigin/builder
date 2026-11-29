@@ -308,7 +308,7 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
     return at < 0 || list.includes(add) ? list : [...list.slice(0, at + 1), add, ...list.slice(at + 1)];
   };
   const release = def.kind === 'code' && def.owner === 'theme';
-  if (node?.kind === 'image' || (release && !node)) return after(list, 'aspectRatio', 'objectPosition');
+  if (node?.kind === 'image' || (release && !node && list.includes('aspectRatio'))) return after(list, 'aspectRatio', 'objectPosition');
   const photoSection = partId === 'root' && release && CODE_PHOTO_SECTIONS.includes(def.componentId ?? '');
   if (node?.kind === 'element' || photoSection) return after(list, 'background', 'backgroundImage');
   return list;
