@@ -11,7 +11,7 @@ import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPaste
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-model';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
-import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
+import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetKey, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
 import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
@@ -302,6 +302,13 @@ function summaryOf(r: NonNullable<ChatMessage['result']>) {
   return r.summary;
 }
 
+/** The post or collection layout a request was sent with open, as "Whole site · from …" names it. */
+function openFrom(ctx: ChatContext): string | null {
+  if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string') return `the post “${ctx.post.title || 'Untitled'}”`;
+  if (ctx.template && typeof ctx.template === 'object' && typeof ctx.template.collectionId === 'string') return `the ${layoutName(ctx.template)}`;
+  return null;
+}
+
 /**
  * What a sent request was allowed to change, as its caption and the run strip name it. An edit with no element
  * chosen reaches its page, or the whole site (as every one sent before the page could be chosen could), and says which
@@ -309,6 +316,11 @@ function summaryOf(r: NonNullable<ChatMessage['result']>) {
  */
 function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string {
   if (!ctx) return '';
+  // Whole site, chosen with a post, a layout or a component's design open (#1961), from what was open.
+  if (ctx.mode !== 'ask' && ctx.scope === 'site' && !ctx.selection) {
+    const from = openFrom(ctx) ?? (typeof ctx.component?.name === 'string' ? ctx.component.name : null);
+    if (from) return `Whole site · from ${from}`;
+  }
   // A post's request reaches that post alone, which its target names.
   if (ctx.post && typeof ctx.post === 'object') return targetOf(ctx);
   // So does a layout's.
@@ -444,6 +456,7 @@ export function Chat() {
   const viewport = useStore((s) => s.viewport);
   const ctxChosen = useStore((s) => s.chatContextEnabled);
   const siteGrants = useStore((s) => s.chatSiteGrants);
+  const targetSite = useStore((s) => s.chatTargetSite);
   const chatMode = useStore((s) => s.chatMode);
   const runMode = useStore((s) => shownRun(s)?.mode ?? null);
   const askMode = chatMode === 'ask';
@@ -885,6 +898,9 @@ export function Chat() {
     template: workspace ? null : templateMode
   });
   const { page, component } = scope;
+  // Whole site, chosen for the post, layout or component design open now (#1961): never for another, nor a question.
+  const openKey = targetKey(scope);
+  const wide = !askMode && !!openKey && targetSite === openKey;
   const selLabel = scope.selectionLabel;
   const sel = selLabel?.toLowerCase();
   // A conversation that allowed the whole site starts its next edit there (#1412); a question changes nothing.
@@ -902,7 +918,7 @@ export function Chat() {
   const localModel = configured && provider?.id === 'local';
   const headroom =
     localModel && !asking && settings
-      ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && !component && !scope.post && !scope.template && !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection)) })
+      ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && (wide || (!component && !scope.post && !scope.template && !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection)))) })
       : null;
   // Starters come from what this project holds: the page, the selection, the pages and the images that exist. With a
   // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
@@ -949,8 +965,9 @@ export function Chat() {
   // The run's scope is named as it stood when it was sent, so a rename or a removal meanwhile cannot rewrite it.
   if (activeRunId && workingUser?.context && frozenScope.current.run !== activeRunId) frozenScope.current = { run: activeRunId, text: scopeOf(workingUser.context, st) };
   const sentScope = activeRunId && frozenScope.current.run === activeRunId ? frozenScope.current.text : '';
-  const sentPost = typeof workingUser?.context?.post?.title === 'string' ? workingUser.context.post.title : null;
-  const sentText = workingUser?.context ? (widened && (sentPost !== null || workingUser.context.pageTitle) ? `Whole site · from ${sentPost !== null ? `the post “${sentPost || 'Untitled'}”` : workingUser.context.pageTitle}` : sentScope || scopeOf(workingUser.context, st)) : '';
+  // Widened from a post or a layout, the strip names it, never the page behind it.
+  const sentFrom = workingUser?.context ? (openFrom(workingUser.context) ?? workingUser.context.pageTitle) : '';
+  const sentText = workingUser?.context ? (widened && sentFrom ? `Whole site · from ${sentFrom}` : sentScope || scopeOf(workingUser.context, st)) : '';
   // A question changes nothing, which its line says first, as its message's caption does.
   const stripDetail = sentText && askRun ? `Read only · ${sentText}` : sentText;
   // How far an edit reaches, in the composer chip's house hues and with its icon, never in colour alone: amber and the
@@ -958,7 +975,7 @@ export function Chat() {
   // panel's mark for the shared header or footer. Read from the request as it was sent (and the widening allowed
   // since), never from its words: a page may be called anything.
   const sentCtx = workingUser?.context;
-  const sentWhole = !!sentCtx && (widened || (sentCtx.mode !== 'ask' && !sentCtx.selectionLabel && typeof sentCtx.component?.name !== 'string' && !(sentCtx.post && typeof sentCtx.post === 'object') && !(sentCtx.template && typeof sentCtx.template === 'object') && !!sentCtx.pageTitle && sentCtx.scope !== 'page'));
+  const sentWhole = !!sentCtx && (widened || (sentCtx.mode !== 'ask' && sentCtx.scope === 'site' && !sentCtx.selection) || (sentCtx.mode !== 'ask' && !sentCtx.selectionLabel && typeof sentCtx.component?.name !== 'string' && !(sentCtx.post && typeof sentCtx.post === 'object') && !(sentCtx.template && typeof sentCtx.template === 'object') && !!sentCtx.pageTitle && sentCtx.scope !== 'page'));
   // As scopeOf names it: only an element it can name is said to be in the shared header or footer.
   const sentShell = sentCtx?.selection?.owner?.kind === 'shell' && (sentCtx.selectionLabel || sentCtx.selection.instancePath?.length) ? sentCtx.selection.owner.id : null;
   const stripReach = askRun || !sentText ? null : sentWhole ? 'site' : typeof sentCtx?.component?.name === 'string' ? 'def' : sentShell ? 'shared' : null;
@@ -1072,7 +1089,7 @@ export function Chat() {
   /** What the next message may change (Edit) or is about (Ask), shown as one chip whose menu holds the other choices.
    *  An element inside a placed component is limited by that component (agent/scope.ts), so it is named by it. A
    *  question changes nothing, so it is about the selection or the page, never "the whole site". */
-  type ScopeChoice = { value: ChatEditScope; label: string; description: string; icon: ReactNode; title: string; chip: string; where?: string; keepWhere?: boolean };
+  type ScopeChoice = { value: ChatEditScope | 'wide'; label: string; description: string; icon: ReactNode; title: string; chip: string; where?: string; keepWhere?: boolean };
   // An edit is limited by the containing placement; a question is about the element itself.
   const selName = askMode ? selLabel : (boundary ?? selLabel);
   // An entry is called by its collection's own noun (an essay, an advisor): the open one's, or with none open, that of
@@ -1087,20 +1104,25 @@ export function Chat() {
   const emptyTitle = seoName
     ? `Whole site · from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or post alone, choose it in the SEO list first`
     : listedNow && !isReadOnlyCollection(listedNow) ? `Whole site · ${emptyChip}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first` : `Whole site · ${emptyChip}`;
+  // With a post, a layout or a component's design open, an edit keeps to it unless the author chooses the whole site
+  // (#1961): what is open stays what "this" means. A question changes nothing, so it is never offered.
+  const openName = scope.post ? `the ${openNoun} “${scope.post.title || 'Untitled'}”` : scope.template ? `the ${layoutName(scope.template)}` : component ? component.name : '';
+  const wholeFrom: ScopeChoice[] = askMode || !openKey ? [] : [{ value: 'wide', label: 'Whole site', description: 'Any page, the header and footer, styles and collections', icon: <Globe />, title: `Whole site · from ${openName}`, chip: 'Whole site', where: `from ${openName}` }];
   const scopeOptions: ScopeChoice[] = scope.post
-    ? // A post is the one thing the message is about: shown, not chosen. The AI asks before changing more.
-      [{ value: 'page' as const, label: `This ${openNoun}`, description: askMode ? `The ${openNoun} you have open` : 'Its words and details', icon: <Pencil />, title: askMode ? `The ${openNoun} “${scope.post.title}”` : `Only the ${openNoun} “${scope.post.title}”`, chip: scope.post.title, where: `this ${openNoun}`, keepWhere: true }]
+    ? // A post is what the message is about by default. The AI asks before changing more.
+      [{ value: 'page' as const, label: `This ${openNoun}`, description: askMode ? `The ${openNoun} you have open` : 'Its words and details', icon: <Pencil />, title: askMode ? `The ${openNoun} “${scope.post.title}”` : `Only the ${openNoun} “${scope.post.title}”`, chip: scope.post.title, where: `this ${openNoun}`, keepWhere: true }, ...wholeFrom]
     : scope.empty
     ? // The writer with no post open shows no page: a change reaches the whole site, never the page out of sight under
       // the writer (#895, #1424), and a question reads the site.
       [askMode ? { value: 'page' as const, label: 'Whole site', description: 'Its posts and pages', icon: <Globe />, title: seoName ? `The whole site, from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}` : 'The whole site', chip: 'Whole site', ...(seoName ? { where: seoName } : {}) } : { value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, styles and collections', icon: <Globe />, title: emptyTitle, chip: 'Whole site', where: seoName ?? (listedNow ? `no ${openNoun} open` : 'nothing open') }]
     : scope.template
     ? // So is a collection's layout: every entry's page shown through it, never the page behind it.
-      [{ value: 'page' as const, label: 'This layout', description: askMode ? 'The layout you have open' : 'Every entry shown through it', icon: <LayoutTemplate />, title: askMode ? `The ${layoutName(scope.template)}` : `Only the ${layoutName(scope.template)}, for every entry`, chip: layoutName(scope.template), where: scope.template.archive ? 'the index' : 'every entry', keepWhere: true }]
+      [{ value: 'page' as const, label: 'This layout', description: askMode ? 'The layout you have open' : 'Every entry shown through it', icon: <LayoutTemplate />, title: askMode ? `The ${layoutName(scope.template)}` : `Only the ${layoutName(scope.template)}, for every entry`, chip: layoutName(scope.template), where: scope.template.archive ? 'the index' : 'every entry', keepWhere: true }, ...wholeFrom]
     : component
     ? [
         ...(selLabel ? [{ value: 'selection' as const, label: selLabel, description: 'Only this element', icon: <MousePointerClick />, title: askMode ? `${selLabel}, in ${component.name}` : `Only ${selLabel}, in ${component.name} everywhere it is used`, chip: selLabel, where: `${component.name} everywhere` }] : []),
-        { value: 'site' as const, label: `All of ${component.name}`, description: 'Everywhere it is used', icon: <Component />, title: askMode ? `${component.name}, the component you are editing everywhere` : `All of ${component.name}, everywhere it is used`, chip: component.name, where: 'everywhere' }
+        { value: 'site' as const, label: `All of ${component.name}`, description: 'Everywhere it is used', icon: <Component />, title: askMode ? `${component.name}, the component you are editing everywhere` : `All of ${component.name}, everywhere it is used`, chip: component.name, where: 'everywhere' },
+        ...wholeFrom
       ]
     : page
       ? [
@@ -1111,7 +1133,7 @@ export function Chat() {
           ...(askMode ? [] : [{ value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, and styles', icon: <Globe />, title: `Whole site · from ${page.title}`, chip: 'Whole site', where: `from ${page.title}` }])
         ]
       : [];
-  const scopeValue: ChatEditScope = scope.empty ? (askMode ? 'page' : 'site') : component ? (toSelection ? 'selection' : 'site') : askMode && chosen === 'site' ? 'page' : chosen;
+  const scopeValue: ScopeChoice['value'] = wide ? 'wide' : scope.empty ? (askMode ? 'page' : 'site') : component ? (toSelection ? 'selection' : 'site') : askMode && chosen === 'site' ? 'page' : chosen;
   const found = scopeOptions.find((o) => o.value === scopeValue) ?? scopeOptions[0] ?? null;
   // A selection in the shared header or footer reaches every page, so the chip says so in words, not only in green.
   const shell = !component && found?.value === 'selection' && scope.selection?.owner.kind === 'shell' ? (scope.selection.owner.id === 'footer' ? 'shared footer' : 'shared header') : null;
@@ -1122,7 +1144,7 @@ export function Chat() {
   // The chip says how far an edit reaches in the house hues: plum for a component edited everywhere, amber for the
   // whole site, green for the shared header or footer. A question changes nothing, so it stays neutral.
   const keepWhere = scopeNow?.keepWhere && !shell ? ' keep-where' : '';
-  const scopeTone = component ? ' def' : askMode || !scopeNow ? '' : scopeNow.value === 'site' ? ' site' : shell ? ' shared' : '';
+  const scopeTone = wide ? ' site' : component ? ' def' : askMode || !scopeNow ? '' : scopeNow.value === 'site' ? ' site' : shell ? ' shared' : '';
   /** The chip's name: its visible words first, then the full sentence of what it allows. */
   const scopeName = scopeNow ? `${askMode ? 'Your question is about' : 'What the AI may change'}: ${scopeNow.chip}${scopeNow.where ? ` · ${scopeNow.where}` : ''}` : '';
   const openScopeMenu = (el: HTMLElement, focusLast = false) =>
@@ -1131,6 +1153,12 @@ export function Chat() {
       [
         { heading: askMode ? 'Your question is about' : 'What the AI may change' },
         ...scopeOptions.map((o) => ({ label: o.label, description: o.description, ariaLabel: o.title, icon: o.icon, checked: o.value === scopeNow?.value, onSelect: () => {
+          // Whole site for what is open, or back to it: the page's own choice and the conversation's grant stay as they are.
+          if (o.value === 'wide' || scope.post || scope.template) {
+            setState({ chatTargetSite: o.value === 'wide' ? openKey : null });
+            focusComposer();
+            return;
+          }
           if (conversation) starterWidened.current.delete(conversation.id);
           widenedHere.current = null;
           setAnnounce((said) => (said === WIDENED_SAY ? '' : said));
@@ -1144,7 +1172,7 @@ export function Chat() {
           const narrowed = narrows ? withoutKey(grants, here.id) : grants;
           const setting = { ...now.chatContextEnabled, scope: o.value };
           pagePick.current = narrows ? { setting, conversationId: here.id, order: ++order.current } : null;
-          setState({ chatContextEnabled: setting, ...(narrowed !== grants ? { chatSiteGrants: narrowed } : {}) });
+          setState({ chatContextEnabled: setting, chatTargetSite: null, ...(narrowed !== grants ? { chatSiteGrants: narrowed } : {}) });
           focusComposer();
         } }))
       ],
@@ -1404,7 +1432,7 @@ export function Chat() {
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;
     // Freeze the exact context at send time.
-    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, ask: askMode });
+    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, ask: askMode, wide });
     // Keep focus in the composer: the Send button is about to be disabled.
     taRef.current?.focus();
     setSending(true);
@@ -3030,6 +3058,8 @@ async function putRequestBack(m: ChatMessage, asEdit = false) {
       // As far as it reached when it was sent: its element, its page, or the whole site. A question says no scope, so one
       // put back as an edit keeps to its page rather than reaching the whole site unasked.
       chatContextEnabled: { page: true, scope: asEdit && ctx?.mode === 'ask' && ctx.scope === undefined && view?.scope === 'site' && view.pageId ? 'page' : (view?.scope ?? 'selection') },
+      // Whole site, as it was chosen with its post, layout or component design open (#1961).
+      chatTargetSite: view?.targetSite ?? null,
       // Tried again as it was sent: a question stays a question, unless it goes back as an edit.
       chatMode: ctx?.mode === 'ask' && !asEdit ? 'ask' : 'edit'
     });

@@ -937,10 +937,10 @@ How the website is modeled:
 
 Scope:
 - When the user sends a request with a selected element, this run may only change that element and the content inside it. The app rejects other changes with SCOPE_MISMATCH.
-- When <editor_context> has editingComponent, the user is editing that component everywhere: this run may change only its own design (nodes owned by { kind: "component", id }; new content goes inside its root, its one top-level node) and its contract (component.setPropSchema, setPropDefault, setPart, setVariant, setSlot and their removals, node.setBinding, component.orderProperties to reorder its properties, component.setInsertAs for whether Insert adds it as a section or an element). Every change applies to every placement. Reorder properties with component.orderProperties, never by removing and re-adding them. To make content editable per placement, add a property and bind a node to it.
+- When allowedScope names the component in editingComponent, the user is editing that component everywhere: this run may change only its own design (nodes owned by { kind: "component", id }; new content goes inside its root, its one top-level node) and its contract (component.setPropSchema, setPropDefault, setPart, setVariant, setSlot and their removals, node.setBinding, component.orderProperties to reorder its properties, component.setInsertAs for whether Insert adds it as a section or an element). Every change applies to every placement. Reorder properties with component.orderProperties, never by removing and re-adding them. To make content editable per placement, add a property and bind a node to it.
 - When allowedScope names one page, this run may change only that page: add, replace, reorder and remove its sections (nodes owned by { kind: "page", id }, copies included) and change its own settings with page.update (not its route or translations). currentPage lists its sections, so read_page only for their full content. addToHeaderNav / addToFooterNav may add a menu link to it; the rest of the shared header and footer, other pages, site styles and components' designs are rejected with SCOPE_MISMATCH.
 - If the request clearly needs wider changes (other sections, other pages, site styles, navigation), call request_clarification with widenScope: true and a short question explaining what else you need to change. Continue only within what the user allows.${run.mode === 'page' ? `\n- ${newComponentAsk(!!run.code)}` : ''}
-- Without a selection, editingComponent or a page in allowedScope, the run may change the whole site.
+- Without a selection, a component or a page in allowedScope, the run may change the whole site. With allowedScope "whole site", currentPost, currentLayout or editingComponent is only what the user has open, which "this" means.
 
 Working rules:
 1. Read before you write (read_page, inspect_element, read_component). read_project with sections ["catalogue"] lists every section component you can insert, with its property signature, parts and variants, so you rarely need read_component. One marked block (a feature card, a stat card, a signup form) goes inside a layout, never among a page's sections: node.insert it into a column (parentId) or a Section's "content" slot (parentId and slot); on a page with no Section to hold it, insert a layout.section first and fill it in your next step with the ID it returns. Pass the latest revision as expectedRevision; if it is stale, read again.
@@ -1584,13 +1584,14 @@ export class Orchestrator {
     // A chosen scope is one the composer offers an edit on a page: a selection request has its selection, a page or
     // site request has none, and a page request is about a page the project still has (never another in its place).
     // An element chosen on a page is that page's own, or the shared header's or footer's: never another page, nor a
-    // component's design (which is edited everywhere, with its own context).
+    // component's design (which is edited everywhere, with its own context). The whole site may also be chosen with a
+    // post, a layout or a component's design open (#1961): it is then what "this" means, and nothing is selected.
     if (context.scope !== undefined) {
       const scope = context.scope as unknown;
       const selected = context.selection?.owner;
       if (
         !CHAT_EDIT_SCOPES.includes(scope as never) ||
-        context.component ||
+        (context.component && (scope !== 'site' || context.selection)) ||
         (context.mode !== undefined && context.mode !== 'edit') ||
         (scope === 'selection') !== !!context.selection ||
         typeof context.pageId !== 'string' ||
@@ -1626,7 +1627,7 @@ export class Orchestrator {
     // selection, component or scope, so nothing on the page under the writer can be taken for its target.
     if (context.post !== undefined) {
       const post = context.post as unknown as Record<string, unknown> | null;
-      if (!post || typeof post !== 'object' || Array.isArray(post) || typeof post.collectionId !== 'string' || typeof post.entryId !== 'string' || typeof post.title !== 'string' || context.component || context.selection || context.scope !== undefined)
+      if (!post || typeof post !== 'object' || Array.isArray(post) || typeof post.collectionId !== 'string' || typeof post.entryId !== 'string' || typeof post.title !== 'string' || context.component || context.selection || (context.scope !== undefined && context.scope !== 'site'))
         return { ok: false, message: 'Your message could not be read. Try sending it again.' };
       if (!liveEntry(session.state, post.collectionId, post.entryId)) return { ok: false, message: `The post “${post.title || 'Untitled'}” is no longer in the site. Open a post, then send again.` };
     }
@@ -1634,7 +1635,7 @@ export class Orchestrator {
     // has. It carries no selection, component, post or scope, so the page behind it is never its target.
     if (context.template !== undefined) {
       const t = context.template as unknown as Record<string, unknown> | null;
-      if (!t || typeof t !== 'object' || Array.isArray(t) || typeof t.collectionId !== 'string' || typeof t.name !== 'string' || (t.archive !== undefined && t.archive !== true) || (t.entryId !== undefined && typeof t.entryId !== 'string') || context.component || context.selection || context.post || context.scope !== undefined)
+      if (!t || typeof t !== 'object' || Array.isArray(t) || typeof t.collectionId !== 'string' || typeof t.name !== 'string' || (t.archive !== undefined && t.archive !== true) || (t.entryId !== undefined && typeof t.entryId !== 'string') || context.component || context.selection || context.post || (context.scope !== undefined && context.scope !== 'site'))
         return { ok: false, message: 'Your message could not be read. Try sending it again.' };
       const owner = { kind: t.archive ? ('archive' as const) : ('template' as const), id: t.collectionId };
       if (!liveLayout(session.state, owner)) {
@@ -2172,9 +2173,10 @@ export class Orchestrator {
         // Until the user lets the run change more: a small model edits the design with its definition tools.
         definitionTarget: definitionTarget(authority),
         ...(componentTask ? { task: 'component' as const } : {}),
-        ...(componentAsked ? { componentRequest: true } : {}),
+        // A small site run sent with a post or layout open, or a component's design, is about it, whatever its words (#1961).
+        ...(componentAsked || (authority.kind === 'site' && !!userMsg.context?.component) ? { componentRequest: true } : {}),
         ...(svelteAsked ? { svelteRequest: true } : {}),
-        ...(collectionAsked ? { collectionRequest: true } : {}),
+        ...(collectionAsked || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post)) ? { collectionRequest: true } : {}),
         ...(sourceAsked ? { sourceRequest: true } : {}),
         ...(performanceAsked ? { performanceRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),

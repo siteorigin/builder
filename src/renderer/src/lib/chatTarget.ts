@@ -145,6 +145,19 @@ export function withGrant(ctx: ChatContext, wholeSite: boolean): ChatContext {
   return { ...ctx, scope: 'site' };
 }
 
+/**
+ * The open post, collection layout or component design a message is about, by identity (#1961): what the composer's
+ * Whole site choice there is kept for (store chatTargetSite). Null on a page or with nothing open. A component's design
+ * is one target whatever is selected in it.
+ */
+export function targetKey(t: { post?: { collectionId: string; entryId: string } | null; template?: { collectionId: string; archive?: true } | null; component?: { id: string } | null } | null | undefined): string | null {
+  if (!t) return null;
+  if (t.post) return `post:${t.post.collectionId}/${t.post.entryId}`;
+  if (t.template) return `layout:${t.template.archive ? 'archive' : 'template'}:${t.template.collectionId}`;
+  if (t.component) return `component:${t.component.id}`;
+  return null;
+}
+
 /** The context a message is sent with, frozen at send time. `enabled` holds the composer's page switch and its scope choice. */
 /** The page on screen, sent when the request names another (its page context left out), for a section it asks to go to (#1406). */
 const shown = (scope: ComposerScope, sent: string) => (scope.page && scope.page.id !== sent ? { shownPageId: scope.page.id } : {});
@@ -152,9 +165,12 @@ const shown = (scope: ComposerScope, sent: string) => (scope.page && scope.page.
 /** The items a message names, as its context carries them: none when it names none. */
 const mentionsOf = (mentions: ChatMention[] | undefined) => (mentions?.length ? { mentions: structuredClone(mentions) } : {});
 
-export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: { enabled: { page: boolean; scope: ChatEditScope }; viewport: number; assetIds?: string[]; textFiles?: ChatTextFile[]; mentions?: ChatMention[]; ask?: boolean }): ChatContext {
+export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: { enabled: { page: boolean; scope: ChatEditScope }; viewport: number; assetIds?: string[]; textFiles?: ChatTextFile[]; mentions?: ChatMention[]; ask?: boolean; wide?: boolean }): ChatContext {
   const home = state.site.homePageId;
   const page = opts.enabled.page ? scope.page : null;
+  // Whole site, chosen with a post, a layout or a component's design open (#1961): it still names what is open, which
+  // "this" means, and nothing selected in it. A question changes nothing, so it never says so.
+  const wide = !!opts.wide && !opts.ask && !!targetKey(scope);
   // A post names itself: no selection, component or scope, so nothing on the page under the writer is its target.
   if (scope.post)
     return {
@@ -163,6 +179,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       selection: null,
       selectionLabel: null,
       post: { ...scope.post },
+      ...(wide ? { scope: 'site' as const } : {}),
       ...shown(scope, page ? page.id : home),
       viewport: opts.viewport,
       ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
@@ -178,6 +195,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       selection: null,
       selectionLabel: null,
       template: { ...scope.template },
+      ...(wide ? { scope: 'site' as const } : {}),
       ...shown(scope, page ? page.id : home),
       viewport: opts.viewport,
       ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
@@ -186,7 +204,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       ...(opts.ask ? { mode: 'ask' as const } : {})
     };
   const chosen = editScope(scope, opts.enabled.scope);
-  const selection = chosen === 'selection' ? scope.selection : null;
+  const selection = !wide && chosen === 'selection' ? scope.selection : null;
   return {
     pageId: page ? page.id : home,
     pageTitle: page ? page.title : (state.pages[home]?.title ?? ''),
@@ -195,7 +213,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
     ...(scope.component ? { component: { ...scope.component } } : {}),
     // An edit on a page says how far it may reach. A question changes nothing, and a component edited everywhere says
     // it by what it carries.
-    ...(!opts.ask && !scope.component ? { scope: chosen } : {}),
+    ...(wide ? { scope: 'site' as const } : !opts.ask && !scope.component ? { scope: chosen } : {}),
     // What the SEO view showed, when it had no page or post chosen (#1962).
     ...(scope.seo ? { seo: structuredClone(scope.seo) } : {}),
     ...shown(scope, page ? page.id : home),
@@ -273,6 +291,18 @@ export function targetOf(ctx?: ChatContext | null): string {
  * restored, and `missing` names it, so the author chooses a new one instead of sending the request somewhere else.
  */
 export function retryView(
+  state: ProjectState,
+  ctx: ChatContext | undefined,
+  now: { pageId: string | null; definitionMode: DefinitionMode }
+): { pageId?: string; definitionMode: DefinitionMode; selection: ElementRef | null; scope: ChatEditScope; missing: string | null; post?: PostRef | null; template?: TemplateMode | null; seo?: { subject: SeoViewSubject | null }; targetSite?: string } {
+  const view = retryTarget(state, ctx, now);
+  // Whole site chosen with its post, layout or component design open (#1961) comes back with it, while it is there.
+  const key = ctx?.scope === 'site' && ctx.mode !== 'ask' && !ctx.selection ? targetKey({ post: ctx.post, template: ctx.template, component: ctx.component }) : null;
+  const back = key && !view.missing && (view.post || view.template || view.definitionMode) ? key : null;
+  return back ? { ...view, targetSite: back } : view;
+}
+
+function retryTarget(
   state: ProjectState,
   ctx: ChatContext | undefined,
   now: { pageId: string | null; definitionMode: DefinitionMode }

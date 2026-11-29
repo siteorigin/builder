@@ -692,6 +692,12 @@ describe('a request sent while a collection layout is open', () => {
     const s = team();
     const authority = requestAuthority({ pageId: s.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, template: { collectionId: 'team', name: 'Team' } }, s);
     expect(authority).toEqual({ kind: 'template', owner: { kind: 'template', id: 'team' }, label: 'the Team layout' });
+    // The whole site, chosen with a layout, a post or a component open, is the whole site (#1961).
+    const sent = { pageId: s.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, scope: 'site' as const };
+    expect(requestAuthority({ ...sent, template: { collectionId: 'team', name: 'Team' } }, s)).toEqual({ kind: 'site' });
+    expect(requestAuthority({ ...sent, post: { collectionId: 'team', entryId: 'en_ana', title: 'Ana Ruiz' } }, s)).toEqual({ kind: 'site' });
+    expect(requestAuthority({ ...sent, component: { id: 'any', name: 'Any' } }, s)).toEqual({ kind: 'site' });
+    expect(requestAuthority({ ...sent, scope: undefined, component: { id: 'any', name: 'Any' } }, s)).toMatchObject({ kind: 'component' });
     const run = toolsForRun({ state: s, selection: null, capabilities: native, codeEnabled: false, definitionOps: false, layout: { owner: { kind: 'template', id: 'team' } } });
     expect(run.mode).toBe('layout');
     const names = run.tools.map((t) => t.name);
@@ -1004,9 +1010,12 @@ describe("a whole-site request and a collection's own layouts (#1408)", () => {
 
 class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
-  constructor(private turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>) {}
+  constructor(
+    private turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>,
+    private caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}
+  ) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000, ...this.caps } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -1033,12 +1042,12 @@ describe('in an AI turn', () => {
     for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
     dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
   });
-  async function setup(start: ProjectState, turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>) {
+  async function setup(start: ProjectState, turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'so-team-turn-'));
     dirs.push(dir);
     const session = await ProjectSession.create(dir, start);
     sessions.push(session);
-    const adapter = new FakeAdapter(turns);
+    const adapter = new FakeAdapter(turns, caps);
     const events: AiEvent[] = [];
     let busy = false;
     const orch = new Orchestrator({
@@ -1196,12 +1205,35 @@ describe('in an AI turn', () => {
     expect(env.session.state.collections).toEqual(before.collections);
   });
 
+  it('changes the whole site from an open layout when the author chose it, with the layout still in view (#1961)', async () => {
+    const owner = { kind: 'template', id: 'team' };
+    const env = await setup(team(), [
+      (req) => {
+        const context = editorContext(req);
+        expect(context.allowedScope).toBe('whole site');
+        expect(context.currentLayout).toMatchObject({ owner, collectionId: 'team' });
+        expect(context).not.toHaveProperty('currentPage');
+        expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['define_collection', 'upsert_collection_entry', 'edit_collection_layout', 'upsert_page_with_sections']));
+        return [call('c1', 'define_collection', { action: 'update', collectionId: 'team', fields: [{ name: 'client', type: 'string', label: 'Client' }] })];
+      },
+      (req) => (ok(req), finish('Added a Client field.'))
+    ]);
+    await env.send('Add a Client field', { scope: 'site', template: { collectionId: 'team', entryId: 'en_ana', name: 'Team' } });
+    expect(env.events.some((e) => e.message?.questions?.length)).toBe(false);
+    expect(env.session.state.collections.team.settings.fields.client).toMatchObject({ type: 'string' });
+    // A small model sent from the layout gets the collection tools too, whatever the request's words.
+    const small = await setup(team(), [(req) => (expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['define_collection', 'edit_collection_layout'])), finish('Looked.'))], { contextWindowTokens: 12_000, maxOutputTokens: 2000 });
+    await small.send('Put the client under the name', { scope: 'site', template: { collectionId: 'team', entryId: 'en_ana', name: 'Team' } });
+    expect(small.adapter.requests).toHaveLength(1);
+  });
+
   it('refuses a layout request whose layout has gone, or that also names a page target', async () => {
     const env = await setup(team(), []);
     const s = new Orchestrator({ session: () => env.session, adapter: async () => ({ adapter: env.adapter, model: 'fake', provider: 'openai' }), emit: () => undefined, compileAll: async () => [], inspectLayout: async () => ({}), onBusyChange: () => undefined });
     const base = { pageId: env.home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
     expect((await s.send('Change it', { ...base, template: { collectionId: 'team', archive: true, name: 'Team' } })).message).toMatch(/The Team index layout is no longer in the site/);
     expect((await s.send('Change it', { ...base, scope: 'page', template: { collectionId: 'team', name: 'Team' } })).message).toMatch(/could not be read/);
+    expect((await s.send('Change it', { ...base, scope: 'site', mode: 'ask', template: { collectionId: 'team', name: 'Team' } })).message).toMatch(/could not be read/);
     expect((await s.send('Change it', { ...base, template: { collectionId: 'team', name: 'Team', entryId: 7 } as never })).message).toMatch(/could not be read/);
   });
 

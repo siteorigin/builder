@@ -5,7 +5,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { grantsWider, type ChatContext, type ChatMessage } from '@shared/api';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
-import { chatContextFor, codeDesign, composerScope, editScope, requestTarget, retryView, seoChatView, seoViewName, targetOf, grantedScope, withGrant } from '../../src/renderer/src/lib/chatTarget';
+import { chatContextFor, codeDesign, composerScope, editScope, requestTarget, retryView, seoChatView, seoViewName, targetKey, targetOf, grantedScope, withGrant } from '../../src/renderer/src/lib/chatTarget';
 import { NEW_STUDIO } from '../../src/renderer/src/lib/studio';
 import { continueContext } from '../../src/renderer/src/lib/result';
 import { makeInstance } from '@engine/install';
@@ -568,6 +568,68 @@ describe('the composer with a collection layout open on the canvas (#679)', () =
     expect(retryView(noIndex, index, { pageId: home, definitionMode: null })).toMatchObject({ template: null, missing: 'The Team index layout' });
     expect(continueContext(user('u', index), noIndex, 1280)).toMatchObject({ error: expect.stringMatching(/^The Team index layout is no longer in the site/) });
     expect(continueContext(user('u', ctx), gone, 1280)).toEqual({ error: 'The Team layout is no longer in the site. Open a layout or page, then send "Continue".' });
+  });
+});
+
+describe('the whole site, chosen with a post, a layout or a component open (#1961)', () => {
+  function site() {
+    const { state: start, home, hero, owner } = project();
+    const state = applyOperations(start, [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', body: ['Twenty makers.'] },
+      { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', route: '/team/', archiveTemplate: 'start' },
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana Ruiz', draft: false }
+    ]).state;
+    return { state, home, hero, owner };
+  }
+  const page = { page: true, scope: 'site' as const };
+
+  it('names each open target apart, the entry and index layouts of one collection too', () => {
+    const { state, home, hero } = site();
+    const post = composerScope(state, { pageId: home, selection: null, definitionMode: null, post: { collectionId: 'posts', entryId: 'en_spring' } });
+    const layout = composerScope(state, { pageId: home, selection: null, definitionMode: null, template: { collectionId: 'team', entryId: 'en_ana' } });
+    const index = composerScope(state, { pageId: home, selection: null, definitionMode: null, template: { collectionId: 'team', entryId: null, archive: true } });
+    const design = composerScope(state, { pageId: home, selection: { owner: { kind: 'component', id: hero }, instancePath: [], nodeId: 'heading' }, definitionMode: { definitionId: hero, returnPageId: home } });
+    const keys = [post, layout, index, design].map(targetKey);
+    expect(keys).toEqual(['post:posts/en_spring', 'layout:template:team', 'layout:archive:team', `component:${hero}`]);
+    // A page is no such target: its own menu has the whole site.
+    expect(targetKey(composerScope(state, { pageId: home, selection: null, definitionMode: null }))).toBeNull();
+  });
+
+  it('sends the open post or layout with the whole site only when chosen for it, and never with a question', () => {
+    const { state, home } = site();
+    for (const scope of [composerScope(state, { pageId: home, selection: null, definitionMode: null, post: { collectionId: 'posts', entryId: 'en_spring' } }), composerScope(state, { pageId: home, selection: null, definitionMode: null, template: { collectionId: 'team', entryId: 'en_ana' } })]) {
+      const target = scope.post ? { post: { ...scope.post } } : { template: { ...scope.template! } };
+      // The page's own Whole site choice never carries into it: the default keeps to what is open.
+      expect(chatContextFor(state, scope, { enabled: page, viewport: 1280 })).not.toHaveProperty('scope');
+      const wide = chatContextFor(state, scope, { enabled: { page: true, scope: 'selection' }, viewport: 1280, wide: true });
+      expect(wide).toEqual({ pageId: home, pageTitle: state.pages[home].title, selection: null, selectionLabel: null, ...target, scope: 'site', viewport: 1280 });
+      expect(chatContextFor(state, scope, { enabled: page, viewport: 1280, wide: true, ask: true })).not.toHaveProperty('scope');
+      expect(requestTarget({ context: wide })).not.toBe(requestTarget({ context: chatContextFor(state, scope, { enabled: page, viewport: 1280 }) }));
+    }
+  });
+
+  it('sends a component design with the whole site and nothing selected in it, apart from All of the component', () => {
+    const { state, home, hero, owner } = site();
+    const heading: ElementRef = { owner, instancePath: [], nodeId: 'heading' };
+    const scope = composerScope(state, { pageId: home, selection: heading, definitionMode: { definitionId: hero, returnPageId: home } });
+    expect(chatContextFor(state, scope, { enabled: { page: true, scope: 'selection' }, viewport: 390, wide: true })).toEqual({ pageId: home, pageTitle: state.pages[home].title, selection: null, selectionLabel: null, component: { id: hero, name: 'Split hero' }, scope: 'site', viewport: 390 });
+    // All of the component is as before: no scope, so the run keeps to its design.
+    expect(chatContextFor(state, scope, { enabled: page, viewport: 390 })).not.toHaveProperty('scope');
+    expect(chatContextFor(state, scope, { enabled: { page: true, scope: 'selection' }, viewport: 390, wide: true, ask: true })).toMatchObject({ selection: heading, mode: 'ask' });
+  });
+
+  it('tries such a request again with the whole site chosen for the same target, while it is there', () => {
+    const { state, home, hero } = site();
+    const base = { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, scope: 'site' as const };
+    const now = { pageId: home, definitionMode: null };
+    expect(retryView(state, { ...base, post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, now)).toMatchObject({ post: { entryId: 'en_spring' }, targetSite: 'post:posts/en_spring' });
+    expect(retryView(state, { ...base, template: { collectionId: 'team', archive: true, name: 'Team' } }, now)).toMatchObject({ template: { archive: true }, targetSite: 'layout:archive:team' });
+    expect(retryView(state, { ...base, component: { id: hero, name: 'Split hero' } }, now)).toMatchObject({ definitionMode: { definitionId: hero }, targetSite: `component:${hero}` });
+    // Narrow as sent, or gone since: nothing to choose again.
+    expect(retryView(state, { ...base, scope: undefined, post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring' } }, now)).not.toHaveProperty('targetSite');
+    expect(retryView(state, { ...base, post: { collectionId: 'posts', entryId: 'en_gone', title: 'Gone' } }, now)).not.toHaveProperty('targetSite');
+    expect(retryView(state, { ...base }, now)).not.toHaveProperty('targetSite');
   });
 });
 

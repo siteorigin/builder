@@ -461,6 +461,12 @@ export interface State {
   /** What the next message is about: the open page (or Home), and how far an edit may reach (see chatTarget.editScope). */
   chatContextEnabled: { page: boolean; scope: ChatEditScope };
   /**
+   * The open post, collection layout or component design (by chatTarget.targetKey) for which the author chose Whole
+   * site in the composer (#1961). Only while that one is what a message is about: an edit there otherwise keeps to it.
+   * Let go whenever what the editor shows changes (targetSiteFollows), so it is never the default.
+   */
+  chatTargetSite: string | null;
+  /**
    * The open project's conversations in which the author allowed the AI to change the whole site, by conversation ID
    * (#1412): their later edits start from the whole site (chatTarget.grantedScope) until the page is chosen by hand.
    * Kept with the project's workspace state, so a conversation reopened later keeps it.
@@ -646,6 +652,7 @@ const live = create<State>((set) => ({
   chatAnswer: { key: '', text: '' },
   chatRequest: null,
   chatContextEnabled: { page: true, scope: 'selection' },
+  chatTargetSite: null,
   chatSiteGrants: {},
   chatMode: 'edit',
   chatFocus: null,
@@ -851,13 +858,37 @@ export const setState = (p: Partial<State>) => {
   // A hidden sidebar, or a project just opened with the view showing, goes back to Pages.
   if ('leftTab' in p) rememberPanelBeforeSeo(p.leftTab === 'seo' ? ('screen' in p ? 'pages' : (useStore.getState().leftTab ?? 'pages')) : p.leftTab);
   leaveInspectorField(p);
-  useStore.setState(slotFollows(oneSelection(scopeFollows(oneView(p)))));
+  useStore.setState(targetSiteFollows(slotFollows(oneSelection(scopeFollows(oneView(p))))));
 };
 
 /** Leave the SEO view for the canvas as it was, with the sidebar back on the panel it replaced. */
 export function leaveSeoView() {
   if (getState().leftTab !== 'seo') return;
   setState({ leftTab: panelAfterSeo() as State['leftTab'] });
+}
+
+/**
+ * Whole site chosen with a post, layout or component design open (#1961) is let go as soon as the editor shows anything
+ * else: another post or none, the writer or its preview, another panel or editor mode, a layout or design opened or
+ * left, another element. Coming back starts from the open one again. An update that says its own choice (Edit and try
+ * again) keeps it.
+ */
+function targetSiteFollows(p: Partial<State>): Partial<State> {
+  if ('chatTargetSite' in p) return p;
+  const s = useStore.getState();
+  if (s.chatTargetSite === null) return p;
+  const post = (r: PostRef | null | undefined) => (r ? `${r.collectionId}/${r.entryId}` : null);
+  const layout = (t: TemplateMode | null | undefined) => (t ? `${t.archive ? 'archive' : 'template'}:${t.collectionId}` : null);
+  const sel = (r: ElementRef | null | undefined) => (r ? refKey(r) : null);
+  const moved =
+    ('post' in p && post(p.post) !== post(s.post)) ||
+    ('postView' in p && p.postView !== s.postView) ||
+    ('leftTab' in p && p.leftTab !== s.leftTab) ||
+    ('mode' in p && p.mode !== s.mode) ||
+    ('templateMode' in p && layout(p.templateMode) !== layout(s.templateMode)) ||
+    ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (s.definitionMode?.definitionId ?? null)) ||
+    ('selection' in p && sel(p.selection) !== sel(s.selection));
+  return moved ? { ...p, chatTargetSite: null } : p;
 }
 
 /**
