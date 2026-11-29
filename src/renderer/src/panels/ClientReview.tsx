@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Camera, ChevronRight, CircleAlert, CircleCheck, CircleStop, Info, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { DEFAULT_REVIEW_WIDTHS, reviewMissingPictures, reviewPages, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewMissingPicture } from '@shared/review-edition';
+import { DEFAULT_REVIEW_WIDTHS, missingPictureWords, reviewMissingPictures, reviewPages, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewMissingPicture } from '@shared/review-edition';
 import { publishedState } from '@generator/index';
 import { api, getState } from '../store';
 import { Spinner } from '../components/ui';
@@ -41,12 +41,6 @@ function editionSummary(m: ReviewEditionManifest): string {
   const taken = m.captures.filter((c) => c.status === 'captured').length;
   const shots = m.captures.length === taken ? `${taken} ${taken === 1 ? 'picture' : 'pictures'}` : `${taken} of ${m.captures.length} pictures taken`;
   return `${pages} · ${shots}`;
-}
-
-/** One missing picture as the author reads it (#1849): the page, the width, and what kept it from being taken. */
-export function missingPictureWords(p: ReviewMissingPicture): string {
-  const page = p.title && p.title !== p.route ? `${p.title} (${p.route})` : p.route;
-  return `${page} at ${p.label ? `${p.label} · ` : ''}${p.width} px: ${p.detail}`;
 }
 
 /** Every picture an edition does not hold, named, so a partial edition is never saved or shared unawares (#1849). */

@@ -4,8 +4,7 @@
  * saving or sharing the edition.
  */
 import { describe, expect, it } from 'vitest';
-import { REVIEW_REASON_WORDS, reviewMissingPictures, type ReviewEditionManifest } from '../../src/shared/review-edition';
-import { missingPictureWords } from '../../src/renderer/src/panels/ClientReview';
+import { REVIEW_REASON_WORDS, missingPictureWords, reviewMissingPictures, type ReviewEditionManifest } from '../../src/shared/review-edition';
 
 type Parts = Pick<ReviewEditionManifest, 'routes' | 'widths' | 'captures'>;
 

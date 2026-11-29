@@ -110,6 +110,12 @@ export function reviewMissingPictures(m: Pick<ReviewEditionManifest, 'routes' | 
   });
 }
 
+/** One missing picture as the author reads it (#1849): the page, the width, and what kept it from being taken. */
+export function missingPictureWords(p: ReviewMissingPicture): string {
+  const page = p.title && p.title !== p.route ? `${p.title} (${p.route})` : p.route;
+  return `${page} at ${p.label ? `${p.label} · ` : ''}${p.width} px: ${p.detail}`;
+}
+
 /** What capturing an edition came to: the edition kept and where, or why there is none. */
 /** What capturing an edition came to; `stopped` when the author stopped it, so nothing was kept and nothing went wrong (#1413). */
 export type ReviewEditionResult = { ok: true; edition: ReviewEditionManifest; path: string; message: string } | { ok: false; message: string; details?: string; stopped?: true };
