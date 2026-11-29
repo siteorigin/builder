@@ -129,10 +129,15 @@ export function asksToSaveVersion(text: string): boolean {
  * "screenshots for the client". Pictures of pages for a client to approve, kept in the project. The words naming it sit
  * together, so a client named elsewhere in the sentence ("update the client logo, then save a snapshot") names none.
  */
-const REVIEW_EDITION =
-  /\breview\s+(?:editions?|sheets?|snapshots?|screenshots?)\b|\b(?:client|sign[\s-]?off|approval)(?:\s+[\p{L}\p{N}'’-]+){0,2}?\s+(?:review\s+)?(?:editions?|snapshots?|screenshots?|captures?)\b|\b(?:snapshots?|screenshots?)(?:\s+[\p{L}\p{N}'’-]+){0,4}?\s+(?:for|to)\s+(?:the\s+|my\s+|our\s+|a\s+)?client\b/iu;
-/** A request to make one: capture, take, prepare it, or a new one. */
-const MAKE_EDITION = /\b(?:capture|take|make|create|prepare|produce|generate|shoot|snap|photograph|new)\b/iu;
+const GAP_WORD = String.raw`\s+(?!(?:a|an|the|and|then|save|keep|take|make|capture|create|prepare)\b)[\p{L}\p{N}'’-]+`;
+const REVIEW_EDITION = new RegExp(
+  String.raw`\breview\s+(?:editions?|sheets?|snapshots?|screenshots?)\b|\b(?:client|sign[\s-]?off|approval)(?:${GAP_WORD}){0,2}?\s+(?:review\s+)?(?:editions?|snapshots?|screenshots?|captures?)\b|\b(?:snapshots?|screenshots?)(?:\s+[\p{L}\p{N}'’-]+){0,8}?\s+(?:for|to)\s+(?:the\s+|my\s+|our\s+|a\s+)?client\b`,
+  'iu'
+);
+/** A request to make one, before the edition it names: capture, take, prepare or save it, or a new one. */
+const MAKE_EDITION = /\b(?:capture|take|make|create|prepare|produce|generate|shoot|snap|photograph|save|keep|new)\b/iu;
+/** Words that ask for it not to be made ("don't capture a new one"). */
+const NOT_MADE = /\b(?:don['’]?t|do\s+not|never|no\s+need|without)\b/iu;
 
 /**
  * Whether a request asks about the project's client review editions (#1984): to list those it has ("which review
@@ -149,7 +154,13 @@ export function asksForReviewEdition(text: string): boolean {
  * lists them.
  */
 export function asksToCaptureReviewEdition(text: string): boolean {
-  return asksForReviewEdition(text) && text.split(/[.?!\n;]+/u).some((clause) => REVIEW_EDITION.test(clause) && MAKE_EDITION.test(clause));
+  if (!asksForReviewEdition(text)) return false;
+  // Clause by clause, the making word before the edition it names: "list the editions, then take me to About" makes none.
+  return text.split(/[.?!\n;,]+|\b(?:then|and\s+then|but)\b/iu).some((clause) => {
+    const named = clause.search(REVIEW_EDITION);
+    const made = clause.search(MAKE_EDITION);
+    return named >= 0 && made >= 0 && made < named + 40 && !NOT_MADE.test(clause.slice(0, Math.max(named, made)));
+  });
 }
 
 /** "On this page", "here": a section the author asks for is on the page they are on, and only there (#1406). */

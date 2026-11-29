@@ -2307,7 +2307,12 @@ export class Orchestrator {
     const refused = (code: ToolErrorCode, message: string, recoverable: boolean, author?: string) => ({ ok: false as const, revision: readRevision(), error: { code, message, recoverable, ...(author ? { author } : {}) } });
     /** A call's result as the model receives it, in the one shape every tool result has. */
     // A change that worked landed, this time or the first time it was sent: a cut report of it never asks for it again.
-    const resultItem = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && MUTATING_TOOLS.has(call.name as never)), isError: !outcome.ok });
+    const resultItem = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => {
+      // Every change to the site the model sends ends here, refused before it ran or not: the last one decides (#1984).
+      if (MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief') editRefused = !outcome.ok;
+      return resultItemOf(call, outcome);
+    };
+    const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && MUTATING_TOOLS.has(call.name as never)), isError: !outcome.ok });
     /**
      * A tool call's result for learning mode: the item the model is sent, and what it did beside that (the edits it
      * applied, or its error whole, which the item may shorten).
@@ -3272,7 +3277,8 @@ export class Orchestrator {
             const summary = unfinished.length ? `This request is not finished yet. ${unfinished.join(' ')} ${kept}` : finalText || 'Done.';
             const status = !unfinished.length ? 'completed' : committed ? 'partial' : 'no-changes';
             const review = await captureReview(unfinished.length > 0);
-            await finish(status, `${summary}${reviewSaid(review)}`, { changes: unfinished.length && !committed ? [] : changes, ...reviewFields(review, checks), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...needs(finalText, !committed) });
+            // An unfinished request already says so; its check says why no edition was captured.
+            await finish(status, `${summary}${unfinished.length ? '' : reviewSaid(review)}`, { changes: unfinished.length && !committed ? [] : changes, ...reviewFields(review, checks), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...needs(finalText, !committed) });
           } else if (stepped) {
             // The request's change was the History step it took (#1405): the author's own step, which Undo and Redo
             // in the toolbar take back, never this turn's. The run already let go of the project for it.
@@ -3420,9 +3426,7 @@ export class Orchestrator {
           // unless its change landed first: the outcome says whether it was rolled back.
           if (!signal.aborted || outcome.mutated) learnResult(call, outcome);
           // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully.
-          if (mutating && !outcome.ok) editRefused = true;
           if (outcome.ok && outcome.mutated) {
-            editRefused = false;
             // Whatever comes later in this turn was planned against the revision this just moved.
             mutationTried = true;
             mutated = true;

@@ -3927,6 +3927,8 @@ export class Controller {
   undoEntry(entryId: string, key: string): Promise<ApplyResult> {
     if (!this.session || !key || this.workspaceKey !== key)
       return Promise.resolve({ ok: false, revision: this.session?.revision ?? 0, error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false } });
+    // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).
+    if (this.aiBusy()) return Promise.resolve({ ok: false, revision: this.session.revision, error: { code: 'BUSY', message: 'Stop the AI before undoing.', recoverable: true } });
     return this.session.undoEntry(entryId);
   }
 

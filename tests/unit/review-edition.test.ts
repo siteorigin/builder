@@ -359,6 +359,8 @@ describe('capturing a review edition', () => {
     expect(await c.captureReviewEdition({ routes: ['/'] })).toEqual({ ok: false, message: 'Wait for the AI to finish before exporting.' });
     expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_b', signal: new AbortController().signal })).toEqual({ ok: false, message: 'The AI request that asked for the review edition has ended.' });
     expect(await c.stageReviewBuild(join(temp('out'), 'review'))).toMatchObject({ ok: false, message: 'Wait for the AI to finish before exporting.' });
+    // Nor does History move under it: a notification's Undo waits too.
+    expect(await c.undoEntry('any', c.snapshot()!.workspaceKey)).toMatchObject({ ok: false, error: { code: 'BUSY' } });
     // For the request running, the build and its snapshot under the project's lock go ahead.
     const r = await c.captureReviewEdition({ routes: ['/', '/about/'] }, { runId: 'run_a', signal: new AbortController().signal });
     expect(r).toMatchObject({ ok: true, message: 'Captured 4 pictures.' });

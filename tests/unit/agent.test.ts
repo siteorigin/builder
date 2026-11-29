@@ -1100,6 +1100,22 @@ describe('listing and capturing client review editions from Chat (#1984)', () =>
     expect(result?.summary).toBe('Done. The client review edition was stopped: nothing of it was kept.');
   });
 
+  it('captures nothing after a second change in one response is skipped, and still captures after a correction lands', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const rename = (title: string) => ({ expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title }] });
+    const skipped = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => [calls(['e1', 'apply_operations', rename('Welcome')], ['e2', 'apply_operations', rename('Hello')])], () => finish('Done.')], { review: cap.review });
+    session = skipped.session;
+    const first = await skipped.run('Rename Home to Welcome, then to Hello, and capture a client review edition of it');
+    expect(cap.asked).toEqual([]);
+    expect(first.result?.checks).toContainEqual({ status: 'issue', text: 'The client review edition was not captured: a change this request tried was not made. Ask for it again once the pages are as the client should see them.' });
+    const fixed = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => [call('e1', 'apply_operations', { ...rename('Welcome'), expectedRevision: 9999 })], () => [call('e2', 'apply_operations', rename('Welcome'))], () => finish('Done.')], { review: cap.review });
+    session = fixed.session;
+    const second = await fixed.run('Rename Home to Welcome and capture a client review edition of it');
+    expect(cap.asked.map((x) => x.homeTitle)).toEqual(['Welcome']);
+    expect(second.result?.reviewEdition).toBeDefined();
+  });
+
   it('undoes the changes of a request with an edition queued when Stop comes as they are being kept', async () => {
     let session!: ProjectSession;
     const cap = capturer(() => session);
@@ -1195,7 +1211,10 @@ describe('asksForReviewEdition (#1984)', () => {
     'list the client review editions',
     'take screenshots of the pricing page for the client',
     'Take a client sign-off snapshot',
-    'Take a client review snapshot called Launch'
+    'Take a client review snapshot called Launch',
+    'Capture screenshots of the home page and about page for the client',
+    'Save a client sign-off snapshot of Home',
+    'Keep approval screenshots of the pricing page'
   ])('asks about review editions: %s', (text) => {
     expect(asksForReviewEdition(text)).toBe(true);
     expect(asksToSaveVersion(text)).toBe(false);
@@ -1214,12 +1233,17 @@ describe('asksForReviewEdition (#1984)', () => {
     expect(asksToCaptureReviewEdition('Prepare client sign-off snapshots of the home page')).toBe(true);
     expect(asksToCaptureReviewEdition('Which review editions do I have?')).toBe(false);
     expect(asksToCaptureReviewEdition('list the client review editions')).toBe(false);
+    expect(asksToCaptureReviewEdition('Capture screenshots of the home page and about page for the client')).toBe(true);
+    expect(asksToCaptureReviewEdition('Save a client sign-off snapshot of Home')).toBe(true);
+    expect(asksToCaptureReviewEdition('List the review editions, then take me to About')).toBe(false);
+    expect(asksToCaptureReviewEdition('List the review editions. Do not create a new review edition')).toBe(false);
   });
   it('leaves a version asked for beside an edition to save_version, in either order', () => {
     expect(asksToSaveVersion('Save a version called Launch and capture a client review edition')).toBe(true);
     expect(asksToSaveVersion('Capture a client review edition, then save a version called Launch')).toBe(true);
     expect(asksToSaveVersion('Take a snapshot of the site, then capture client sign-off snapshots')).toBe(true);
     expect(asksToSaveVersion('Before updating the client logo, save a snapshot of the site called Launch')).toBe(true);
+    expect(asksToSaveVersion('After we notify the client save a snapshot of the site called Launch')).toBe(true);
   });
 });
 
