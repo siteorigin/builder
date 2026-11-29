@@ -12,7 +12,7 @@ import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, 
 import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-model';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import { newId } from '@shared/ids';
-import { queuedContext, queuedFor, queuedStep, queuedTarget, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../lib/chatQueue';
+import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../lib/chatQueue';
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetKey, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
 import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
@@ -1536,6 +1536,15 @@ export function Chat() {
     if (taRef.current) taRef.current.style.height = '';
     setAnnounce(stopping ? 'Queued. It waits for you, as the request before it is stopping.' : 'Queued. It is sent if the current request finishes without a problem.');
   };
+  /**
+   * Stop a request. A follow-up queued behind it is held from the press: the request may finish cleanly before main
+   * hears it, and the author has said they want to see how it ended first.
+   */
+  const stopRun = (runId: string) => {
+    const held = holdQueuedAfter(getState().chatQueue, runId, STOPPED);
+    if (held !== getState().chatQueue) setState({ chatQueue: held });
+    void api.ai.stop(runId);
+  };
   /** Hold the queued message for the author, saying why. */
   const holdQueued = (q: QueuedMessage, reason: string) => {
     changeQueued(q, { held: reason });
@@ -2052,7 +2061,7 @@ export function Chat() {
                 onClick={() => {
                   // That request only, and its thread as it is now: the request may end before the thread opens.
                   const id = runThreadId;
-                  if (anyRunId) void api.ai.stop(anyRunId);
+                  if (anyRunId) stopRun(anyRunId);
                   toRunThread(id);
                 }}
               >
@@ -2107,7 +2116,7 @@ export function Chat() {
                 title={runMode === 'ask' ? 'Stop this question' : capturing ? 'Stop capturing the client review edition; the changes are kept' : 'Stop this request and undo its changes'}
                 onClick={() => {
                   // This request only: one that ended meanwhile is not followed by another being stopped.
-                  if (activeRunId) void api.ai.stop(activeRunId);
+                  if (activeRunId) stopRun(activeRunId);
                   focusComposer();
                 }}
               >

@@ -608,6 +608,17 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await sends()).toEqual([]);
     });
 
+    it('holds it from the Stop press, even when the request ends cleanly before main hears it', async () => {
+      await queue();
+      await page.getByRole('button', { name: /^Stop/ }).click();
+      expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live']]);
+      // No stopping status: the request had already finished.
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.result({})');
+      await expect.poll(() => card().innerText()).toContain('You stopped the request before it.');
+      expect(await sends()).toEqual([]);
+    });
+
     it('holds it when queued while the request is stopping', async () => {
       await page.evaluate('so.stopping()');
       await queue();
