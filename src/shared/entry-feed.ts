@@ -6,9 +6,9 @@
  * empty for every entry) and `count` (how many at most). On an entry's page it leaves that entry out, so a "Related
  * posts" strip never lists the post it is under. Drafts are never listed. Nothing here runs in the exported site.
  */
-import type { Collection, EntryDoc, ImageValue, LinkValue, ListProp, PropSchema, ProjectState } from './types';
-import { POSTS_COLLECTION_ID, isDraftEntry, siteEntries } from './collections';
-import { entryFieldValue, type EntryReadContext } from './entry-fields';
+import type { Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, ListProp, PropSchema, ProjectState } from './types';
+import { POSTS_COLLECTION_ID, collectionKind, isDraftEntry, siteEntries } from './collections';
+import { entryFieldValue, entryValuePresent, type EntryReadContext } from './entry-fields';
 import { ARTICLE_ROW_FIELDS, articleRows, feedLimit } from './articles';
 
 /** The properties a placement of an entry feed chooses its entries with. */
@@ -227,6 +227,46 @@ export function entryRow(state: ProjectState, collection: Collection, entry: Ent
     image: entryFieldValue(ctx, 'featuredImage') as ImageValue,
     category: text('categories')
   };
+}
+
+/** One of a record's facts as its card on the collection's index shows it: the field's label over its value as its page writes it. */
+export interface RecordFact {
+  label: string;
+  value: string;
+}
+
+/** How many facts a record's card shows at most: enough to say what it is, few enough to stay a card. */
+export const RECORD_CARD_FACTS = 3;
+
+/**
+ * Whether a field is one of a record's facts, as its page's list of details has them: a line of text, a number, a
+ * choice, a date or the entries it names. Yes/no features, links, passages and pictures are not.
+ */
+export function isFactField(f: CollectionFieldSchema | undefined): boolean {
+  if (!f || typeof f !== 'object') return false;
+  if (f.type === 'string') return !f.multiline;
+  return f.type === 'number' || f.type === 'enum' || f.type === 'date' || f.type === 'reference';
+}
+
+/**
+ * The facts a record's card on its collection's index shows (#1857): the first few of the collection's facts, in
+ * its order, that the record holds, each as its page shows it (a choice by its label, a number as the site's language
+ * writes it, a date in words). A fact its page leaves out (no value, or a zero) is left out here too. None for an
+ * article, whose card shows its date and author instead.
+ */
+export function recordFacts(state: ProjectState, collection: Collection, entry: EntryDoc, max = RECORD_CARD_FACTS): RecordFact[] {
+  if (collectionKind(collection.settings) !== 'structured') return [];
+  const ctx: EntryReadContext = { state, collection, entry, neighbours: {} };
+  const out: RecordFact[] = [];
+  for (const [name, f] of Object.entries(collection.settings.fields ?? {})) {
+    if (out.length >= max) break;
+    if (!isFactField(f) || !entryValuePresent(entryFieldValue(ctx, `field.${name}`, 'raw'))) continue;
+    const shown = entryFieldValue(ctx, `field.${name}`);
+    const value = (typeof shown === 'number' ? String(shown) : typeof shown === 'string' ? shown : '').trim();
+    if (!value) continue;
+    out.push({ label: typeof f.label === 'string' && f.label.trim() ? f.label.trim() : name, value });
+  }
+  return out;
 }
 
 /** The rows an entry feed holds where it is placed. */

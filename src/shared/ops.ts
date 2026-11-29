@@ -326,7 +326,7 @@ const COLLECTION_SETTINGS = {
     .nullable()
     .optional()
     .describe(
-      'Controls the first page of its index gives visitors, working in their browser over every published entry (ready-made cards only): search (its titles and excerpts), filters (terms.<grouping> or field.<name> of an enum, boolean or number field: pick terms or options, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it.'
+      'Controls every page of its index gives visitors, working in their browser over every published entry (with the ready-made cards, or in its own design\'s loops over the page\'s entries): search (its titles and excerpts), filters (terms.<grouping> or field.<name> of an enum, boolean or number field: pick terms or options, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it.'
     )
 };
 

@@ -1,15 +1,16 @@
 /**
  * A collection's index and its category and tag archive pages (see shared/archives.ts), written as static pages inside the site's
  * own header and footer. Each lists its share of the collection's published entries, newest first, as cards (featured
- * picture, categories, title, date, author and excerpt; the boxed card the Post grid section shows, each one link to
+ * picture, categories, title, date and author, or a record's facts, and excerpt; the boxed card the Post grid section shows, each one link to
  * its entry through its title), and links to the pages before and after it in its series,
  * in its head (`<link rel="prev">`, `<link rel="next">`) and in a labelled list of page links. Everything shown is
- * written into the page when the site is generated: visitors' browsers look nothing up.
+ * written into the page when the site is generated: until a visitor uses an index's search, filters or sorting
+ * (generator/collection-browse.ts), their browser looks nothing up.
  */
 import type { ArchivePage } from '@shared/archives';
 import { archivePages, archiveTerms, archiveWords, fillWords as fill, sameTerm } from '@shared/archives';
-import { entryRow } from '@shared/entry-feed';
-import { archivePageSize } from '@shared/collections';
+import { entryRow, recordFacts } from '@shared/entry-feed';
+import { archivePageSize, collectionKind } from '@shared/collections';
 import { BROWSE_COMPONENT_FILE, browseControls, browseIndexFile, browsesIndex, controlsAct } from './collection-browse';
 import { siteLanguage } from '@shared/languages';
 import { routeDir } from '@shared/routes';
@@ -75,6 +76,9 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   // A category's or tag's pages lead back to the whole collection's index, by its own heading.
   const index = here.term ? series.find((p) => !p.term && p.page === 1) : undefined;
   const rctx = { state };
+  // A collection of records lists them as records (#1857): each card shows the record's facts where an article's shows
+  // its date and author, as its page does.
+  const records = collectionKind(collection.settings) === 'structured';
   // What the markup below turns out to hold, so that the page is styled for that and nothing more: Svelte warns of
   // every selector that matches nothing, in the build of the exported project.
   const uses = new Set<ArchivePart>();
@@ -109,10 +113,15 @@ export function generateArchive(state: ProjectState, collectionId: string, route
       );
     }
     lines.push(`\t\t\t\t<${level} class="so-archive__title"><a href=${href(entryRouteOf(entryId))}>{${js(row.title)}}</a></${level}>`);
-    const meta = [row.date ? `<time datetime=${js(row.date)}>{${js(row.dateLabel)}}</time>` : '', row.byline ? `<span>{${js(row.byline)}}</span>` : ''].filter(Boolean);
+    const meta = records ? [] : [row.date ? `<time datetime=${js(row.date)}>{${js(row.dateLabel)}}</time>` : '', row.byline ? `<span>{${js(row.byline)}}</span>` : ''].filter(Boolean);
     if (meta.length) {
       uses.add('meta');
       lines.push(`\t\t\t\t<p class="so-archive__meta">${meta.join(' ')}</p>`);
+    }
+    const facts = records ? recordFacts(state, collection, entry) : [];
+    if (facts.length) {
+      uses.add('facts');
+      lines.push(`\t\t\t\t<dl class="so-archive__facts">${facts.map((f) => `<div><dt>{${js(f.label)}}</dt><dd>{${js(f.value)}}</dd></div>`).join('')}</dl>`);
     }
     if (row.excerpt) {
       uses.add('excerpt');
@@ -125,10 +134,11 @@ export function generateArchive(state: ProjectState, collectionId: string, route
 
   // The first page of the index leads with its newest entry, shown large; every other page is a grid of cards.
   const ids = here.entryIds.filter((id) => Object.hasOwn(collection.entries, id));
-  // The first page of the index, with something to list, gives visitors the collection's search, filters and sorting
+  // Every page of the index, with something to list, gives visitors the collection's search, filters and sorting
   // when it offers them (only with a control that does something: a filter whose grouping has lost its last term
-  // offers none). Until a visitor uses one, the page shows what is written below.
-  const controls = !here.term && here.page === 1 && ids.length > 0 && browsesIndex(state, collectionId) ? browseControls(state, collectionId) : undefined;
+  // offers none), each working over the whole collection, so a visitor who follows Next or opens a shared later page
+  // can still browse (#1894). Until a visitor uses one, the page shows what is written below, its page links too.
+  const controls = !here.term && ids.length > 0 && browsesIndex(state, collectionId) ? browseControls(state, collectionId) : undefined;
   const browsing = controlsAct(controls);
   const load = js(relImport(file, `${RUNTIME_DIR}/${browseIndexFile(collectionId)}`));
   const browseOpen = `<SoBrowse controls={${js(controls)}} load={() => import(${load})} size={${archivePageSize(collection.settings)}} name={${js(heading)}}>`;
@@ -168,9 +178,11 @@ export function generateArchive(state: ProjectState, collectionId: string, route
 
   // With the ready-made cards, the cards that match take the place of the page's own.
   if (browsing && !layout) {
-    for (const part of ['grid', 'card', 'image', 'category', 'categoryLink', 'meta', 'excerpt'] as const) uses.add(part);
+    for (const part of ['grid', 'card', 'image', 'category', 'categoryLink', 'excerpt'] as const) uses.add(part);
+    // A browse index's records have no date or author, and an article has no facts.
+    uses.add(records ? 'facts' : 'meta');
     const content = body.splice(0).map((b) => b.replace(/^/gm, '\t'));
-    body.push([`\t\t${browseOpen}`, browseResults(), ...content, `\t\t</SoBrowse>`].join('\n'));
+    body.push([`\t\t${browseOpen}`, browseResults(records), ...content, `\t\t</SoBrowse>`].join('\n'));
   }
 
   // What it says when it is found or shared, as a page does: its title and description, its sharing tags, its own
@@ -192,6 +204,8 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   if (here.term) uses.add('eyebrow');
   if (index) uses.add('trail');
   if (here.page > 1) uses.add('count');
+  // While a later page lists matches from the whole collection, which page this is says nothing about them.
+  if (here.page > 1 && browsing) uses.add('browseCount');
   const intro = [
     here.term
       ? `\t\t\t<p class="so-archive__eyebrow">${index ? `<a href=${href(index.route)}>{${js(archiveWords(state, index).heading)}}</a><span aria-hidden="true">/</span>` : ''}{${js(here.term.taxonomy === 'tags' ? words.archiveTag : words.archiveCategory)}}</p>`
@@ -239,7 +253,7 @@ function designedBrowse(open: string, top: string, markup: string, pages: string
  * written from the entry's row in the collection's browse index (see generator/collection-browse.ts) as the page's own
  * cards are written from the entry.
  */
-function browseResults(): string {
+function browseResults(records: boolean): string {
   return [
     `\t\t\t{#snippet results(entries)}`,
     `\t\t\t\t<ul class="so-archive__grid">`,
@@ -250,7 +264,9 @@ function browseResults(): string {
     `\t\t\t\t\t\t\t\t<div class="so-archive__text">`,
     `\t\t\t\t\t\t\t\t\t{#if entry.categories.length}<p class="so-archive__category">{#each entry.categories as category, i (i)}{#if i}, {/if}{#if category.route}<a href={resolve(category.route)}>{category.label}</a>{:else}<span>{category.label}</span>{/if}{/each}</p>{/if}`,
     `\t\t\t\t\t\t\t\t\t<h2 class="so-archive__title"><a href={resolve(entry.route)}>{entry.title}</a></h2>`,
-    `\t\t\t\t\t\t\t\t\t{#if entry.date || entry.byline}<p class="so-archive__meta">{#if entry.date}<time datetime={entry.date}>{entry.dateLabel}</time>{/if}{#if entry.date && entry.byline}{' '}{/if}{#if entry.byline}<span>{entry.byline}</span>{/if}</p>{/if}`,
+    records
+      ? `\t\t\t\t\t\t\t\t\t{#if entry.facts.length}<dl class="so-archive__facts">{#each entry.facts as fact, i (i)}<div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>{/each}</dl>{/if}`
+      : `\t\t\t\t\t\t\t\t\t{#if entry.date || entry.byline}<p class="so-archive__meta">{#if entry.date}<time datetime={entry.date}>{entry.dateLabel}</time>{/if}{#if entry.date && entry.byline}{' '}{/if}{#if entry.byline}<span>{entry.byline}</span>{/if}</p>{/if}`,
     `\t\t\t\t\t\t\t\t\t{#if entry.excerpt}<p class="so-archive__excerpt">{entry.excerpt}</p>{/if}`,
     `\t\t\t\t\t\t\t\t</div>`,
     `\t\t\t\t\t\t\t</article>`,
@@ -262,7 +278,7 @@ function browseResults(): string {
 }
 
 /** The parts of an archive page that not every one has, each with rules of its own. */
-type ArchivePart = 'eyebrow' | 'trail' | 'count' | 'empty' | 'grid' | 'card' | 'lead' | 'split' | 'image' | 'leadImage' | 'category' | 'categoryLink' | 'meta' | 'excerpt' | 'pages' | 'gap';
+type ArchivePart = 'eyebrow' | 'trail' | 'count' | 'browseCount' | 'empty' | 'grid' | 'card' | 'lead' | 'split' | 'image' | 'leadImage' | 'category' | 'categoryLink' | 'meta' | 'facts' | 'excerpt' | 'pages' | 'gap';
 
 /** A style rule: its selectors, each with the part it matches (none: every page has it), its declarations, and its media query if it has one. */
 type ArchiveRule = [selectors: Array<[selector: string, part?: ArchivePart]>, declarations: string, media?: string];
@@ -332,6 +348,11 @@ text-transform: var(--so-text-h1-transform, none);`
     `color: var(--so-color-muted, inherit);`
   ],
   [
+    // A later page's count of pages hides while the controls list matches from every page (#1894).
+    [['.so-archive:has(:global(.so-browse[data-matching])) .so-archive__count', 'browseCount']],
+    `display: none;`
+  ],
+  [
     // The theme divides the date from the author (a line holding a date), spaced as this gap.
     [['.so-archive__meta', 'meta']],
     `display: flex;
@@ -341,6 +362,22 @@ font-family: var(--so-text-small-family, inherit);
 font-size: var(--so-text-small-size, 0.875rem);
 line-height: var(--so-text-small-line-height, 1.5);`
   ],
+  [
+    // A record's facts: each its label over its value, as many to a row as fit the card (one, in a card narrower than
+    // a column, as with enlarged text on a phone), in the small type a date line takes.
+    [['.so-archive__facts', 'facts']],
+    `display: grid;
+grid-template-columns: repeat(auto-fill, minmax(min(7.5rem, 100%), 1fr));
+gap: var(--so-space-xs, 0.5rem) var(--so-space-md, 1rem);
+margin: 0;
+font-family: var(--so-text-small-family, inherit);
+font-size: var(--so-text-small-size, 0.875rem);
+line-height: var(--so-text-small-line-height, 1.5);`
+  ],
+  [[['.so-archive__facts dt', 'facts']], `color: var(--so-color-muted, inherit);`],
+  // A long value (a catalogue number, an address) wraps inside its card rather than running past its border.
+  [[['.so-archive__facts dd', 'facts']], `margin: 0;
+overflow-wrap: anywhere;`],
   [
     // The Post grid section's columns: one on phones, two on tablets, three from desktops.
     [['.so-archive__grid', 'grid']],

@@ -1141,8 +1141,9 @@ export interface SiteDoc {
    * left behind by a new Home page told not to keep it), lowercased, with that page's ID. An address an export
    * delivered is otherwise kept working for its page whenever the page has left it, however it left (an undone move
    * too, src/shared/published.ts), so these say which of them stay gone. Undo takes one back with the edit that left it.
+   * An address delivered for a collection entry's page names the entry instead (#1888).
    */
-  droppedAddresses?: Array<{ from: string; pageId: string }>;
+  droppedAddresses?: Array<{ from: string; pageId: string } | { from: string; entryId: string }>;
   /**
    * The host the website is published on, for the HTTP 301 rules written beside each old address's page
    * (src/generator/host-redirects.ts): `netlify` forces its `_redirects` rules past those pages, `vercel` adds a
@@ -1666,8 +1667,9 @@ export interface CollectionDoc {
    */
   archiveTemplate?: NodeTree;
   /**
-   * The controls the first page of the collection's index gives visitors (see shared/collection-browse.ts), which work
-   * in their own browser over every published entry. Absent: none. Only with the ready-made cards.
+   * The controls every page of the collection's index gives visitors (see shared/collection-browse.ts), which work in
+   * their own browser over every published entry. Absent: none. With the ready-made cards, or in the index's own
+   * design's loops over the page's entries.
    */
   browse?: CollectionBrowse;
 }
@@ -1754,6 +1756,11 @@ export interface ProjectState {
 export interface PublishedDoc {
   /** Each exported page address, lowercased, and the ID of the page it led to when it was last exported. */
   pages: Record<string, string>;
+  /**
+   * Each exported address of a collection entry's own page, lowercased, and the ID of the entry it led to when it was
+   * last exported (#1888). An address is in one of the two maps, never both: the one whose page it last led to.
+   */
+  entries: Record<string, string>;
 }
 
 // ---------------------------------------------------------------------------

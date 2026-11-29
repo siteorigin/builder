@@ -13,6 +13,7 @@ import { isDefaultLayout, themeArticleTemplate } from '@engine/collection-layout
 import { generateProject, publishedState } from '@generator/index';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { entryFieldValue } from '@shared/entry-fields';
+import { recordFacts } from '@shared/entry-feed';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const site = (theme?: string) => createStarterState('business', 'Riverside Studio', false, theme);
@@ -252,6 +253,103 @@ describe('a records layout', () => {
     // ...and still keeps up with its fields there.
     s = run(s, { type: 'collection.update', collectionId: 'properties', fields: { ...structuredClone(FIELDS), era: { type: 'string', label: 'Era', default: '' } } as never });
     expect(reads(s.collections.properties.settings.template).has('field.era')).toBe(true);
+  });
+});
+
+describe('a records index (#1857)', () => {
+  const index = (s: ProjectState) => generateProject(publishedState(s)).get('src/routes/properties/+page.svelte')!;
+
+  it('lists each record by its facts, never by its publication date or author', () => {
+    const s = run(properties(), { type: 'entry.update', collectionId: 'properties', entryId: 'en_bastide', author: 'Ana Ruiz' } as EditOperation);
+    const html = index(s);
+    expect(html).toContain('Bastide de Lourmarin');
+    expect(html).not.toContain('<time');
+    expect(html).not.toContain('2026');
+    expect(html).not.toContain('so-archive__meta');
+    expect(html).not.toContain('Ana Ruiz');
+    // The first three facts it holds, each as its page shows it: a choice by its label, a number as the site writes it.
+    expect(html).toContain('<dl class="so-archive__facts"><div><dt>{"Guide price"}</dt><dd>{"€4,200,000"}</dd></div><div><dt>{"Bedrooms"}</dt><dd>{"12,500"}</dd></div><div><dt>{"Availability"}</dt><dd>{"Under offer"}</dd></div></dl>');
+    // Its features, links, passages and pictures stay on its page.
+    expect(html).not.toContain('Swimming pool');
+    expect(html).not.toContain('Brochure');
+  });
+
+  it('skips the facts a record leaves empty, shows a date field of its own, and keeps an article\u2019s date', () => {
+    let s = run(properties(), { type: 'collection.update', collectionId: 'properties', fields: { ...structuredClone(FIELDS), listed: { type: 'date', label: 'Listed', default: '' } } as never });
+    s = run(s, { type: 'entry.update', collectionId: 'properties', entryId: 'en_bastide', values: { price: '', bedrooms: 0, status: 'for-sale', listed: '2026-09-15' } } as EditOperation);
+    const html = index(s);
+    expect(html).toContain('<dl class="so-archive__facts"><div><dt>{"Availability"}</dt><dd>{"For sale"}</dd></div><div><dt>{"Listed"}</dt><dd>{"September 15, 2026"}</dd></div></dl>');
+    expect(html).not.toContain('October 20, 2026');
+    // An article's card is as it was: its date, and no facts, whatever fields its collection has.
+    const posts = run(
+      site(),
+      { type: 'collection.create', collectionId: 'posts', fields: { price: { type: 'string', label: 'Price', default: '' } } } as EditOperation,
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_post', title: 'Hello', draft: false, publishedAt: '2026-10-20', body: ['Hi.'], values: { price: '£5' } } as EditOperation
+    );
+    const blog = generateProject(publishedState(posts)).get('src/routes/blog/+page.svelte')!;
+    expect(blog).toContain('<time datetime="2026-10-20">');
+    expect(blog).not.toContain('so-archive__facts');
+  });
+
+  it('lists records by their facts on every page of the index and on a category\u2019s archive', () => {
+    let s = run(
+      properties(),
+      { type: 'collection.update', collectionId: 'properties', pageSize: 1, taxonomies: { categories: { label: 'Categories', terms: { coast: { label: 'Coast' } } } } } as never,
+      { type: 'entry.update', collectionId: 'properties', entryId: 'en_bastide', terms: { categories: ['coast'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'properties', entryId: 'en_mas', title: 'Mas des Oliviers', draft: false, publishedAt: '2026-10-25', values: { price: '€900,000' }, terms: { categories: ['coast'] } } as EditOperation
+    );
+    const files = generateProject(publishedState(s));
+    for (const route of ['src/routes/properties/page/2/+page.svelte', 'src/routes/properties/category/coast/page/2/+page.svelte']) {
+      const html = files.get(route)!;
+      expect(html, route).toContain('Bastide de Lourmarin');
+      expect(html, route).toContain('<dt>{"Guide price"}</dt><dd>{"€4,200,000"}</dd>');
+      expect(html, route).not.toContain('<time');
+      expect(html, route).not.toContain('so-archive__meta');
+    }
+    expect(files.get('src/routes/properties/+page.svelte')).toContain('<dl class="so-archive__facts"><div><dt>{"Guide price"}</dt><dd>{"€900,000"}</dd></div><div><dt>{"Availability"}</dt><dd>{"For sale"}</dd></div></dl>');
+  });
+
+  it('takes as facts only lines of text, numbers, choices, dates and references, at most as many as asked, each as its page shows it', () => {
+    let s = run(
+      site(),
+      { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' } } } as EditOperation,
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_anaruiz', title: 'Ana Ruiz', draft: false } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'releases',
+        name: 'Releases',
+        kind: 'structured',
+        route: '/releases/',
+        fields: {
+          notes: { type: 'string', label: 'Notes', multiline: true, default: '' },
+          story: { type: 'richtext', label: 'Story', default: [] },
+          vinyl: { type: 'boolean', label: 'On vinyl', default: false },
+          producer: { type: 'reference', label: 'Producer', collection: 'team', default: '' },
+          catalogue: { type: 'string', label: 'Catalogue number', default: '' },
+          format: { type: 'enum', label: 'Format', default: 'lp', options: [{ value: 'lp', label: 'Long player' }] },
+          out: { type: 'date', label: 'Out', default: '' }
+        }
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'releases',
+        entryId: 'en_tide',
+        title: 'Tide',
+        draft: false,
+        values: { notes: 'Recorded live.', story: 'A long story.', vinyl: true, producer: 'en_anaruiz', catalogue: 'SO-001', out: '2026-09-15' }
+      } as EditOperation
+    );
+    const c = s.collections.releases;
+    expect(recordFacts(s, c, c.entries.en_tide)).toEqual([
+      { label: 'Producer', value: 'Ana Ruiz' },
+      { label: 'Catalogue number', value: 'SO-001' },
+      { label: 'Format', value: 'Long player' }
+    ]);
+    expect(recordFacts(s, c, c.entries.en_tide, 5).map((f) => f.value)).toEqual(['Ana Ruiz', 'SO-001', 'Long player', 'September 15, 2026']);
+    expect(recordFacts(s, c, c.entries.en_tide, 1)).toEqual([{ label: 'Producer', value: 'Ana Ruiz' }]);
+    // An article has none, whatever fields it has.
+    s = run(s, { type: 'collection.update', collectionId: 'releases', kind: 'editorial' } as EditOperation);
+    expect(recordFacts(s, s.collections.releases, s.collections.releases.entries.en_tide)).toEqual([]);
   });
 });
 

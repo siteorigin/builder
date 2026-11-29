@@ -25,6 +25,8 @@ const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://homes.test';
 const GEN = '\0gen:';
 const ROUTE = archiveFile('/homes/');
+/** The index's second page, as a visitor reaches it from Next or a shared link (#1894). */
+const LATER = '/homes/page/2/';
 
 /** Seven published homes, three to a page of the index, filed by region, with search, three filters and two sorts. */
 function site(): ProjectState {
@@ -61,7 +63,7 @@ const roots: string[] = [];
 afterAll(() => roots.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 /** The page rendered on the server, head and body, as the static site ships it. */
-async function serverRender(files: Map<string, string>): Promise<{ head: string; body: string }> {
+async function serverRender(files: Map<string, string>, route = ROUTE): Promise<{ head: string; body: string }> {
   mkdirSync(resolve('.tmp'), { recursive: true });
   const dir = mkdtempSync(join(resolve('.tmp'), 'collection-browse-'));
   roots.push(dir);
@@ -74,14 +76,14 @@ async function serverRender(files: Map<string, string>): Promise<{ head: string;
     const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
     writeFileSync(out, code.replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1').replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths)));
   }
-  const Page = (await import(/* @vite-ignore */ join(dir, `${ROUTE}.js`))).default as Component<Record<string, unknown>>;
+  const Page = (await import(/* @vite-ignore */ join(dir, `${route}.js`))).default as Component<Record<string, unknown>>;
   return render(Page, { props: {} });
 }
 
 /** The page compiled for the browser, the browse index left in a chunk of its own as the static build leaves it. */
-async function bundle(files: Map<string, string>): Promise<Map<string, string>> {
+async function bundle(files: Map<string, string>, route = ROUTE): Promise<Map<string, string>> {
   const all = new Map([...files, ['app/paths.js', 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";']]);
-  const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + ROUTE)};\nimport { keptSearches } from ${JSON.stringify(GEN + RUNTIME_DIR + '/search-history.js')};\nwindow.browseHistory = keptSearches;\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
+  const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + route)};\nimport { keptSearches } from ${JSON.stringify(GEN + RUNTIME_DIR + '/search-history.js')};\nwindow.browseHistory = keptSearches;\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -122,17 +124,33 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
   let chunks: Map<string, string>;
   let ssr: { head: string; body: string };
   let css: string;
+  /** The second page's own render and bundle; it shares the site's stylesheets. */
+  let later: { ssr: { head: string; body: string }; chunks: Map<string, string>; css: string };
 
   beforeAll(async () => {
     const files = generateProject(publishedState(site()));
     // The site's stylesheets, and the page's and the browse component's own styles, as the static build writes them.
     const scoped = [ROUTE, `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`].map((f) => compile(files.get(f)!, { filename: f, generate: 'client', runes: true, css: 'external' }).css?.code ?? '');
     css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join('\n');
-    const [rendered, bundled, launched] = await Promise.allSettled([serverRender(files), bundle(files), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    const laterRoute = archiveFile(LATER);
+    const laterCss = compile(files.get(laterRoute)!, { filename: laterRoute, generate: 'client', runes: true, css: 'external' }).css?.code ?? '';
+    const [rendered, bundled, laterRendered, laterBundled, launched] = await Promise.allSettled([
+      serverRender(files),
+      bundle(files),
+      serverRender(files, laterRoute),
+      bundle(files, laterRoute),
+      chromium.launch({ headless: true, executablePath: chromium.executablePath() })
+    ]);
     if (launched.status === 'fulfilled') browser = launched.value;
-    for (const r of [rendered, bundled, launched]) if (r.status === 'rejected') throw r.reason;
+    for (const r of [rendered, bundled, laterRendered, laterBundled, launched]) if (r.status === 'rejected') throw r.reason;
     ssr = (rendered as PromiseFulfilledResult<typeof ssr>).value;
     chunks = (bundled as PromiseFulfilledResult<typeof chunks>).value;
+    const pageCss = scoped[0];
+    later = {
+      ssr: (laterRendered as PromiseFulfilledResult<typeof ssr>).value,
+      chunks: (laterBundled as PromiseFulfilledResult<typeof chunks>).value,
+      css: css.replace(pageCss, laterCss)
+    };
   }, 120_000);
 
   afterAll(async () => {
@@ -147,8 +165,12 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     loads: () => number;
   }
 
-  /** The page, hydrated; with `scripts: false` as a browser that runs none shows it. `index` answers each ask for the browse index. */
-  async function open(opts: { scripts?: boolean; index?: (n: number) => 'ok' | 'fail' } = {}): Promise<Opened> {
+  /**
+   * The page, hydrated; with `scripts: false` as a browser that runs none shows it. `index` answers each ask for the
+   * browse index. `at: 'later'` opens the index's second page instead of its first.
+   */
+  async function open(opts: { scripts?: boolean; index?: (n: number) => 'ok' | 'fail'; at?: 'first' | 'later' } = {}): Promise<Opened> {
+    const at = opts.at === 'later' ? { path: LATER, ...later } : { path: '/homes/', ssr, chunks, css };
     const page = await browser.newPage();
     const problems: string[] = [];
     page.on('console', (m) => {
@@ -157,21 +179,21 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     page.on('pageerror', (e) => problems.push(e.message));
     let asked = 0;
     const scripts = opts.scripts !== false;
-    const html = `<!doctype html><html lang="en"${scripts ? ' class="so-js"' : ''}><head><meta charset="utf-8">${ssr.head}<style>${css}</style></head><body><div id="app">${ssr.body}</div>${scripts ? '<script type="module" src="/app.js"></script>' : ''}</body></html>`;
+    const html = `<!doctype html><html lang="en"${scripts ? ' class="so-js"' : ''}><head><meta charset="utf-8">${at.ssr.head}<style>${at.css}</style></head><body><div id="app">${at.ssr.body}</div>${scripts ? '<script type="module" src="/app.js"></script>' : ''}</body></html>`;
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== ORIGIN) return route.abort();
-      if (url.pathname === '/homes/') return route.fulfill({ contentType: 'text/html', body: html });
+      if (url.pathname === at.path) return route.fulfill({ contentType: 'text/html', body: html });
       const name = url.pathname.slice(1);
       if (name === 'homes-index.js') {
         asked++;
         if ((opts.index?.(asked) ?? 'ok') === 'fail') return route.fulfill({ status: 500, body: '' });
       }
-      if (chunks.has(name)) return route.fulfill({ contentType: 'text/javascript', body: chunks.get(name)! });
+      if (at.chunks.has(name)) return route.fulfill({ contentType: 'text/javascript', body: at.chunks.get(name)! });
       return route.fulfill({ status: 404, body: '' });
     });
     await page.setViewportSize({ width: 1100, height: 900 });
-    await page.goto(`${ORIGIN}/homes/`);
+    await page.goto(`${ORIGIN}${at.path}`);
     if (scripts) await expect.poll(() => page.locator('.so-browse fieldset').first().isDisabled()).toBe(false);
     return { page, problems, loads: () => asked };
   }
@@ -184,6 +206,9 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     try {
       await expect(titles(page)).resolves.toEqual(['Reef View', 'Café Corner', 'Quay Flat']);
       expect(await page.locator('.so-archive__pages').count()).toBe(1);
+      // Records list their facts, not a publication date (#1857).
+      await expect(page.locator('.so-archive__card').first().locator('.so-archive__facts').innerText()).resolves.toMatch(/Price\s+990,000/);
+      expect(await page.locator('.so-archive__meta, .so-archive__card time').count()).toBe(0);
       // Nothing loads until a control is used.
       expect(loads()).toBe(0);
       const search = page.getByRole('search', { name: 'Browse Homes' });
@@ -191,6 +216,9 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await expect.poll(() => status(page).innerText()).toBe('1 match');
       await expect(titles(page)).resolves.toEqual(['Orchard Farm']);
       await expect(page.locator('.so-archive__title a').getAttribute('href')).resolves.toBe('/homes/orchard-farm/');
+      // A match from a later page shows its facts as the page's own cards do.
+      await expect(page.locator('.so-archive__facts').innerText()).resolves.toMatch(/Price\s+510,000/);
+      expect(await page.locator('.so-archive__meta, .so-archive__card time').count()).toBe(0);
       // The page's own cards and page links are not shown meanwhile.
       expect(await page.locator('.so-archive__pages').count()).toBe(0);
       await search.getByRole('searchbox', { name: 'Search' }).fill('CAFE corner');
@@ -333,6 +361,54 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await page.getByRole('searchbox', { name: 'Search' }).fill('dune');
       await expect.poll(() => titles(page)).toEqual(['Dune House']);
       expect(loads()).toBe(2);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('gives a later page of the index the same controls, finding entries from every page, then shows that page again when cleared', async () => {
+    const { page, problems, loads } = await open({ at: 'later' });
+    const count = page.locator('.so-archive__count');
+    try {
+      // The second page as written: its own share, its count of pages and its real page links.
+      await expect(titles(page)).resolves.toEqual(['Orchard Farm', 'Dune House', 'Harbour Loft']);
+      await expect(count.isVisible()).resolves.toBe(true);
+      await expect(page.locator('.so-archive__pages a[rel="prev"]').getAttribute('href')).resolves.toBe('/homes/');
+      expect(loads()).toBe(0);
+      const search = page.getByRole('search', { name: 'Browse Homes' });
+      // An entry from the first page, found from the second.
+      await search.getByRole('searchbox', { name: 'Search' }).fill('reef');
+      await expect.poll(() => status(page).innerText()).toBe('1 match');
+      await expect(titles(page)).resolves.toEqual(['Reef View']);
+      expect(await page.locator('.so-archive__pages').count()).toBe(0);
+      // Which page this is says nothing about the matches, so it hides with the page links, even when none match.
+      await expect(count.isVisible()).resolves.toBe(false);
+      await search.getByRole('searchbox', { name: 'Search' }).fill('zeppelin');
+      await expect.poll(() => status(page).innerText()).toBe('Nothing matches.');
+      await expect(count.isVisible()).resolves.toBe(false);
+      await search.getByRole('searchbox', { name: 'Search' }).fill('');
+      await search.getByRole('group', { name: 'Region' }).getByRole('checkbox', { name: 'North Coast' }).check();
+      await search.getByRole('spinbutton', { name: 'Minimum' }).fill('500000');
+      await search.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Price: Lowest first' });
+      await expect.poll(() => titles(page)).toEqual(['Café Corner', 'Dune House', 'Reef View']);
+      await page.getByRole('button', { name: 'Clear all' }).click();
+      await expect.poll(() => titles(page)).toEqual(['Orchard Farm', 'Dune House', 'Harbour Loft']);
+      expect(await page.locator('.so-archive__pages').count()).toBe(1);
+      await expect(count.isVisible()).resolves.toBe(true);
+      expect(loads()).toBe(1);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('keeps a later page as written, its page links too, when its scripts never run', async () => {
+    const { page } = await open({ scripts: false, at: 'later' });
+    try {
+      await expect(titles(page)).resolves.toEqual(['Orchard Farm', 'Dune House', 'Harbour Loft']);
+      await expect(page.locator('.so-archive__count').innerText()).resolves.toBe('Page 2 of 3');
+      expect(await page.getByRole('search').count()).toBe(0);
+      await expect(page.locator('.so-archive__pages a[rel="next"]').getAttribute('href')).resolves.toBe('/homes/page/3/');
     } finally {
       await page.close();
     }

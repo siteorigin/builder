@@ -1,6 +1,6 @@
 /**
  * Visitor browsing of a collection's index (#1402, see shared/collection-browse.ts), as the exported website runs it.
- * The first page of the index is written as ever, every card and page link in it, and above them the controls the
+ * Each page of the index is written as ever, every card and page link in it, and above them the controls the
  * collection offers: a search box, a group of checkboxes per grouping or choice field, a yes/no choice per yes/no
  * field, a minimum and a maximum per number field, and a sort list. The first time a visitor uses one, the page loads
  * the collection's browse index (`collections/<ID>.js` in the runtime folder), every published entry with what its
@@ -15,11 +15,11 @@ import type { Collection, EntryDoc, NodeTree, ProjectState } from '@shared/types
 import { isCollectionLoop } from '@shared/types';
 import { archiveTerms } from '@shared/archives';
 import { browseFilterKind, browseSortKind, collectionBrowse, type BrowseFilterKind, type BrowseSortKind } from '@shared/collection-browse';
-import { hasArchivePages } from '@shared/collections';
+import { collectionKind, hasArchivePages } from '@shared/collections';
 import { normalizeConnection } from '@shared/collection-rows';
 import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
 import { entryFieldLabel, entryFieldValue, type EntryReadContext } from '@shared/entry-fields';
-import { entryRow, publishedEntries } from '@shared/entry-feed';
+import { entryRow, publishedEntries, recordFacts, type RecordFact } from '@shared/entry-feed';
 import { allTrees, childLists } from '@engine/tree';
 import { hasArchiveLayout, siteArchives } from './archive';
 import { prepareLoops } from './collection-loops';
@@ -65,6 +65,8 @@ export interface BrowseEntry extends BrowseMatch {
   date: string;
   dateLabel: string;
   byline: string;
+  /** A record's facts, as its card on the index shows them (none for an article). */
+  facts: RecordFact[];
   image: Record<string, unknown> | null;
   categories: Array<{ label: string; route: string | null }>;
 }
@@ -261,6 +263,7 @@ export function buildBrowseIndex(state: ProjectState, collectionId: string): Bro
       .map((p) => [p.term!.id, p.route])
   );
   const terms = new Map(archiveTerms(collection, 'categories').map((t) => [t.id, t.label]));
+  const records = collectionKind(settings) === 'structured';
   return publishedEntries(state, collection).map((entry) => {
     const m = read(entry);
     const { row } = m;
@@ -269,9 +272,9 @@ export function buildBrowseIndex(state: ProjectState, collectionId: string): Bro
       route: `${settings.route}${entry.slug}/`,
       title: row.title,
       excerpt: row.excerpt,
-      date: row.date,
-      dateLabel: row.dateLabel,
-      byline: row.byline,
+      // A record's card shows its facts where an article's shows its date and author (#1857).
+      ...(records ? { date: '', dateLabel: '', byline: '' } : { date: row.date, dateLabel: row.dateLabel, byline: row.byline }),
+      facts: recordFacts(state, collection, entry),
       image: row.image?.assetId ? resolveImage(row.image, { state }) : null,
       categories: m.categories.map((t) => ({ label: terms.get(t)!, route: archives.get(t) ?? null })),
       values: m.values,
@@ -576,7 +579,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 </script>
 
 {#snippet bar()}
-<div class="so-browse" role="search" aria-label={fill(text().browseLabel, { collection: name })} bind:this={form}>
+<div class="so-browse" role="search" aria-label={fill(text().browseLabel, { collection: name })} data-matching={found ? '' : undefined} bind:this={form}>
 	<fieldset class="so-browse__controls" disabled={!ready}>
 		{#if controls.search}
 			<label class="so-browse__field so-browse__field--search">

@@ -8,6 +8,7 @@ import type { ComponentDefinition, PageDoc, ProjectBriefDoc, ProjectState, Publi
 import { SCHEMA_VERSION } from '@shared/types';
 import { BRIEF_FILE, briefWriteRefusal, type BriefWriteGrant } from '@shared/brief';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
+import { deliveredEntries } from '@shared/collections';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
 import type { SourceWriteGrant } from '@shared/sources';
 import { sourceWriteRefusal } from '../sources/grant';
@@ -3712,13 +3713,13 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * Record the page addresses an export delivered (`live`, the published project it was built from), so a page that
-   * moves from one keeps it working (see shared/published). Only the record is written, outside History: no undo, and
+   * Record the page addresses an export delivered (`live`, the published project it was built from), its posts' among
+   * them, so a page or post that moves from one keeps it working (see shared/published). Only the record is written, outside History: no undo, and
    * no AI request running meanwhile, takes back an export. Null once it is recorded, or the reason it could not be.
    */
-  recordPublished(live: Pick<ProjectState, 'pages'>): Promise<string | null> {
+  recordPublished(live: ProjectState): Promise<string | null> {
     return this.serialize(async () => {
-      const published = withPublished(this.state.published, live);
+      const published = withPublished(this.state.published, live, deliveredEntries(live));
       if (!published) return null;
       const blocked = await this.writeBlocked();
       if (blocked) return blocked.error?.message ?? 'The project can’t be saved right now.';
