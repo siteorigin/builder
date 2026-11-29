@@ -6043,7 +6043,10 @@ describe('search and AI-agent settings (#598)', () => {
                 markdownMirrors: true,
                 llmsSummary: 'A neighbourhood bakery in Riverside.',
                 identity: { kind: 'LocalBusiness', name: 'Riverside Bakery Pty Ltd', logo: photo.id, sameAs: ['https://www.wikidata.org/wiki/Q42'], telephone: '+61 2 5550 1234', openingHours: ['Mo-Fr 07:00-15:00'], geo: { latitude: -33.86, longitude: 151.2 } },
-                crawlerPolicy: { preset: 'custom', base: 'block-ai-training', overrides: [{ token: 'GPTBot', access: 'allow' }], disallowPaths: ['/drafts/'] }
+                crawlerPolicy: { preset: 'custom', base: 'block-ai-training', overrides: [{ token: 'GPTBot', access: 'allow' }], disallowPaths: ['/drafts/'] },
+                // Settings, not code: the whole tag the author pasted, of which the code is kept, and an integration.
+                verification: { google: '<meta name="google-site-verification" content="gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2" />', bing: '0123456789ABCDEF0123456789ABCDEF' },
+                fathomSiteId: 'ABCDEFGH'
               })
             ];
           },
@@ -6072,6 +6075,8 @@ describe('search and AI-agent settings (#598)', () => {
       expect(site).toMatchObject({ description: 'Bread, pastries and coffee in Riverside, baked each morning.', baseUrl: 'https://riverside.example', language: 'en-AU', socialImage: photo.id, llmsTxt: false, llmsFull: true, markdownMirrors: true, llmsSummary: 'A neighbourhood bakery in Riverside.' });
       expect(site.identity).toEqual({ kind: 'LocalBusiness', name: 'Riverside Bakery Pty Ltd', logo: photo.id, sameAs: ['https://www.wikidata.org/wiki/Q42'], telephone: '+61 2 5550 1234', openingHours: ['Mo-Fr 07:00-15:00'], geo: { latitude: -33.86, longitude: 151.2 } });
       expect(site.crawlerPolicy).toMatchObject({ preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow' }, disallowPaths: ['/drafts/'] });
+      expect(site.verification).toEqual({ google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2', bing: '0123456789ABCDEF0123456789ABCDEF' });
+      expect(site.integrations).toEqual({ fathom: { siteId: 'ABCDEFGH' } });
       // The whole request is one step of history, and one undo takes all of it back.
       expect(env.session.historyInfo().entries.length).toBe(steps + 1);
       expect((await env.session.undoGroup(runId)).ok).toBe(true);
@@ -6118,16 +6123,19 @@ describe('search and AI-agent settings (#598)', () => {
       () => [call('c4', 'update_site_seo', { identity: { kind: '' } })],
       () => {
         look();
-        return [call('c5', 'update_site_seo', { identity: null, crawlerPolicy: null })];
+        return [call('c5', 'update_site_seo', { identity: null, crawlerPolicy: null, verification: { google: '' }, fathomSiteId: '' })];
       },
       () => finish('Cleared.')
     ]);
     await withPhoto(env);
     const home = env.session.state.site.homePageId;
-    await env.session.apply({ operations: [{ type: 'site.update', socialImage: photo.id }, { type: 'page.update', pageId: home, seoTitle: 'Old title', socialImage: photo.id, canonical: 'https://elsewhere.example/' }] }, { label: 'Set', source: 'user' });
+    await env.session.apply({ operations: [{ type: 'site.update', socialImage: photo.id, verification: { google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' }, integrations: { fathom: { siteId: 'ABCDEFGH' } } }, { type: 'page.update', pageId: home, seoTitle: 'Old title', socialImage: photo.id, canonical: 'https://elsewhere.example/' }] }, { label: 'Set', source: 'user' });
     const { result } = await env.run('Tidy the search settings');
     expect(result?.status).toBe('completed');
     const [first, second, third] = seen;
+    // Still there before the call that clears them.
+    expect(third.site.verification).toEqual({ google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' });
+    expect(third.site.integrations).toEqual({ fathom: { siteId: 'ABCDEFGH' } });
     expect(first.site.identity).toEqual({ kind: 'LocalBusiness', name: 'Riverside Bakery', email: 'hello@riverside.example', sameAs: ['https://github.com/riverside'], priceRange: '$$', openingHours: ['Mo-Fr 07:00-15:00'] });
     expect(first.site.crawlerPolicy).toMatchObject({ preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow', ClaudeBot: 'disallow' } });
     // GPTBot is back to what the base does with it (kept out, as an AI training crawler); the base itself stays.
@@ -6142,6 +6150,8 @@ describe('search and AI-agent settings (#598)', () => {
     expect(page.seo.canonical).toBeUndefined();
     expect(env.session.state.site.identity).toBeUndefined();
     expect(env.session.state.site.crawlerPolicy).toBeUndefined();
+    expect(env.session.state.site.verification).toBeUndefined();
+    expect(env.session.state.site.integrations).toBeUndefined();
   });
 
   it('refuses a crawler named twice, an unknown image or an empty call, and applies nothing', async () => {
@@ -6181,12 +6191,22 @@ describe('search and AI-agent settings (#598)', () => {
       },
       (req) => {
         keep(req);
+        // Another search engine's tag, pasted into Google's field.
+        return [call('d9', 'update_site_seo', { description: 'Fresh bread daily.', verification: { google: '<meta name="msvalidate.01" content="0123456789ABCDEF0123456789ABCDEF" />' } })];
+      },
+      (req) => {
+        keep(req);
+        // No service named is no change.
+        return [call('d10', 'update_site_seo', { verification: {} })];
+      },
+      (req) => {
+        keep(req);
         return finish('Nothing changed.');
       }
     ]);
     const before = structuredClone(env.session.state);
     const { result } = await env.run('Update search settings');
-    expect(results.map((r) => (r as { error?: { code: string } }).error?.code)).toEqual(['VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'INVALID_ARGUMENT']);
+    expect(results.map((r) => (r as { error?: { code: string } }).error?.code)).toEqual(['VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'INVALID_ARGUMENT', 'INVALID_ARGUMENT', 'VALIDATION_FAILED']);
     expect(JSON.stringify(results[0])).toMatch(/crawlerPolicy\.overrides\[1\]\.token.*already in overrides\[0\]/);
     expect(JSON.stringify(results[1])).toMatch(/identity\.logo: no library image has the assetId \\"a_missing0\\"/);
     expect(JSON.stringify(results[1])).toMatch(/socialImage: no library image has the assetId \\"a_missing1\\"/);
@@ -6196,6 +6216,8 @@ describe('search and AI-agent settings (#598)', () => {
     expect(JSON.stringify(results[5])).toMatch(/send at least one setting/);
     expect(JSON.stringify(results[6])).toMatch(/crawlerPolicy\.overrides: name each crawler to change/);
     expect(JSON.stringify(results[7])).toMatch(/language/);
+    expect(JSON.stringify(results[8])).toMatch(/Google Search Console: This is the tag Bing Webmaster Tools gives/);
+    expect(JSON.stringify(results[9])).toMatch(/send at least one setting/);
     expect(result?.status).toBe('no-changes');
     expect(env.session.state.site).toEqual(before.site);
     expect(env.session.state.pages).toEqual(before.pages);

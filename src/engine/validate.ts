@@ -45,6 +45,7 @@ import { freshKeeper, type CheckedTree, type Keeper, type ValidationCache } from
 import { emptyHeadingDiagnostics, pageAccessibilityDiagnostics, paletteContrastDiagnostics } from './accessibility';
 import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } from '@shared/site-code';
 import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
+import { verificationProblems } from '@shared/site-verification';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
 
 export interface Diagnostic {
@@ -314,8 +315,9 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
 }
 
 /**
- * The site's own code and integrations as a hand edit can leave them: what the website cannot use, it leaves out
- * (shared/site-code.ts, shared/integrations.ts), and says so here until the author corrects or removes it.
+ * The site's own code, integrations and verification codes as a hand edit can leave them: what the website cannot use,
+ * it leaves out (shared/site-code.ts, shared/integrations.ts, shared/site-verification.ts), and says so here until the
+ * author corrects or removes it.
  */
 function siteCodeDiagnostics(site: ProjectState['site']): Diagnostic[] {
   const out: Diagnostic[] = [];
@@ -341,6 +343,7 @@ function siteCodeDiagnostics(site: ProjectState['site']): Diagnostic[] {
   // A consent setting a hand edit left as something other than on or off still asks: a typo never loads trackers unasked.
   if (site.privacyConsent !== undefined && typeof site.privacyConsent !== 'boolean')
     out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: 'The site’s consent setting is not on or off, so the website asks visitors for consent until it is set again in Site settings.', site: 'privacyConsent' });
+  for (const { field, message } of verificationProblems(site)) out.push({ severity: 'warning', code: 'VERIFICATION_INVALID', message, site: field });
   return out;
 }
 

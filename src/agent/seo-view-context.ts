@@ -25,7 +25,7 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<st
   if (view.view !== 'archive')
     return {
       open: 'Overview',
-      note: 'The author has the SEO view open on its Overview, which lists every page, post, collection index and category or tag archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists the site\'s; an index\'s or archive\'s search title and description are judged by their length, as for a page. update_page_seo changes a page, upsert_collection_entry a post, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings).'
+      note: 'The author has the SEO view open on its Overview, which lists every page, post, collection index and category or tag archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists the site\'s; an index\'s or archive\'s search title and description are judged by their length, as for a page. update_page_seo changes a page, upsert_collection_entry a post, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings, search engine verification codes).'
     };
   const term = view.term;
   const found = seoArchive(state, view.collectionId, term);

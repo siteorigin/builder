@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import type { SiteDoc } from '@shared/types';
 import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeByConsent, headCodeProblem, siteHeadCode, type CodeProblem } from '@shared/site-code';
 import { addedIntegrations, asksConsent, INTEGRATIONS, integrationFieldProblem, integrationProblem, integrationSettings, usableIntegrations, type Integration, type IntegrationField } from '@shared/integrations';
+import { readVerification, VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, verificationCode, verificationProblem, verificationSet, type VerificationService } from '@shared/site-verification';
 import { DraftInput, Field, openSection, SwitchRow, type DraftProblem } from '../components/ui';
 import { openSiteStyles } from '../lib/actions';
 
@@ -18,6 +19,12 @@ function waitingFor(site: SiteDoc): string[] {
 }
 
 const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+
+/** What the Search engine verification section's closed heading says: which services have a code, or nothing. */
+export function verificationScope(site: SiteDoc): string | undefined {
+  const set = verificationSet(site).map((id) => VERIFICATION_SERVICES.find((s) => s.id === id)!.short);
+  return set.length ? set.join(' and ') : undefined;
+}
 
 /** What the Custom code section's closed heading says: which of the two the site has, or nothing while neither. */
 export function siteCodeScope(site: SiteDoc): string | undefined {
@@ -88,12 +95,12 @@ export function SiteCodeFields({ site, developer, onChange }: { site: SiteDoc; d
       <CodeField
         id="site-head-code"
         label="Head code"
-        info="Added to the <head> of every page of the published website: verification <meta> tags, <link> hints and stylesheets, and <script>s such as analytics. It never runs in the editor, so your own visits are never counted. While the site asks visitors for consent (Integrations), its scripts wait until they accept. For styles of your own, use Custom CSS, which loads after the site’s."
+        info="Added to the <head> of every page of the published website: <meta> tags, <link> hints and stylesheets, and <script>s such as analytics. It never runs in the editor, so your own visits are never counted. While the site asks visitors for consent (Integrations), its scripts wait until they accept. Google and Bing verification codes go in Search engine verification, without Developer mode. For styles of your own, use Custom CSS, which loads after the site’s."
         value={site.headCode}
         check={headCodeProblem}
         limit={HEAD_CODE_MAX}
         rows={7}
-        placeholder={'<meta name="google-site-verification" content="…">'}
+        placeholder={'<link rel="preconnect" href="https://…">'}
         keep="site:headCode"
         section="site-code"
         readOnly={!developer}
@@ -276,5 +283,69 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
         );
       })}
     </>
+  );
+}
+
+/**
+ * Site settings' Search engine verification section: the code each search engine gives to prove the site is the
+ * author's (shared/site-verification.ts). A setting, not code, so it needs no Developer mode. The code or the whole
+ * <meta> tag can be pasted; only the code is kept, and the published website writes the tag. "" removes it. Each
+ * service's change is labelled with its name, so an edit held while the AI works says which one it is.
+ */
+export function VerificationFields({ site, onChange }: { site: SiteDoc; onChange: (patch: Record<string, unknown>, label: string) => unknown }) {
+  return (
+    <>
+      <p className="site-code-note">Proves to a search engine that the website is yours. Paste the code, or the whole &lt;meta&gt; tag, it gives. The published website adds the tag to every page.</p>
+      {VERIFICATION_SERVICES.map((service) => (
+        <VerificationField key={service.id} service={service} site={site} onChange={onChange} />
+      ))}
+    </>
+  );
+}
+
+function VerificationField({ service, site, onChange }: { service: VerificationService; site: SiteDoc; onChange: (patch: Record<string, unknown>, label: string) => unknown }) {
+  const { id, name, meta } = service;
+  // As stored: a hand edit can leave something other than a code, which is shown as text to be corrected.
+  const own: unknown = site.verification && typeof site.verification === 'object' && !Array.isArray(site.verification) ? (site.verification as Record<string, unknown>)[id] : undefined;
+  const saved = typeof own === 'string' ? own : own == null ? '' : JSON.stringify(own);
+  // The code the website writes, if any.
+  const usable = verificationCode(site, id);
+  const [problem, setProblem] = useState<DraftProblem | null>(null);
+  const [dirty, setDirty] = useState(false);
+  // Set, but to something the website cannot use: it is built without it until it is corrected.
+  const savedProblem = !dirty && own !== undefined && !usable ? ((typeof own === 'string' ? verificationProblem(id, own) : null) ?? 'What is saved here is not a code.') : null;
+  const shown = problem?.message ?? savedProblem;
+  const error = shown && (
+    <span role={problem ? 'alert' : undefined}>
+      {shown} <span className="field-saved">{problem ? (usable ? 'Not saved: the website keeps the code saved before.' : 'Not saved.') : 'The website is built without it until it is corrected.'}</span>
+    </span>
+  );
+  return (
+    <Field label={name} info={`The code from the ${meta} <meta> tag ${name} gives when you choose to verify with an HTML tag. Paste the code or the whole tag.`} error={error}>
+      <DraftInput
+        id={`site-verification-${id}`}
+        className="input site-code-id"
+        limit={VERIFICATION_INPUT_MAX}
+        quietCount
+        spellCheck={false}
+        value={saved}
+        placeholder={`<meta name="${meta}" content="…">`}
+        check={(v) => {
+          const p = verificationProblem(id, v);
+          return p ? { message: p } : null;
+        }}
+        onProblem={setProblem}
+        onDirty={setDirty}
+        reveal={revealSection('site-verification')}
+        onCommit={(v) => {
+          const read = readVerification(id, v);
+          if ('problem' in read) return undefined;
+          // Nothing changes only when the stored value is already this code (or nothing, for a removal): a hand-edited
+          // value shown as the same text is still replaced, so the website can use it.
+          if (read.code ? own === read.code : own === undefined) return undefined;
+          return onChange({ verification: { [id]: read.code } }, `${read.code ? 'Set' : 'Remove'} the ${name} verification code`);
+        }}
+      />
+    </Field>
   );
 }

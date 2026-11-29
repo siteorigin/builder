@@ -368,7 +368,9 @@ describe('the AI', () => {
 
   it('is told how much code the site has and which integrations, and reads the code whole, alone', async () => {
     const s = run(fresh(), { type: 'site.update', headCode: GA, globalCss: 'a { color: red }', integrations: { fathom: { siteId: 'ABCDEFGH' } } });
-    expect(projectSummary(s, 1).site.siteCode).toEqual({ headCode: { characters: GA.length }, globalCss: { characters: 16 }, integrations: { fathom: { siteId: 'ABCDEFGH' } } });
+    expect(projectSummary(s, 1).site.siteCode).toEqual({ headCode: { characters: GA.length }, globalCss: { characters: 16 } });
+    // Integrations are settings, not code: told beside the code, in the shape update_site_seo takes them.
+    expect((projectSummary(s, 1).site as Record<string, unknown>).integrations).toEqual({ fathom: { siteId: 'ABCDEFGH' } });
     expect(projectSummary(fresh(), 1).site).not.toHaveProperty('siteCode');
     const read = (await executeTool('read_project', JSON.stringify({ sections: ['siteCode'] }), host(s), 'c1')).content as Record<string, unknown>;
     expect(read).toEqual({ ok: true, revision: 7, siteCode: { headCode: GA, globalCss: 'a { color: red }' } });

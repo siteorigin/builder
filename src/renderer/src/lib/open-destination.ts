@@ -29,7 +29,8 @@ const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'],
   // The first redirect with a problem, by its Edit button.
   redirects: { section: 'site-redirects', focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' },
   search: { section: 'site-search', focus: '#site-search-endpoint' },
-  headCode: { section: 'site-code', focus: '#site-head-code' }
+  headCode: { section: 'site-code', focus: '#site-head-code' },
+  verification: { section: 'site-verification', focus: '#site-verification-google' }
 };
 
 /** The control each Search & sharing field of a page is reached by (see the page Inspector). */

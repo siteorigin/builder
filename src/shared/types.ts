@@ -1262,6 +1262,19 @@ export interface SiteDoc {
    * scripts wait until they accept (src/generator/privacy-consent.ts). Absent: everything loads with the page.
    */
   privacyConsent?: true;
+  /**
+   * The codes search engines gave to prove the site is the author's, by service (src/shared/site-verification.ts): the
+   * published website writes each one's <meta> tag. Kept only while one is set.
+   */
+  verification?: SiteVerification;
+}
+
+/** A site's search engine verification codes, each the bare code its service gave. */
+export interface SiteVerification {
+  /** Google Search Console's, for its google-site-verification tag. */
+  google?: string;
+  /** Bing Webmaster Tools', for its msvalidate.01 tag. */
+  bing?: string;
 }
 
 /**
