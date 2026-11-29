@@ -694,7 +694,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       } else if (a.kind === 'video') {
         // A video's new file is any video the library takes, MP4 or WebM; it has no picture details.
         if (!isVideoFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length) fail(`The new file for "${a.name}" is not an MP4 or WebM video.`);
-      } else if (a.kind !== 'image' || !op.mime.startsWith('image/') || documentFormat(op.file)) fail(`"${a.name}" is not an image.`);
+      } else if (a.kind !== 'image' || !op.mime.startsWith('image/') || documentFormat(op.file) || videoFormat(op.file)) fail(`"${a.name}" is not an image.`);
       a.file = op.file;
       a.mime = op.mime;
       a.bytes = op.bytes;
@@ -2697,7 +2697,8 @@ export function captureClipboard(state: ProjectState, pageId: string, nodeIds: s
     if (!v || typeof v !== 'object') return;
     const o = v as Record<string, unknown>;
     if (o.type === 'page' && typeof o.target === 'string') clip.pages[o.target] = own(state.pages, o.target)?.title ?? o.target;
-    if (videoAssetId(o) !== undefined) (clip.videos ??= {})[o.assetId as string] = own(state.assets.assets, o.assetId as string)?.name ?? (o.assetId as string);
+    // A library video a video property plays; a lone { assetId } is a background picture too, so the library says which.
+    if (videoAssetId(o) !== undefined && own(state.assets.assets, o.assetId as string)?.kind === 'video') (clip.videos ??= {})[o.assetId as string] = state.assets.assets[o.assetId as string].name;
     else if (typeof o.assetId === 'string') clip.assets[o.assetId] = own(state.assets.assets, o.assetId)?.name ?? o.assetId;
     if (isDocumentLink(o)) (clip.documents ??= {})[o.target] = own(state.assets.assets, o.target)?.name ?? o.target;
     if (o.type === 'collection' && typeof o.target === 'string') (clip.collections ??= {})[o.target] = own(state.collections ?? {}, o.target)?.settings.name ?? o.target;

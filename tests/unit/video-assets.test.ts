@@ -38,9 +38,9 @@ vi.mock('electron', () => ({
   utilityProcess: { fork: () => new FakeRuntime() }
 }));
 
-const { importAsset, mp4Kind, webmKind, stopMediaWorker } = await import('../../src/main/project/assets');
+const { importAsset, mp4Kind, mp4Tracks, webmHasVideo, webmKind, stopMediaWorker } = await import('../../src/main/project/assets');
 const { findMissingAssetFiles, missingFileDiagnostics } = await import('../../src/main/project/asset-files');
-const { missingAssetsStop, missingWebsiteAssets, pruneWebsiteAssets } = await import('../../src/main/export');
+const { assetSizeWarnings, missingAssetsStop, missingWebsiteAssets, pruneWebsiteAssets } = await import('../../src/main/export');
 const { StaticPreviews, byteRange } = await import('../../src/main/static-preview');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
@@ -70,23 +70,45 @@ afterEach(async () => {
 });
 afterAll(() => stopMediaWorker());
 
-/** An ISO media file's type box (its brand, version and compatible brands), then the start of its media. */
-function isoMedia(major: string, compatible: string[], body = 'mdat payload'): Buffer {
-  const size = 16 + compatible.length * 4;
-  const box = Buffer.alloc(size);
-  box.writeUInt32BE(size, 0);
-  box.write('ftyp', 4, 'latin1');
-  box.write(major, 8, 'latin1');
-  box.writeUInt32BE(512, 12);
-  compatible.forEach((b, i) => box.write(b, 16 + i * 4, 'latin1'));
-  return Buffer.concat([box, Buffer.from(body)]);
+/** An ISO media box: its size, its type, then what it holds. */
+function box(type: string, ...parts: Buffer[]): Buffer {
+  const body = Buffer.concat(parts);
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(8 + body.length, 0);
+  head.write(type, 4, 'latin1');
+  return Buffer.concat([head, body]);
 }
-/** An MP4 as an editor exports one. */
-const mp4 = (body = 'mdat payload') => isoMedia('isom', ['isom', 'iso2', 'avc1', 'mp41'], body);
-/** A Matroska file's EBML header naming its DocType ("webm" for a WebM), then the start of its segment. */
-function ebml(doc = 'webm', body = 'cluster'): Buffer {
-  const children = Buffer.concat([Buffer.from([0x42, 0x86, 0x81, 0x01]), Buffer.from([0x42, 0x82, 0x80 | doc.length]), Buffer.from(doc, 'latin1')]);
-  return Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x80 | children.length]), children, Buffer.from([0x18, 0x53, 0x80, 0x67]), Buffer.from(body)]);
+const word = (n: number) => {
+  const b = Buffer.alloc(4);
+  b.writeUInt32BE(n, 0);
+  return b;
+};
+/** A track's handler box: version and flags, a reserved word, its type ("vide", "soun"), then its reserved words and name. */
+const handler = (kind: string) => box('hdlr', word(0), word(0), Buffer.from(kind, 'latin1'), Buffer.alloc(13));
+/**
+ * An ISO media file: its type box (its brand, version and compatible brands), a movie box with a track of each kind
+ * given, then its media.
+ */
+function isoMedia(major: string, compatible: string[], body = 'mdat payload', tracks: string[] = ['vide']): Buffer {
+  const type = box('ftyp', Buffer.from(major, 'latin1'), word(512), ...compatible.map((b) => Buffer.from(b, 'latin1')));
+  return Buffer.concat([type, box('moov', ...tracks.map((k) => box('trak', box('mdia', handler(k))))), box('mdat', Buffer.from(body))]);
+}
+/** An MP4 as an editor exports one: a video track and a sound track. */
+const mp4 = (body = 'mdat payload') => isoMedia('isom', ['isom', 'iso2', 'avc1', 'mp41'], body, ['vide', 'soun']);
+/** An EBML element: its ID, its size (in one byte), then what it holds. */
+const element = (id: number[], ...parts: Buffer[]) => {
+  const body = Buffer.concat(parts);
+  return Buffer.concat([Buffer.from(id), Buffer.from([0x80 | body.length]), body]);
+};
+/**
+ * A Matroska file: its EBML header naming its DocType ("webm" for a WebM), then a segment whose Tracks hold one track of
+ * each type given (1 video, 2 sound), then the start of its clusters.
+ */
+function ebml(doc = 'webm', body = 'cluster', types: number[] = [1, 2]): Buffer {
+  const header = element([0x1a, 0x45, 0xdf, 0xa3], element([0x42, 0x86], Buffer.from([1])), element([0x42, 0x82], Buffer.from(doc, 'latin1')));
+  const tracks = element([0x16, 0x54, 0xae, 0x6b], ...types.map((t, i) => element([0xae], element([0xd7], Buffer.from([i + 1])), element([0x83], Buffer.from([t])))));
+  // A segment of unknown size, as a recorder writes it.
+  return Buffer.concat([header, Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), tracks, Buffer.from(body)]);
 }
 
 function sourceFile(name: string, data: Buffer): string {
@@ -115,6 +137,24 @@ describe('telling a video file by its bytes', () => {
     const odd = mp4();
     odd.writeUInt32BE(18, 0);
     expect(mp4Kind(odd)).toBeNull();
+    // A word right after the type box is no compatible brand.
+    expect(mp4Kind(Buffer.concat([box('ftyp', Buffer.from('abcd', 'latin1'), word(0)), Buffer.from('isom')]))).toBeNull();
+  });
+
+  it('takes an MP4 only with a video track, whole: not sound alone, nor a file cut short', () => {
+    expect(mp4Tracks(mp4())).toBe('video');
+    expect(mp4Tracks(isoMedia('M4V ', ['M4V ', 'isom'], 'x', ['soun', 'vide']))).toBe('video');
+    expect(mp4Tracks(isoMedia('isom', ['isom'], 'x', ['soun']))).toBe('no-video');
+    // The movie box at the end, as a file not made for the web has it.
+    const type = box('ftyp', Buffer.from('isom', 'latin1'), word(512), Buffer.from('isom', 'latin1'));
+    expect(mp4Tracks(Buffer.concat([type, box('mdat', Buffer.from('x')), box('moov', box('trak', box('mdia', handler('vide'))))]))).toBe('video');
+    // Cut short: its movie box never came, or its media runs past the end.
+    expect(mp4Tracks(Buffer.concat([type, box('mdat', Buffer.from('x'))]))).toBe('incomplete');
+    const cut = mp4('a long stretch of media');
+    expect(mp4Tracks(cut.subarray(0, cut.length - 5))).toBe('incomplete');
+    // A 64-bit size that says more than the file holds.
+    const large = Buffer.concat([type, word(1), Buffer.from('mdat', 'latin1'), Buffer.from([0, 0, 0, 1, 0, 0, 0, 0])]);
+    expect(mp4Tracks(large)).toBe('incomplete');
   });
 
   it('knows a WebM from another Matroska file by its DocType, and only there', () => {
@@ -128,6 +168,16 @@ describe('telling a video file by its bytes', () => {
     const cut = ebml();
     cut[4] = 0x80 | 0x7f;
     expect(webmKind(cut)).toBeNull();
+    // A DocType that runs past the header's end borrows nothing from what follows.
+    const short = ebml();
+    short[4] -= 1;
+    expect(webmKind(short)).toBeNull();
+  });
+
+  it('takes a WebM only with a video track', () => {
+    expect(webmHasVideo(ebml())).toBe(true);
+    expect(webmHasVideo(ebml('webm', 'x', [2]))).toBe(false);
+    expect(webmHasVideo(ebml('webm', 'x', []))).toBe(false);
   });
 });
 
@@ -154,6 +204,10 @@ describe('importing a video', () => {
     await expect(importFile('photo.mp4', isoMedia('heic', ['mif1', 'heic']), project)).rejects.toThrow(/it is not an MP4 video, although its name says it is/);
     await expect(importFile('film.webm', ebml('matroska'), project)).rejects.toThrow(/it is a Matroska \(MKV\) video, which browsers don’t play, although its name says WebM/);
     await expect(importFile('notes.webm', Buffer.from('plain text'), project)).rejects.toThrow(/it is not a WebM video, although its name says it is/);
+    await expect(importFile('voice.mp4', isoMedia('isom', ['isom', 'mp41'], 'x', ['soun']), project)).rejects.toThrow(/it has no picture, only sound/);
+    await expect(importFile('voice.webm', ebml('webm', 'x', [2]), project)).rejects.toThrow(/it has no picture, only sound/);
+    const whole = mp4('a long stretch of media');
+    await expect(importFile('cut.mp4', whole.subarray(0, whole.length - 5), project)).rejects.toThrow(/it is incomplete: the end of the video is missing/);
     await expect(importFile('empty.mp4', Buffer.alloc(0), project)).rejects.toThrow(/the file is empty/);
     await expect(importFile('long.mp4', Buffer.concat([mp4(), Buffer.alloc(25 * 1024 * 1024)]), project)).rejects.toThrow(/^long\.mp4 is larger than 25 MB, the most a video in Assets can be\. .*paste its address instead\.$/);
     await expect(importFile('holiday.mov', isoMedia('qt  ', ['qt  ']), project)).rejects.toThrow(/and MP4 or WebM videos can be imported/);
@@ -209,6 +263,13 @@ describe('a library video in the project', () => {
     expect(() => placed(s, { assetId: 'a_pic' })).toThrow(/"Studio photo" is not a video/);
     expect(() => placed(s, { assetId: 'a_gone' })).toThrow(/asset "a_gone" does not exist/);
     expect(() => placed(s, { src: 'x' })).toThrow(/takes only assetId or url/);
+    // Nothing chosen is no edit of the video, and a list is no video.
+    expect(() => placed(s, {})).toThrow(/expected a video/);
+    expect(() => placed(s, [])).toThrow(/expected a video/);
+    // A library ID that is gone is refused, never kept as an address.
+    expect(() => placed(s, 'a_removed')).toThrow(/asset "a_removed" does not exist/);
+    const folded = placed(s, { url: 'https://media.example.com/\n  tour.mp4' });
+    expect(propsOf(folded.state, owner, folded.nodeId).url).toEqual({ url: 'https://media.example.com/ tour.mp4' });
     expect(() => placed(s, `https://media.example.com/${'a'.repeat(8200)}.mp4`)).toThrow(/longer than 8192 characters/);
   });
 
@@ -240,6 +301,9 @@ describe('a library video in the project', () => {
     expect(relinked.assets.assets.a_tour).toMatchObject({ id: 'a_tour', name: 'Studio tour', mime: 'video/webm', originalName: 'Studio tour v2.webm' });
     expect(resolveVideo({ assetId: 'a_tour' }, { state: relinked })).toBe('/assets/studio-tour-2c3d4e5f.webm');
     expect(() => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_tour', file: 'static/assets/studio-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, hash: 'h4' }])).toThrow(/is not an MP4 or WebM video/);
+    expect(() => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_tour', file: 'static/assets/studio-tour-2c3d4e5f.webm', mime: 'video/mp4', bytes: 10, hash: 'h4' }])).toThrow(/is not an MP4 or WebM video/);
+    // A picture never takes a video's file.
+    expect(() => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_pic', file: 'static/assets/tour-12345678.mp4', mime: 'image/jpeg', bytes: 10, hash: 'h5' }])).toThrow(/"Studio photo" is not an image/);
   });
 
   it('reaches the code as its file in the site, and a pasted address as written', () => {
@@ -263,8 +327,43 @@ describe('a library video in the project', () => {
     const clip = captureClipboard(state, owner.id, nodeId);
     expect(clip.videos).toEqual({ a_loop: 'Kiln loop' });
     expect(clip.assets.a_loop).toBeUndefined();
+    const pasted = applyOperations(state, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] }).state;
+    expect(assetUsages(pasted).a_loop).toBe(2);
     const freed = applyOperations(state, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: '' } }, { type: 'asset.remove', assetId: 'a_loop' }]).state;
     expect(() => applyOperations(freed, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] })).toThrow(/plays the video "Kiln loop", which has been removed since it was copied/);
+  });
+});
+
+describe('a picture shaped like a library video (#1899 review)', () => {
+  it('is copied and pasted as the picture it is', () => {
+    const { state, owner, nodeId } = placed(withVideos(), { assetId: 'a_tour' });
+    // A background picture at its default size and place is stored as a lone { assetId }, as a library video is.
+    const node = state.pages[owner.id].nodes[nodeId] as unknown as { styles?: Record<string, unknown> };
+    node.styles = { base: { backgroundImage: { assetId: 'a_pic' } } };
+    const clip = captureClipboard(state, owner.id, nodeId);
+    expect(clip.videos).toEqual({ a_tour: 'Studio tour' });
+    expect(clip.assets).toEqual({ a_pic: 'Studio photo' });
+    expect(() => applyOperations(state, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] })).not.toThrow();
+  });
+
+  it('is never reported as a video, and a list item’s video field is never reported as a picture', () => {
+    const s = withVideos();
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const r = applyOperations(s, [{ type: 'node.insert', owner, componentId: 'media.video', props: { title: 'Tour', url: { url: 'https://youtu.be/dQw4w9WgXcQ' } } }]);
+    const node = r.state.pages[owner.id].nodes[r.results[0].nodeId as string] as unknown as { props: Record<string, unknown> };
+    // A lone { assetId } that names a picture, in content.
+    node.props.extra = { assetId: 'a_pic' };
+    expect(validateState(r.state).filter((d) => d.code === 'ASSET_NOT_IMAGE')).toEqual([]);
+    // A project component whose list's video field starts on a library video.
+    const def = Object.values(r.state.components).find((d) => d.componentId === 'media.video')!;
+    r.state.components.c_reel = {
+      ...def,
+      id: 'c_reel',
+      owner: 'project',
+      provenance: undefined,
+      properties: { clips: { type: 'list', label: 'Clips', itemLabel: 'Clip', fields: { clip: { type: 'video', label: 'Clip', default: { url: '' } } }, default: [{ id: 'r1', clip: { assetId: 'a_tour' } }] } }
+    } as typeof def;
+    expect(validateState(r.state).filter((d) => d.code === 'ASSET_NOT_IMAGE')).toEqual([]);
   });
 });
 
@@ -301,6 +400,14 @@ describe('a website export with videos', () => {
     expect(missingAssetsStop(missing).message).toBe('Studio tour is missing its original file in the project folder, and the website uses it. Locate the file in Assets, then export again.');
     expect(missingFileDiagnostics(state, missing.map((m) => m.missing))[0]).toMatchObject({ severity: 'error', message: 'Studio tour is missing its original file in the project folder. Locate its file in Assets, or choose another video where it plays.' });
   });
+
+  it('says a large video is a large video, and nothing of a short clip', () => {
+    const s = withVideos();
+    s.assets.assets.a_tour = { ...s.assets.assets.a_tour, bytes: 2_000_000 };
+    s.assets.assets.a_loop = { ...s.assets.assets.a_loop, bytes: 12_000_000 };
+    expect(assetSizeWarnings(s, [], new Set()).filter((w) => /Studio tour|Kiln loop/.test(w))).toEqual(['Kiln loop is 12.0 MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.']);
+    expect(validateState(s).filter((d) => d.code === 'ASSET_LARGE').map((d) => d.message)).toContain('Kiln loop is 12.0 MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.');
+  });
 });
 
 describe('the export preview, for a video player', () => {
@@ -313,6 +420,7 @@ describe('the export preview, for a video player', () => {
     expect(byteRange('bytes=50-500', 100)).toEqual({ start: 50, end: 99 });
     expect(byteRange('bytes=100-', 100)).toBe('unsatisfiable');
     expect(byteRange('bytes=-0', 100)).toBe('unsatisfiable');
+    expect(byteRange('bytes=-1', 0)).toBe('unsatisfiable');
     // Several ranges, another unit or a backwards range: the whole file, as a static host may answer.
     for (const header of ['bytes=0-1,5-6', 'items=0-1', 'bytes=9-2', 'bytes=-', 'nonsense']) expect(byteRange(header, 100), header).toBeNull();
   });
@@ -336,9 +444,18 @@ describe('the export preview, for a video player', () => {
       expect(part.headers.get('content-range')).toBe('bytes 100-199/1000');
       expect(part.headers.get('content-length')).toBe('100');
       expect(Buffer.from(await part.arrayBuffer()).equals(clip.subarray(100, 200))).toBe(true);
+      // A HEAD, and a range asked for only if the file is unchanged, are answered with the whole file.
       const head = await fetch(`${url}assets/tour-1a2b3c4d.mp4`, { method: 'HEAD', headers: { range: 'bytes=-10' } });
-      expect(head.status).toBe(206);
-      expect(head.headers.get('content-range')).toBe('bytes 990-999/1000');
+      expect(head.status).toBe(200);
+      expect(head.headers.get('content-length')).toBe('1000');
+      const conditional = await fetch(`${url}assets/tour-1a2b3c4d.mp4`, { headers: { range: 'bytes=0-9', 'if-range': '"old"' } });
+      expect(conditional.status).toBe(200);
+      expect((await conditional.arrayBuffer()).byteLength).toBe(1000);
+      writeFileSync(join(root, 'assets/loop-5e6f7a8b.webm'), clip);
+      const webm = await fetch(`${url}assets/loop-5e6f7a8b.webm`, { headers: { range: 'bytes=0-9' } });
+      expect(webm.status).toBe(206);
+      expect(webm.headers.get('content-type')).toBe('video/webm');
+      expect(Buffer.from(await webm.arrayBuffer()).equals(clip.subarray(0, 10))).toBe(true);
       const past = await fetch(`${url}assets/tour-1a2b3c4d.mp4`, { headers: { range: 'bytes=5000-' } });
       expect(past.status).toBe(416);
       expect(past.headers.get('content-range')).toBe('bytes */1000');
@@ -353,10 +470,10 @@ describe('the assistant and library videos', () => {
     const { state } = placed(withVideos(), { assetId: 'a_tour' });
     const host = { state: () => state, revision: () => 1 } as unknown as Parameters<typeof executeTool>[2];
     const r = await executeTool('search_assets', JSON.stringify({ query: 'webm' }), host, 'c1');
-    const content = r.content as { assets: Array<Record<string, unknown>>; note: string };
+    const content = r.content as unknown as { assets: Array<Record<string, unknown>>; note: string };
     expect(content.assets).toEqual([expect.objectContaining({ kind: 'video', assetId: 'a_loop', name: 'Kiln loop', format: 'WebM video', uses: 0 })]);
     expect(content.note).toMatch(/A video is an MP4 or WebM file the site plays: set a video property \(the url of a Video section or a Compact video\) to its assetId\./);
-    const tour = ((await executeTool('search_assets', JSON.stringify({ query: 'studio tour' }), host, 'c2')).content as { assets: Array<Record<string, unknown>> }).assets;
+    const tour = ((await executeTool('search_assets', JSON.stringify({ query: 'studio tour' }), host, 'c2')).content as unknown as { assets: Array<Record<string, unknown>> }).assets;
     expect(tour).toEqual([expect.objectContaining({ kind: 'video', assetId: 'a_tour', format: 'MP4 video', uses: 1 })]);
   });
 });

@@ -47,7 +47,9 @@ const ACCEPTED = [
   'https://media.example.com/Loop.WEBM?sig=a%2Fb&exp=1#t=2',
   'https://cdn.example.com:8443/clips/demo.mp4',
   '/assets/studio-tour-1a2b3c4d.mp4',
-  '/assets/loop-2-1a2b3c4d.webm'
+  '/assets/loop-2-1a2b3c4d.webm',
+  // A site path shaped like a hosted address is a file of the site to both players.
+  `/youtu.be/${YT}/tour.mp4`
 ];
 /** Addresses both readers refuse. */
 const REFUSED = [
@@ -68,6 +70,7 @@ const REFUSED = [
   'https://example.com/watch?file=tour.mp4',
   'https://user:pass@cdn.example.com/tour.mp4',
   '/assets/tour.mov',
+  `/youtu.be/${YT}`,
   '/assets/tour.mp4?x=1',
   'https://www.youtube.com/embed/videoseries?list=PL123',
   'https://www.youtube.com/embed/live_stream?channel=UC1234567890'
@@ -123,6 +126,8 @@ describe('player addresses the preview admits', () => {
         expect(isVideoPlayerUrl(url)).toBe(false);
         continue;
       }
+      // Nor a file on a player's own origin.
+      expect(isVideoPlayerUrl('https://www.youtube-nocookie.com/demo.mp4')).toBe(false);
       expect(isVideoPlayerUrl(videoEmbedUrl(source))).toBe(true);
       expect(isVideoPlayerUrl(videoEmbedUrl(source, { autoplay: true }))).toBe(true);
     }
@@ -259,15 +264,17 @@ describe('the Video section', () => {
   it('is placed after the chosen section with an empty title and address, and each is edited on its own', () => {
     const { s, owner, nodeId, node } = placed();
     expect(contact(s).rootIds.indexOf(nodeId)).toBe(1);
-    expect(node.props).toMatchObject({ heading: 'Take a look around', title: '', url: { url: '' } });
+    expect(node.props).toMatchObject({ heading: 'Take a look around', title: '' });
+    expect(node.props.url).toEqual({ url: '' });
     const titled = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'title', value: 'Tour of our studio' }]).state;
     const both = applyOperations(titled, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: TOUR } }]).state;
-    expect((both.pages[owner.id].nodes[nodeId] as InstanceNode).props).toMatchObject({ heading: 'Take a look around', title: 'Tour of our studio', url: { url: TOUR } });
+    expect((both.pages[owner.id].nodes[nodeId] as InstanceNode).props).toMatchObject({ heading: 'Take a look around', title: 'Tour of our studio' });
+    expect((both.pages[owner.id].nodes[nodeId] as InstanceNode).props.url).toEqual({ url: TOUR });
   });
 
   it('keeps an address it cannot play, so the author can correct it', () => {
     const { s, owner, nodeId } = placed();
-    const odd = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: 'https://example.com/tour.html' }]).state;
+    const odd = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: 'https://example.com/tour.html' } }]).state;
     expect((odd.pages[owner.id].nodes[nodeId] as InstanceNode).props.url).toEqual({ url: 'https://example.com/tour.html' });
   });
 
@@ -276,7 +283,8 @@ describe('the Video section', () => {
     const alt = applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
     const node = alt.pages[owner.id].nodes[nodeId] as InstanceNode;
     expect(alt.components[node.definitionId].provenance?.pack).toBe('foundation-alt');
-    expect(node.props).toMatchObject({ title: 'Tour of our studio', url: { url: TOUR } });
+    expect(node.props).toMatchObject({ title: 'Tour of our studio' });
+    expect(node.props.url).toEqual({ url: TOUR });
     expect(usesVideo(alt)).toBe(true);
   });
 
@@ -341,6 +349,7 @@ describe('what the inspector says at a video’s fields', () => {
   it('says nothing more while there is no video', () => {
     expect(videoFieldNotes({}, assets)).toEqual({});
     expect(videoFieldNotes({ url: { url: '  ' }, title: '' }, assets)).toEqual({});
+    expect(videoFieldNotes({ url: { url: '' }, title: '' }, assets)).toEqual({});
   });
 
   it('says an address it cannot play is not a video it plays, and that visitors see none', () => {
@@ -366,5 +375,6 @@ describe('what the inspector says at a video’s fields', () => {
     expect(file.title?.error).toMatch(/Add a title.*Screen readers announce it/);
     expect(file.playback).toBeUndefined();
     expect(videoFieldNotes({ url: { assetId: 'v1' }, title: 'Tour' }, assets)).toEqual({ url: { hint: '“Studio tour” from Assets, played in the site’s own player.' } });
+    expect(videoFieldNotes({ url: { assetId: 'v1' }, title: ' ' }, assets).title?.error).toMatch(/Screen readers announce it as the video’s name/);
   });
 });

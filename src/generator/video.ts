@@ -134,6 +134,8 @@ function hostedVideo(raw) {
 export function parseVideoUrl(raw) {
 	if (typeof raw === 'string' && SITE_FILE.test(raw) && !CONTROL.test(raw) && raw.length <= MAX_FILE_URL) return { provider: 'file', src: raw, type: fileType(raw) };
 	if (typeof raw !== 'string' || !raw.trim() || CONTROL.test(raw.trim())) return null;
+	// Any other path in the site is no address of a video's host.
+	if (/^\/(?!\/)/.test(raw.trim())) return null;
 	return hostedVideo(raw) ?? videoFile(raw);
 }
 
@@ -181,7 +183,7 @@ export function videoPlayerSvelte(instrument = false): string {
 			live = previewing();
 			if (!live) {
 				playing = '';
-				choice = NO_CHOICE;
+				choice = '';
 			}
 		};
 		sync();
@@ -272,10 +274,16 @@ export function videoPlayerSvelte(instrument = false): string {
 	let ready = $state(false);
 	/** The visitor asks for reduced motion. */
 	let reduced = $state(false);
-	/** The visitor's own Play or Pause of a looping clip, and the clip and playback it was made for. */
-	const NO_CHOICE = { for: '', press: '' };
-	let choice = $state(NO_CHOICE);
-	const pressed = $derived(choice.for === fileSrc + ' ' + playback ? choice.press : '');
+	/** The visitor's own Play or Pause of the looping clip showing now: 'play', 'pause', or none. */
+	let choice = $state('');
+	/** The clip and the way it plays: another of either is another element. */
+	const clip = $derived(fileSrc + ' ' + playback);
+	// Another element starts from nothing the visitor chose for the last one, paused until it plays.
+	$effect.pre(() => {
+		void clip;
+		choice = '';
+		paused = true;
+	});
 	onMount(() => {
 		ready = true;
 		const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -283,8 +291,8 @@ export function videoPlayerSvelte(instrument = false): string {
 		reduced = motion.matches;
 		const change = (e) => {
 			reduced = e.matches;
-			// Asking for reduced motion stops a clip that is playing; the visitor can still play it.
-			if (e.matches) choice = NO_CHOICE;
+			// Asking for reduced motion stops a clip that is playing, even one the visitor played; a pause of theirs holds.
+			if (e.matches && choice === 'play') choice = '';
 		};
 		motion.addEventListener('change', change);
 		return () => motion.removeEventListener('change', change);
@@ -294,19 +302,28 @@ export function videoPlayerSvelte(instrument = false): string {
 		const el = media;
 		if (!el || !ready) return;
 		${instrument ? 'if (!live) return void el.pause();\n\t\t' : ''}if (!loop) return;
-		if (pressed ? pressed === 'pause' : reduced) return void el.pause();
+		if (choice ? choice === 'pause' : reduced) return void el.pause();
 		// A browser that refuses to start it leaves it paused, its button offering Play.
 		el.play()?.catch?.(() => {});
 	});
+	// The button does what it says at once, whatever paused the clip (the system's own media keys too).
 	function toggle() {
-		choice = { for: fileSrc + ' ' + playback, press: media?.paused ? 'play' : 'pause' };
+		const el = media;
+		if (!el) return;
+		if (el.paused) {
+			choice = 'play';
+			el.play()?.catch?.(() => {});
+		} else {
+			choice = 'pause';
+			el.pause();
+		}
 	}${editorScript}
 </script>
 
 {#if file}
 	<div class={['so-video', 'so-video--file', className]}>
-		<!-- Another file is another element, so nothing of the last one's playing carries over. -->
-		{#key fileSrc}
+		<!-- Another file, or another way of playing it, is another element: nothing of the last one's playing carries over. -->
+		{#key clip}
 			<video
 				bind:this={media}
 				class="so-video__media"

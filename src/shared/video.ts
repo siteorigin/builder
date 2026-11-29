@@ -186,6 +186,8 @@ function hostedVideo(raw: string): HostedVideo | null {
  */
 export function parseVideoUrl(raw: unknown): VideoSource | null {
   if (typeof raw !== 'string' || !raw.trim() || CONTROL.test(raw.trim())) return null;
+  // A path in the site ("/youtu.be/…/tour.mp4") is no address of a video's host: only a library video names one.
+  if (/^\/(?!\/)/.test(raw.trim())) return null;
   return hostedVideo(raw) ?? videoFile(raw);
 }
 

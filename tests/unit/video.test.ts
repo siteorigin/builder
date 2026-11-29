@@ -38,7 +38,7 @@ describe('video addresses', () => {
   ])('reads the Vimeo video in %s', (url, want) => {
     const got = parseVideoUrl(url);
     expect(got).toMatchObject({ provider: 'vimeo', ...want });
-    if (!('hash' in want)) expect(got?.hash).toBeUndefined();
+    if (!('hash' in want)) expect((got as HostedVideo | null)?.hash).toBeUndefined();
   });
 
   it.each([
@@ -78,6 +78,10 @@ describe('video addresses', () => {
     'https://example.com/tour.mp4/',
     'https://example.com/watch?file=tour.mp4',
     'https://user:pass@cdn.example.com/tour.mp4',
+    'https://:secret@cdn.example.com/tour.mp4',
+    // A path in the site that looks like a hosted address: only the library names a site file.
+    '/youtu.be/dQw4w9WgXcQ/tour.mp4',
+    '/youtu.be/dQw4w9WgXcQ',
     'https://cdn.example.com\\tour.mp4',
     'ftp://cdn.example.com/tour.mp4',
     'javascript:alert(1)//x.mp4'
@@ -136,6 +140,7 @@ describe('video addresses', () => {
     expect(checkVideoUrl(' \t ')).toEqual({ status: 'empty' });
     expect(checkVideoUrl(`https://youtu.be/${YT}`)).toMatchObject({ status: 'ok', source: { provider: 'youtube', id: YT } });
     expect(checkVideoUrl('https://example.com/tour.mp4')).toMatchObject({ status: 'ok', source: { provider: 'file', src: 'https://example.com/tour.mp4', type: 'video/mp4' } });
+    expect(checkVideoUrl('https://example.com/loop.webm')).toMatchObject({ status: 'ok', source: { provider: 'file', type: 'video/webm' } });
     const bad = checkVideoUrl('https://example.com/tour.html');
     expect(bad.status).toBe('unsupported');
     expect(bad.status === 'unsupported' && bad.message).toMatch(/YouTube or Vimeo video or an MP4 or WebM file/);
@@ -147,6 +152,7 @@ describe('video addresses', () => {
       return c.status === 'unsupported' ? c.message : c.status;
     };
     expect(message('http://cdn.example.com/tour.mp4')).toMatch(/starts with https:\/\//);
+    expect(message('http://cdn.example.com/tour.mp4?sig=1')).toMatch(/starts with https:\/\//);
     expect(message('cdn.example.com/tour.webm')).toMatch(/whole address of the video file, starting with https:\/\/.*add it to Assets/);
     expect(message('/assets/tour-1a2b3c4d.mp4')).toMatch(/add it to Assets and choose it here/);
     expect(message(`https://cdn.example.com/${'a'.repeat(8200)}.mp4`)).toMatch(/longer than 8,192 characters/);
@@ -159,7 +165,8 @@ describe('video files (#1899)', () => {
     ['https://media.example.com/clips/Loop.WEBM', 'video/webm'],
     ['https://cdn.example.com:8443/tour.mp4', 'video/mp4'],
     ['https://pub-1234.r2.dev/2026/demo.mp4#t=5', 'video/mp4'],
-    ['  https://media.example.com/tour.mp4  ', 'video/mp4']
+    ['  https://media.example.com/tour.mp4  ', 'video/mp4'],
+    ['HTTPS://media.example.com/tour.webm', 'video/webm']
   ])('plays %j natively', (url, type) => {
     expect(parseVideoUrl(url)).toEqual({ provider: 'file', src: url.trim(), type });
   });
@@ -171,12 +178,19 @@ describe('video files (#1899)', () => {
     const long = `https://cdn.example.com/demo.webm?token=${'x'.repeat(4000)}`;
     expect(parseVideoUrl(long)).toMatchObject({ provider: 'file', src: long });
     expect(parseVideoUrl(`https://cdn.example.com/demo.webm?token=${'x'.repeat(8192)}`)).toBeNull();
+    // The limit is on the whole address: one exactly at it plays, one character more does not.
+    const at = (n: number) => `https://cdn.example.com/demo.mp4?sig=${'s'.repeat(n - 'https://cdn.example.com/demo.mp4?sig='.length)}`;
+    expect(parseVideoUrl(at(8192))).toMatchObject({ provider: 'file', src: at(8192) });
+    expect(parseVideoUrl(at(8193))).toBeNull();
   });
 
   it('plays a file of the site only where the generator gives one, as the site’s player does', () => {
     expect(parsePlayerUrl('/assets/tour-1a2b3c4d.mp4')).toEqual({ provider: 'file', src: '/assets/tour-1a2b3c4d.mp4', type: 'video/mp4' });
     expect(parsePlayerUrl('https://media.example.com/tour.webm')).toMatchObject({ provider: 'file', type: 'video/webm' });
     expect(parsePlayerUrl(`https://youtu.be/${YT}`)).toMatchObject({ provider: 'youtube', id: YT });
+    // The site's player reads a site path as a file of the site, never as a host's address.
+    expect(parsePlayerUrl(`/youtu.be/${YT}/tour.mp4`)).toMatchObject({ provider: 'file', src: `/youtu.be/${YT}/tour.mp4` });
+    expect(parsePlayerUrl(`/youtu.be/${YT}`)).toBeNull();
     for (const refused of ['//cdn.example.com/tour.mp4', '/assets/tour.mov', '/assets/a\u0001.mp4', ' /assets/tour.mp4', '/assets/tour.mp4?x=1']) expect(parsePlayerUrl(refused)).toBeNull();
   });
 
@@ -194,5 +208,6 @@ describe('video files (#1899)', () => {
     expect(checkVideoValue({ url: '' }, assets)).toEqual({ status: 'empty' });
     expect(videoAssetPath(video({ file: 'static/elsewhere/x.mp4' }))).toBeNull();
     expect(videoAssetPath(video({ file: 'static/assets/x.mov' }))).toBeNull();
+    expect(videoAssetPath(video({ kind: 'image' }))).toBeNull();
   });
 });

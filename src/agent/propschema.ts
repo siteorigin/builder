@@ -25,6 +25,9 @@ export const IMAGE_SCHEMA: JsonSchema = {
   additionalProperties: false
 };
 
+/** Text every video property's description holds, which tells a video field from other text. */
+export const VIDEO_HELP_MARK = "A library video's assetId";
+
 /** A video (#1899), written as text: a library video's assetId, or an address. The stored value says which it is. */
 const VIDEO_SCHEMA: JsonSchema = { type: 'string', maxLength: MAX_FILE_URL };
 
@@ -123,7 +126,7 @@ function scalarType(s: ScalarPropSchema): JsonSchema {
     case 'image':
       return { ...IMAGE_SCHEMA, description };
     case 'video':
-      return { ...VIDEO_SCHEMA, description: `${description}. A library video's assetId from search_assets, or the address of a YouTube or Vimeo video or an MP4 or WebM file. Never make one up.` };
+      return { ...VIDEO_SCHEMA, description: `${description}. ${VIDEO_HELP_MARK} from search_assets, or the address of a YouTube or Vimeo video or an MP4 or WebM file. Never make one up.` };
     case 'icon':
       return { type: 'string', maxLength: 40, description: `${description}. An icon name such as sparkles, compass, leaf, phone or mail.` };
     case 'choices':

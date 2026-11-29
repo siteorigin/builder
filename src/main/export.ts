@@ -9,7 +9,7 @@ import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdi
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import type { AssetRecord, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
-import { videoFormat } from '@shared/video-files';
+import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video-files';
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { checkPublicUrl } from '@shared/public-url';
 import { STARTER_ASSETS } from '@catalogue/starters';
@@ -962,7 +962,9 @@ export function assetSizeWarnings(state: ProjectState, omitted: readonly AssetRe
   for (const a of Object.values(state.assets.assets)) {
     if (omitted.includes(a) || absent.has(a.id)) continue;
     if (a.kind === 'image' && overPixelLimit(a.mime, a.width, a.height)) out.push(pixelLimitMessage(a));
-    else if (a.bytes > 1_500_000) out.push(`${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB; consider a smaller image.`);
+    else if (a.kind === 'video') {
+      if (a.bytes > VIDEO_LARGE_BYTES) out.push(largeVideoMessage(a));
+    } else if (a.bytes > 1_500_000) out.push(`${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB; consider a smaller image.`);
   }
   return out;
 }

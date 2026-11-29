@@ -479,16 +479,23 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
       expect(await paused(site)).toBe(true);
       await play.click();
       await expect.poll(() => paused(site)).toBe(false);
+      // Paused by something else (the system's media keys): the button says Play, and pressing it plays.
+      await site.evaluate('document.querySelector("video").pause()');
+      await expect.poll(() => play.count()).toBe(1);
+      await play.click();
+      await expect.poll(() => paused(site)).toBe(false);
       await pause.click();
       await expect.poll(() => paused(site)).toBe(true);
       // Another clip is another element, which plays by itself.
       await site.evaluate(`window.setVideo(${JSON.stringify(OTHER_CLIP_URL)})`);
       await expect.poll(() => media(site).getAttribute('src')).toBe(OTHER_CLIP_URL);
       await expect.poll(() => paused(site)).toBe(false);
-      // With controls, the clip stops being a loop and nothing plays by itself.
+      // With controls, the clip stops being a loop: another element, which plays nothing, and makes no sound, by itself.
       await site.evaluate(`window.setPlayback('controls')`);
       await expect.poll(() => site.evaluate('document.querySelector("video").controls')).toBe(true);
       expect(await site.locator('.so-video__toggle').count()).toBe(0);
+      await settle(site);
+      expect(await paused(site)).toBe(true);
     } finally {
       await page.close();
     }
@@ -504,6 +511,17 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
       // The visitor can still play it.
       await play.click();
       await expect.poll(() => paused(still.site)).toBe(false);
+      // Another clip starts from nothing chosen for the last: paused, its button offering Play.
+      await still.site.evaluate(`window.setVideo(${JSON.stringify(OTHER_CLIP_URL)})`);
+      await expect.poll(() => media(still.site).getAttribute('src')).toBe(OTHER_CLIP_URL);
+      await settle(still.site);
+      expect(await paused(still.site)).toBe(true);
+      await expect.poll(() => play.count()).toBe(1);
+      // And back to the first: still nothing chosen for it.
+      await still.site.evaluate(`window.setVideo(${JSON.stringify(CLIP_URL)})`);
+      await expect.poll(() => media(still.site).getAttribute('src')).toBe(CLIP_URL);
+      await settle(still.site);
+      expect(await paused(still.site)).toBe(true);
     } finally {
       await still.page.close();
     }
@@ -535,6 +553,14 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
       await mode(opened, 'edit');
       await expect.poll(() => paused(site)).toBe(true);
       expect(await site.evaluate('document.querySelector("video").inert')).toBe(true);
+      // A clip with controls that a visitor started in Preview stops on the way back to Edit too.
+      await site.evaluate(`window.setPlayback('controls')`);
+      await mode(opened, 'preview');
+      await expect.poll(() => site.evaluate('document.querySelector("video").inert')).toBe(false);
+      await site.evaluate('document.querySelector("video").muted = true; document.querySelector("video").play()');
+      await expect.poll(() => paused(site)).toBe(false);
+      await mode(opened, 'edit');
+      await expect.poll(() => paused(site)).toBe(true);
     } finally {
       await page.close();
     }

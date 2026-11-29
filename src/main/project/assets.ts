@@ -199,18 +199,60 @@ export function webmKind(buf: Buffer): 'webm' | 'matroska' | null {
   return null;
 }
 
-/** Why a video's bytes are not the format its name says, as the end of "{file} was not imported because …", or null. */
+/**
+ * What an MP4's boxes hold, read box by box from its start: a video track (its movie box names a handler of type
+ * "vide"), sound or other tracks only, or a file cut short (a box runs past its end, or there is no movie box).
+ */
+export function mp4Tracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
+  let movie: Buffer | null = null;
+  for (let at = 0; at < buf.length; ) {
+    if (at + 8 > buf.length) return 'incomplete';
+    let size = buf.readUInt32BE(at);
+    let header = 8;
+    if (size === 1) {
+      if (at + 16 > buf.length) return 'incomplete';
+      const large = buf.readBigUInt64BE(at + 8);
+      if (large > BigInt(buf.length - at)) return 'incomplete';
+      size = Number(large);
+      header = 16;
+    } else if (size === 0) size = buf.length - at;
+    if (size < header) return 'incomplete';
+    if (at + size > buf.length) return 'incomplete';
+    if (buf.toString('latin1', at + 4, at + 8) === 'moov') movie = buf.subarray(at + header, at + size);
+    at += size;
+  }
+  if (!movie) return 'incomplete';
+  // Each track's handler box: its size and type, version and flags, a reserved word, then the handler's type.
+  for (let i = movie.indexOf('hdlr'); i >= 0; i = movie.indexOf('hdlr', i + 4)) if (movie.toString('latin1', i + 12, i + 16) === 'vide') return 'video';
+  return 'no-video';
+}
+
+/** Whether a WebM's Tracks element holds a video track (TrackType 1), as a muxer writes it. */
+export function webmHasVideo(buf: Buffer): boolean {
+  const tracks = buf.indexOf(Buffer.from([0x16, 0x54, 0xae, 0x6b]));
+  if (tracks < 0) return false;
+  const size = ebmlNumber(buf, tracks + 4, false);
+  if (!size) return false;
+  const start = tracks + 4 + size.length;
+  return buf.subarray(start, Math.min(buf.length, start + size.value)).includes(Buffer.from([0x83, 0x81, 0x01]));
+}
+
+const CUT_SHORT = 'it is incomplete: the end of the video is missing, so the copy or download was probably cut short. Copy or download it again, then add the new copy.';
+const SOUND_ONLY = 'it has no picture, only sound. Choose a video file.';
+
+/** Why a video's bytes are not the format its name says, or not a whole video, as the end of "{file} was not imported because …", or null. */
 function videoProblem(buf: Buffer, ext: string): string | null {
   if (ext === 'mp4') {
     const kind = mp4Kind(buf);
-    if (kind === 'mp4') return null;
     if (kind === 'quicktime') return 'it is a QuickTime movie, which not every browser plays, although its name says MP4. Export it as an MP4 (H.264) from the app that made it, then add that.';
-    return 'it is not an MP4 video, although its name says it is. Export it as an MP4 from the app that made it, then add that.';
+    if (kind !== 'mp4') return 'it is not an MP4 video, although its name says it is. Export it as an MP4 from the app that made it, then add that.';
+    const tracks = mp4Tracks(buf);
+    return tracks === 'incomplete' ? CUT_SHORT : tracks === 'no-video' ? SOUND_ONLY : null;
   }
   const kind = webmKind(buf);
-  if (kind === 'webm') return null;
   if (kind === 'matroska') return 'it is a Matroska (MKV) video, which browsers don’t play, although its name says WebM. Export it as a WebM or MP4 video, then add that.';
-  return 'it is not a WebM video, although its name says it is. Export it as a WebM or MP4 video from the app that made it, then add that.';
+  if (kind !== 'webm') return 'it is not a WebM video, although its name says it is. Export it as a WebM or MP4 video from the app that made it, then add that.';
+  return webmHasVideo(buf) ? null : SOUND_ONLY;
 }
 
 /** "{file} is larger than 25 MB…": what to do with a video too large for the library. */
@@ -623,7 +665,9 @@ async function writePlanned(projectDir: string, stored: StoredFile, files: Pendi
       const rel = n === 1 ? stored.file : stored.file.replace(/-([a-f0-9]{8})(\.[a-z0-9]+)$/, `-${n}-$1$2`);
       const at = safeJoin(projectDir, rel);
       const other = claimed.has(rel) && claimed.get(rel) !== stored.hash;
-      const there = !other && (await isFile(at)) ? await fs.readFile(at).catch(() => null) : null;
+      // A file of another size there is another file: only one of the same size is read to compare.
+      const sized = !other && (await fs.lstat(at).then((st) => st.isFile() && st.size === data.length, () => false));
+      const there = sized ? await fs.readFile(at).catch(() => null) : null;
       // The same bytes are already in place: nothing to write.
       if (there?.equals(data)) {
         stored.file = rel;

@@ -180,6 +180,9 @@ export function normalizeImage(v: unknown, state: ProjectState, label: string, s
  * the page checks say when it is not). Never both: the value says which plays. Plain text is a library asset's ID when
  * the library has one by that ID, as a picture's value may be given, and otherwise an address.
  */
+/** A library asset's ID as asset.add takes one: no address looks like this. */
+const ASSET_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/;
+
 export function normalizeVideo(v: unknown, state: ProjectState, label: string): VideoValue {
   const address = (s: string): VideoValue => {
     const url = s.replace(/\s*\n\s*/g, ' ').trim();
@@ -187,10 +190,12 @@ export function normalizeVideo(v: unknown, state: ProjectState, label: string): 
     return { url };
   };
   if (v === null || v === undefined) return { url: '' };
-  if (typeof v === 'string') return own(state.assets.assets, v.trim()) ? normalizeVideo({ assetId: v.trim() }, state, label) : address(v);
+  // Text shaped like a library ID (no dot, slash or colon, as every address has) names one, which must be there.
+  if (typeof v === 'string') return own(state.assets.assets, v.trim()) || ASSET_ID.test(v.trim()) ? normalizeVideo({ assetId: v.trim() }, state, label) : address(v);
   if (typeof v !== 'object' || Array.isArray(v)) fail(`${label}: expected a video, as { "assetId": "<id of a library video>" } or { "url": "<address>" }.`);
   const o = v as Record<string, unknown>;
   if (Object.keys(o).some((k) => k !== 'assetId' && k !== 'url')) fail(`${label}: a video takes only assetId or url.`);
+  if (!('assetId' in o) && !('url' in o)) fail(`${label}: expected a video, as { "assetId": "<id of a library video>" } or { "url": "<address>" }; { "url": "" } is no video.`);
   // A key sent empty (null, or "") says nothing, as a schema that sends every key does.
   const id = o.assetId === null || o.assetId === undefined || o.assetId === '' ? undefined : o.assetId;
   const url = o.url === null || o.url === undefined ? undefined : o.url;

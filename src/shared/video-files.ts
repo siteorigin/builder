@@ -32,3 +32,10 @@ export function videoTypeLabel(mime: string, fileName = ''): string {
   for (const f of Object.values(VIDEO_FORMATS)) if (f.mime === mime) return f.label;
   return videoFormat(fileName)?.label ?? 'Video';
 }
+
+/** A library video larger than this is worth exporting smaller: it costs every visitor who plays it. */
+export const VIDEO_LARGE_BYTES = 10_000_000;
+
+/** What Project health and the export say of a library video over VIDEO_LARGE_BYTES. */
+export const largeVideoMessage = (a: { name: string; bytes: number }) =>
+  `${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.`;

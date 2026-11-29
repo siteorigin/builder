@@ -308,6 +308,11 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid }
   const assetId = videoAssetId(value);
   const address = videoAddress(value);
   const chosen = assetId !== undefined && Object.hasOwn(state.assets.assets, assetId) && isLibraryVideo(state.assets.assets[assetId]) ? state.assets.assets[assetId] : undefined;
+  // Moving from a library video to an address waits for the address, as a link's new kind waits for its destination:
+  // nothing is saved until one is typed, so a required video is never refused for a moment with none.
+  const [addressing, setAddressing] = useState(false);
+  useEffect(() => setAddressing(false), [assetId]);
+  const typingAddress = assetId === undefined || addressing;
   const [importing, setImporting] = useState(false);
   const turn = useRef(0);
   useEffect(() => () => void turn.current++, []);
@@ -338,7 +343,7 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid }
       <select
         id={id}
         className="select"
-        value={assetId === undefined ? VIDEO_ADDRESS : chosen ? assetId : VIDEO_MISSING}
+        value={typingAddress ? VIDEO_ADDRESS : chosen ? assetId : VIDEO_MISSING}
         aria-label={id ? undefined : label}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
@@ -347,12 +352,15 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid }
           // A choice made here wins over an import still on its way.
           turn.current++;
           const v = e.target.value;
-          if (v === VIDEO_ADDRESS) onChange({ url: '' });
-          else if (v !== VIDEO_MISSING) onChange({ assetId: v });
+          if (v === VIDEO_ADDRESS) setAddressing(true);
+          else if (v !== VIDEO_MISSING) {
+            setAddressing(false);
+            onChange({ assetId: v });
+          }
         }}
       >
         <option value={VIDEO_ADDRESS}>An address on the web</option>
-        {assetId !== undefined && !chosen && (
+        {assetId !== undefined && !chosen && !addressing && (
           <option value={VIDEO_MISSING} disabled>
             Missing video
           </option>
@@ -367,9 +375,11 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid }
           </optgroup>
         )}
       </select>
-      {assetId === undefined && (
+      {typingAddress && (
         <DraftInput
           value={address}
+          // Typing an address wins over an import still on its way, as choosing a video does.
+          onLive={() => void turn.current++}
           onCommit={(url) => onChange({ url })}
           ariaLabel={`${label} address`}
           aria-invalid={invalid || undefined}
@@ -379,7 +389,7 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid }
           quietCount
         />
       )}
-      {chosen && <p className="insp-link-file">{videoDetails(chosen)}</p>}
+      {chosen && !addressing && <p className="insp-link-file">{videoDetails(chosen)}</p>}
       {/* Importing plays the new video here as well as adding it to Assets, and the button says so. */}
       <button type="button" className="btn btn-sm insp-link-import" disabled={importing} aria-label={`Import a video for ${label}`} onClick={() => void importOne()}>
         <FilePlus />

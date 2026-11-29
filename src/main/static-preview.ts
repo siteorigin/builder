@@ -91,7 +91,9 @@ export class StaticPreviews {
         }
         const type = types[extname(real).toLowerCase()] ?? 'application/octet-stream';
         const size = (await fs.stat(real)).size;
-        const range = byteRange(req.headers.range, size);
+        // Ranges are a GET's alone; one that asks for them only if the file is unchanged (If-Range) gets all of it, as
+        // there is no validator here to say it is.
+        const range = req.method === 'GET' && !req.headers['if-range'] ? byteRange(req.headers.range, size) : null;
         if (range === 'unsatisfiable') {
           res.writeHead(416, { 'content-range': `bytes */${size}`, 'accept-ranges': 'bytes' });
           return res.end();
@@ -99,7 +101,6 @@ export class StaticPreviews {
         if (range) {
           // Part of a file, as a video player asks for it to start playing or to seek.
           res.writeHead(206, { 'content-type': type, 'content-length': range.end - range.start + 1, 'content-range': `bytes ${range.start}-${range.end}/${size}`, 'accept-ranges': 'bytes' });
-          if (req.method === 'HEAD') return res.end();
           return await pipeline(createReadStream(real, { start: range.start, end: range.end }), res).catch(() => res.destroy());
         }
         const data = await fs.readFile(real);

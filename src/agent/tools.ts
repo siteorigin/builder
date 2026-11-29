@@ -12,7 +12,7 @@ import { ICONS } from '@shared/icons';
 import { sourceHash, assetUsages } from '@engine/apply';
 import { documentTypeLabel } from '@shared/document-files';
 import { videoTypeLabel } from '@shared/video-files';
-import { LINK_HELP_MARK } from './propschema';
+import { LINK_HELP_MARK, VIDEO_HELP_MARK } from './propschema';
 import type { Diagnostic } from '@engine/validate';
 import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -823,10 +823,12 @@ export interface RunTools {
 
 /**
  * Whether a selection's tool takes an asset: an image by its assetId, or, while the library holds a downloadable
- * document, a link that can go to one (#1924).
+ * document or a video, a link that can go to one (#1924) or a video field that can play one.
  */
 const usesAsset = (state: ProjectState, tools: ToolDefinition[]) =>
   JSON.stringify(tools[0].parameters).includes('"assetId"') ||
+  // A video field, while there is a library video to play in it (#1899).
+  (Object.values(state.assets.assets).some((a) => a?.kind === 'video') && JSON.stringify(tools[0].parameters).includes(VIDEO_HELP_MARK)) ||
   // Any of its content tools (a list item's link too), while there is a document to link to.
   (Object.values(state.assets.assets).some((a) => a?.kind === 'document') && tools.some((t) => JSON.stringify(t.parameters).includes(LINK_HELP_MARK)));
 
