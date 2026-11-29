@@ -1,6 +1,6 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight, Copy, CornerDownRight, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Trash2, ArrowUp, ArrowDown, Code, X } from 'lucide-react';
+import { ChevronRight, Copy, CornerDownRight, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
@@ -14,7 +14,7 @@ import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { DraftInput, Field, SwitchRow, keepRefusedText, openSection, rovingKeys, useMenu } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
-import { goToShellPart, openArchiveLayout, openLayout, selectPage, setMode } from '../lib/actions';
+import { goToShellPart, openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
 import { visitAddress } from './Canvas';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder } from '@engine/tree';
 import { isDraftPage } from '@generator/index';
@@ -514,16 +514,19 @@ export function PagesPanel() {
   // A page inside another joins the menu under that page's link, when the menu groups links and has one.
   const menuItems = (menuOf?.node.props.links ?? menuOf?.schema.default ?? []) as Array<Record<string, unknown>>;
   const slotUnder = parent && menuOf ? headerMenuSlotUnder(st, menuItems, parent.id) : null;
-  const navNote = parent && slotUnder?.sub ? (slotUnder.under ? `under ${slotUnder.under}` : `in the submenu of ${parent.title}’s link`) : null;
-  // A menu holding as many links as it takes has no room for the new page: shown before it is added, not after.
+  const navNote = parent && slotUnder?.sub ? (slotUnder.under ? `under ${slotUnder.under}` : slotUnder.deep ? 'in its section’s submenu' : `in the submenu of ${parent.title}’s link`) : null;
+  // A page deeper than a submenu goes in the submenu its section is in: the form says so (#1931).
+  const deepNote = parent && slotUnder?.deep ? `Header submenus are one level deep, so a link to a page inside ${parent.title} goes in ${slotUnder.under ? `the ${slotUnder.under} submenu` : 'its section’s submenu'}.` : null;
+  // A menu with no room where the new page's link would go: shown before it is added, not after. The top level and
+  // the submenus have room of their own, so a full bar still takes a page inside another (#1931).
   const room = headerMenuRoom(st);
-  const menuMax = room?.max;
-  const menuFull = !!room?.full;
+  const menuFull = !!room && !(slotUnder?.sub ? room.sub : room.top);
+  const fullNote = !room || !menuFull ? null : room.max !== undefined && room.count >= room.max ? `The header menu is full: it holds ${room.max} links.` : `The header menu’s top level is full: it shows ${room.maxTopLevel} links.`;
   // A page at the top level joins the footer's links too, while they have room (#1882); one inside another doesn't.
   const footerRoom = parent ? null : footerMenuRoom(st);
   // A menu filled from somewhere else (a connected list) has no room: the engine adds no link to it.
-  const toHeader = !!room && !room.full;
-  const toFooter = !!footerRoom && !footerRoom.full;
+  const toHeader = !!room && !menuFull;
+  const toFooter = !!footerRoom?.top;
   const navLabel = toHeader ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}` : toFooter || !headerMenu ? 'Add to footer links' : 'Add to header menu';
   /** Select the shared header and land on its navigation list, ready to edit. */
   const editMenu = () => {
@@ -677,6 +680,8 @@ export function PagesPanel() {
     openAt([
       { heading: st.pages[id].title },
       { label: 'Page settings', icon: <Settings2 />, onSelect: () => (open(id, false, null), setState({ rightTab: 'inspect', dockOpen: true })) },
+      // The page opens and the chat becomes an edit of it alone, the message box ready.
+      { label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void openSeoChat({ mode: 'edit', scope: 'page', pageId: id, text: '' }) },
       { label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: () => setRenaming(id) },
       // Home is the top level itself, and an address four levels down has no room for another.
       ...(isHome || levels(st.pages[id].route) >= MAX_DEPTH ? [] : [{ label: 'Add page inside', icon: <FilePlus />, onSelect: () => ((addFrom.current = id), setQuery(''), openForm(id)) }]),
@@ -933,7 +938,7 @@ export function PagesPanel() {
                     type="checkbox"
                     checked={addToNav && (toHeader || toFooter)}
                     disabled={creating || !(toHeader || toFooter)}
-                    aria-describedby={menuFull ? 'pages-add-menu-full' : undefined}
+                    aria-describedby={menuFull ? 'pages-add-menu-full' : toHeader && deepNote ? 'pages-add-menu-deep' : undefined}
                     onChange={(e) => {
                       navChosen.current = true;
                       setAddToNav(e.target.checked);
@@ -941,9 +946,14 @@ export function PagesPanel() {
                   />
                   {navLabel}
                 </label>
+                {toHeader && deepNote && (
+                  <span className="note" id="pages-add-menu-deep">
+                    {deepNote}
+                  </span>
+                )}
                 {menuFull && (
                   <span className="note" id="pages-add-menu-full">
-                    The header menu is full: it holds {menuMax} links.{' '}
+                    {fullNote}{' '}
                     <button type="button" className="link-btn" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={editMenu}>
                       Edit menu
                     </button>{' '}

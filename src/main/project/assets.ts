@@ -4,14 +4,15 @@ import { utilityProcess } from 'electron';
 import { basename, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ImportReviewRow, WebCopyPlan } from '@shared/api';
-import type { AssetRecord } from '@shared/types';
+import type { AssetEditSource, AssetRecord } from '@shared/types';
+import { editProblem, editSourceOf, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { newId } from '@shared/ids';
 import { FONT_FILE_RE } from '@shared/fonts';
 import { slugify } from '@shared/routes';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS, documentFormat } from '@shared/document-files';
 import { COPY_EXTENSIONS, copyMime, isCopyMime, overPixelLimit, type CopyMime } from '@shared/picture-formats';
 import { atomicWrite, safeJoin, sha } from './fsutil';
-import { damagedCopy } from './asset-files';
+import { damagedCopy, IMPORTED_MEDIA_FILE } from './asset-files';
 import { countMediaRead, perf } from '../perf';
 import { readRegularFile } from '../packs/files';
 import { sanitizeSvg } from './svg';
@@ -1137,6 +1138,107 @@ export async function storeLibraryWebCopy(
     ...(record.altSuggestion ? { altSuggestion: record.altSuggestion } : {})
   };
   return { record: copy, existing: false };
+}
+
+/** What an image's record says once it is cropped and turned, or shown as it was (#1932): the details asset.edit takes. */
+export type StoredEdit = Pick<AssetEditSource, 'file' | 'mime' | 'bytes' | 'hash' | 'width' | 'height'> & { copiesPending?: true };
+
+/**
+ * Crop and turn a library image (#1932), or with `edit` null show it as it was. Its source (the picture its edits are
+ * made from: its own file before any) is read from the project and held to the content recorded for it. The picture
+ * the edit makes of it, with its credits, is stored as an import stores a picture and written while `fence` allows, its
+ * copies to be made once it lands (copiesPending). Going back writes nothing: the source is already there, its copies
+ * made again once it shows. Returns what the image's record should now say, for asset.edit. Rejects, saying why, when
+ * the source is missing or another picture, the edit can't be made of it, or the project could not be written.
+ */
+export async function storeImageEdit(projectDir: string, record: AssetRecord, edit: ImageEdit | null, fence: WriteFence = unfenced): Promise<StoredEdit> {
+  const name = record.name.trim() || 'This image';
+  const source = editSourceOf(record);
+  // Only a file the importer named: a website export leaves out a source by that name, as it does every library file
+  // the website does not show.
+  if (record.kind !== 'image' || !isCopyMime(source.mime) || !LIBRARY_FILE.test(source.file) || !IMPORTED_MEDIA_FILE.test(basename(source.file)) || !(source.width > 0 && source.height > 0)) throw new Error(`${name} can't be cropped or turned: only a JPEG, PNG, WebP or AVIF picture the library added can.`);
+  const settled = edit && settleEdit(edit, source);
+  const problem = settled && editProblem(settled, source);
+  if (problem) throw new Error(problem);
+  const at = safeJoin(projectDir, source.file);
+  const buf = (await isFile(at)) ? await readRegularFile(at, CONVERT_MAX_BYTES).catch(() => null) : null;
+  const which = record.edit ? 'The original picture' : 'The file';
+  if (!buf) throw new Error(`${which} of ${name} is missing from the project folder, so it can't be ${settled ? 'cropped or turned' : 'shown as it was'}. ${record.edit ? 'Locate the original in Crop and rotate first.' : 'Locate it first.'}`);
+  if (sha(buf) !== source.hash) throw new Error(`${which} of ${name} is not the picture the library recorded, so it can't be ${settled ? 'cropped or turned' : 'shown as it was'}.`);
+  const copies = !overPixelLimit(source.mime, source.width, source.height) ? { copiesPending: true as const } : {};
+  if (!settled) {
+    // Nothing is written, but the image goes back only while the project may be written, the image is as it was shown
+    // (`fence` checks), and its source is still there.
+    const gone = new Error(`${which} of ${name} is missing from the project folder, so it can't be shown as it was. Locate the original in Crop and rotate first.`);
+    const there = await fence(async () => {
+      if (!(await fs.lstat(at).then((st) => st.isFile() && st.size === source.bytes, () => false))) throw gone;
+    });
+    if (!there) throw new Error(`${name} was not shown as it was because ${NOT_WRITTEN}.`);
+    return { file: source.file, mime: source.mime, bytes: source.bytes, hash: source.hash, width: source.width, height: source.height, ...copies };
+  }
+  const made = await mediaWorker.edit(buf, source.mime, settled, source.width * source.height);
+  if (!made.ok) {
+    if (made.unreadable) throw new Error(`${name} could not be cropped or turned because ${unusableReason('damaged', source.mime)}`);
+    // A moving picture is refused whatever the crop: trying again would not help.
+    if (made.error && /still JPEG/.test(made.error)) throw new Error(`${name} can't be cropped or turned: it moves, and only a still JPEG, PNG, WebP or AVIF picture can be.`);
+    throw new Error(`${name} could not be cropped or turned${made.error && /outside/.test(made.error) ? ': the crop goes outside the picture' : ''}. Try again.`);
+  }
+  // The worker's own reading of the source: a crop chosen on a picture of another size would cut the wrong part.
+  if (made.picture.source.width !== source.width || made.picture.source.height !== source.height) throw new Error(`${name} is not the size the library recorded for it, so it was not cropped or turned. Locate its file again in Assets.`);
+  // Its source's credits (author, copyright), as a web-sized copy carries them; a WebP or AVIF has them from the worker.
+  const credits = source.mime === 'image/jpeg' || source.mime === 'image/png' ? cleanPhoto(buf)?.credits : undefined;
+  const data = credits && hasCredits(credits) ? addCredits(made.picture.data, credits) : made.picture.data;
+  if (data.length > MAX_BYTES) throw new Error(`${name} was not cropped or turned because the picture it made is larger than 25 MB.`);
+  // Named as the source is, so its files stay together in the folder: "team-1a2b3c4d.jpg" makes "team-5e6f7a8b.jpg".
+  const stem = basename(source.file).replace(/-[a-f0-9]{8}\.[a-z0-9]+$/, '').replace(/\.[a-z0-9]+$/, '');
+  const ext = `.${COPY_EXTENSIONS[source.mime]}`;
+  const p: PreparedFile = { source: source.file, stem, ext, mime: source.mime, buf: data, hash: sha(data), made: true };
+  const { stored, files, copiesPending } = await planStore(p, refusal(`${name}${ext}`, "couldn't be cropped or turned"), true);
+  const written = await fence(async () => {
+    // A file already at that name with other bytes (an earlier edit's picture, changed by hand since) is never written
+    // over: the edit takes the next free numbered name. One with these very bytes is this picture, there already.
+    for (let n = 1; ; n++) {
+      const rel = n === 1 ? stored.file : stored.file.replace(/-([a-f0-9]{8})(\.[a-z0-9]+)$/, `-${n}-$1$2`);
+      const at = safeJoin(projectDir, rel);
+      if (!(await fs.lstat(at).then(() => true, () => false))) {
+        await writeFiles(projectDir, [{ ...files[0], rel }]);
+        stored.file = rel;
+        return;
+      }
+      if ((await isFile(at)) && (await fs.readFile(at).catch(() => null))?.equals(data)) {
+        stored.file = rel;
+        return;
+      }
+      if (n >= 50) throw new Error(`${name} was not cropped or turned because every name for its picture is taken in the assets folder.`);
+    }
+  });
+  if (!written) throw new Error(`${name} was not cropped or turned because ${NOT_WRITTEN}.`);
+  return { file: stored.file, mime: stored.mime, bytes: stored.bytes, hash: stored.hash, width: made.picture.width, height: made.picture.height, ...(copiesPending ? { copiesPending } : {}) };
+}
+
+/**
+ * Put back the source of a cropped or turned library image (#1932) that has left the project folder, from the file an
+ * author located: only its very bytes, written where its edit names it while `fence` allows. True when it was written;
+ * false when it was there already. A different file in its place is never written over.
+ */
+export async function restoreEditSource(projectDir: string, record: AssetRecord, sourcePath: string, fence: WriteFence = unfenced): Promise<boolean> {
+  const name = record.name.trim() || 'this image';
+  const source = record.edit?.source;
+  if (record.kind !== 'image' || !source || !LIBRARY_FILE.test(source.file)) throw new Error(`${name} has not been cropped or turned, so it has no original to locate.`);
+  const refuse = refusal(sourcePath, "can't be used");
+  const p = await prepareFile(sourcePath, refuse);
+  if (p.hash !== source.hash || p.mime !== source.mime) throw refuse(`it is not the original picture of ${name}. Choose the file the image was added from.`);
+  const at = safeJoin(projectDir, source.file);
+  // Looked at and written while `fence` allows, so what it says is of the image as it is then.
+  let written = false;
+  const ran = await fence(async () => {
+    const there = (await isFile(at)) ? await fs.readFile(at).catch(() => null) : null;
+    if (there?.equals(p.buf)) return;
+    if (there) throw new Error(`Another file is where the original of ${name} belongs, ${source.file}. Move it away, then locate the original again.`);
+    written = (await writeFiles(projectDir, [{ rel: source.file, data: p.buf }], true)).length > 0;
+  });
+  if (!ran) throw new Error(`The original of ${name} was not put back because ${NOT_WRITTEN}.`);
+  return written;
 }
 
 const WEIGHT_NAMES: Record<string, string> = { '100': 'Thin', '200': 'Extra Light', '300': 'Light', '400': 'Regular', '500': 'Medium', '600': 'Semibold', '700': 'Bold', '800': 'Extra Bold', '900': 'Black' };

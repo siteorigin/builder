@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AssetRecord, ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
-import { EDITOR_VIEWS, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
+import { EDITOR_VIEWS, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
 import { findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
 import { EditOperationSchema, LAYOUT_BINDING, legacyShellError, MODEL_BINDING, OPERATION_SCHEMAS, propertiesHash, type OperationType } from '@shared/ops';
@@ -28,7 +28,7 @@ import { DELETE_PAGE_ARGS, DELETE_PAGE_BRIEF, DELETE_PAGE_DESCRIPTION, MANAGE_RE
 import { ARCHIVE_SEO_ARGS, ARCHIVE_SEO_BRIEF, ARCHIVE_SEO_DESCRIPTION, archiveSeoToolSchema, PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION, pageSeoToolSchema, runArchiveSeo, runPageSeo, runSiteSeo, SITE_SEO_ARGS, SITE_SEO_BRIEF, SITE_SEO_DESCRIPTION, siteSeoToolSchema } from './seo-tools';
 import { CONNECT_LIST_ARGS, CONNECT_LIST_BRIEF, CONNECT_LIST_DESCRIPTION, connectListSchema, runConnectList } from './collection-lists';
 import { hasSources, INSPECT_SOURCE_ARGS, INSPECT_SOURCE_BRIEF, INSPECT_SOURCE_DESCRIPTION, runInspectSource, runWriteSource, WRITE_SOURCE_ARGS, WRITE_SOURCE_BRIEF, WRITE_SOURCE_DESCRIPTION, type SourceToolHost } from './source-tools';
-import { collectionToolSchemas, OPEN_COLLECTION_ID, DEFINE_COLLECTION_ARGS, DEFINE_COLLECTION_BRIEF, DEFINE_COLLECTION_DESCRIPTION, defineCollectionSchema, runDefineCollection, UPSERT_PINNED_ENTRY_BRIEF, UPSERT_PINNED_ENTRY_DESCRIPTION, LIST_ENTRIES_ARGS, LIST_ENTRIES_BRIEF, LIST_ENTRIES_DESCRIPTION, READ_ENTRY_ARGS, READ_ENTRY_BRIEF, READ_ENTRY_DESCRIPTION, runListEntries, runReadEntry, runUpsertEntry, UPSERT_ENTRY_ARGS, UPSERT_ENTRY_BRIEF, UPSERT_ENTRY_DESCRIPTION } from './collection-tools';
+import { collectionCompanionSchemas, collectionToolSchemas, OPEN_COLLECTION_ID, REORDER_ENTRIES_ARGS, REORDER_ENTRIES_BRIEF, REORDER_ENTRIES_DESCRIPTION, runReorderEntries, runUpdateTerm, UPDATE_TERM_ARGS, UPDATE_TERM_BRIEF, UPDATE_TERM_DESCRIPTION, DEFINE_COLLECTION_ARGS, DEFINE_COLLECTION_BRIEF, DEFINE_COLLECTION_DESCRIPTION, defineCollectionSchema, runDefineCollection, UPSERT_PINNED_ENTRY_BRIEF, UPSERT_PINNED_ENTRY_DESCRIPTION, LIST_ENTRIES_ARGS, LIST_ENTRIES_BRIEF, LIST_ENTRIES_DESCRIPTION, READ_ENTRY_ARGS, READ_ENTRY_BRIEF, READ_ENTRY_DESCRIPTION, runListEntries, runReadEntry, runUpsertEntry, UPSERT_ENTRY_ARGS, UPSERT_ENTRY_BRIEF, UPSERT_ENTRY_DESCRIPTION } from './collection-tools';
 import { PROJECT_SECTIONS } from './budget';
 import { hasCode } from '@shared/site-code';
 import { hasCollections } from '@shared/entry-feed';
@@ -36,7 +36,7 @@ import { MANAGED_COMPONENT_ARGS, MANAGED_COMPONENT_BRIEF, MANAGED_COMPONENT_DESC
 import { runSelectionTool, SELECTION_ARGS, SELECTION_BRIEFS, SELECTION_DESCRIPTIONS, selectionTakesBackground, selectionTools, type SelectionTarget } from './selection';
 import { DEFINITION_ARGS, DEFINITION_BRIEFS, DEFINITION_DESCRIPTIONS, definitionAbridged, definitionTools, runDefinitionTool, type DefinitionTarget, type DefinitionToolName } from './definition';
 import { examplesFor, exampleSection } from './examples';
-import { locateField } from '@engine/locate';
+import { ENTRY_FIELDS, PAGE_FIELDS, SITE_FIELDS, locate } from '@engine/locate';
 import { CODE_OPERATIONS, developerModeReason } from '@engine/developer-mode';
 import { changedComponents, componentWarnings, introducedReusability } from './reusability';
 import { runValidateProject, VALIDATE_ARGS, VALIDATE_BRIEF, VALIDATE_DESCRIPTION, VALIDATE_FOCUSED_BRIEF } from './validation';
@@ -160,11 +160,22 @@ export const TOOL_ARGS = {
     widenScope: z.boolean().optional().describe('Set true to ask permission to change more than the selected element. The app shows yes/no choices; on yes, the run may change anything.')
   }),
   locate_field: z.object({
-    owner,
-    nodeId: z.string().describe('The placed component (an instance node ID from read_page).'),
-    prop: z.string().describe('Its property, as read_page shows it, for example "items".'),
-    itemId: z.string().optional().describe('For a list property: the id of one item.'),
-    field: z.string().optional().describe('For a list property: the field of that item, for example "value".')
+    target: z
+      .discriminatedUnion('kind', [
+        z.object({
+          kind: z.literal('prop'),
+          owner,
+          nodeId: z.string().describe('The placed component (an instance node ID from read_page).'),
+          prop: z.string().describe('Its property, as read_page shows it, for example "items".'),
+          itemId: z.string().optional().describe('For a list property: the id of one item. For a table: one row\'s id ("row_…").'),
+          field: z.string().optional().describe('For a list item, or an object property: its field, for example "value". For a table: one column\'s id ("col_…"); with itemId that row\'s cell, alone the column\'s name.')
+        }),
+        z.object({ kind: z.literal('site'), field: z.enum(SITE_FIELDS as [string, ...string[]]).describe('The site setting in Site styles.') }),
+        z.object({ kind: z.literal('colors'), scheme: z.enum(['light', 'dark']).describe('The palette: dark only on a site with dark colors.'), token: z.string().optional().describe('A color token ID; leave out for the palette itself.') }),
+        z.object({ kind: z.literal('pageSeo'), pageId: z.string().describe('The page: its ID or route.'), field: z.enum(PAGE_FIELDS as [string, ...string[]]).describe('The page setting: pageTitle, route, draft, showHeader, showFooter, or a Search & sharing setting (title is its search title), or structuredData.') }),
+        z.object({ kind: z.literal('entry'), collectionId: z.string(), entryId: z.string(), field: z.enum(ENTRY_FIELDS as [string, ...string[]]).describe('The field of the entry in its writer; body is its text.') })
+      ])
+      .describe('What to find: a placed component\'s content field (prop), a site setting (site), a color (colors), a page\'s own setting (pageSeo), or a collection entry\'s field (entry).')
   }),
   open_page: z.object({ page: z.string().min(1).max(600).describe('The page to open: its ID, its route (such as /about/) or its title, as the author named it.') }),
   open_in_editor: z.object({
@@ -208,6 +219,8 @@ export const TOOL_ARGS = {
   list_collection_entries: LIST_ENTRIES_ARGS,
   read_collection_entry: READ_ENTRY_ARGS,
   upsert_collection_entry: UPSERT_ENTRY_ARGS,
+  reorder_collection_entries: REORDER_ENTRIES_ARGS,
+  update_collection_term: UPDATE_TERM_ARGS,
   define_collection: DEFINE_COLLECTION_ARGS,
   connect_collection_list: CONNECT_LIST_ARGS,
   inspect_source_sample: INSPECT_SOURCE_ARGS,
@@ -293,7 +306,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   request_clarification:
     'Ask the user one question and wait for the answer. Use it when the user asks you to interview them, ask them something or let them choose; whenever you would offer them a few options to pick from (instead of listing the options in your reply); and when a request is ambiguous enough that a wrong guess would change shared content. Put up to four concrete answers in choices, never “Other”; the user can type their own. To let the user choose between library images, pass their assetIds instead of naming them in choices: the user sees the pictures, which you cannot. One question per call: ask the next one after the answer comes back.',
   locate_field:
-    'Find where the author changes one content field in the editor. Returns its current value and the exact labels the Inspector shows on the way to it (page, component, Content, then the field or the list, its item and the field), and gives the author an "Open in inspector" button for it.',
+    'Find where the author changes one thing in the editor: a placed component\'s content field, a site setting or color in Site styles, a page\'s own setting (its title, address, draft, header and footer, Search & sharing, structured data), or a field of a collection entry. Returns its current value and the exact labels the editor shows on the way to it, and gives the author a button that opens it.',
   open_page:
     'Open a page in the editor, as clicking it in Pages does: the canvas shows it and Pages selects it. Use it only when the author asks to go to, open, show or switch to a page, never to work on one; it changes nothing in the site. page is its ID, route or title. When no page is found, nothing opens: tell the author. When more than one page has the title, nothing opens: ask the author which one they meant. Say it was opened only after this succeeds.',
   open_in_editor:
@@ -319,6 +332,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   list_collection_entries: LIST_ENTRIES_DESCRIPTION,
   read_collection_entry: READ_ENTRY_DESCRIPTION,
   upsert_collection_entry: UPSERT_ENTRY_DESCRIPTION,
+  reorder_collection_entries: REORDER_ENTRIES_DESCRIPTION,
+  update_collection_term: UPDATE_TERM_DESCRIPTION,
   define_collection: DEFINE_COLLECTION_DESCRIPTION,
   connect_collection_list: CONNECT_LIST_DESCRIPTION,
   inspect_source_sample: INSPECT_SOURCE_DESCRIPTION,
@@ -358,7 +373,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   audit_performance: 'What the last website export measured of each page’s first visit: bytes by kind against budgets, hero preload, picture sizing, caching. route narrows it to one page. Only the user can export. More: offset=nextOffset.',
   request_clarification:
     'Ask the user one question and wait for the answer: when they ask you to interview them, ask them something or let them choose, when you would offer options (never list them in your reply instead), or when a wrong guess would change shared content. Up to four short, concrete choices; they can also type an answer. To choose between images, pass assetIds: they see the pictures. One question per call; then act on the answer.',
-  locate_field: 'Where the author changes one content field: its value and the exact Inspector labels on the way to it, with an "Open in inspector" button.',
+  locate_field: 'Where the author changes one thing: a component content field, a site setting or color, a page setting, or an entry field. Its value and the exact labels on the way to it, with a button that opens it.',
   open_page: 'Show a page in the editor (canvas and Pages), only when the author asks to go to one; changes nothing. page: ID, route or title. Not found: say so. Several match: ask which.',
   open_in_editor: 'Open an entry (view "entry", target, collection), a section (view "section", target, page), a page outline (view "outline", page), Find and replace (view "find_replace", query), a component (view "component_studio", target), a collection layout (view "entry_layout" or "archive_layout", collection), a page\'s settings (view "page_settings" or "page_seo", page) or an editor view (site_styles, seo, content, pages, layers, insert, assets, settings, project_health, history, versions, project_brief, export, client_review, share, redirects, code_workspace) when the author asks; changes nothing. Not found or several fit: say so or ask.',
   save_version: 'Save a named version of the site, when the author asks; before any change, and never an Undo step. name: theirs.',
@@ -377,6 +392,8 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   list_collection_entries: LIST_ENTRIES_BRIEF,
   read_collection_entry: READ_ENTRY_BRIEF,
   upsert_collection_entry: UPSERT_ENTRY_BRIEF,
+  reorder_collection_entries: REORDER_ENTRIES_BRIEF,
+  update_collection_term: UPDATE_TERM_BRIEF,
   define_collection: DEFINE_COLLECTION_BRIEF,
   connect_collection_list: CONNECT_LIST_BRIEF,
   inspect_source_sample: INSPECT_SOURCE_BRIEF,
@@ -404,6 +421,7 @@ const NEVER_OFFERED = new Set<OperationType>([
   'component.updateSource',
   'asset.add',
   'asset.relink',
+  'asset.edit',
   'component.import',
   'theme.refresh',
   'node.paste',
@@ -622,7 +640,7 @@ export function toolDefinitions(opts: { codeEnabled?: boolean; definitionOps?: b
 
 /** Tools that take a revision or hash the model read earlier: only one of these can run per turn. */
 export const REVISION_BOUND_TOOLS = new Set<ToolName>(['apply_operations', 'apply_source_patch', 'edit_collection_layout', 'insert_saved_component']);
-const MACRO_TOOLS: ToolName[] = ['upsert_page_with_sections', 'update_site_brand', 'update_page_seo', 'update_site_seo', 'update_archive_seo', 'delete_page', 'manage_redirects', 'upsert_managed_component', 'upsert_collection_entry', 'define_collection', 'connect_collection_list'];
+const MACRO_TOOLS: ToolName[] = ['upsert_page_with_sections', 'update_site_brand', 'update_page_seo', 'update_site_seo', 'update_archive_seo', 'delete_page', 'manage_redirects', 'upsert_managed_component', 'upsert_collection_entry', 'reorder_collection_entries', 'update_collection_term', 'define_collection', 'connect_collection_list'];
 /** Reads of a collection's entries, offered with the tools of a run that has collections to read. */
 const ENTRY_READS: ToolName[] = ['list_collection_entries', 'read_collection_entry'];
 const SELECTION_TOOLS = Object.keys(SELECTION_ARGS) as ToolName[];
@@ -726,6 +744,9 @@ export function asksForSource(text: string, state?: ProjectState): boolean {
 export function asksForCollection(text: string, state?: ProjectState): boolean {
   if (/\b(?:collections?|entries|entry|team members?|staff|directory|records?|loop|blogs?|blogging)\b/i.test(text)) return true;
   if (/\b(?:write|draft|publish)\s+(?:\S+\s+){0,3}?posts?\b/i.test(text)) return true;
+  // A collection's index settings and terms (#1953), in a project that has one to change.
+  // Named as such, never a bare word: "meta tags" or "archive this page" is no collection's.
+  if (Object.keys(state?.collections ?? {}).length && /\b(?:(?:tag|category) archives?|archive pages?|pagination|(?:per|each) (?:index |archive )?page|(?:rename|remove|delete|merge)\s+(?:the\s+)?(?:\S+\s+){0,2}(?:categor(?:y|ies)|tags?))\b/i.test(text)) return true;
   const fold = (s: string) => s.normalize('NFKC').toLowerCase();
   const words = fold(text);
   const named = (n: unknown) => {
@@ -810,9 +831,15 @@ function siteLayoutTools(state: ProjectState, focused: boolean, open = false): T
 }
 
 /** The tool that writes a post, while the project has a collection to write one in, or `open` (#1952): in a run offered
- *  define_collection, from its first step, naming any collection. */
+ *  define_collection, from its first step, naming any collection. Beside it, while the project has a collection whose
+ *  entries and terms already exist, the tools that order its entries and rename or remove a term (#1953): a run that only
+ *  makes a collection never needs them, and their schemas stay out of its window. */
 function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
-  return open || hasCollections(state) ? [{ name: 'upsert_collection_entry', ...describe('upsert_collection_entry'), parameters: collectionToolSchemas(state, undefined, open).upsert }] : [];
+  if (!open && !hasCollections(state)) return [];
+  const upsert: ToolDefinition = { name: 'upsert_collection_entry', ...describe('upsert_collection_entry'), parameters: collectionToolSchemas(state, undefined, open).upsert };
+  if (!hasCollections(state)) return [upsert];
+  const companions = collectionCompanionSchemas(state, open);
+  return [upsert, { name: 'reorder_collection_entries', ...describe('reorder_collection_entries'), parameters: companions.reorder }, { name: 'update_collection_term', ...describe('update_collection_term'), parameters: companions.term }];
 }
 
 /**
@@ -1250,6 +1277,16 @@ export const imageRef = (a: AssetRecord): ChatImageRef => {
 
 /** What the AI hears when the user picks an offered image, live and when the conversation is replayed. */
 export const imageAnswer = (img: ChatImageRef) => `I chose the image "${img.name}" (assetId: ${img.assetId}).`;
+
+/**
+ * What the AI hears, live, when the user answers with an image of their own (#1968): what an offered one says, and what
+ * it needs to use it, since it may have been added just now, after the request read the library.
+ */
+export const ownImageAnswer = (a: AssetRecord) => {
+  const size = a.width && a.height ? ` It is ${a.width}×${a.height} pixels.` : '';
+  const alt = typeof a.altSuggestion === 'string' && a.altSuggestion.trim() ? ` Suggested alt text: "${a.altSuggestion.trim()}".` : '';
+  return `${imageAnswer(imageRef(a))} It is my own, not one you offered.${size}${alt}`;
+};
 
 /** A library image or document as it is listed for the AI among choices or attachments. */
 export const imageLabel = (img: ChatImageRef) =>
@@ -2022,21 +2059,22 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       return report.ok ? { ok: true, content: report.content } : toolError('INVALID_ARGUMENT', report.message);
     }
     case 'locate_field': {
-      const a = args as z.infer<(typeof TOOL_ARGS)['locate_field']>;
-      const target = { owner: a.owner, nodeId: a.nodeId, prop: a.prop, ...(a.itemId !== undefined ? { itemId: a.itemId } : {}), ...(a.field !== undefined ? { field: a.field } : {}) };
-      const found = locateField(state, target);
+      const { target } = args as z.infer<(typeof TOOL_ARGS)['locate_field']>;
+      // A page is named by its ID or its route, as the other page tools take it.
+      const destination = (target.kind === 'pageSeo' ? { ...target, pageId: pageIdFor(state, target.pageId) ?? target.pageId } : target) as LocatedDestination;
+      const found = locate(state, destination);
       if (!found.ok) return toolError('INVALID_ARGUMENT', [found.message, found.hint].filter(Boolean).join(' '));
       const path = found.path.join(' → ');
       return {
         ok: true,
-        location: { ...target, owner: found.owner, path: found.path },
+        location: { destination, path: found.path },
         content: {
           revision: host.revision(),
           path,
           value: found.value,
           // A choice is stored by its value; the Inspector shows its label.
           ...(found.shown !== undefined ? { shownAs: found.shown } : {}),
-          note: `Give the author this path exactly as written. The chat shows an "Open in inspector" button for it.`
+          note: 'Give the author this path exactly as written. The chat shows a button that opens it.'
         }
       };
     }
@@ -2190,7 +2228,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (missing.length) return toolError('INVALID_ARGUMENT', `No library image has the assetId ${missing.map((id) => `"${id}"`).join(', ')}. Use the assetIds search_assets returns.`);
       const images = ids.map((id) => imageRef(libraryImage(state, id)!));
       const answer = await host.ask(a.question, a.choices ?? [], a.widenScope, images.length ? images : undefined);
-      return { ok: true, content: answered(answer, host) };
+      // The project as it is once answered: an edit or image the author saved while it waited moved it on (#1281, #1968).
+      return { ok: true, content: { revision: host.revision(), ...answered(answer, host) } };
     }
     case 'upsert_page_with_sections':
       return runUpsert(args as z.infer<typeof UPSERT_ARGS>, host, callId, (host.macros ??= newMacroMemory()));
@@ -2214,6 +2253,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       return runReadEntry(args as z.infer<typeof READ_ENTRY_ARGS>, host);
     case 'upsert_collection_entry':
       return runUpsertEntry(args as z.infer<typeof UPSERT_ENTRY_ARGS>, host, callId);
+    case 'reorder_collection_entries':
+      return runReorderEntries(args as z.infer<typeof REORDER_ENTRIES_ARGS>, host, callId);
+    case 'update_collection_term':
+      return runUpdateTerm(args as z.infer<typeof UPDATE_TERM_ARGS>, host, callId);
     case 'define_collection':
       return runDefineCollection(args as z.infer<typeof DEFINE_COLLECTION_ARGS>, host, callId);
     case 'connect_collection_list': {

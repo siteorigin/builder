@@ -188,7 +188,7 @@ function listSchema(s: Extract<PropSchema, { type: 'list' }>): JsonSchema {
   }
   return {
     type: 'array',
-    description: s.pageTeaser ? `${s.label}. One card per page, in the order shown; deleting a page removes its card.` : s.label,
+    description: s.pageTeaser ? `${s.label}. One card per page, in the order shown; deleting a page removes its card.` : s.maxTopLevel !== undefined ? `${s.label}. At most ${s.maxTopLevel} items at the top level${s.fields.sub?.type === 'boolean' ? '; the rest show under a link above (sub: true)' : ''}.` : s.label,
     ...(s.min !== undefined ? { minItems: s.min } : {}),
     ...(s.max !== undefined ? { maxItems: s.max } : {}),
     items: { type: 'object', properties, additionalProperties: false }

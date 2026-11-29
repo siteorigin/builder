@@ -1,4 +1,5 @@
 import { axesOf, selectedVariants } from '@shared/variants';
+import { collectionEntryType } from '@shared/entry-structured-data';
 import { storedBrowse } from '@shared/collection-browse';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { agentDiscovery, oneLine } from '@shared/llms';
@@ -17,7 +18,7 @@ import { childLists, displayName, enclosingRepeatProp, getTree, subtreeIds } fro
 import { slotDecl } from '@engine/slots';
 import { shownSlots } from '@engine/theme-updates';
 import { TABLE_LIMITS } from '@engine/table';
-import { effectiveTokens, isDraftPage } from '@generator/index';
+import { effectiveTokens, isDraftPage, notFoundLanguageSections } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict } from '@generator/static-pages';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { familyUses, projectFontFamilies } from '@shared/fonts';
@@ -134,6 +135,12 @@ function summarizeValue(v: unknown, pages: RichPages, depth = 0): unknown {
 function pageLanguageSummary(state: ProjectState, p: PageDoc): { language?: string; translations?: string[] } {
   const peers = translationPeers(state, p);
   return { ...(isLanguageCode(p.language) ? { language: p.language } : {}), ...(peers.length ? { translations: peers.map((t) => t.id) } : {}) };
+}
+
+/** What the not-found page says in the site's language, and in each language section it changes to (see notFoundLanguageSections). */
+function notFoundPageSummary(state: ProjectState) {
+  const sections = notFoundLanguageSections(state).map((s) => ({ under: s.route, language: s.language, ...notFoundCopy(state.site, s.language) }));
+  return { ...notFoundCopy(state.site), ...(sections.length ? { sections } : {}) };
 }
 
 /** The pieces of visitor text with the author's own wording, by language, or nothing when there are none. */
@@ -325,7 +332,10 @@ export function projectSummary(state: ProjectState, revision: number) {
       seo: siteSeoSummary(state),
       // Who publishes the site, as its pages tell search engines (site.update identity changes it).
       ...(state.site.identity ? { identity: state.site.identity } : {}),
-      notFoundPage: notFoundCopy(state.site),
+      // The not-found page's wording (visitor text notFoundHeading, notFoundMessage, notFoundLinkLabel) in the site's
+      // language, and in each language section's: at a missing address under a translated Home it reads in that Home's
+      // language and leads to it.
+      notFoundPage: notFoundPageSummary(state),
       // What the website offers AI agents beside its pages (site.update llmsTxt, llmsFull, markdownMirrors, llmsSummary, webmcp).
       ...agentDiscoverySummary(state.site),
       // Which search Site search runs, once it is not the site's own index (site.update search).
@@ -426,7 +436,16 @@ export function collectionsSummary(state: ProjectState) {
         ...(isSyncedCollection(s) ? { sourceId: s.sourceId, readOnly: true } : {}),
         entries: entries.length,
         published: entries.filter((e) => e?.draft === false).length,
+        // Its entries in an order of their own (reorder_collection_entries sets it), and its index's settings when not the default.
+        ...(Array.isArray(s?.entryOrder) ? { order: 'manual' } : {}),
+        ...(typeof s?.pageSize === 'number' ? { pageSize: s.pageSize } : {}),
+        ...(s?.termArchives === false ? { termArchives: false } : {}),
+        ...(typeof s?.description === 'string' && s.description ? { description: s.description } : {}),
         ...(fields.length ? { fields } : {}),
+        // What its entries' pages are about for search engines, and the fields that state each type's facts
+        // (define_collection's structuredData replaces it whole).
+        ...(s ? { entryType: collectionEntryType(s) } : {}),
+        ...(s?.structuredData && typeof s.structuredData === 'object' ? { structuredData: s.structuredData } : {}),
         taxonomies,
         // What visitors can do on its index and in the listings that browse it (define_collection's browse replaces it
         // whole), and whether the index's own design keeps it from the index: one with no loop over the page's entries.
@@ -842,6 +861,8 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
           })
         ),
         max: s.max,
+        // A menu with submenus: the most links at its top level; the rest go under a link above (sub: true).
+        ...(s.maxTopLevel !== undefined ? { maxTopLevel: s.maxTopLevel } : {}),
         // A page list: these fields, left empty, show the linked page's own values and follow its later edits.
         ...(s.pageTeaser ? { fromLinkedPage: { link: s.pageTeaser.link, ...Object.fromEntries(teaserFields(s.pageTeaser).map(([f, what]) => [f, `page ${what} when empty`])) } } : {})
       };
@@ -1025,7 +1046,7 @@ function propType(s: PropSchema): string {
   if (s.type === 'enum') return `enum(${s.options.map((o) => o.value).join('|')})`;
   if (s.type === 'table') return TABLE_SIGNATURE;
   if (s.type === 'list' && s.feed) return `computed from ${s.feed === 'articles' ? "the site's dated articles" : s.feed === 'entries' ? "a collection's published entries, chosen by collection, category, tag and count" : "the site's page"}: never send`;
-  if (s.type === 'list') return `list<${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}>${s.max ? ` max ${s.max}` : ''}`;
+  if (s.type === 'list') return `list<${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}>${s.max ? ` max ${s.max}` : ''}${s.maxTopLevel !== undefined ? ` (top level max ${s.maxTopLevel})` : ''}`;
   if (s.type === 'object') return `object{${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}}`;
   if (s.type === 'token') return `token(${s.tokenGroup})`;
   return s.type;

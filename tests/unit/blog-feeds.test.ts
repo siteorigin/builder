@@ -649,6 +649,9 @@ describe('after the review', () => {
         inRss: true,
         entries: 6,
         published: 5,
+        // The editorial order blog() sets (#1953).
+        order: 'manual',
+        entryType: 'BlogPosting',
         taxonomies: { categories: { label: 'Categories', terms: { news: 'News', craft: 'Craft', events: 'Events' } }, tags: { label: 'Tags', terms: { glaze: 'Glaze' } } }
       }
     ]);

@@ -65,7 +65,7 @@ const preview = (posts: PostImportPreviewPost[], over: Partial<PostImportPreview
   id: 'r1',
   kind: 'wordpress',
   source: 'export.xml',
-  collection: { name: 'Posts', route: '/blog/', create: false },
+  collection: { id: 'posts', name: 'Posts', route: '/blog/', create: false },
   posts,
   existing: posts.filter((p) => p.existing).length,
   pictures: 0,

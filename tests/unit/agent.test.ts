@@ -9,7 +9,7 @@ import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
-import { LIMITS, plainFailure } from '@agent/orchestrator';
+import { LIMITS, plainFailure, pointsThroughEditor } from '@agent/orchestrator';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
 import { asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
 import { openingInSite } from '@shared/editor-opening';
@@ -1215,6 +1215,24 @@ describe('listing and capturing client review editions from Chat (#1984)', () =>
     expect(cap.asked).toEqual([]);
   });
 
+  it('captures nothing for a request left partly for Developer mode, and says so (#2049)', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const { session: s, run } = await setup(
+      [
+        () => [call('q', 'capture_review_edition', { routes: ['/'] })],
+        () => [call('e1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] })],
+        () => finish('Renamed Home. The custom CSS needs Developer mode, which is off.')
+      ],
+      { review: cap.review, codeEnabled: false }
+    );
+    session = s;
+    const { result } = await run('Rename Home to Welcome, add custom CSS, then capture a client review edition of Home');
+    expect(cap.asked).toEqual([]);
+    expect(result).toMatchObject({ status: 'partial', needs: 'developer-mode' });
+    expect(result?.checks).toContainEqual({ status: 'issue', text: expect.stringMatching(/^The client review edition was not captured: this request is not finished/) });
+  });
+
   it('captures nothing after a change the request tried was refused, and says so', async () => {
     let session!: ProjectSession;
     const cap = capturer(() => session);
@@ -1482,6 +1500,27 @@ describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
   });
 });
 
+describe('telling a path through the editor from any arrow (#1949)', () => {
+  it.each([
+    'Open Site styles → Site details → Images → Favicon.',
+    'Contact → Contact details → Content → Contact methods → Hours → Value',
+    'Select the page, then **Search & sharing** -> Sharing image.',
+    'Go to About → Search & sharing → Sharing image'
+  ])('hears "%s" as a path through the editor', (text) => {
+    expect(pointsThroughEditor(text)).toBe(true);
+  });
+  it.each([
+    'The toggle switches the prices from Monthly → Annual.',
+    'The Pro plan went from $10 → $12 a month.',
+    'Visitors go Home → Pricing → Book a call.',
+    'The button reads “Content → Pricing” today.',
+    'Its label is `Site styles → Colors`.',
+    'No arrows here at all.'
+  ])('hears "%s" as no path through the editor', (text) => {
+    expect(pointsThroughEditor(text)).toBe(false);
+  });
+});
+
 describe('read-only questions (#203)', () => {
   const contactOf = (session: ProjectSession) => {
     const page = Object.values(session.state.pages).find((p) => p.title === 'Contact')!;
@@ -1512,7 +1551,7 @@ describe('read-only questions (#203)', () => {
       () => [call('q1', 'read_page', { pageId: target.page.id })],
       () => {
         editingMidRun = orchRef!.editing;
-        return [call('q2', 'locate_field', { owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' })];
+        return [call('q2', 'locate_field', { target: { kind: 'prop', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' } })];
       },
       () => finish('The hours read “Monday to Friday, 9am – 5pm”. Change them at Contact → Contact details → Content → Contact methods → Hours → Value.')
       ],
@@ -1529,7 +1568,7 @@ describe('read-only questions (#203)', () => {
     const { result } = await run('Tell me the studio hours and where I change them. Leave the site unchanged.', { mode: 'ask' });
     expect(result).toMatchObject({ status: 'no-changes', ask: true, changes: [], canUndo: false });
     const path = ['Contact', 'Contact details', 'Content', 'Contact methods', 'Hours', 'Value'];
-    expect(result?.locations).toEqual([{ owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value', path }]);
+    expect(result?.locations).toEqual([{ destination: { kind: 'prop', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' }, path }]);
     // The tool told the model the exact path and the value it found there.
     const located = adapter.requests[2].items.at(-1) as { content: string };
     expect(JSON.parse(located.content)).toMatchObject({ path: path.join(' → '), value: 'Monday to Friday, 9am – 5pm' });
@@ -1556,7 +1595,7 @@ describe('read-only questions (#203)', () => {
     const { session, run, adapter } = await setup([
       async () => {
         manual = await session.apply({ operations: [{ type: 'instance.setProp', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, value: { value: 'Weekends only' } }] }, { label: 'Edit Value', source: 'user' });
-        return [call('q1', 'locate_field', { owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' })];
+        return [call('q1', 'locate_field', { target: { kind: 'prop', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' } })];
       },
       () => finish('Monday to Friday, 9am – 5pm.')
     ]);
@@ -1608,23 +1647,121 @@ describe('read-only questions (#203)', () => {
   it('sends an answer that names an Inspector path it never located back once to locate it', async () => {
     let target!: ReturnType<typeof contactOf>;
     const { session, run, adapter } = await setup([
-      () => finish('Change them at Items → Hours → Value.'),
-      () => [call('l1', 'locate_field', { owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' })],
+      () => finish('Change them at Contact details → Content → Hours → Value.'),
+      () => [call('l1', 'locate_field', { target: { kind: 'prop', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' } })],
       () => finish('Change them at Contact → Contact details → Content → Contact methods → Hours → Value.')
     ]);
     target = contactOf(session);
     const { result } = await run('Where do I change the hours?', { mode: 'ask' });
-    expect(JSON.stringify(adapter.requests[1].items.at(-1))).toContain('without having called locate_field');
+    expect(JSON.stringify(adapter.requests[1].items.at(-1))).toContain('without having located the places it names');
     expect(result).toMatchObject({ status: 'no-changes', summary: 'Change them at Contact → Contact details → Content → Contact methods → Hours → Value.' });
     expect(result?.locations).toHaveLength(1);
   });
 
   it('nudges only once, and calls an empty answer a failure rather than an answer', async () => {
-    const once = await setup([() => finish('Try Items → Hours.'), () => finish('Try Items → Hours.')]);
-    expect((await once.run('Where?', { mode: 'ask' })).result).toMatchObject({ status: 'no-changes', summary: 'Try Items → Hours.' });
+    const once = await setup([() => finish('Try Content → Hours.'), () => finish('Try Content → Hours.')]);
+    expect((await once.run('Where?', { mode: 'ask' })).result).toMatchObject({ status: 'no-changes', summary: 'Try Content → Hours.' });
     expect(once.adapter.requests).toHaveLength(2);
     const empty = await setup([() => finish('')]);
     expect((await empty.run('Anything?', { mode: 'ask' })).result).toMatchObject({ status: 'failed', ask: true });
+  });
+
+  it('links site settings and a page setting the answer points to, and never asks about them again (#1949)', async () => {
+    let about!: { id: string };
+    const answer = 'Set the favicon at Site styles → Site details → Images → Favicon, the public website address at Site styles → Site details → Website → Public URL, and the About page’s link preview image at About → Search & sharing → Sharing image.';
+    const { session, run, adapter, events } = await setup([
+      () => finish('Set the favicon under Site styles → Site details, and the About preview image in the page’s Search & sharing.'),
+      () => [call('l1', 'locate_field', { target: { kind: 'site', field: 'favicon' } })],
+      () => [call('l2', 'locate_field', { target: { kind: 'site', field: 'baseUrl' } })],
+      () => [call('l3', 'locate_field', { target: { kind: 'pageSeo', pageId: '/about/', field: 'socialImage' } })],
+      () => finish(answer)
+    ]);
+    about = Object.values(session.state.pages).find((p) => p.title === 'About')!;
+    const revision = session.revision;
+    const { result } = await run('Where do I set the site favicon, the public website URL, and the About page’s link preview image?', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', summary: answer });
+    expect(result?.locations).toEqual([
+      { destination: { kind: 'site', field: 'favicon' }, path: ['Site styles', 'Site details', 'Images', 'Favicon'] },
+      { destination: { kind: 'site', field: 'baseUrl' }, path: ['Site styles', 'Site details', 'Website', 'Public URL'] },
+      { destination: { kind: 'pageSeo', pageId: about.id, field: 'socialImage' }, path: ['About', 'Search & sharing', 'Sharing image'] }
+    ]);
+    // The check asks the model to link what it said, keeping its guidance, and never to talk about its tools.
+    const nudge = JSON.stringify(adapter.requests[1].items.at(-1));
+    expect(nudge).toContain('Keep the guidance you gave');
+    expect(nudge).toContain('never mention tools');
+    expect(events.some((e) => e.kind === 'open-editor')).toBe(false);
+    expect(session.revision).toBe(revision);
+    expect(session.historyInfo().entries).toHaveLength(0);
+  });
+
+  it('keeps the first answer when the check finds nothing to link (#1949)', async () => {
+    const first = 'Open Site styles → Site details → Images → Favicon and choose a square image.';
+    const { run, adapter } = await setup([
+      () => finish(first),
+      () => [call('l1', 'locate_field', { target: { kind: 'site', field: 'nothing' } })],
+      () => finish('locate_field only works for content inside components, so I can’t verify the paths I gave earlier.')
+    ]);
+    const { result } = await run('Where do I set the favicon?', { mode: 'ask' });
+    expect(adapter.requests).toHaveLength(3);
+    expect(result).toMatchObject({ status: 'no-changes', summary: first });
+    expect(result?.locations ?? []).toEqual([]);
+  });
+
+  it('keeps the first answer when the check is stopped, and when it links a place but answers nothing (#1949)', async () => {
+    const first = 'Open Site styles → Site details → Images → Favicon.';
+    let orchRef: Orchestrator | null = null;
+    const stopped = await setup([
+      () => finish(first),
+      () => {
+        setTimeout(() => orchRef!.stop(), 30);
+        return [call('c1', 'request_clarification', { question: 'Which image?' })];
+      }
+    ]);
+    orchRef = stopped.orch;
+    // Stopped stays stopped, and says the answer it had.
+    expect((await stopped.run('Where do I set the favicon?', { mode: 'ask' })).result).toMatchObject({ status: 'cancelled', summary: first });
+    // A failure the AI setup must fix keeps its way to Settings.
+    const rejected = await setup([() => finish(first), () => [{ type: 'error', code: 'auth', message: 'Invalid API key' }]]);
+    expect((await rejected.run('Where do I set the favicon?', { mode: 'ask' })).result).toMatchObject({ status: 'failed', repair: 'key' });
+    const linked = await setup([() => finish(first), () => [call('l1', 'locate_field', { target: { kind: 'site', field: 'favicon' } })], () => finish('')]);
+    const { result } = await linked.run('Where do I set the favicon?', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', summary: first, locations: [{ destination: { kind: 'site', field: 'favicon' } }] });
+    // The answer the card keeps is the one the message says.
+    const said = [...linked.events].reverse().find((e) => e.kind === 'message' && e.message?.role === 'assistant')?.message;
+    expect(said?.text).toBe(first);
+  });
+
+  it('answers from what the author chose once the check asked them something (#1949)', async () => {
+    let orchRef: Orchestrator | null = null;
+    const { run, orch, events } = await setup([
+      () => finish('On desktop, open Site styles → Site details → Images → Favicon.'),
+      () => {
+        setTimeout(() => {
+          const q = [...events].reverse().find((e) => e.kind === 'message' && e.message?.questions?.length)?.message?.questions?.at(-1);
+          orchRef!.answer(orchRef!.runId!, q!.id!, 'Mobile');
+        }, 20);
+        return [call('c1', 'request_clarification', { question: 'Desktop or mobile?', choices: ['Desktop', 'Mobile'] })];
+      },
+      () => finish('On mobile, the favicon is set from a desktop: the editor runs on desktops only.')
+    ]);
+    orchRef = orch;
+    const { result } = await run('Where do I set the favicon?', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'On mobile, the favicon is set from a desktop: the editor runs on desktops only.' });
+  });
+
+  it('takes an answer as it stands once it has looked a place up, found or not (#1949)', async () => {
+    const answer = 'Open Site styles → Crawlers and choose who may read the site.';
+    const { run, adapter } = await setup([() => [call('l1', 'locate_field', { target: { kind: 'pageSeo', pageId: 'pg_gone', field: 'title' } })], () => finish(answer)]);
+    const { result } = await run('Where do I block AI crawlers?', { mode: 'ask' });
+    expect(adapter.requests).toHaveLength(2);
+    expect(result).toMatchObject({ status: 'no-changes', summary: answer });
+  });
+
+  it.each(['The toggle switches the prices from Monthly → Annual.', 'The Pro plan went from $10 → $12 a month.'])('keeps an answer whose arrows are not a path in the editor: "%s" (#1949)', async (answer) => {
+    const { run, adapter } = await setup([() => finish(answer), () => finish('Sorry, I cannot verify that.')]);
+    const { result } = await run('How does the pricing toggle work?', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', summary: answer });
+    expect(adapter.requests).toHaveLength(1);
   });
 
   it('can be stopped while it waits for an answer, still without touching the project', async () => {
@@ -1936,10 +2073,12 @@ describe('scope authority', () => {
     let runId = '';
     const env = await setup([
       () => [call('w1', 'request_clarification', { question: 'Change the brand colour site-wide?', widenScope: true })],
-      () => [call('w2', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#000080' }] })],
+      () => [call('w2', 'apply_operations', { expectedRevision: 1, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#000080' }] })],
       () => finish('Changed the brand colour.')
     ]);
     orchRef = env.orch;
+    const photo = { id: 'a_scope001', name: 'hero', file: 'static/assets/hero-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 64, height: 48, hash: 'h', kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' };
+    expect((await env.session.apply({ operations: [{ type: 'asset.add', asset: photo }] }, { label: 'Import', source: 'user' })).ok).toBe(true);
     const homeId = env.session.state.site.homePageId;
     const nodeId = env.session.state.pages[homeId].rootIds[0];
     const r = await orchRef.send('Use navy for this and everywhere', { pageId: homeId, pageTitle: 'Home', selection: { owner: { kind: 'page', id: homeId }, instancePath: [], nodeId }, selectionLabel: 'Split hero', viewport: 1280 });
@@ -1947,6 +2086,13 @@ describe('scope authority', () => {
     for (let i = 0; i < 200 && !env.events.some((e) => e.message?.questions); i++) await new Promise((res) => setTimeout(res, 10));
     const q = env.events.find((e) => e.message?.questions)!.message!.questions![0];
     expect(q.choices[0]).toMatch(/Yes, allow/);
+    // A picture never answers a scope question, even one in the library (#1968).
+    const image = Object.values(env.session.state.assets.assets).find((a) => a.kind === 'image');
+    expect(image).toBeDefined();
+    expect(orchRef.answer(runId, q.id!, { assetId: image!.id })).toBe(false);
+    // Nor is a picture admitted to be added for it.
+    expect(orchRef.admitAnswerImage(runId, q.id!)).toBeNull();
+    expect(q.answered).toBeUndefined();
     expect(orchRef.answer(runId, q.id!, q.choices[0])).toBe(true);
     while (orchRef.busy) await new Promise((res) => setTimeout(res, 10));
     expect(env.session.state.tokens.overrides['color.brand']).toBe('#000080');
@@ -2882,14 +3028,50 @@ describe('library images in the chat (#12)', () => {
     ]);
   });
 
-  it('refuses a picture the question did not offer, one removed since, or a malformed answer, and keeps waiting', async () => {
+  it('takes the author’s own library image as the answer, one the question did not offer (#1968)', async () => {
+    const env = await setup([
+      () => [call('q1', 'request_clarification', { question: 'Which photo shows Mateo?', assetIds: [first.id, second.id] })],
+      () => finish('Used your photo.'),
+      () => [call('q2', 'request_clarification', { question: 'Any photo for the footer?', choices: ['No'] })],
+      () => finish('Noted.'),
+      () => finish('Ok.')
+    ]);
+    await withLibrary(env);
+    const pending = env.run('Feature Mateo and ask me which photo');
+    const q = await waiting(env);
+    // The third photo was never offered: the author found it in Assets, or added it just now.
+    expect(env.orch.answer(runIdOf(env), q.id!, { assetId: third.id })).toBe(true);
+    await pending;
+    // Told it is the author's own, with what it needs to use it: it may have been added after the request read the library.
+    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 1, answer: `I chose the image "hero" (assetId: ${third.id}). It is my own, not one you offered. It is 1536×1024 pixels.` });
+    const asked = env.orch.conversation!.messages.find((m) => m.role === 'assistant')!.questions![0];
+    expect(asked).toMatchObject({ answered: 'hero', answeredAssetId: third.id, answeredImage: { assetId: third.id, name: 'hero' } });
+
+    // A question offering no pictures at all takes one too.
+    const footerRun = env.run('Ask me about the footer');
+    const footerQ = () => [...env.events].reverse().find((e) => e.message?.questions?.some((x) => x.text === 'Any photo for the footer?'));
+    for (let i = 0; i < 300 && !footerQ(); i++) await new Promise((res) => setTimeout(res, 10));
+    const ev = footerQ()!;
+    expect(env.orch.answer(ev.runId!, ev.message!.questions!.at(-1)!.id!, { assetId: first.id })).toBe(true);
+    await footerRun;
+    const footer = env.orch.conversation!.messages.filter((m) => m.role === 'assistant')[1].questions![0];
+    expect(footer).toMatchObject({ answeredAssetId: first.id, answeredImage: { assetId: first.id, name: 'hero' } });
+
+    // Replayed, the offer lists only what was offered, and the answer names the author's own image by its ID.
+    const before = env.adapter.requests.length;
+    await env.run('Thanks');
+    const said = env.adapter.requests[before].items.map((i) => [i.kind, textOf(i)]);
+    expect(said).toContainEqual(['assistant', `Which photo shows Mateo?\nChoices: image "hero" (assetId: ${first.id}) | image "hero" (assetId: ${second.id})`]);
+    expect(said).toContainEqual(['user', `I chose the image "hero" (assetId: ${third.id}).`]);
+    expect(said).toContainEqual(['user', `I chose the image "hero" (assetId: ${first.id}).`]);
+  });
+
+  it('refuses a picture not in the library, one removed since, or a malformed answer, and keeps waiting', async () => {
     const env = await setup([() => [call('q1', 'request_clarification', { question: 'Which photo?', assetIds: [first.id, second.id] })], () => finish('Done.')]);
     await withLibrary(env);
     const pending = env.run('Ask me which photo to use');
     const q = await waiting(env);
     const answer = env.orch.answer.bind(env.orch) as (...a: unknown[]) => boolean;
-    // A photo in the library with the same name, but not offered by this question.
-    expect(answer(runIdOf(env), q.id!, { assetId: third.id })).toBe(false);
     expect(answer(runIdOf(env), q.id!, { assetId: 'a_brandfont' })).toBe(false);
     expect(answer(runIdOf(env), q.id!, { assetId: 'a_notoffered' })).toBe(false);
     expect(answer(runIdOf(env), q.id!, { id: first.id })).toBe(false);
@@ -2906,7 +3088,8 @@ describe('library images in the chat (#12)', () => {
     expect(answer(runIdOf(env), q.id!, first.id)).toBe(true);
     expect(answer(runIdOf(env), q.id!, { assetId: second.id })).toBe(false);
     await pending;
-    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 1, answer: first.id });
+    // At the revision the removal moved the project to while the question waited.
+    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 2, answer: first.id });
     const asked = env.orch.conversation!.messages.find((m) => m.role === 'assistant')!.questions![0];
     expect(asked).toMatchObject({ answered: first.id });
     expect(asked.answeredAssetId).toBeUndefined();
@@ -3677,6 +3860,30 @@ describe('tool definitions', () => {
     expect((await fine.run('Add tabs')).result?.needs).toBeUndefined();
     // The run is told where the user turns it on, and that it cannot.
     expect(JSON.stringify(off.adapter.requests[0])).toContain('Settings > General (you cannot)');
+  });
+
+  it('reports a turn that made some changes but left code for Developer mode Partly done, never Completed (#2049)', async () => {
+    const said = 'Renamed the home page. The head code and custom CSS need Developer mode, which is off, so I left them out.';
+    const rename = (env: { session: { state: { site: { homePageId: string } } } }) => () => [call('r1', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: env.session.state.site.homePageId, title: 'Start here' }] })];
+    const off: { env?: Awaited<ReturnType<typeof setup>> } = {};
+    off.env = await setup(
+      [() => rename(off.env!)(), () => [call('c1', 'apply_operations', { expectedRevision: 1, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'site.update', headCode: '<meta name="x" content="y">', globalCss: 'body { color: red; }' }] })], () => finish(said)],
+      { codeEnabled: false }
+    );
+    const site = { ...off.env.session.state.site };
+    const { result } = await off.env.run('Rename the home page to Start here, and add head code and custom CSS');
+    // The code change was refused; the rename was kept.
+    expect(JSON.parse((off.env.adapter.requests[2].items.at(-1) as { content: string }).content).error?.message).toMatch(/Developer mode/);
+    expect(off.env.session.state.site.headCode).toBe(site.headCode);
+    expect(off.env.session.state.site.globalCss).toBe(site.globalCss);
+    expect(result).toMatchObject({ status: 'partial', needs: 'developer-mode', canUndo: true });
+    expect(off.env.session.state.pages[off.env.session.state.site.homePageId].title).toBe('Start here');
+    // Nothing left to carry on with: what is left needs the setting, not another pass.
+    expect(result?.incomplete).toBeUndefined();
+    // With Developer mode on, the same words ask for nothing, and the turn is what it did.
+    const on: { env?: Awaited<ReturnType<typeof setup>> } = {};
+    on.env = await setup([() => rename(on.env!)(), () => finish(said)], { codeEnabled: true });
+    expect((await on.env.run('Rename the home page to Start here')).result).toMatchObject({ status: 'completed' });
   });
 
   it('reads whether an answer says the request needs Developer mode, not that it only mentions it (#1329)', () => {
@@ -4919,7 +5126,8 @@ describe('Developer mode and code components (#132)', () => {
     const before = codeDefs(session.state);
     const headerDef = (session.state.site.shell.header.nodes[header()] as InstanceNode).definitionId;
     const { result } = await env.run('Duplicate the header and this section');
-    expect(result?.status).toBe('completed');
+    // The header it left for Developer mode makes the request partly done (#2049).
+    expect(result).toMatchObject({ status: 'partial', needs: 'developer-mode' });
     for (const i of [1, 2, 3, 4]) {
       const r = resultOf(env.adapter.requests[i]);
       expect(r.error?.code, `call ${i}`).toBe('SCOPE_MISMATCH');
@@ -7576,6 +7784,85 @@ describe('source patches bound to a revision and a scope (#740)', () => {
   });
 });
 
+describe('a change to the site’s head code (#2048)', () => {
+  const SCRIPT = '<script src="https://cdn.example/a.js" defer></script>';
+  const content = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
+
+  /** A run whose one call writes `headCode`; `answer` replies to the question the app asks, if it asks one. */
+  async function editHead(headCode: string, answer: (orch: Orchestrator, runId: string, q: NonNullable<ChatMessage['questions']>[number]) => void | Promise<void>, opts: { before?: string; css?: string } = {}) {
+    let told: { ok?: boolean; error?: { code?: string; message?: string; details?: unknown } } = {};
+    let waiting: string | undefined;
+    const env = await setup(
+      [
+        () => [call('h1', 'apply_operations', { expectedRevision: env.session.revision, operations: [{ type: 'site.update', ...(opts.css === undefined ? { headCode } : { globalCss: opts.css }) }] })],
+        (req) => {
+          told = content(req);
+          return finish('Done.');
+        }
+      ],
+      { codeEnabled: true, ...(opts.before ? { prepare: (s: ProjectState) => void (s.site.headCode = opts.before) } : {}) }
+    );
+    const r = await env.orch.send('Add analytics', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    let asked: NonNullable<ChatMessage['questions']>[number] | undefined;
+    while (env.orch.busy) {
+      const q = [...env.events].reverse().find((e) => e.message?.questions?.length)?.message?.questions?.at(-1);
+      if (q && !asked && env.events.some((e) => e.status === 'awaiting-input')) {
+        asked = q;
+        // Nothing lands while the question waits.
+        waiting = env.session.state.site.headCode;
+        await answer(env.orch, r.runId!, q);
+      }
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    return { env, asked, told, waiting, head: env.session.state.site.headCode };
+  }
+
+  it('asks the author in the app’s own words, with the markup before and after, and lands it once they allow it', async () => {
+    const { asked, told, waiting, head } = await editHead(SCRIPT, (orch, runId, q) => void orch.answer(runId, q.id!, q.choices[1]));
+    expect(asked?.text).toMatch(/^Let the assistant change your site’s head code\?/);
+    expect(asked?.choices).toEqual(['Keep it as it is', 'Allow this change']);
+    expect(asked?.formRouting).toEqual({ forms: [], headCode: { before: '', after: SCRIPT } });
+    expect(waiting).toBeUndefined();
+    expect(told.ok).toBe(true);
+    expect(head).toBe(SCRIPT);
+  });
+
+  it('keeps the head code as it was when the author says no, and tells the model so without the review', async () => {
+    const before = '<meta name="theme-color" content="#123456">';
+    const { asked, told, head } = await editHead(`${before}\n${SCRIPT}`, (orch, runId, q) => void orch.answer(runId, q.id!, q.choices[0]), { before });
+    expect(asked?.formRouting?.headCode).toEqual({ before, after: `${before}\n${SCRIPT}` });
+    expect(told.error?.code).toBe('SCOPE_MISMATCH');
+    expect(told.error?.message).toMatch(/The user kept the site’s head code as it is\. Nothing in this batch was applied: send the rest of it again without changing the site’s headCode\./);
+    expect(told.error).not.toHaveProperty('details');
+    expect(head).toBe(before);
+  });
+
+  it('takes a typed reply that is not a plain yes as keeping it', async () => {
+    const { asked, told, head } = await editHead(SCRIPT, (orch, runId, q) => void orch.answer(runId, q.id!, 'only if it is the real analytics script'));
+    expect(asked).toBeDefined();
+    expect(told.error?.code).toBe('SCOPE_MISMATCH');
+    expect(head).toBeUndefined();
+  });
+
+  it('lands nothing when the request is stopped while the question waits', async () => {
+    const { asked, head } = await editHead(SCRIPT, async (orch, runId) => void (await orch.stopRun(runId)));
+    expect(asked).toBeDefined();
+    expect(head).toBeUndefined();
+  });
+
+  it('never asks when the AI clears the head code or changes only the CSS', async () => {
+    const cleared = await editHead('', () => undefined, { before: SCRIPT });
+    expect(cleared.asked).toBeUndefined();
+    expect(cleared.told.ok).toBe(true);
+    expect(cleared.head).toBeUndefined();
+    const css = await editHead('', () => undefined, { before: SCRIPT, css: 'body { color: red; }' });
+    expect(css.asked).toBeUndefined();
+    expect(css.told.ok).toBe(true);
+    expect(css.env.session.state.site.globalCss).toBe('body { color: red; }');
+    expect(css.head).toBe(SCRIPT);
+  });
+});
+
 describe('a change to where a contact form sends (#1128)', () => {
   const SALES = 'https://forms.example.com/sales';
   const EVIL = 'https://evil.example/f';
@@ -7610,6 +7897,34 @@ describe('a change to where a contact form sends (#1128)', () => {
     const node = env.session.state.pages[owner.id].nodes[form] as InstanceNode;
     return { env, asked, told, node };
   }
+
+  it('lets a page build place a form that sends nowhere yet, named for Netlify Forms it does not use (#2018)', async () => {
+    let told: { ok?: boolean } = {};
+    const env = await setup([
+      () => [call('u1', 'upsert_page_with_sections', { slug: 'summit', title: 'Annual Summit', sections: [{ componentId: 'contact.form', props: { provider: 'endpoint', formName: 'kestrel-summit-2026' } }] })],
+      (req) => {
+        told = content(req);
+        return finish('Done.');
+      }
+    ]);
+    const r = await env.orch.send('Build the summit page', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    let asked = false;
+    while (env.orch.busy) {
+      const q = [...env.events].reverse().find((e) => e.message?.questions?.length)?.message?.questions?.at(-1);
+      // Answered, so a run that asks ends and fails the test rather than waiting for ever.
+      if (q && !asked && env.events.some((e) => e.status === 'awaiting-input')) {
+        asked = true;
+        await env.orch.answer(r.runId!, q.id!, q.choices[0]);
+      }
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    expect(asked).toBe(false);
+    expect(told.ok).toBe(true);
+    expect([...env.events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result?.status).toBe('completed');
+    const page = Object.values(env.session.state.pages).find((p) => p.route === '/summit/')!;
+    const form = Object.values(page.nodes).find((n): n is InstanceNode => n.kind === 'instance' && env.session.state.components[n.definitionId].componentId === 'contact.form')!;
+    expect(form.props).toMatchObject({ provider: 'endpoint', endpoint: '', formName: 'kestrel-summit-2026' });
+  });
 
   it('asks the user in the app’s own words, and lands the change once they allow it', async () => {
     const { asked, told, node } = await editForm('endpoint', EVIL, (orch, runId, q) => void orch.answer(runId, q.id!, q.choices[1]));

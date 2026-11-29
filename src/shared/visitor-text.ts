@@ -1,6 +1,5 @@
 import type { SiteDoc } from './types';
 import { siteLanguage } from './languages';
-import { clipText } from './not-found';
 import { builtInLanguage, BUILT_IN_LANGUAGES, type BuiltInLanguage } from './built-in-language';
 import { DE, ES, FR, IT, JA, KO, NL, PT, ZH, ZH_HANT } from './visitor-text-translations';
 
@@ -114,7 +113,10 @@ export const VISITOR_TEXT_KEYS = [
   'browseOne',
   'browseMany',
   'browseMore',
-  'archiveTagDescription'
+  'archiveTagDescription',
+  'notFoundHeading',
+  'notFoundMessage',
+  'notFoundLinkLabel'
 ] as const;
 
 export type VisitorTextKey = (typeof VISITOR_TEXT_KEYS)[number];
@@ -122,6 +124,35 @@ export type VisitorText = Record<VisitorTextKey, string>;
 
 /** The longest wording an author can set for one of them. */
 export const VISITOR_TEXT_LIMIT = 300;
+
+/**
+ * The not-found page's wording (heading, message and link home), kept with the rest of what the site says in each
+ * language but edited in Site styles > Not-found page, so it is in no group of VISITOR_TEXT_GROUPS.
+ */
+export const NOT_FOUND_TEXT_KEYS = ['notFoundHeading', 'notFoundMessage', 'notFoundLinkLabel'] as const;
+export type NotFoundTextKey = (typeof NOT_FOUND_TEXT_KEYS)[number];
+
+/** The longest wording an author can set for each piece of the not-found page. */
+export const NOT_FOUND_LIMITS: Record<NotFoundTextKey, number> = { notFoundHeading: 120, notFoundMessage: 400, notFoundLinkLabel: 60 };
+
+/** Whether a piece of visitor text is the not-found page's. */
+export const isNotFoundTextKey = (key: string): key is NotFoundTextKey => (NOT_FOUND_TEXT_KEYS as readonly string[]).includes(key);
+
+/** The longest wording an author can set for a piece. */
+export const visitorTextLimit = (key: string): number => (isNotFoundTextKey(key) ? NOT_FOUND_LIMITS[key] : VISITOR_TEXT_LIMIT);
+
+/** The longest any piece can be: what site.update's schema lets through before each piece's own limit. */
+export const VISITOR_TEXT_MAX = Math.max(VISITOR_TEXT_LIMIT, ...Object.values(NOT_FOUND_LIMITS));
+
+/** `text` cut to at most `limit` UTF-16 units (what the operation's schema counts) without splitting a character. */
+export function clipText(text: string, limit: number): string {
+  let out = '';
+  for (const ch of text) {
+    if (out.length + ch.length > limit) break;
+    out += ch;
+  }
+  return out;
+}
 
 /** The fields as Site styles lists them, in groups. */
 export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextField[] }> = [
@@ -352,7 +383,10 @@ const EN: VisitorText = {
   browseOne: '1 match',
   browseMany: '{count} matches',
   browseMore: 'Show more',
-  archiveTagDescription: '{collection} tagged {tag}, from {site}.'
+  archiveTagDescription: '{collection} tagged {tag}, from {site}.',
+  notFoundHeading: 'Page not found',
+  notFoundMessage: 'Sorry, there is no page at this address. It may have moved, or the address may be mistyped.',
+  notFoundLinkLabel: 'Go to the home page'
 };
 
 const AR: VisitorText = {
@@ -445,7 +479,10 @@ const AR: VisitorText = {
   browseOne: 'نتيجة واحدة مطابقة',
   browseMany: 'عدد النتائج المطابقة: {count}',
   browseMore: 'عرض المزيد',
-  archiveTagDescription: '{collection} بالوسم {tag}، من {site}.'
+  archiveTagDescription: '{collection} بالوسم {tag}، من {site}.',
+  notFoundHeading: 'الصفحة غير موجودة',
+  notFoundMessage: 'عذرًا، لا توجد صفحة على هذا العنوان. ربما نُقلت، أو ربما كُتب العنوان بشكل خاطئ.',
+  notFoundLinkLabel: 'الانتقال إلى الصفحة الرئيسية'
 };
 
 const HE: VisitorText = {
@@ -538,7 +575,10 @@ const HE: VisitorText = {
   browseOne: 'התאמה אחת',
   browseMany: 'התאמות: {count}',
   browseMore: 'הצגת עוד',
-  archiveTagDescription: '{collection} עם התגית {tag}, מאת {site}.'
+  archiveTagDescription: '{collection} עם התגית {tag}, מאת {site}.',
+  notFoundHeading: 'הדף לא נמצא',
+  notFoundMessage: 'מצטערים, אין דף בכתובת הזו. ייתכן שהוא הועבר, או שהכתובת הוקלדה בטעות.',
+  notFoundLinkLabel: 'מעבר לדף הבית'
 };
 
 /** Built-in wording by language (built-in-language.ts says which a code reads). Hebrew is also known by its old code. */
@@ -553,9 +593,9 @@ export const visitorTextLanguage = (code: string): string => code.toLowerCase();
 /** Characters that show nothing: spaces, and the zero-width and other invisible formatting characters. */
 const INVISIBLE = /^[\s\p{Cf}ᅟᅠ⠀ㅤﾠ]*$/u;
 
-/** The author's wording as it is used: trimmed and within the limit, or empty when it shows nothing. */
-export function ownVisitorText(value: unknown): string {
-  const text = typeof value === 'string' ? clipText(value.trim(), VISITOR_TEXT_LIMIT).trim() : '';
+/** The author's wording for a piece as it is used: trimmed and within the piece's limit, or empty when it shows nothing. */
+export function ownVisitorText(value: unknown, key?: string): string {
+  const text = typeof value === 'string' ? clipText(value.trim(), key ? visitorTextLimit(key) : VISITOR_TEXT_LIMIT).trim() : '';
   return INVISIBLE.test(text) ? '' : text;
 }
 
@@ -578,7 +618,7 @@ function ownFor(site: Pick<SiteDoc, 'visitorText'>, language: string): Partial<R
   for (const k of keys) {
     const own = all[k];
     if (!own || typeof own !== 'object' || Array.isArray(own)) continue;
-    for (const piece of VISITOR_TEXT_KEYS) if (Object.hasOwn(own, piece) && !ownVisitorText(out[piece]) && ownVisitorText(own[piece])) out[piece] = own[piece];
+    for (const piece of VISITOR_TEXT_KEYS) if (Object.hasOwn(own, piece) && !ownVisitorText(out[piece], piece) && ownVisitorText(own[piece], piece)) out[piece] = own[piece];
   }
   return out;
 }
@@ -588,7 +628,7 @@ export function ownVisitorTextFor(site: Pick<SiteDoc, 'visitorText'>, language: 
   const own = ownFor(site, visitorTextLanguage(language));
   const out: Partial<Record<VisitorTextKey, string>> = {};
   for (const key of VISITOR_TEXT_KEYS) {
-    const text = ownVisitorText(own[key]);
+    const text = ownVisitorText(own[key], key);
     if (text) out[key] = text;
   }
   return out;
@@ -618,7 +658,7 @@ export function resolveVisitorText(site: Pick<SiteDoc, 'visitorText'>, language:
   const words = {} as VisitorText;
   const english: VisitorTextKey[] = [];
   for (const key of VISITOR_TEXT_KEYS) {
-    const own = ownVisitorText(exact[key]) || ownVisitorText(general[key]);
+    const own = ownVisitorText(exact[key], key) || ownVisitorText(general[key], key);
     words[key] = own || builtIn[key];
     if (!own && fallsBackToEnglish) english.push(key);
   }

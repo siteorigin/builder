@@ -18,6 +18,28 @@ export function countLabel(count: number, itemLabel: string, max?: number): stri
   return `${count} ${count === 1 ? itemLabel.toLowerCase() : 'items'}`;
 }
 
+/**
+ * A menu's count of the links at its top level, shown before its whole count when it limits them apart (#1931): "4 / 10
+ * top level", or as a screen reader hears it, "4 of 10 at the top level".
+ */
+export function topLevelCountText(count: number, max: number): string {
+  return `${count} / ${max} top level`;
+}
+export function topLevelCountLabel(count: number, max: number): string {
+  return `${count} of ${max} at the top level`;
+}
+
+/**
+ * Why Add does nothing in a menu whose top level is full, or null while it has room there. With room in its submenus
+ * (`underRoom`), a link can still be added under one at the top level with that link's own Add button.
+ */
+export function topLevelFullNote(topLevel: number, maxTopLevel: number | undefined, itemLabel: string, underRoom: boolean): string | null {
+  if (maxTopLevel === undefined || topLevel < maxTopLevel) return null;
+  const what = itemLabel.toLowerCase();
+  const most = `${maxTopLevel} ${maxTopLevel === 1 ? what : 'items'}`;
+  return underRoom ? `The top level holds at most ${most}. Add a ${what} under one of them with its + button, or remove one from the top level.` : `Limit reached: the top level holds at most ${most}. Remove one to add another.`;
+}
+
 const items = (n: number, itemLabel: string) => `${n} ${n === 1 ? itemLabel.toLowerCase() : 'items'}`;
 
 const fixedSize = (count: number, itemLabel: string, min?: number, max?: number) => min !== undefined && max !== undefined && min === max && count === min;

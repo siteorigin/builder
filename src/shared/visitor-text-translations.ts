@@ -97,7 +97,10 @@ export const ES: VisitorText = {
   browseOne: '1 coincidencia',
   browseMany: '{count} coincidencias',
   browseMore: 'Mostrar más',
-  archiveTagDescription: '{collection} con la etiqueta {tag}, de {site}.'
+  archiveTagDescription: '{collection} con la etiqueta {tag}, de {site}.',
+  notFoundHeading: 'Página no encontrada',
+  notFoundMessage: 'Lo sentimos, no hay ninguna página en esta dirección. Puede que se haya movido o que la dirección esté mal escrita.',
+  notFoundLinkLabel: 'Ir a la página de inicio'
 };
 
 // French puts a no-break space inside « » and before a colon, so the quotes and the colon never wrap apart.
@@ -191,7 +194,10 @@ export const FR: VisitorText = {
   browseOne: '1 résultat',
   browseMany: '{count} résultats',
   browseMore: 'Afficher plus',
-  archiveTagDescription: '{collection} avec l’étiquette {tag}, de {site}.'
+  archiveTagDescription: '{collection} avec l’étiquette {tag}, de {site}.',
+  notFoundHeading: 'Page introuvable',
+  notFoundMessage: 'Désolé, il n’y a aucune page à cette adresse. Elle a peut-être été déplacée, ou l’adresse comporte une faute de frappe.',
+  notFoundLinkLabel: 'Aller à la page d’accueil'
 };
 
 export const DE: VisitorText = {
@@ -284,7 +290,10 @@ export const DE: VisitorText = {
   browseOne: '1 Treffer',
   browseMany: '{count} Treffer',
   browseMore: 'Mehr anzeigen',
-  archiveTagDescription: '{collection} mit dem Schlagwort {tag}, von {site}.'
+  archiveTagDescription: '{collection} mit dem Schlagwort {tag}, von {site}.',
+  notFoundHeading: 'Seite nicht gefunden',
+  notFoundMessage: 'Leider gibt es unter dieser Adresse keine Seite. Sie wurde möglicherweise verschoben, oder die Adresse enthält einen Tippfehler.',
+  notFoundLinkLabel: 'Zur Startseite'
 };
 
 export const PT: VisitorText = {
@@ -377,7 +386,10 @@ export const PT: VisitorText = {
   browseOne: '1 resultado',
   browseMany: '{count} resultados',
   browseMore: 'Mostrar mais',
-  archiveTagDescription: '{collection} com a tag {tag}, de {site}.'
+  archiveTagDescription: '{collection} com a tag {tag}, de {site}.',
+  notFoundHeading: 'Página não encontrada',
+  notFoundMessage: 'Desculpe, não há nenhuma página neste endereço. Ela pode ter sido movida ou o endereço pode estar digitado incorretamente.',
+  notFoundLinkLabel: 'Ir para a página inicial'
 };
 
 export const IT: VisitorText = {
@@ -470,7 +482,10 @@ export const IT: VisitorText = {
   browseOne: '1 corrispondenza',
   browseMany: '{count} corrispondenze',
   browseMore: 'Mostra altro',
-  archiveTagDescription: '{collection} con il tag {tag}, di {site}.'
+  archiveTagDescription: '{collection} con il tag {tag}, di {site}.',
+  notFoundHeading: 'Pagina non trovata',
+  notFoundMessage: 'Spiacenti, a questo indirizzo non c’è nessuna pagina. Potrebbe essere stata spostata, oppure l’indirizzo potrebbe contenere un errore di battitura.',
+  notFoundLinkLabel: 'Vai alla home page'
 };
 
 export const NL: VisitorText = {
@@ -563,7 +578,10 @@ export const NL: VisitorText = {
   browseOne: '1 resultaat',
   browseMany: '{count} resultaten',
   browseMore: 'Meer tonen',
-  archiveTagDescription: '{collection} met de tag {tag}, van {site}.'
+  archiveTagDescription: '{collection} met de tag {tag}, van {site}.',
+  notFoundHeading: 'Pagina niet gevonden',
+  notFoundMessage: 'Sorry, op dit adres staat geen pagina. Mogelijk is de pagina verplaatst, of is het adres verkeerd getypt.',
+  notFoundLinkLabel: 'Naar de homepage'
 };
 
 export const JA: VisitorText = {
@@ -656,7 +674,10 @@ export const JA: VisitorText = {
   browseOne: '1件が一致',
   browseMany: '{count}件が一致',
   browseMore: 'もっと見る',
-  archiveTagDescription: '{site}の{collection}、タグ「{tag}」。'
+  archiveTagDescription: '{site}の{collection}、タグ「{tag}」。',
+  notFoundHeading: 'ページが見つかりません',
+  notFoundMessage: '申し訳ありません。このアドレスにページはありません。移動されたか、アドレスが間違っている可能性があります。',
+  notFoundLinkLabel: 'トップページへ'
 };
 
 /** Simplified Chinese: every "zh" that is not Traditional. */
@@ -750,7 +771,10 @@ export const ZH: VisitorText = {
   browseOne: '1 个匹配项',
   browseMany: '{count} 个匹配项',
   browseMore: '显示更多',
-  archiveTagDescription: '{site}中带有“{tag}”标签的{collection}。'
+  archiveTagDescription: '{site}中带有“{tag}”标签的{collection}。',
+  notFoundHeading: '找不到页面',
+  notFoundMessage: '抱歉，找不到此地址对应的页面。页面可能已迁移，也可能是网址输入有误。',
+  notFoundLinkLabel: '前往首页'
 };
 
 /** Traditional Chinese, in Taiwan's wording: "zh-Hant", and "zh-TW", "zh-HK" and "zh-MO" without a script. */
@@ -844,7 +868,10 @@ export const ZH_HANT: VisitorText = {
   browseOne: '有 1 個項目符合條件',
   browseMany: '有 {count} 個項目符合條件',
   browseMore: '顯示更多',
-  archiveTagDescription: '{site}中帶有「{tag}」標籤的{collection}。'
+  archiveTagDescription: '{site}中帶有「{tag}」標籤的{collection}。',
+  notFoundHeading: '找不到頁面',
+  notFoundMessage: '抱歉，找不到您要瀏覽的頁面。頁面可能已移至其他位置，或是網址輸入有誤。',
+  notFoundLinkLabel: '前往首頁'
 };
 
 export const KO: VisitorText = {
@@ -937,5 +964,8 @@ export const KO: VisitorText = {
   browseOne: '1개 일치',
   browseMany: '{count}개 일치',
   browseMore: '더 보기',
-  archiveTagDescription: '{site}의 {tag} 태그가 붙은 {collection}.'
+  archiveTagDescription: '{site}의 {tag} 태그가 붙은 {collection}.',
+  notFoundHeading: '페이지를 찾을 수 없습니다',
+  notFoundMessage: '죄송합니다. 이 주소에는 페이지가 없습니다. 페이지가 이동되었거나 주소가 잘못 입력되었을 수 있습니다.',
+  notFoundLinkLabel: '홈페이지로 이동'
 };

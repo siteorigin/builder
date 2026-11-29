@@ -107,6 +107,12 @@ describe('preview targets and headers', () => {
       expect(isPreviewTarget(ok), ok).toBe(true);
   });
 
+  it('never reaches the library’s document, which names the originals of cropped pictures (#1932)', () => {
+    for (const bad of ['/siteorigin/assets.json', '/siteorigin//assets.json', '/x/siteorigin///assets.json?import', '/siteorigin/assets.json?import', '/siteorigin/assets.json?raw', '/SiteOrigin/Assets.JSON', '/%73iteorigin/assets%2Ejson', '/@fs//Users/host/site/siteorigin/assets.json', '/siteorigin/assets.json~'])
+      expect(isPreviewTarget(bad), bad).toBe(false);
+    for (const ok of ['/siteorigin/site.json', '/assets/team-1a2b3c4d.jpg', '/siteorigin-assets.json', '/a/assets.json']) expect(isPreviewTarget(ok), ok).toBe(true);
+  });
+
   it('lets a redirect name any place within the preview, fragment and all, and nowhere else', () => {
     for (const ok of ['/about/#team', '/', '/search/?q=bread&page=2#results']) expect(isPreviewLocation(ok), ok).toBe(true);
     for (const bad of ['//evil.example/', 'https://evil.example/', '/a#b#c', '/a#b c', '/__open-in-editor#x', '/__siteorigin/admission']) expect(isPreviewLocation(bad), bad).toBe(false);

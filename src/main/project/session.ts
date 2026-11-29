@@ -30,6 +30,7 @@ import { foreignSyncedEntry, syncedEntryChange } from '@engine/collections';
 import { sourceIntegrityChange, sourceSyncRefusal, syncedDependencyLoss, type SourceSyncGrant } from '@engine/sources';
 import { formRoutingChanges, formRoutingRefusal, type FormRoutingGrant, type FormRoutingReview } from '@engine/form-routing';
 import { admits, FormRoutingGrants, reviewed } from './form-routing-grants';
+import { headCodeChange } from '@engine/head-code-review';
 import { codeNeeds, declareCodeNames, dependentsOf, filledSlots, removalWithPlacements } from '@engine/definitions';
 import { publicationPlan } from '@generator/checks';
 import { adviceValidation, blocksSaving, coreValidation, diagnosticKey, introducedDiagnostics, joinValidation, stopsExportOnly, validateState, type CoreValidation, type Diagnostic } from '@engine/validate';
@@ -329,7 +330,8 @@ function libraryFiles(text: string | null | undefined): string[] {
   if (!text) return [];
   try {
     const doc = JSON.parse(text) as ProjectState['assets'];
-    return Object.values(doc.assets ?? {}).flatMap((a) => [a?.file, ...(a?.variants ?? []).map((v) => v?.file)]).filter((f): f is string => typeof f === 'string');
+    // A cropped or turned picture's source (#1932) is the library's too: the edit is changed or undone from it.
+    return Object.values(doc.assets ?? {}).flatMap((a) => [a?.file, ...(a?.variants ?? []).map((v) => v?.file), a?.edit?.source?.file]).filter((f): f is string => typeof f === 'string');
   } catch {
     return [];
   }
@@ -530,6 +532,16 @@ function heldRefusal(state: ProjectState, start: ProjectState, ops: EditOperatio
   const there = checkHeld(start, ops, base);
   if (there.kind === 'gone') return { code: 'CONFLICT', message: `${EARLY_SAVE_WAITS} The AI made the ${there.what} it is for in this request.`, recoverable: true, details: { held: 'differs' } };
   if (there.kind === 'changed') return { code: 'CONFLICT', message: `${EARLY_SAVE_WAITS} The AI changed this in this request.`, recoverable: true, details: { held: 'differs' } };
+  return null;
+}
+
+/**
+ * Why images the author added as their answer to the AI's question (#1968) cannot be saved while it waits, or null when
+ * they can: only new library images, in neither the project nor the run's checkpoint.
+ */
+function answerImportRefusal(state: ProjectState, start: ProjectState, ops: EditOperation[]): ToolError | null {
+  const fresh = (o: EditOperation) => o.type === 'asset.add' && o.asset.kind === 'image' && !Object.hasOwn(state.assets.assets, o.asset.id) && !Object.hasOwn(start.assets.assets, o.asset.id);
+  if (!ops.length || !ops.every(fresh)) return { code: 'INVALID_ARGUMENT', message: 'Only a new image can be added while the AI waits for your answer.', recoverable: false };
   return null;
 }
 
@@ -3808,9 +3820,10 @@ export class ProjectSession extends EventEmitter {
       /**
        * The author's held edit, saved while AI run `runId` waits for their answer (#1281), with what each field it writes
        * held when they made it (`base`): it lands only while every one still holds that both in the project and in the
-       * run's checkpoint, which it is saved into too.
+       * run's checkpoint, which it is saved into too. `imports` instead: images the author added as their answer (#1968),
+       * new to both, saved into both the same way.
        */
-      asking?: { runId: string; base: unknown[] };
+      asking?: { runId: string; base: unknown[] } | { runId: string; imports: true };
     }
   ): Promise<ApplyResult> {
     // A form routing grant is good for one call at most, whichever way it goes, even one that never gets its turn.
@@ -3856,7 +3869,7 @@ export class ProjectSession extends EventEmitter {
       // Saved while the AI waits: only a typed edit of fields that hold, in the project and in the run's checkpoint, what
       // the author saw. One the run changed, or on something the run made, waits for the request to end.
       if (asking) {
-        const refusal = heldRefusal(this.state, this.activeRun!.beforeState, ops, asking.base);
+        const refusal = 'imports' in asking ? answerImportRefusal(this.state, this.activeRun!.beforeState, ops) : heldRefusal(this.state, this.activeRun!.beforeState, ops, asking.base);
         if (refusal) return { ok: false, revision: this.revision, error: refusal };
       }
       // Checked here, in turn with every other edit and with the editor's clipboard, so what it copies is what lands.
@@ -3922,7 +3935,7 @@ export class ProjectSession extends EventEmitter {
       const granted = ai && opts.collectionWrite ? collectionGrantRefusal(ops, opts.collectionWrite, this.state.collections) : null;
       if (granted) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: granted, recoverable: true } };
       if (ai && !opts.collectionWrite && ops.some(isCollectionOperation))
-        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Collections, their entries and their layouts can only be changed in the editor, apart from what define_collection, upsert_collection_entry and edit_collection_layout write and a layout edited from a request sent while it is open.', recoverable: true } };
+        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Collections, their entries and their layouts can only be changed in the editor, apart from what define_collection, upsert_collection_entry, reorder_collection_entries, update_collection_term, update_archive_seo and edit_collection_layout write and a layout edited from a request sent while it is open.', recoverable: true } };
       // A fork of every placement moves a collection layout's too, which is the editor's in the same way: the placements
       // the request covers are listed instead. So does new code's whole property schema, which renames or drops the values
       // a layout's placement holds: the code alone may change. Each is checked against the project as the batch leaves it
@@ -3942,6 +3955,9 @@ export class ProjectSession extends EventEmitter {
       // A library image's file is only ever one the importer checked and wrote.
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.relink'))
         return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can give an image a new file. Ask the user to locate it in Assets.', recoverable: true } };
+      // So is the picture a crop or turn makes (#1932), and the one it goes back to.
+      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.edit'))
+        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can crop or turn an image. Ask the user to do it in Assets, with Crop and rotate.', recoverable: true } };
       // Removing a file of a font the site uses changes how its text is drawn: the author decides, having seen what changes.
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.remove' && o.fontUses !== undefined))
         return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can remove a file of a font the site uses. Change the styles that use the font first, or ask the user to remove the file in Assets, where they see what changes.', recoverable: true } };
@@ -4088,12 +4104,14 @@ export class ProjectSession extends EventEmitter {
       // Where a contact form sends visitors' messages is the user's to change (#1128), however a batch of the assistant's
       // gets there: it lands only with the user's say for exactly the changes it makes, given when the app asked them
       // (agent/orchestrator.ts), at the revision it was asked at (#1129). Asked last, so the user is never asked about a
-      // batch that could not land anyway.
+      // batch that could not land anyway. So is the site's head code, which runs in every visitor's browser (#2048):
+      // the same review asks about both, so one answer allows the whole batch.
       if (ai) {
         const routing = formRoutingChanges(this.state, next);
-        if (!admits(routingGrant, this.revision, run, fingerprint, routing)) {
-          const review: FormRoutingReview = this.routingGrants.review(this.revision, run, fingerprint, routing, { base: this.state, state: next, results });
-          return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: formRoutingRefusal(routing), recoverable: true, details: { formRouting: review } } };
+        const head = headCodeChange(this.state, next);
+        if (!admits(routingGrant, this.revision, run, fingerprint, routing, head)) {
+          const review: FormRoutingReview = this.routingGrants.review(this.revision, run, fingerprint, routing, head, { base: this.state, state: next, results });
+          return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: formRoutingRefusal(routing, head), recoverable: true, details: { formRouting: review } } };
         }
       }
       // A theme switch restyles the whole site: the site as it is first goes to Saved versions (#1156), or one there

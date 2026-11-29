@@ -92,10 +92,10 @@ import { routeDir, routeUrl, validateRoute, validateSegment } from '@shared/rout
 import { isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
-import { NOT_FOUND_ENGLISH, NOT_FOUND_ROUTE, notFoundCopy, notFoundEnglish } from '@shared/not-found';
+import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundEnglish } from '@shared/not-found';
 import { pickImagesField } from '@shared/image-lists';
 import { dialString } from '@shared/contact-links';
-import { HTML_ATTR, HTML_START, languageKey, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationGroup, translationMembers } from '@shared/languages';
+import { HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationGroup, translationMembers, type TextDirection } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
 import { resolveVisitorText, siteVisitorText, visitorTextLanguage } from '@shared/visitor-text';
 import { stableHash } from '@shared/ids';
@@ -115,7 +115,7 @@ import { entryRoute, findEntry, isDraftEntry, isEntryPath, orderedEntries, siteE
 import { entryNeighbours, materializeTemplate } from './entry-template';
 import { connectedList, connectedListItems, loopBrowses, prepareLoops, type LoopRows } from './collection-loops';
 import { archiveFile, generateArchive, hasArchiveLayout, siteArchives } from './archive';
-import { archivePages, collectionIndexRoutes, termArchiveKey, termArchiveRoutes } from '@shared/archives';
+import { archiveNoindex, archivePages, collectionIndexRoutes, termArchiveKey, termArchiveRoutes } from '@shared/archives';
 import { actionWraps, brokenCardKeys, cardKey, isCardLink, isCarouselTrack } from './card-links';
 import { booleanStateGuard, declaredState, overlayProblem, repeatFilterProblem, stateActionProblem } from '@engine/schema';
 import { CAROUSEL_JS, CAROUSEL_SVELTE } from './carousel';
@@ -4840,7 +4840,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // never loads it again, so the canvas takes a new language or direction from this layout instead, in place.
   const multilingual = languagesByRoute(state).length > 0;
   const languages = multilingual
-    ? `\n\tconst pageLanguages = ${routeLanguagesJs(state, '\t')};\n\tconst pageDirections = ${routeDirectionsJs(state, '\t')};\n\tconst language = $derived(page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : ${js(siteLanguage(state.site))});\n\tspeak(() => language);\n\tconst updateLanguage = () => {\n\t\tconst id = page.route.id;\n\t\tdocument.documentElement.lang = language;\n\t\tdocument.documentElement.dir = id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : ${js(siteDirection(state.site))};\n\t};\n\t$effect(updateLanguage);\n\tafterNavigate(updateLanguage);`
+    ? `\n\tconst pageLanguages = ${routeLanguagesJs(state, '\t')};\n\tconst pageDirections = ${routeDirectionsJs(state, '\t')};\n\t// The not-found page, at a missing address under a translated Home, says which language section it is in.\n\tlet missing = $state(null);\n\thearMissing((section) => (missing = section));\n\tconst language = $derived(missing ? missing.language : page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : ${js(siteLanguage(state.site))});\n\tspeak(() => language);\n\tconst updateLanguage = () => {\n\t\tconst id = page.route.id;\n\t\tdocument.documentElement.lang = language;\n\t\tdocument.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : ${js(siteDirection(state.site))};\n\t};\n\t$effect(updateLanguage);\n\tafterNavigate(updateLanguage);`
     : opts.instrument
       ? `\n\t// The site's language and direction, as the author last chose them: app.html names them only on the first load.\n\t$effect.pre(() => {\n\t\tdocument.documentElement.lang = ${js(siteLanguage(state.site))};\n\t\tdocument.documentElement.dir = ${js(siteDirection(state.site))};\n\t});`
       : '';
@@ -4901,7 +4901,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
 	import { keepHistoryScroll } from '../lib/siteorigin/runtime/history-scroll.js';
 	import { snapshot${multilingual || opts.instrument ? ', afterNavigate' : ''} } from '$app/navigation';
 	import { keptSearches } from '../lib/siteorigin/runtime/search-history.js';${appearImport}${searchImport}${toggleImport}${publishedImport}
-	import { ${multilingual ? 'speak, ' : ''}visitorText, visitorTextLang } from '../lib/siteorigin/runtime/visitor-text.js';
+	import { ${multilingual ? 'hearMissing, speak, ' : ''}visitorText, visitorTextLang } from '../lib/siteorigin/runtime/visitor-text.js';
 ${imports}${languages}${devBridge}
 
 	let { children } = $props();
@@ -5057,11 +5057,47 @@ export function homeRoutes(state: ProjectState): Record<string, string> {
   return out;
 }
 
+/** A language section of the website: a published version of Home other than the default Home, at its own address. */
+export interface LanguageSection {
+  /** The version's route ("/ar"): every address under it is in the section. */
+  route: string;
+  /** Its language, as the page names it. */
+  language: string;
+  /** The way its text runs. */
+  dir: TextDirection;
+}
+
+/** The segments of a route, as an address under it starts with them. */
+const routeSegments = (route: string) => route.split('/').filter(Boolean);
+
+/**
+ * The website's language sections (LanguageSection), deepest first, so the first one an address is under is the one it
+ * belongs to: a missing address there gets the not-found page in the section's language, leading to its Home (#1910).
+ * Only a translated Home makes a section: a translated page elsewhere says nothing about the addresses beside it, and
+ * a version of Home at the root is the default Home's own place, which every other address is under.
+ */
+export function notFoundLanguageSections(state: ProjectState): LanguageSection[] {
+  const home = Object.hasOwn(state.pages, state.site.homePageId) ? state.pages[state.site.homePageId] : undefined;
+  if (!home) return [];
+  return translationVersions(state, home)
+    .filter((v) => v.route !== home.route && routeSegments(v.route).length > 0)
+    .map((v) => ({ route: v.route, language: v.language, dir: pageDirection(state.site, state.pages[v.pageId]) }))
+    .sort((a, b) => routeSegments(b.route).length - routeSegments(a.route).length || (a.route < b.route ? -1 : a.route > b.route ? 1 : 0));
+}
+
+/** notFoundLanguageSections as a file depends on it: on the list alone. */
+const languageSections = (state: ProjectState) => derived(state, 'notFoundLanguageSections', notFoundLanguageSections);
+
+/** The languages visitor-text.js has wording for, by lower-case code, sorted: the site's and every page's. */
+function visitorTextCodes(state: ProjectState): string[] {
+  return [...new Set([siteLanguage(state.site), ...languagesByRoute(state).map(([, language]) => language)].map(visitorTextLanguage))].sort();
+}
+
 const withoutKeys = <T extends object>(o: T, keys: string[]): Partial<T> => (keys.length ? (Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) as Partial<T>) : o);
 
 export function generateVisitorTextJs(state: ProjectState): string {
   const site = siteLanguage(state.site);
-  const codes = [...new Set([site, ...languagesByRoute(state).map(([, language]) => language)].map(visitorTextLanguage))].sort();
+  const codes = visitorTextCodes(state);
   // The Light/Dark switch's name goes only to a site that has the switch.
   const toggle = usesThemeToggle(state);
   const dropped = toggle ? [] : ['themeToggle'];
@@ -5085,7 +5121,14 @@ const ENGLISH = ${JSON.stringify(english)};
 /** Home in each language it has a version in besides the default Home, by lower-case language code. */
 const HOME = ${JSON.stringify(home, null, '\t')};
 
+/**
+ * The website's language sections, deepest first: the address of each version of Home besides the default Home, with
+ * its language and the way that runs. A missing address under one is in its section (missingSection).
+ */
+const SECTIONS = ${JSON.stringify(languageSections(state), null, '\t')};
+
 const LANGUAGE = 'siteorigin:visitor-language';
+const MISSING = 'siteorigin:missing-section';
 
 /** Makes the components below the caller speak the language \`language()\` gives. The site's layout calls it. */
 export function speak(language) {
@@ -5122,6 +5165,57 @@ export function visitorHome() {
 		const code = String(language?.() ?? SITE).toLowerCase();
 		return Object.hasOwn(HOME, code) ? HOME[code] : '/';
 	};
+}
+
+/**
+ * The language the page's wording is in, by lower-case code, as a function to call wherever it is used. Called while
+ * the component starts, like visitorText().
+ */
+export function visitorLanguage() {
+	const language = getContext(LANGUAGE);
+	return () => current(language);
+}
+
+/**
+ * The site's layout: \`show(section)\` is called by the not-found page with the language section the missing address is
+ * in, to show the page around it in that section's language, and with null once the page has gone.
+ */
+export function hearMissing(show) {
+	setContext(MISSING, show);
+}
+
+/**
+ * The not-found page: a function that tells the site's layout which language section the missing address is in (or
+ * null). Called while the component starts, like visitorText(); does nothing outside the layout.
+ */
+export function tellMissing() {
+	const show = getContext(MISSING);
+	return (section) => show?.(section);
+}
+
+/** An address segment as the page's route names it: decoded, or as it is when it is not valid percent-encoding. */
+function segment(part) {
+	try {
+		return decodeURIComponent(part);
+	} catch {
+		return part;
+	}
+}
+
+/**
+ * The language section (from SECTIONS) a missing address is in, or null: the deepest whose address, as \`resolve\`
+ * gives it under the site's root, starts the path whole segment by whole segment. \`/ar-news/x\` is not under \`/ar\`.
+ */
+export function missingSection(pathname, resolve) {
+	// Only the slashes at either end are dropped (and a leading "." of an address relative to the page): an empty
+	// segment inside the path (\`/ar//eg/\`) is part of the address, as the host has it.
+	const parts = (path) => String(path).replace(/^[.]?[/]+|[/]+$/g, '').split('/').map(segment);
+	const path = parts(pathname);
+	for (const section of SECTIONS) {
+		const prefix = parts(resolve(section.route));
+		if (prefix.length <= path.length && prefix.every((part, i) => part === path[i])) return section;
+	}
+	return null;
 }
 
 /** The language whose wording the page uses: its own, or the site's when the site has none in it. */
@@ -5604,7 +5698,11 @@ export function generateSitemap(state: ProjectState): string | null {
     urls.push(`\t<url>${inner.join('')}${links.length ? '\n\t' : ''}</url>`);
   }
   // Then each collection's index and category archives, every page of each.
-  for (const { route } of siteArchives(state)) urls.push(`\t<url><loc>${escapeHtmlAttr(base + routeUrl(route))}</loc></url>`);
+  for (const archive of siteArchives(state)) {
+    if (archiveNoindex(state, archive)) continue;
+    const { route } = archive;
+    urls.push(`\t<url><loc>${escapeHtmlAttr(base + routeUrl(route))}</loc></url>`);
+  }
   const xhtml = alternates.size ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : '';
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${xhtml}>\n${urls.join('\n')}\n</urlset>\n`;
 }
@@ -5648,18 +5746,34 @@ export const NOT_FOUND_COMPONENT = `${RUNTIME_DIR}/NotFound.svelte`;
 export const ERROR_PAGE_FILE = 'src/routes/+error.svelte';
 
 /**
+ * The not-found page's pieces in built-in English, by the language (as visitor-text.js names it) whose page would
+ * show them: marked on a span of their own so their block still lines up the way the page runs. Those are the pieces
+ * of a language without built-in wording, and of English that runs right to left, that the author has no wording for.
+ */
+function notFoundEnglishPieces(state: ProjectState): Record<string, string[]> {
+  const site = siteLanguage(state.site);
+  const out: Record<string, string[]> = {};
+  for (const code of visitorTextCodes(state)) {
+    const marked = notFoundEnglish(state.site, code, sameLanguage(code, site) ? siteDirection(state.site) : languageDirection(code));
+    const keys = (Object.keys(NOT_FOUND_PIECES) as Array<keyof typeof NOT_FOUND_PIECES>).filter((part) => marked[part]).map((part) => NOT_FOUND_PIECES[part]);
+    if (keys.length) out[code] = keys;
+  }
+  return out;
+}
+
+/**
  * The page visitors see at an address the site does not have: the author's heading and message inside the site's
  * own header and footer, then a link to the Home page that is always there, whatever the wording. It is one
  * component (NOT_FOUND_COMPONENT), shown by the 404.html route, built to 404.html at the root of the website, the file
  * static hosts serve for a missing address, and by the site's error page, which the dev server and the built site's
- * preview show there. Search engines are asked not to list it.
+ * preview show there. Search engines are asked not to list it. Its wording is visitor text, in the language of the
+ * page around it: the site's, or, once it has started in the browser at an address under a translated Home (a
+ * language section, notFoundLanguageSections), that Home's, with its link leading there.
  */
 export function generateNotFound(state: ProjectState): string {
-  const { heading, message, linkLabel } = notFoundCopy(state.site);
-  const title = `${heading} · ${state.site.name}`;
-  // Built-in English is marked on a span of its own, so its block still lines up the way the page runs.
-  const english = notFoundEnglish(state.site);
-  const phrase = (text: string, isEnglish: boolean) => (isEnglish ? `<span lang="${NOT_FOUND_ENGLISH.lang}" dir="${NOT_FOUND_ENGLISH.dir}">{${js(text)}}</span>` : `{${js(text)}}`);
+  // Worked out on its own, so new wording of the author's remakes visitor-text.js alone, and this page only when which
+  // pieces are built-in English changes.
+  const english = derived(state, 'notFoundEnglishPieces', notFoundEnglishPieces);
   // The sections the header and footer link to "on this page": the build sends those links to the page that has
   // each (see generateSiteHandle), and these targets keep the page buildable for a project with a hook of its own.
   const targets = Object.keys(notFoundSections(state))
@@ -5668,20 +5782,48 @@ export function generateNotFound(state: ProjectState): string {
   return (
     HEADER_NOTE('siteorigin/site.json') +
     `<script>
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import { missingSection, tellMissing, visitorLanguage, visitorText } from './${VISITOR_TEXT_FILE}';
+
+	/** The site's name, after the heading in the browser's tab. */
+	const SITE_NAME = ${js(typeof state.site.name === 'string' ? state.site.name : '')};
+
+	/** The pieces of the page in built-in English, by the language whose page shows them in English. */
+	const ENGLISH = ${JSON.stringify(english)};
+
+	const text = visitorText();
+	const language = visitorLanguage();
+	const tell = tellMissing();
+	const english = (key) => ENGLISH[language()]?.includes(key) ?? false;
+
+	// Hosts show this one page at every missing address. Once it has started in the browser, it finds the language
+	// section the address is under (a translated Home's): the page, with the header and footer, then reads in that
+	// language, and its link leads to that Home. Anywhere else it reads in the site's language and leads to Home.
+	let section = $state(null);
+	$effect(() => {
+		void page.url.pathname;
+		section = missingSection(location.pathname, resolve);
+	});
+	$effect(() => {
+		tell(section);
+		return () => tell(null);
+	});
 </script>
 
 <svelte:head>
-	<title>{${js(title)}}</title>
+	<title>{text().notFoundHeading + ' · ' + SITE_NAME}</title>
 	<meta name="robots" content="noindex" />
 	${SEARCH_NOINDEX_META}
 </svelte:head>
 
+{#snippet phrase(key)}{#if english(key)}<span lang="${NOT_FOUND_ENGLISH.lang}" dir="${NOT_FOUND_ENGLISH.dir}">{text()[key]}</span>{:else}{text()[key]}{/if}{/snippet}
+
 <section class="so-not-found">
 	<div class="so-container so-not-found__inner">${targets}
-		<h1 class="so-not-found__heading">${phrase(heading, english.heading)}</h1>
-		<p class="so-not-found__message">${phrase(message, english.message)}</p>
-		<a class="so-btn so-btn--primary" href={resolve('/')}>${phrase(linkLabel, english.linkLabel)}</a>
+		<h1 class="so-not-found__heading">{@render phrase('notFoundHeading')}</h1>
+		<p class="so-not-found__message">{@render phrase('notFoundMessage')}</p>
+		<a class="so-btn so-btn--primary" href={resolve(section ? section.route : '/')}>{@render phrase('notFoundLinkLabel')}</a>
 	</div>
 </section>
 

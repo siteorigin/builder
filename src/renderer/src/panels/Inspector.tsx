@@ -59,7 +59,8 @@ import { entryQuery, listsEntries } from '@shared/entry-feed';
 import { listedCollection, postAt, postShown } from '../lib/posts';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
-import { fieldControl, recoverInspectorFocus } from '../lib/inspector-focus';
+import { recoverInspectorFocus } from '../lib/inspector-focus';
+import { findField, revealField } from '../lib/field-reveal';
 import { usePanelHidden } from '../lib/hideable';
 import { seoDocument } from '../lib/seo-view';
 import { STATE_WORDS, STYLE_BINDING_KINDS, cascadeStyles, columnLayoutPart, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
@@ -89,6 +90,7 @@ import { itemReachKey, reachByItem, showReach } from '../lib/item-reach';
 import { designGridRef, isGridChild } from '../lib/grid-child';
 import { TagField } from './TagField';
 import { ContactMismatch, FEED_QUERY_PICKS, FeedQueryField, FieldGroups, groupFields, ImageEditor, LinkEditor, openPageSettings, PropField, ScalarField, IconPicker, useRevealedItem, type FeedQueryPick, type ListFill, type ListItemNote, type ListOp } from './PropEditors';
+import { asCodeTakes } from '../lib/richtext';
 import { StyleControls } from './StyleControls';
 import { ConditionControls } from './ConditionControls';
 import { ClickActionSection, OverlaySection, UiStateSection, overlayOffered } from './InteractionControls';
@@ -244,7 +246,7 @@ function copyHeaderMenuToFooter(refused: () => boolean): Promise<void> {
 function listOps(owner: OwnerRef, nodeId: string, prop: string, op: Exclude<ListOp, { kind: 'pick' }>): EditOperation {
   switch (op.kind) {
     case 'insert':
-      return { type: 'instance.listInsert', owner, nodeId, prop, ...(op.item ? { item: op.item } : {}) };
+      return { type: 'instance.listInsert', owner, nodeId, prop, ...(op.item ? { item: op.item } : {}), ...(op.index !== undefined ? { index: op.index } : {}) };
     case 'remove':
       return { type: 'instance.listRemove', owner, nodeId, prop, itemId: op.itemId };
     case 'move':
@@ -436,33 +438,6 @@ function openList(parent: ElementRef, listProp: string, rowId: string | undefine
 const REVEAL_MS = 5000;
 const REVEAL_FIELD_MS = 1000;
 
-/** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
-function revealField(slot: HTMLElement) {
-  // A `display: contents` wrapper has no box of its own: ring the field inside it. A field that is its own slot rings itself.
-  const box = getComputedStyle(slot).display === 'contents' ? ((slot.firstElementChild as HTMLElement | null) ?? slot) : slot;
-  const control = fieldControl(slot);
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  box.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
-  control?.focus({ preventScroll: true });
-  box.classList.remove('field-located');
-  // Restarts the ring when the same field is opened again.
-  void box.offsetWidth;
-  box.classList.add('field-located');
-  setTimeout(() => box.classList.remove('field-located'), 2600);
-}
-
-/** The field a request names in the Inspector: one of the component's own, or one of a list item's (once open). */
-function findField(req: InspectorFocus): HTMLElement | null {
-  const panel = document.getElementById('dock-panel-inspect');
-  const own = [...(panel?.querySelectorAll<HTMLElement>(`[data-field="${CSS.escape(req.prop)}"]`) ?? [])].find((el) => !el.parentElement?.closest('.list-editor-body'));
-  // One field of an object, inside the object's own fields.
-  if (own && !req.itemId && req.field !== undefined) return own.querySelector<HTMLElement>(`[data-object-field="${CSS.escape(req.field)}"]`) ?? own;
-  if (!own || !req.itemId) return own ?? null;
-  const body = own.querySelector<HTMLElement>(`#list-item-${CSS.escape(req.itemId)}`);
-  if (!body || body.hidden) return null;
-  return body.querySelector<HTMLElement>(`[data-field="${CSS.escape(req.field ?? '')}"]`);
-}
-
 /**
  * Take an "Open in inspector" request meant for this component: open Content (the list item opens through
  * `reveal`), then reveal the field once it shows. The request is used once, found or not.
@@ -484,7 +459,7 @@ function useFieldReveal(selection: ElementRef): InspectorFocus | null {
     const until = Date.now() + REVEAL_FIELD_MS;
     let frame = 0;
     const step = () => {
-      const el = findField(req);
+      const el = findField(document.getElementById('dock-panel-inspect'), req);
       if (el) {
         revealField(el);
         done();
@@ -1411,7 +1386,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                 <PropField
                   key={key}
                   name={key}
-                  schema={isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema}
+                  schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
                   label={label}
                   hint={service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : (videoHint(videoNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
@@ -1863,7 +1838,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   <div key={i} data-field={b.prop}>
                   <PropField
                     name={b.prop}
-                    schema={schema}
+                    schema={asCodeTakes(state, def, b.prop, schema)}
                     value={inst.props[b.prop] ?? schema.default}
                     state={state}
                     hint={mixedReach ? `Same in every ${itemLabel}.` : everywhere ? undefined : siteNameHint(state, inst, b.prop, () => void applyOps([{ type: 'instance.setProp', owner: instOwner, nodeId: instNodeId, prop: b.prop!, value: state.site.name }], `Use the site name in ${subjectWords(state, refTo(instOwner, instNodeId))}`))}
@@ -1900,7 +1875,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   <div key={`${itemId}:${b.item}`} data-field={b.item} {...reveal.handlers}>
                     {/* The same place as this row's field in the section's own list, so text kept there is found here too. */}
                     <FieldHome part={`prop:${listProp}|item:${itemId}:${b.item}`} alive={rowAlive(instOwner, instNodeId, listProp, itemId, b.item!)}>
-                      <ScalarField schema={field} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
+                      <ScalarField schema={asCodeTakes(state, def, listProp, field, b.item!)} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
                     </FieldHome>
                   </div>
                 );
@@ -2561,11 +2536,11 @@ function EverywhereScope({ state, def, aside }: { state: ProjectState; def: Comp
 const FIELD_NAME: Record<ContentField, string> = { text: 'text', label: 'button text', link: 'link', image: 'image', icon: 'icon' };
 
 /** A property default's field: its editor, then which placements show it. `content`: the node's field it fills in. */
-function DefaultField({ state, def, prop, schema, onChange, label, content }: { state: ProjectState; def: ComponentDefinition; prop: string; schema: ScalarPropSchema; onChange: (v: unknown, edit?: PendingEdit) => void; label?: string; content?: ContentField }) {
+function DefaultField({ state, def, prop, field, schema, onChange, label, content }: { state: ProjectState; def: ComponentDefinition; prop: string; /** The field of an object property it is. */ field?: string; schema: ScalarPropSchema; onChange: (v: unknown, edit?: PendingEdit) => void; label?: string; content?: ContentField }) {
   return (
     <div data-field={prop} data-content={content}>
       <FieldHome root={`default:${def.id}:${prop}`} alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}>
-        <ScalarField schema={schema} value={schema.default} state={state} label={label ?? schema.label} hint={`Each placement fills this in. ${reachText(defaultReach(state, def.id, prop))}`} onChange={onChange} everywhere />
+        <ScalarField schema={asCodeTakes(state, def, prop, schema, field)} value={schema.default} state={state} label={label ?? schema.label} hint={`Each placement fills this in. ${reachText(defaultReach(state, def.id, prop))}`} onChange={onChange} everywhere />
       </FieldHome>
     </div>
   );
@@ -2584,7 +2559,7 @@ function ForwardedDefault({ state, def, binding }: { state: ProjectState; def: C
   const field = binding.field;
   const change = (v: unknown, edit?: PendingEdit) =>
     void applyWith(edit, [propDefaultOp(def.id, prop, field === undefined ? v : { [field]: v })], `Edit ${schema.label} default in the ${def.name} design`, `${def.id}:default:${prop}${field === undefined ? '' : `:${field}`}`);
-  return <DefaultField state={state} def={def} prop={prop} schema={schema} onChange={change} />;
+  return <DefaultField state={state} def={def} prop={prop} field={field} schema={schema} onChange={change} />;
 }
 
 /** The content a node of the design holds: defaults each placement fills in, values fixed in the design, per-item notes. */
@@ -2741,7 +2716,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
               <PropField
                 key={key}
                 name={key}
-                schema={schema}
+                schema={asCodeTakes(state, placedDef, key, schema)}
                 label={label}
                 value={raw ?? schema.default}
                 onChange={(v, edit) => void claim(key, {}, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}`))}
@@ -3658,6 +3633,7 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
         {/* The Home page is the website's front door: it is always published. */}
         {!isHome && (
           <SwitchRow
+            id="page-draft"
             checked={draft}
             onChange={(v) => upd({ draft: v }, v ? 'Keep page as draft' : 'Publish page')}
             label="Keep as draft"
@@ -3670,8 +3646,8 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
       <PageLanguage page={page} state={state} />
       <Section title="Header & footer" id="page-shell" level={LEVEL} defaultOpen={false} scope={shellSummary(showsPart(page, 'header'), showsPart(page, 'footer'))}>
         <div className="insp-shell" role="group" aria-label="Shared header and footer on this page">
-          <SwitchRow checked={showsPart(page, 'header')} onChange={(v) => upd({ showHeader: v }, v ? 'Show shared header on page' : 'Hide shared header on page')} label="Show shared header" />
-          <SwitchRow checked={showsPart(page, 'footer')} onChange={(v) => upd({ showFooter: v }, v ? 'Show shared footer on page' : 'Hide shared footer on page')} label="Show shared footer" />
+          <SwitchRow id="page-show-header" checked={showsPart(page, 'header')} onChange={(v) => upd({ showHeader: v }, v ? 'Show shared header on page' : 'Hide shared header on page')} label="Show shared header" />
+          <SwitchRow id="page-show-footer" checked={showsPart(page, 'footer')} onChange={(v) => upd({ showFooter: v }, v ? 'Show shared footer on page' : 'Hide shared footer on page')} label="Show shared footer" />
         </div>
         <PageStaticHtml page={page} state={state} upd={upd} />
       </Section>

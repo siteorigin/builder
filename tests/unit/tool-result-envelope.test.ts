@@ -147,6 +147,9 @@ const NOTES_FILE = { id: 'tf_notes1', name: 'notes.md', text: '# Notes\n\nOpenin
 /** The author's own change, for step_history to undo. */
 const authorEdit = (session: ProjectSession) => session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] }, { label: 'Rename Home', source: 'user' });
 
+/** A category the author adds to the blog, for the term tool to rename. */
+const addNewsCategory = (session: ProjectSession) => session.apply({ operations: [{ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News', termId: 'news' }] }, { label: 'Add News', source: 'user' });
+
 /** The editor's answer to set_preview, as its toolbar would give it at phone width. */
 const previewAnswer = async (): Promise<PreviewControlResult> => ({ now: { width: 390, preset: 'phone', scheme: 'system', mode: 'edit', darkPalette: false }, changed: ['viewport'], refused: [] });
 
@@ -182,7 +185,7 @@ const CASES = {
   audit_performance: { where: 'site', ok: () => ({}), fail: () => ({ offset: -1 }), code: 'INVALID_ARGUMENT' },
   request_clarification: { where: 'site', ok: () => ({ question: 'Which one?', choices: ['This', 'That'] }), fail: () => ({ question: 'Which picture, and may I change more?', widenScope: true, assetIds: [PHOTO.id] }), code: 'INVALID_ARGUMENT' },
   open_page: { where: 'ask', request: 'Take me to the Home page', ok: (s) => ({ page: s.site.homePageId }), fail: () => ({ page: 'Nowhere' }), code: 'INVALID_ARGUMENT' },
-  locate_field: { where: 'ask', ok: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'heading' }), fail: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'nothing' }), code: 'INVALID_ARGUMENT' },
+  locate_field: { where: 'ask', ok: (s) => ({ target: { kind: 'prop', owner: onHome(s), nodeId: rootAt(s, 0), prop: 'heading' } }), fail: (s) => ({ target: { kind: 'prop', owner: onHome(s), nodeId: rootAt(s, 0), prop: 'nothing' } }), code: 'INVALID_ARGUMENT' },
   upsert_page_with_sections: {
     where: 'site',
     ok: () => ({ slug: 'services', title: 'Services', sections: [{ componentId: 'intro.page', props: { heading: 'What we do', lead: 'Three clear services.' } }] }),
@@ -212,6 +215,14 @@ const CASES = {
   list_collection_entries: { where: 'site', ok: () => ({ collectionId: 'posts' }), fail: () => ({ collectionId: 'nothing' }), code: 'VALIDATION_FAILED' },
   read_collection_entry: { where: 'site', ok: () => ({ collectionId: 'posts', entryId: 'en_spring' }), fail: () => ({ collectionId: 'posts', entryId: 'en_gone' }), code: 'VALIDATION_FAILED' },
   upsert_collection_entry: { where: 'site', ok: () => ({ collectionId: 'posts', entryId: 'en_spring', excerpt: 'Twenty makers open their doors.' }), fail: () => ({ collectionId: 'posts', entryId: 'en_spring', publishedAt: 'April 1st' }), code: 'VALIDATION_FAILED' },
+  reorder_collection_entries: { where: 'site', ok: () => ({ collectionId: 'posts', entryIds: ['en_spring'] }), fail: () => ({ collectionId: 'posts', entryIds: ['en_gone'] }), code: 'VALIDATION_FAILED' },
+  update_collection_term: {
+    where: 'site',
+    seed: addNewsCategory,
+    ok: () => ({ collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Studio news' }),
+    fail: () => ({ collectionId: 'posts', taxonomyId: 'categories', termId: 'gone', action: 'remove' }),
+    code: 'VALIDATION_FAILED'
+  },
   define_collection: {
     where: 'site',
     ok: () => ({ action: 'create', collectionId: 'team', name: 'Team', kind: 'structured', fields: [{ name: 'role', type: 'string', label: 'Role' }] }),

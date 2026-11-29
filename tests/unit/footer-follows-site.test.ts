@@ -80,7 +80,9 @@ describe('pages and collections added to the site menus', () => {
     const max = header.schema.max!;
     expect(max).toBeGreaterThan(0);
     const home = links(s, 'header')[0];
-    const full = Array.from({ length: max }, (_, i) => ({ label: `Link ${i + 1}`, link: home.link }));
+    // Full at both levels: as many top-level links as the bar shows (#1931), the rest in their submenus.
+    const top = header.schema.maxTopLevel ?? max;
+    const full = Array.from({ length: max }, (_, i) => ({ label: `Link ${i + 1}`, link: home.link, sub: i % Math.ceil(max / top) !== 0 }));
     s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.node.id, prop: 'links', value: full as never });
     const page = apply(s, { type: 'page.create', title: 'Services', addToNavigation: true });
     expect(page.results[0]).toMatchObject({ addedToNavigation: false, addedToFooter: true });

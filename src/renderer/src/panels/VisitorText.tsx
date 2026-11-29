@@ -2,9 +2,12 @@ import { useCallback, useId, useRef, useState } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
 import type { ProjectState, SiteDoc } from '@shared/types';
 import { isLanguageCode, pageLanguage, siteLanguage } from '@shared/languages';
-import { clipText } from '@shared/not-found';
-import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_LIMIT, ownVisitorTextFor, visitorTextFor, visitorTextLanguage, type VisitorTextField, type VisitorTextKey } from '@shared/visitor-text';
+import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_LIMIT, clipText, isNotFoundTextKey, ownVisitorTextFor, visitorTextFor, visitorTextLanguage, type VisitorTextField, type VisitorTextKey } from '@shared/visitor-text';
 import { DraftInput, Field, Segmented, type DraftHandle } from '../components/ui';
+
+/** The author's wording for one language that this panel edits: all but the not-found page's (Site styles > Not-found page). */
+const panelWording = (site: Pick<SiteDoc, 'visitorText'>, language: string): Partial<Record<VisitorTextKey, string>> =>
+  Object.fromEntries(Object.entries(ownVisitorTextFor(site, language)).filter(([key]) => !isNotFoundTextKey(key)));
 
 /**
  * The languages the site's pages are in, the site's own first, then any other language the author has wording for
@@ -22,15 +25,15 @@ export function siteLanguages(state: Pick<ProjectState, 'site' | 'pages'>): stri
   }
   const all = state.site.visitorText;
   if (all && typeof all === 'object' && !Array.isArray(all))
-    for (const code of Object.keys(all).sort()) if (isLanguageCode(code) && Object.keys(ownVisitorTextFor(state.site, code)).length) add(code);
+    for (const code of Object.keys(all).sort()) if (isLanguageCode(code) && Object.keys(panelWording(state.site, code)).length) add(code);
   return out;
 }
 
-/** How many wordings of the author's own the site has, in every language. */
+/** How many wordings of the author's own the site has, in every language, that this panel edits. */
 export function changedVisitorText(site: SiteDoc): number {
   const all = site.visitorText;
   if (!all || typeof all !== 'object' || Array.isArray(all)) return 0;
-  return Object.keys(all).reduce((n, code) => n + (isLanguageCode(code) ? Object.keys(ownVisitorTextFor(site, code)).length : 0), 0);
+  return Object.keys(all).reduce((n, code) => n + (isLanguageCode(code) ? Object.keys(panelWording(site, code)).length : 0), 0);
 }
 
 /** The closed heading's summary: how many wordings are the author's own, or nothing while every one is built in. */
@@ -148,7 +151,7 @@ export function VisitorTextFields({ state, onCommit }: { state: Pick<ProjectStat
   const code = visitorTextLanguage(language);
   // The author's wording as the site uses it, and what each field says while it is empty: the wording for the
   // language without the author's own for it (their wording for its primary language, or the built-in wording).
-  const own = ownVisitorTextFor(state.site, code);
+  const own = panelWording(state.site, code);
   const all = state.site.visitorText && typeof state.site.visitorText === 'object' && !Array.isArray(state.site.visitorText) ? state.site.visitorText : {};
   const others = Object.fromEntries(Object.entries(all).filter(([k]) => visitorTextLanguage(k) !== code));
   const fallback = visitorTextFor({ visitorText: others }, language);
@@ -163,7 +166,7 @@ export function VisitorTextFields({ state, onCommit }: { state: Pick<ProjectStat
   const filtering = !!needle || showChanged;
   // Rows kept in view only because they were saved in while this filter showed them.
   const held = groups.some((g) => g.shown.some((f) => kept.has(f.key) && !filtered(f, g.label)));
-  const changedIn = (l: string) => Object.keys(ownVisitorTextFor(state.site, visitorTextLanguage(l))).length;
+  const changedIn = (l: string) => Object.keys(panelWording(state.site, visitorTextLanguage(l))).length;
   return (
     <>
       <p className="agents-intro">

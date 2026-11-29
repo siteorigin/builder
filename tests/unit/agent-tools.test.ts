@@ -13,11 +13,11 @@ import { ASK_TOOLS } from '@agent/tools';
 import { inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from '@agent/component-inspection';
 import { InspectionLog } from '@agent/report';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
-import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, upsertToolSchema, withStoredFields } from '@agent/macros';
+import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, UPSERT_BRIEF, upsertToolSchema, withStoredFields } from '@agent/macros';
 import { checkAuthority, type Authority } from '@agent/scope';
 import type { ToolHost } from '@agent/tools';
 import { applyOperations } from '@engine/apply';
-import { VISITOR_TEXT_KEYS } from '@shared/visitor-text';
+import { VISITOR_TEXT_KEYS, visitorTextLimit } from '@shared/visitor-text';
 import type { EditOperation } from '@shared/ops';
 import { compactPropsSchema, hasOpenSchema, propsJsonSchema } from '@agent/propschema';
 import { pageDetail, projectSummary, propSchemaSummary } from '@agent/context';
@@ -226,6 +226,20 @@ describe('upsert_page_with_sections', () => {
     expect(schema.required).not.toContain('draft');
   });
 
+  it('names the one form service that reads each of a contact form’s settings, and nothing else’s (#2018)', () => {
+    const schema = upsertToolSchema(createStarterState('blank', 'Forms', false)) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; props: { properties: Record<string, { type?: string; description?: string }> } } }> } } } };
+    const propsOf = (id: string) => schema.properties.sections.items.oneOf.find((o) => o.properties.componentId.enum[0] === id)!.properties.props.properties;
+    const form = propsOf('contact.form');
+    expect(form.formName).toEqual({ type: 'string', description: 'Set only when provider is "netlify"; leave it out otherwise.' });
+    expect(form.endpoint.description).toBe('Set only when provider is "endpoint"; leave it out otherwise.');
+    expect(form.accessKey.description).toBe('Set only when provider is "web3forms"; leave it out otherwise.');
+    expect(form.heading.description).toBeUndefined();
+    // Any other section keeps its types alone.
+    expect(JSON.stringify(propsOf('intro.page'))).not.toContain('description');
+    // A constrained run's grammar keeps no descriptions: its brief says the same of the name.
+    expect(UPSERT_BRIEF).toContain('A contact form reads formName only when provider is "netlify": leave it out otherwise.');
+  });
+
   it('puts a child page’s header link under its parent’s link, and leaves the footer flat (#169)', async () => {
     const { session, run } = await setup([
       () => [call('c1', 'upsert_page_with_sections', { slug: '/about/team/', title: 'Team', addToHeaderNav: true, addToFooterNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Our team' } }] })],
@@ -241,6 +255,31 @@ describe('upsert_page_with_sections', () => {
     expect(((header.nodes[header.rootIds[0]] as InstanceNode).props.links as Array<{ link: { target?: string } }>)[2].link.target).toBe(team.id);
     expect(((footer.nodes[footer.rootIds[0]] as InstanceNode).props.links as Array<{ sub?: boolean; link: { target?: string } }>)[3]).toMatchObject({ link: { target: team.id } });
     expect(((footer.nodes[footer.rootIds[0]] as InstanceNode).props.links as Array<{ sub?: boolean }>)[3]).not.toHaveProperty('sub');
+  });
+
+  it('puts a child page’s header link in a submenu of a full top level, and leaves a top-level page out (#1931)', async () => {
+    // Ten links at the top level: About and Contact, and eight more.
+    const fill = (s: ProjectState) => {
+      const node = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
+      const links = node.props.links as Array<Record<string, unknown>>;
+      node.props.links = [...links, ...Array.from({ length: 7 }, (_, i) => ({ id: `x${i}`, label: `X${i}`, link: { type: 'url', target: 'https://example.com' } }))];
+    };
+    const { session, run } = await setup(
+      [
+        () => [call('c1', 'upsert_page_with_sections', { slug: '/about/team/', title: 'Team', addToHeaderNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Our team' } }] })],
+        () => [call('c2', 'upsert_page_with_sections', { slug: '/careers/', title: 'Careers', addToHeaderNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Careers' } }] })],
+        () => finish()
+      ],
+      {},
+      'business',
+      fill
+    );
+    await run('Add a Team page under About and a Careers page, in the header menu');
+    const header = session.state.site.shell.header;
+    const rows = ((header.nodes[header.rootIds[0]] as InstanceNode).props.links as Array<{ label: string; sub?: boolean }>).map((i) => `${i.sub ? '  ' : ''}${i.label}`);
+    expect(rows.slice(0, 4)).toEqual(['Home', 'About', '  Team', 'Contact']);
+    expect(rows).not.toContain('Careers');
+    expect(pageAt(session.state, '/careers/')).toBeDefined();
   });
 
   it('writes a page in another language as a translation of an existing one, and unlinks it when asked', async () => {
@@ -3966,7 +4005,8 @@ describe('read_project visitorText section', () => {
   });
 
   it('pages one language that is too long for a result by its pieces, so every piece can be read', async () => {
-    const long = Object.fromEntries(VISITOR_TEXT_KEYS.map((k) => [k, 'ü'.repeat(300)]));
+    // Each piece as long as it can be: the not-found page's have their own limits.
+    const long = Object.fromEntries(VISITOR_TEXT_KEYS.map((k) => [k, 'ü'.repeat(visitorTextLimit(k))]));
     const state = stateIn('en', { type: 'site.update', visitorText: { language: 'en', text: long } });
     const seen = new Set<string>();
     let keys: string[] | undefined;
@@ -3977,7 +4017,7 @@ describe('read_project visitorText section', () => {
       expect(JSON.stringify(out).length).toBeLessThan(24000);
       expect(Object.keys(entry.defaults).sort()).toEqual(Object.keys(entry.custom).sort());
       for (const k of Object.keys(entry.custom)) {
-        expect(entry.custom[k]).toBe('ü'.repeat(300));
+        expect(entry.custom[k]).toBe(long[k]);
         seen.add(k);
       }
       if (!entry.moreKeys) break;

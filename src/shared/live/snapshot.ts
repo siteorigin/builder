@@ -41,7 +41,7 @@ export type LiveProjectState = Omit<ProjectState, 'brief' | 'tasks' | 'sources' 
   manifest: Omit<ProjectManifest, 'workingCopyName'>;
   components: Record<string, Omit<ComponentDefinition, 'sourcePath' | 'source'>>;
   collections: Record<string, Omit<Collection, 'entries'> & { entries: Record<string, Omit<EntryDoc, 'source'>> }>;
-  assets: Omit<AssetsDoc, 'assets'> & { assets: Record<string, Omit<AssetRecord, 'originalName'>> };
+  assets: Omit<AssetsDoc, 'assets'> & { assets: Record<string, Omit<AssetRecord, 'originalName' | 'edit'>> };
 };
 
 /** What the preview is doing, without its address (a port on the host's computer) or its messages. */
@@ -206,9 +206,10 @@ function shareComponent(def: ComponentDefinition): LiveProjectState['components'
   return rest;
 }
 
+// A cropped picture's source (#1932) is the host's to go back to: a guest sees the picture every use shows.
 const shareAssets = (doc: AssetsDoc): LiveProjectState['assets'] => ({
   ...doc,
-  assets: Object.fromEntries(Object.entries(doc.assets).map(([id, { originalName: _name, ...asset }]) => [id, asset]))
+  assets: Object.fromEntries(Object.entries(doc.assets).map(([id, { originalName: _name, edit: _edit, ...asset }]) => [id, asset]))
 });
 
 const shareCollection = (c: Collection): LiveProjectState['collections'][string] => ({

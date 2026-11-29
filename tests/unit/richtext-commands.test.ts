@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addItem, applyTextEdit, linkAt, listState, moveItem, removeItem, removeLink, setLink, toggleList, typedLink, type TextAt, type TextEdit } from '../../src/renderer/src/lib/richtext-commands';
+import { addItem, applyTextEdit, linkAt, listState, moveItem, removeItem, removeLink, setLink, toggleBlock, toggleList, blockState, typedLink, type TextAt, type TextEdit } from '../../src/renderer/src/lib/richtext-commands';
 import { linkFromTarget, parseRichText, type RichPages } from '../../src/shared/richtext';
 
 const pages: RichPages = { pg_about: { id: 'pg_about', route: '/about/' } };
@@ -227,5 +227,61 @@ describe('Inspector link commands', () => {
     expect(typedLink('example.com/x', pages)).toEqual({ type: 'url', target: 'https://example.com/x' });
     expect(typedLink('/about/#team', pages)).toEqual({ type: 'page', target: 'pg_about', anchor: 'team' });
     expect(setLink(at('No selection|'), pages, typedLink('/about/', pages)!)).toMatch(/Select the words/);
+  });
+});
+
+describe('Inspector subheading and quote commands', () => {
+  it('makes the line with the caret a Heading 3, and a paragraph again', () => {
+    const a = at('Intro\nPla|nning\nAfter');
+    const out = after(a, toggleBlock(a, 'h3'));
+    expect(out).toBe('Intro\n\n### Pla|nning\n\nAfter');
+    const b = at(out);
+    expect(blockState(b)).toBe('h3');
+    expect(after(b, toggleBlock(b, 'h3'))).toBe('Intro\n\nPla|nning\n\nAfter');
+  });
+
+  it('says which block every selected line is, and none for a mix', () => {
+    expect(blockState(at('#### O|ne'))).toBe('h4');
+    expect(blockState(at('> O|ne'))).toBe('blockquote');
+    expect(blockState(at('«### One\n\nTwo»'))).toBeNull();
+    expect(blockState(at('«### One\n\n> Two»'))).toBeNull();
+  });
+
+  it('changes one kind of block into another, keeping marks and links', () => {
+    const a = at('#### «A **bold** [link](/about/)»');
+    expect(after(a, toggleBlock(a, 'h3'))).toBe('### «A **bold** [link](/about/)»');
+    expect(after(a, toggleBlock(a, 'blockquote'))).toBe('> «A **bold** [link](/about/)»');
+  });
+
+  it('makes each selected line its own block, and splits a numbered list around it', () => {
+    const a = at('«One\n\nTwo»');
+    expect(after(a, toggleBlock(a, 'blockquote'))).toBe('> «One\n\n> Two»');
+    const b = at('1. A\n2. B|\n3. C');
+    expect(after(b, toggleBlock(b, 'h4'))).toBe('1. A\n\n#### B|\n\n1. C');
+  });
+
+  it('starts a block with words selected on an empty line', () => {
+    const a = at('Intro\n|');
+    expect(after(a, toggleBlock(a, 'h4'))).toBe('Intro\n\n#### «New heading»');
+  });
+
+  it('keeps words that look like a marker literal, and returns a line to its list in a list field', () => {
+    const a = at('### > |said');
+    expect(applyTextEdit(a.text, toggleBlock(a, 'h3')!)).toBe('\\> said');
+    const b = at('- A\n\n### B|\n\n- C', 'ul');
+    expect(after(b, toggleBlock(b, 'h3'))).toBe('- A\n- B|\n- C');
+  });
+
+  it('keeps the caret on its words when a line needs an escape inside them', () => {
+    const a = at('### 1|0. Reasons');
+    expect(after(a, toggleBlock(a, 'h3'))).toBe('1|0\\. Reasons');
+    const b = at('### 10. Rea|sons');
+    expect(after(b, toggleBlock(b, 'h3'))).toBe('10\\. Rea|sons');
+  });
+
+  it('keeps a line break inside the block it is made from', () => {
+    const a = at('One\\\ntw|o');
+    const e = toggleBlock(a, 'blockquote')!;
+    expect(blocks(applyTextEdit(a.text, e))).toEqual([{ type: 'blockquote', spans: [{ text: 'One\ntwo' }] }]);
   });
 });
