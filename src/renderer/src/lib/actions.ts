@@ -1702,11 +1702,20 @@ export function revealSection(pageId: string, ref: ElementRef) {
  * not open instead.
  */
 export function openFromChat(opening: EditorOpening, still: () => boolean) {
+  // What this computer cannot open now is said before anything moves (#1937): the code workspace and a code component
+  // need Developer mode, and the code workspace and Client review pages are the host's, never a guest's.
+  const unavailable = chatUnavailable(opening);
+  if (unavailable) return toast(unavailable, 'info');
   if (dialogInTheWay()) return toast(`Close the open dialog to see ${chatOpeningName(opening)}.`, 'info');
   // A dialog Chat opened that holds nothing typed gives way to what Chat opens next, which it would otherwise cover.
   if (getState().modal) setState({ modal: null });
   if (opening.kind === 'entry') return void openEntryFromChat(opening, still);
   if (opening.kind === 'section') return revealSection(opening.pageId, opening.ref);
+  if (opening.kind === 'outline') return openOutline(opening.pageId);
+  if (opening.kind === 'find') return chatDialog({ kind: 'find', ...(opening.query ? { query: opening.query } : {}) });
+  if (opening.kind === 'component') return void (openComponentStudio(opening.definitionId) || toast('That component can no longer be opened in Component Studio.', 'info'));
+  if (opening.kind === 'layout') return void openLayoutFromChat(opening, still);
+  if (opening.kind === 'pageSettings') return void import('./open-destination').then((m) => m.openEditorDestination({ kind: 'pageSeo', pageId: opening.pageId, field: opening.section === 'seo' ? 'title' : 'pageTitle' }));
   switch (opening.view) {
     case 'site_styles':
       return openSiteStyles();
@@ -1718,6 +1727,8 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
       return setState({ leftTab: 'pages' });
     case 'layers':
       return setState({ leftTab: 'layers' });
+    case 'insert':
+      return setState({ leftTab: 'insert' });
     case 'assets':
       return setState({ leftTab: 'assets' });
     case 'settings':
@@ -1732,11 +1743,42 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
       return setState({ rightTab: 'project', dockOpen: true });
     case 'export':
       return chatDialog({ kind: 'export' });
+    case 'client_review':
+      return chatDialog({ kind: 'export', section: 'review' });
     case 'share':
       return setState({ shareOpen: true });
+    case 'redirects':
+      // Site styles' sections open through the Inspector's own event, kept out of this module (components/ui).
+      return void import('./open-destination').then((m) => m.openRedirects());
+    case 'code_workspace':
+      return chatDialog({ kind: 'code-workspace' });
   }
 }
 setEditorOpener(openFromChat);
+
+/** Why what Chat asks to open cannot open on this computer now, or null when it can (see openFromChat). */
+function chatUnavailable(o: EditorOpening): string | null {
+  const s = getState();
+  const guest = s.remote.phase !== 'idle';
+  const developer = !!s.settings?.developerMode;
+  if (o.kind === 'view' && (o.view === 'code_workspace' || o.view === 'client_review') && guest) return `${o.view === 'code_workspace' ? 'The code workspace' : 'Client review pages'} belong to the project's own computer, not a live session.`;
+  if (o.kind === 'view' && o.view === 'code_workspace' && !developer) return 'The code workspace opens with Developer mode on, in Settings > General.';
+  if (o.kind === 'component' && s.snapshot?.state.components[o.definitionId]?.kind === 'code' && !developer) return 'A code component opens in Component Studio with Developer mode on, in Settings > General.';
+  return null;
+}
+
+/**
+ * A collection's layout Chat opens on the canvas (#1937), as Content's Edit layout does: the entry open in the writer is
+ * saved first, and stays when it could not be. Its index layout opens only while it has one: Chat never starts one.
+ */
+async function openLayoutFromChat(o: Extract<EditorOpening, { kind: 'layout' }>, still: () => boolean) {
+  const open = getState().post;
+  const saved = !open || (await saveOpenPost());
+  if (!still() || dialogInTheWay()) return;
+  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open the layout. See the note beside it.', 'error');
+  if (!o.archive) return openLayout(o.collectionId, open?.collectionId === o.collectionId ? open.entryId : undefined);
+  if (!showArchiveLayout(o.collectionId)) toast('That collection no longer has an index layout of its own.', 'info');
+}
 
 /**
  * The dialog Chat itself opened last, when it holds nothing the author could type (Project health, the History list):
@@ -1763,7 +1805,13 @@ function dialogInTheWay(): boolean {
 function chatOpeningName(o: EditorOpening): string {
   if (o.kind === 'entry') return 'the entry Chat opened';
   if (o.kind === 'section') return 'the section Chat found';
-  return o.view === 'export' ? 'Export' : o.view === 'share' ? 'Share' : 'what Chat opened';
+  if (o.kind === 'outline') return 'the page outline';
+  if (o.kind === 'find') return 'Find and replace';
+  if (o.kind === 'component') return 'the component in Component Studio';
+  if (o.kind === 'layout') return o.archive ? 'the index layout' : 'the layout';
+  if (o.kind === 'pageSettings') return o.section === 'seo' ? 'Search & sharing' : "the page's settings";
+  const named: Partial<Record<typeof o.view, string>> = { export: 'Export', share: 'Share', client_review: 'Client review pages', code_workspace: 'the code workspace' };
+  return named[o.view] ?? 'what Chat opened';
 }
 
 /** Choices made in Content (a collection, an entry, reselecting the one open): a change Chat is still opening gives way to one made since. */

@@ -8,7 +8,7 @@ import { displayName } from '@engine/tree';
 import { archiveRouteOwner, collectionRoutes } from '@shared/collections';
 import { normalizeRoute } from '@shared/routes';
 import { pageIdFor } from './context';
-import { findEntryToOpen, findSectionToOpen } from './editor-nav';
+import { findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen } from './editor-nav';
 import { findPageToOpen, TOOL_ARGS, type ToolName } from './tools';
 import type { ToolCall } from './types';
 
@@ -31,7 +31,7 @@ export const UNKNOWN_TOOL_LABEL = 'Trying a step that is not available';
 const FALLBACK_LABEL = 'Working on the request';
 
 /** The editor's views as the activity line names them (open_in_editor, #1406). */
-const EDITOR_VIEW_NAMES: Record<string, string> = { site_styles: 'Site styles', seo: 'the SEO view', content: 'Content', pages: 'Pages', layers: 'Layers', assets: 'Assets', settings: 'Settings', project_health: 'Project health', history: 'History', versions: 'Versions', project_brief: 'the Project brief', export: 'Export', share: 'Share' };
+const EDITOR_VIEW_NAMES: Record<string, string> = { site_styles: 'Site styles', seo: 'the SEO view', content: 'Content', pages: 'Pages', layers: 'Layers', insert: 'Insert', assets: 'Assets', settings: 'Settings', project_health: 'Project health', history: 'History', versions: 'Versions', project_brief: 'the Project brief', export: 'Export', client_review: 'Client review pages', share: 'Share', redirects: 'Redirects', code_workspace: 'the code workspace', find_replace: 'Find and replace' };
 
 const text = (v: unknown, max = 80): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const own = <T>(record: Record<string, T> | undefined, id: unknown): T | undefined => (typeof id === 'string' && record && Object.hasOwn(record, id) ? record[id] : undefined);
@@ -166,6 +166,26 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
       return `Opening ${quoted(found?.ok ? entryTitle(state, found.value.collectionId, found.value.entryId) : undefined, 'an entry')} in Content`;
     }
     if (a.view === 'section') return `Showing ${quoted(sectionName(ctx, a), 'a section')}`;
+    // The places #1937 added, named as the tool finds them, or not at all.
+    if (a.view === 'outline') {
+      const title = openedPageTitle(state, a.page);
+      return title ? `Showing the outline of ${title}` : 'Showing the page outline';
+    }
+    if (a.view === 'component_studio') {
+      const found = typeof a.target === 'string' && a.target.trim() ? findComponentToOpen(state, a.target, true) : null;
+      const name = found?.ok ? componentName(state, found.value.definitionId) : undefined;
+      return `Opening ${name ? `the ${name} component` : 'a component'} in Component Studio`;
+    }
+    if (a.view === 'entry_layout' || a.view === 'archive_layout') {
+      const archive = a.view === 'archive_layout';
+      const found = typeof a.collection === 'string' && a.collection.trim() ? findLayoutToOpen(state, a.collection, archive) : null;
+      const name = found?.ok ? collectionName(state, found.value.collectionId) : undefined;
+      return name ? `Opening the ${name} ${archive ? 'index layout' : 'layout'}` : `Opening a collection's ${archive ? 'index layout' : 'layout'}`;
+    }
+    if (a.view === 'page_settings' || a.view === 'page_seo') {
+      const title = openedPageTitle(state, a.page);
+      return a.view === 'page_seo' ? `Opening Search & sharing for ${title ?? 'a page'}` : `Opening the settings of ${title ?? 'a page'}`;
+    }
     return `Opening ${typeof a.view === 'string' ? (own(EDITOR_VIEW_NAMES, a.view) ?? 'the editor view') : 'the editor view'}`;
   },
   save_version: (a) => `Saving the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),
