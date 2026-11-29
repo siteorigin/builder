@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Camera, ChevronRight, CircleAlert, CircleCheck, CircleStop, Info } from 'lucide-react';
+import { Camera, ChevronRight, CircleAlert, CircleCheck, CircleStop, Info, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import { DEFAULT_REVIEW_WIDTHS, reviewMissingPictures, reviewPages, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewMissingPicture } from '@shared/review-edition';
 import { publishedState } from '@generator/index';
@@ -260,7 +260,7 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
             {outcome && (
               // An edition kept with pictures missing is no plain success: it is said as news, with what is missing.
               <div ref={outcomeRef} tabIndex={-1} className={`scope-note ${outcome.stopped || outcome.missing?.length ? 'instance' : outcome.ok ? 'shared' : 'danger'} client-review-outcome`} role={outcome.ok || outcome.stopped ? 'status' : 'alert'}>
-                {outcome.stopped ? <Info /> : outcome.missing?.length ? <CircleAlert /> : outcome.ok ? <CircleCheck /> : <CircleAlert />}
+                {outcome.stopped ? <Info /> : outcome.missing?.length ? <TriangleAlert /> : outcome.ok ? <CircleCheck /> : <CircleAlert />}
                 <div className="export-note-body">
                   <strong>{outcome.message}</strong>
                   {outcome.missing && <MissingPictures missing={outcome.missing} />}

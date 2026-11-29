@@ -255,5 +255,5 @@
   .client-review-empty { margin: 0; color: var(--text-2); }
   .client-review-missing { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-weight: 400; }
   .client-review-missing li { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--text); overflow-wrap: anywhere; text-wrap: pretty; }
-  .client-review-missing li > svg { flex: none; align-self: center; color: var(--red-ink); }
+  .client-review-missing li > svg, .scope-note .client-review-missing li > svg { flex: none; width: 12px; height: 12px; margin-top: 2px; align-self: flex-start; color: var(--red-ink); }
 }

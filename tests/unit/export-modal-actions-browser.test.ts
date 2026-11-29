@@ -428,7 +428,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const said = `Visitor guide (/guide/) at Phone · 390 px: ${tall}`;
     await expect.poll(() => outcome.innerText()).toContain('Captured 1 of 2 pictures; 1 could not be taken.');
     expect(await outcome.getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(said);
-    expect(await outcome.getAttribute('class')).not.toContain('shared');
+    expect(await outcome.getAttribute('class')).toContain('instance');
+    expect(await outcome.getAttribute('role')).toBe('status');
     expect(await rows.first().getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(said);
   });
 
