@@ -1526,16 +1526,18 @@ describe('addresses outside the site’s mount (#1867)', () => {
     expect(r.details).toContain('/assets/audit-local-pattern.svg');
   });
 
-  it('keeps the query and fragment the author typed, read through character references', () => {
-    const s = mounted('<meta property="og:image" content="/img/share.png?v=2&amp;w=1200#top">');
+  it('says the address without its query or fragment, read through character references', () => {
+    const s = mounted('<meta property="og:image" content="&#x2F;img/share.png?v=2&amp;w=1200#top">');
     const r = explainBuildFailure(s, kit('/img/share.png', '/walk/'));
-    expect(r.message).toContain('Head code links to /img/share.png?v=2&w=1200#top');
-    expect(r.message).toContain('Change it to /walk/img/share.png?v=2&w=1200#top in Head code');
+    expect(r.message).toContain('Head code links to /img/share.png, which');
+    expect(r.message).toContain('Change it to /walk/img/share.png in Head code');
   });
 
   it('reads a social image named by name as well as by property, and an address resolved through ..', () => {
     expect(explainBuildFailure(mounted('<meta name="twitter:image" content="/img/card.png">'), kit('/img/card.png')).message).toContain('Head code links to /img/card.png,');
-    expect(explainBuildFailure(mounted('<link rel="icon" href=" /assets/../icon.svg ">'), kit('/icon.svg')).message).toContain('Head code links to /assets/../icon.svg,');
+    expect(explainBuildFailure(mounted('<link rel="icon" href=" /assets/../icon.svg ">'), kit('/icon.svg')).message).toContain('Head code links to /assets/../icon.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/icon.svg in Head code');
+    // Suggested as it resolves: /walk/../icon.svg would be outside the website again.
+    expect(explainBuildFailure(mounted('<link rel="icon" href="/../icon.svg">'), kit('/icon.svg')).message).toContain('Change it to /walk/icon.svg in Head code');
   });
 
   it('splits a srcset only where the crawler does, keeping a comma inside an address', () => {
@@ -1544,7 +1546,11 @@ describe('addresses outside the site’s mount (#1867)', () => {
     expect(explainBuildFailure(s, kit('/c.png')).message).toContain('Head code links to /c.png,');
   });
 
-  it('hides a credential in the address’s query, in the alert and in the report', () => {
+  it('names a property when a <meta> has no name, and a name ahead of a property', () => {
+    expect(explainBuildFailure(mounted('<meta name="description" property="og:image" content="/img/x.png">'), kit('/img/x.png')).fixes).toEqual([{ kind: 'site', field: 'baseUrl' }]);
+  });
+
+  it('leaves out a credential in the address’s query, in the alert and in the report', () => {
     const r = explainBuildFailure(mounted('<link rel="stylesheet" href="/css/fonts.css?token=s3cr3tvalue123">'), kit('/css/fonts.css'));
     expect(r.fixes?.[0]).toEqual({ kind: 'site', field: 'headCode' });
     expect(r.message).not.toContain('s3cr3tvalue123');
@@ -1571,6 +1577,20 @@ describe('addresses outside the site’s mount (#1867)', () => {
   it('spells an address SvelteKit decoded as an address again, a backtick in it and all', () => {
     const r = explainBuildFailure(mounted(), kit('/files/a`b c.pdf', '/walk/', 'fetched'));
     expect(r.message).toBe('A request from /walk/ goes to /files/a`b c.pdf, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/files/a%60b%20c.pdf, or change the Public URL, then export again.');
+  });
+
+  it('reads SvelteKit’s skipping of scripts as it does, to the first closing tag that starts the same', () => {
+    const s = mounted('<script>const t = "</scriptx><link href=/assets/a.svg>";</script>');
+    expect(explainBuildFailure(s, kit('/assets/a.svg')).fixes?.[0]).toEqual({ kind: 'site', field: 'headCode' });
+  });
+
+  it('reads markup and build output that once took a pattern exponential time, at once', () => {
+    const tag = `<link title="<script >" ${Array.from({ length: 40 }, (_, i) => `a${i}=/x/y`).join(' ')} href="/assets/a.svg"`;
+    const noisy = { error: 'Prerendering failed', logs: [`\`${'`a` (linked from `'.repeat(400)}`] };
+    const started = Date.now();
+    explainBuildFailure(mounted(tag), kit('/assets/a.svg'));
+    explainBuildFailure(mounted(), noisy);
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 
   it('takes no other mention of base for the refusal', () => {
