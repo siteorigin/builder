@@ -102,6 +102,7 @@ import { stableHash } from '@shared/ids';
 import { fontFaceCss, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { asParagraphList, linkQuery, isImageBlock, isListBlock, isTelephone, mapRuns, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
+import { cellSpans, columnAlign } from '@shared/table-cells';
 import { linkRels, relAttribute, withAuthoredRel } from '@shared/link-rel';
 import { axesOf, codeAxisProps, selectedVariants, selectedVariantStyles } from '@shared/variants';
 import { copyMime, MODERN_FORMATS } from '@shared/picture-formats';
@@ -507,6 +508,36 @@ export function resolveRichText(value: unknown, ctx: ResolveContext, plainAs?: R
 }
 
 /**
+ * A table as a component shows it: each column's ID, name and alignment (`center` or `end`; none at the start), and each row's
+ * cells by column ID, as spans whose links are their current destinations (`{ href, newTab?, rel?, download? }`). A
+ * link that goes nowhere now (a page made a draft, say) leaves its words. A damaged saved value shows what it can.
+ */
+export function resolveTable(value: unknown, ctx: ResolveContext) {
+  const t = value && typeof value === 'object' && !Array.isArray(value) ? (value as { columns?: unknown; rows?: unknown }) : {};
+  const entry = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  // A column at the start says nothing: a table without links reaches code as it is stored.
+  const columns = (Array.isArray(t.columns) ? t.columns : [])
+    .filter((c): c is Record<string, unknown> & { id: string } => entry(c) && typeof c.id === 'string')
+    .map((c) => {
+    const align = columnAlign(c);
+    return { id: c.id, label: typeof c.label === 'string' ? c.label : '', ...(align === 'start' ? {} : { align }) };
+  });
+  const rows = (Array.isArray(t.rows) ? t.rows : []).filter(entry).map((r) => ({
+    id: r.id,
+    cells: Object.fromEntries(
+      columns.map((c) => [
+        c.id,
+        cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []).map(({ link, ...s }) => {
+          const resolved = link ? resolveLink(link, ctx) : null;
+          return resolved ? { ...s, link: resolved } : s;
+        })
+      ])
+    )
+  }));
+  return { columns, rows };
+}
+
+/**
  * Whether a code component receives a rich text property or list field as blocks, declared with `codeForm`, for its
  * RichText helper to render with links, lists and headings. Otherwise it gets the paragraph strings code components
  * have always been given.
@@ -543,6 +574,8 @@ export function resolveValue(schema: PropSchema | undefined, value: unknown, ctx
         return out;
       });
     }
+    case 'table':
+      return resolveTable(value ?? schema.default, ctx);
     case 'number':
       return typeof value === 'number' ? value : Number(value ?? schema.default);
     case 'boolean':

@@ -1,7 +1,9 @@
 import type { EditOperation } from '@shared/ops';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
-import type { GraphNode, NodeTree, OwnerRef, PageDoc, ProjectState, TableValue } from '@shared/types';
+import type { GraphNode, NodeTree, OwnerRef, PageDoc, ProjectState, RichSpan, TableValue } from '@shared/types';
 import { conditionRef, isBinding, isComparison, styleScopeKey } from '@shared/types';
+import { cellSpans, cellWords } from '@shared/table-cells';
+import { tableCell } from '@engine/values';
 import { keptPublishedAddresses } from '@shared/collections';
 import { getTheme } from '@catalogue/index';
 import { displayName, enclosingRepeatProp } from '@engine/tree';
@@ -360,8 +362,8 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       // other content under the same ID is not the one the author edited. Other cells may change (another held edit
       // to the same row) without making this a different field.
       const first = (Array.isArray(table?.columns) ? table.columns : []).find((c) => c && typeof c.id === 'string');
-      const name = first && first.id !== column.id ? { name: row.cells?.[first.id] ?? '', nameColumnId: first.id } : {};
-      return found({ definitionId: node.definitionId, value: row.cells?.[column.id] ?? '', ...name });
+      const name = first && first.id !== column.id ? { name: row.cells?.[first.id] ?? [], nameColumnId: first.id } : {};
+      return found({ definitionId: node.definitionId, value: row.cells?.[column.id] ?? [], ...name });
     }
     case 'node.setStyle': {
       // A variant rule lives on the component definition with every other rule of that option: not one field.
@@ -479,10 +481,26 @@ export function checkHeld(state: ProjectState, operations: EditOperation[], base
 export function tableRowNameEdit(operations: EditOperation[], base: unknown[], current: unknown[]): EditOperation | null {
   const [op] = operations;
   if (operations.length !== 1 || op.type !== 'instance.editTable' || op.action !== 'setCell') return null;
-  const before = base[0] as { name?: string } | undefined;
-  const after = current[0] as { name?: string; nameColumnId?: string } | undefined;
-  if (!before || !after?.nameColumnId || typeof after.name !== 'string' || !sameValue({ ...before, name: after.name }, after)) return null;
-  return { ...op, columnId: after.nameColumnId, value: after.name };
+  const before = base[0] as { name?: unknown } | undefined;
+  const after = current[0] as { name?: unknown; nameColumnId?: string } | undefined;
+  // A cell is its spans; text from before cells kept their marks reads as its words.
+  const name = typeof after?.name === 'string' ? after.name : Array.isArray(after?.name) ? (after.name as RichSpan[]) : null;
+  if (!before || !after?.nameColumnId || name === null || !sameValue({ ...before, name }, after)) return null;
+  return { ...op, columnId: after.nameColumnId, value: name };
+}
+
+/**
+ * Whether the author's own save of a row's first cell (`saved`, the text they typed) is what `rowName` (tableRowNameEdit)
+ * found there: the text read as the project reads a cell (`/about` is the page at /about/), compared as spans.
+ */
+export function savedRowName(saved: string | null | undefined, rowName: EditOperation, state: ProjectState): boolean {
+  if (rowName.type !== 'instance.editTable' || typeof saved !== 'string') return false;
+  if (!Array.isArray(rowName.value)) return saved === typedText(rowName);
+  try {
+    return JSON.stringify(tableCell(state)(saved, '')) === JSON.stringify(cellSpans(rowName.value));
+  } catch {
+    return false;
+  }
 }
 
 /** Keys that say which field an operation writes; every other key is the value written. */
@@ -624,6 +642,8 @@ export function shownField(op: EditOperation, read: unknown): string | null {
   else if (op.type === 'instance.setProp' && followsPage(o.value) && typeof o.shows === 'string' && o.shows.trim()) v = o.shows;
   // A condition is shown whole: what it reads and how, so a rule replaced by another is never shown as nothing.
   else if (op.type === 'node.setBinding') v = conditionText(o.value);
+  // A table cell is its words, as the grid shows them.
+  else if (op.type === 'instance.editTable' && op.action === 'setCell') v = cellWords(o.value);
   else if (op.type !== 'node.rename') v = o.value;
   return blank(v) ? '' : shownValue(v);
 }

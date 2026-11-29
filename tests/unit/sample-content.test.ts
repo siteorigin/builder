@@ -216,7 +216,7 @@ describe('a placed component’s sample defaults', () => {
     ]);
     expect(found[5].message).toMatch(/still holds the sample rows and columns its design starts with/);
     const value = structuredClone((def.properties.table as TableProp).default);
-    value.rows[0].cells[value.columns[0].id] = 'Our own';
+    value.rows[0].cells[value.columns[0].id] = [{ text: 'Our own' }];
     expect(samples(setProps(s, table.id, { table: value }), 'SAMPLE_DEFAULT').map(at)).toEqual(found.slice(0, 5).map(at));
     // Made unique, the Table keeps its code, and its sample rows are still named.
     const unique = run(s, { type: 'component.makeUnique', owner: home(s), nodeId: table.id, name: 'Our table' });

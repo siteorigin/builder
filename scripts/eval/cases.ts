@@ -86,7 +86,10 @@ const shownOn = (s: ProjectState, p: PageDoc | undefined): Shown[] => {
   /** Where a piece of content is stored, so a link can find the label shown with it. */
   const keyOf = (c: RenderedContent, field?: string) => {
     const src = c.source;
-    return src?.kind === 'prop' ? `${c.nodeId}|${src.itemId ?? ''}|${field ?? src.field ?? src.prop}` : `${c.nodeId}|node|${field ?? src?.field ?? c.at ?? ''}`;
+    if (src?.kind === 'prop') return `${c.nodeId}|${src.itemId ?? ''}|${field ?? src.field ?? src.prop}`;
+    // A table's column names and cells are words of their own, named by their IDs.
+    if (src?.kind === 'tableColumn' || src?.kind === 'tableCell') return `${c.nodeId}|${src.kind}|${'rowId' in src ? src.rowId : ''}|${src.columnId}`;
+    return `${c.nodeId}|node|${field ?? src?.field ?? c.at ?? ''}`;
   };
   const labels = new Map<string, string>();
   for (const c of content) if (c.kind === 'text' && typeof c.value === 'string') labels.set(keyOf(c), plain(c.value));

@@ -1,0 +1,30 @@
+/**
+ * Reading a table's cells and columns wherever they are shown or searched: tolerant of a damaged saved value, so a
+ * reader never fails on one (the engine reports it, see engine/validate.ts TABLE_DAMAGED).
+ */
+import type { LinkValue, RichSpan, TableAlign } from './types';
+import { cleanSpans, spansText } from './richtext';
+
+const isLink = (v: unknown): v is LinkValue => !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
+
+/** A cell's spans as saved: text or a number reads as its words, and anything that is not a span is left out. */
+export function cellSpans(v: unknown): RichSpan[] {
+  if (typeof v === 'string' || typeof v === 'number') return cleanSpans([{ text: String(v).replace(/\s*\n\s*/g, ' ') }]);
+  if (!Array.isArray(v)) return [];
+  return cleanSpans(
+    v.flatMap((x): RichSpan[] => {
+      if (!x || typeof x !== 'object' || typeof (x as RichSpan).text !== 'string') return [];
+      const s = x as RichSpan;
+      return [{ text: s.text.replace(/\n/g, ' '), ...(s.strong === true ? { strong: true } : {}), ...(s.em === true ? { em: true } : {}), ...(isLink(s.link) ? { link: s.link } : {}) }];
+    })
+  );
+}
+
+/** A cell's words, as a visitor reads them: no marks, no destinations. */
+export const cellWords = (v: unknown): string => spansText(cellSpans(v));
+
+/** Where a column's header and cells sit: `start` unless it says `center` or `end`. */
+export const columnAlign = (c: unknown): 'start' | TableAlign => {
+  const a = c && typeof c === 'object' ? (c as { align?: unknown }).align : undefined;
+  return a === 'center' || a === 'end' ? a : 'start';
+};

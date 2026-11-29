@@ -17,7 +17,7 @@ import { contractConflicts, themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/migrations';
 import { foundationDesign, restorePacks } from './fixtures/packs';
 
-const table = (): TableProp => ({ type: 'table', label: 'Specs', default: { columns: [{ id: 'col_a', label: 'Size' }], rows: [{ id: 'row_a', cells: { col_a: 'Large' } }] } });
+const table = (): TableProp => ({ type: 'table', label: 'Specs', default: { columns: [{ id: 'col_a', label: 'Size' }], rows: [{ id: 'row_a', cells: { col_a: [{ text: 'Large' }] } }] } });
 
 describe('marking sample defaults in the authoring DSL', () => {
   it('marks a text, rich text, list or table as sample content without changing the schema it was given', () => {

@@ -102,4 +102,10 @@
   .table-col > .table-wrap { flex: 1; margin-right: 2px; }
   .table-col > :is(.table-move, .table-remove) { flex: none; margin-top: 1px; }
   .table-col > .table-remove { margin-left: 6px; }
+  /* A column's alignment, beside its name: short enough to leave the name most of the row. */
+  .table-col > .table-col-align { flex: none; width: 76px; margin-top: 1px; }
+  /* The grid shows each column's values where the site puts them. */
+  .table-grid :is(thead th, .table-grid-row > td).is-center { text-align: center; }
+  .table-grid :is(thead th, .table-grid-row > td).is-end { text-align: right; }
+  .table-cell-hint { margin: 0; }
 }
