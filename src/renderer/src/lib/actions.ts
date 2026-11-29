@@ -1282,10 +1282,11 @@ setPageOpener((pageId) => selectPage(pageId));
  * own, so an element selected there would not be on the canvas. Editing a component everywhere ends, since the part
  * is then selected as itself. False when no page shows that part.
  */
-export function goToShellPart(part: string): boolean {
+export function goToShellPart(part: string, nodeId?: string): boolean {
   const s = getState();
   const st = s.snapshot?.state;
-  const pageId = st && pageShowing(st, part, s.definitionMode?.returnPageId ?? s.pageId);
+  // With `nodeId`, a page that shows that node: a language's own version shows on that language's pages alone.
+  const pageId = st && pageShowing(st, part, s.definitionMode?.returnPageId ?? s.pageId, nodeId);
   if (!pageId) return false;
   if (pageOutOfSight(s, pageId)) selectPage(pageId);
   return true;

@@ -18,6 +18,7 @@ import { loopText, redirectRecord, redirectSourceProblem, redirectTargetProblem,
 import { isLanguageCode, languageKey, pageLanguage, shownValue, translationClashMessage, translationClashes, translationMembers } from '@shared/languages';
 import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/variants';
 import { EngineError, allTrees, childLists, displayName, instancesOf, subtreeIds, templateTrees } from './tree';
+import { isShellLanguageMark } from '@shared/shell-languages';
 import { normalizeTable } from './table';
 import { normalizeObject, tableCell } from './values';
 import { slotAccepts, slotDecl, slotDeclProblem, slotFill } from './slots';
@@ -527,6 +528,13 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     // Every tree, a theme's copy too: the site shows a plain line, or the default icon, for what cannot be drawn.
     const divider = dividerProblem(n);
     if (divider) out.push({ severity: 'error', code: 'DIVIDER_INVALID', message: `${label}: ${nodeLabel(n)} ${divider}`, owner, nodeId: n.id, site: `${n.id}|shape` });
+    // A language's own header or footer (src/shared/shell-languages.ts) is marked on that part's top-level nodes alone.
+    if (Object.hasOwn(n, 'language')) {
+      if (owner.kind !== 'shell' || !tree.rootIds.includes(n.id))
+        out.push({ severity: 'error', code: 'SHELL_LANGUAGE_MISPLACED', message: `${label}: ${displayName(state, n)} is marked as shown in one language, which only a top-level part of the shared header or footer can be.`, owner, nodeId: n.id });
+      else if (!isShellLanguageMark(n.language))
+        out.push({ severity: 'error', code: 'SHELL_LANGUAGE_INVALID', message: `${label}: ${displayName(state, n)} is marked with the language “${shownValue(n.language)}”, which is not a language code in lower case, such as “es”.`, owner, nodeId: n.id });
+    }
     if (n.kind === 'instance') {
       const def = state.components[n.definitionId];
       if (!def) out.push({ severity: 'error', code: 'DEF_MISSING', message: `${label}: ${n.definitionId} is not installed.`, owner, nodeId: n.id });

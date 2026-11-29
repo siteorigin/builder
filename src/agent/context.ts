@@ -472,6 +472,8 @@ export function projectSummary(state: ProjectState, revision: number) {
       seo: siteSeoSummary(state),
       // Who publishes the site, as its pages tell search engines (site.update identity changes it).
       ...(state.site.identity ? { identity: state.site.identity } : {}),
+      // The header menu's links to the site's other languages, while on (site.update languageSwitcher).
+      ...(state.site.languageSwitcher === true ? { languageSwitcher: true } : {}),
       // The not-found page's wording (visitor text notFoundHeading, notFoundMessage, notFoundLinkLabel) in the site's
       // language, and in each language section's: at a missing address under a translated Home it reads in that Home's
       // language and leads to it.
@@ -677,6 +679,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
   const n = tree.nodes[id];
   if (!n) return { id, missing: true };
   const base: Record<string, unknown> = { id: n.id, name: displayName(state, n) };
+  // A language's own header or footer (shell.localize): its top-level nodes show on that language's pages alone.
+  if (typeof n.language === 'string' && n.language) base.language = n.language;
   switch (n.kind) {
     case 'instance': {
       const def = state.components[n.definitionId];

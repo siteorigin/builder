@@ -1,5 +1,5 @@
 import type { Collection, ElementRef, EntryDoc, NodeTree, OwnerRef, ProjectState } from '@shared/types';
-import { childLists, displayName } from '@engine/tree';
+import { childLists, displayName, pageShell } from '@engine/tree';
 import { entryRoute, findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { pageShowing } from '@shared/page-shell';
 import { normalizeRoute } from '@shared/routes';
@@ -364,7 +364,8 @@ function sectionsOn(state: ProjectState, pageId: string): PlacedSection[] {
   const page = state.pages[pageId];
   if (!page) return out;
   add({ kind: 'page', id: pageId }, page, `the ${page.title} page`);
-  for (const part of ['header', 'footer'] as const) if (pageShowing(state, part, pageId) === pageId) add({ kind: 'shell', id: part }, state.site.shell[part], `the ${part}`);
+  // The header and footer in the page's language (src/shared/shell-languages.ts).
+  for (const part of ['header', 'footer'] as const) if (pageShowing(state, part, pageId) === pageId) add({ kind: 'shell', id: part }, pageShell(state, page, part), `the ${part}`);
   return out;
 }
 

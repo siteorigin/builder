@@ -355,7 +355,7 @@ export function CommandMenu() {
             const st = useStore.getState();
             // The header or footer shows on the current page when it has it; else on the first page that does.
             const now = st.snapshot?.state ?? snap.state;
-            const pageId = x.pageId ?? (x.ref.owner.kind === 'shell' ? pageShowing(now, x.ref.owner.id, st.pageId) : undefined) ?? null;
+            const pageId = x.pageId ?? (x.ref.owner.kind === 'shell' ? pageShowing(now, x.ref.owner.id, st.pageId, x.ref.instancePath[0] ?? x.ref.nodeId) : undefined) ?? null;
             if (!pageId) return toast(`No page shows ${partName(x.ref.owner.id)}.`, 'info');
             // Shown on the page, also when it is selected already and has been scrolled away from (issue #902).
             revealSection(pageId, x.ref);

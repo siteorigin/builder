@@ -22,7 +22,7 @@ import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { useJumpMark } from '../lib/use-jump-mark';
-import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, openSection, type DraftHandle, type DraftProblem } from '../components/ui';
+import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, SwitchRow, openSection, type DraftHandle, type DraftProblem } from '../components/ui';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CustomTokens } from './CustomTokens';
@@ -2382,6 +2382,14 @@ export function SiteStyles() {
             ]}
             hint={directionHint(site, shownPageId && Object.hasOwn(st.pages, shownPageId) ? st.pages[shownPageId] : null)}
             onChange={(direction) => updSite({ direction })}
+          />
+          <SwitchRow
+            id="site-language-switcher"
+            checked={site.languageSwitcher === true}
+            onChange={(v) => updSite({ languageSwitcher: v })}
+            label="Language switcher in the header"
+            infoLabel="Language switcher in the header"
+            info="The header’s menu ends with a link to each of the site’s other languages, named in its own language: from each page to its translation, else to that language’s home page. It shows once pages are in more than one language."
           />
         </div>
         <div className="ss-group sd-group" role="group" aria-labelledby="site-details-images">

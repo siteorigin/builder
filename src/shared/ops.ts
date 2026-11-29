@@ -464,6 +464,7 @@ export const OPERATION_SCHEMAS = {
       ),
     addToNavigation: z.boolean().optional().describe('Also add a link to the new page to the shared header navigation (a child page\'s link goes under its parent\'s) and, for a page at the top level, to the end of the shared footer\'s links. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter).'),
     draft: z.boolean().optional().describe('true makes the new page a draft: editable and previewed, but left out of the exported website. An old address kept working at its route keeps sending visitors on until it is published.'),
+    language: z.string().max(20).optional().describe('The language the page is written in ("es"), as page.update language; its menu links go to that language\'s own header and footer. Omitted: the site\'s.'),
     ...ARTICLE_FIELDS,
     newsHidden: z.boolean().optional().describe('Articles only. true keeps the new article out of every News list while the page is published.')
   }),
@@ -818,6 +819,10 @@ export const OPERATION_SCHEMAS = {
       .enum(['own', 'follow'])
       .optional()
       .describe('The header menu\'s order. "own" (default): its links keep the order the author gave them, whatever the page order. "follow": its links to pages stay in the page order through every edit (a page.reorder, a page added to the menu), a deleted page\'s menu links are removed rather than pointed at its replacement, and its links cannot be moved by hand. Other links and submenus keep their places.'),
+    languageSwitcher: z
+      .boolean()
+      .optional()
+      .describe("Language switcher: the shared header's menu ends with a link to each of the site's other languages, from each page to its translation (page.update linkTranslationTo), else to that language's Home. Shown only while the site has pages in more than one language. Default false."),
     webmcp: z.boolean().optional().describe('WebMCP: declare each contact and signup form, and site search, as tools AI agents in visitors\' browsers can use. Default false.'),
     search: z
       .object({
@@ -952,6 +957,22 @@ export const OPERATION_SCHEMAS = {
       ...REDIRECT_TARGET
     })
     .describe('Send an old address somewhere else. Give exactly one of pageId, entryId or to; it replaces where it went.'),
+  'shell.localize': z
+    .object({
+      type: z.literal('shell.localize'),
+      part: z.enum(['header', 'footer']).describe('The shared part.'),
+      language: z.string().max(20).describe('A language some pages are in, as a code ("es", "ar"), not the site\'s own.')
+    })
+    .describe(
+      "Give the shared header or footer a version of its own for one language: a copy of the one that language's pages show now (anchors kept), shown on those pages instead of it, so its menu, action and words can be translated while every other language keeps its own. Edit the copy like any other part of the shell (owner {kind:'shell', id:part}, the node IDs this returns as nodeIds): its top-level nodes say the language (language). Every page in that language, \"es-MX\" for \"es\" too, shows it; Pages > Menu adds a new page in it to its menu."
+    ),
+  'shell.unlocalize': z
+    .object({
+      type: z.literal('shell.unlocalize'),
+      part: z.enum(['header', 'footer']).describe('The shared part.'),
+      language: z.string().max(20).describe('The language whose own version goes, as its top-level nodes say it.')
+    })
+    .describe("Remove the shared header's or footer's own version for one language (shell.localize): that language's pages show the one every other language without its own shows again."),
   'redirect.remove': z.object({ type: z.literal('redirect.remove'), from: z.string().max(REDIRECT_PATH_MAX).describe('The old address of a redirect the site keeps.') }).describe('Stop keeping an old address working: it then shows the not-found page.'),
   // Editor only: the project's private brief (#518), which never reaches the website. Only the fields given change;
   // "" clears one.

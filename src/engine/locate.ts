@@ -66,7 +66,8 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
   } else if (owner?.kind === 'shell' && (owner.id === 'header' || owner.id === 'footer')) {
     tree = state.site.shell[owner.id];
     // The page being viewed when it shows this part, else the first page that does: pages choose each on its own.
-    pageId = pageShowing(state, owner.id, currentPageId);
+    // A language's own version shows on that language's pages (shared/shell-languages.ts).
+    pageId = pageShowing(state, owner.id, currentPageId, nodeId);
     if (!pageId) return { ok: false, message: `No page shows ${partName(owner.id)}.` };
     where = owner.id === 'header' ? 'Header' : 'Footer';
     gone = `in the shared ${owner.id}`;

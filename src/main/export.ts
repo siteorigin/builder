@@ -9,7 +9,7 @@ import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdi
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import type { AssetRecord, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
-import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage } from '@shared/languages';
+import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { checkPublicUrl } from '@shared/public-url';
 import { STARTER_ASSETS } from '@catalogue/starters';
 import { getTheme, installedThemeRequirement, listThemes } from '@catalogue/index';
@@ -17,7 +17,7 @@ import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, va
 import { overPixelLimit } from '@shared/picture-formats';
 import { assetUsages } from '@engine/apply';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { displayName, templateTrees } from '@engine/tree';
+import { displayName, pageShell, shellFor, templateTrees } from '@engine/tree';
 import { describeDraftLink, draftTarget, emptySections, netlifyFormClashes, publicationIds, publicationPlan, shownArchiveLayouts, unlinkedButtons, unlinkedMenuLinks, blankPages } from '@generator/checks';
 import { archivePages } from '@shared/archives';
 import { declaresFormTool } from '@generator/webmcp';
@@ -2410,8 +2410,9 @@ function generalFailure(read: ExplainedBuild): { message: string; warnings: stri
  */
 export function routeTrees(live: ProjectState, route: string): NodeTree[] {
   const page = live.site.pageOrder.map((id) => (Object.hasOwn(live.pages, id) ? live.pages[id] : undefined)).find((p) => p?.route === route);
-  if (page) return [page, ...SHELL_PARTS.filter((part) => showsPart(page, part)).map((part) => live.site.shell[part])];
-  const shell = SHELL_PARTS.map((part) => live.site.shell[part]);
+  // The header and footer in the page's language; an entry's and an archive's in the site's (src/shared/shell-languages.ts).
+  if (page) return [page, ...SHELL_PARTS.filter((part) => showsPart(page, part)).map((part) => pageShell(live, page, part))];
+  const shell = SHELL_PARTS.map((part) => shellFor(live.site.shell[part], siteLanguage(live.site), siteLanguage(live.site)));
   const entry = siteEntries(live).find((e) => e.route === route);
   if (entry) return [...templateTrees(live).filter((t) => t.owner.kind === 'template' && t.owner.id === entry.collection.settings.id).map((t) => t.tree), ...shell];
   const archive = archivePages(live).find((a) => a.route === route);
