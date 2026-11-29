@@ -141,7 +141,20 @@ describe('explaining a failed production build', () => {
   it('matches a route under the site’s public address path, and names it as the build did', () => {
     const s = state();
     s.site.baseUrl = 'https://example.com/studio';
-    expect(explainBuildFailure(s, { error: 'Prerendering failed', logs: ['Error: boom', '500 /studio/about/ (linked from /studio)'] }, ctx).message).toBe('The production build failed while building the About page (/studio/about/).');
+    const r = explainBuildFailure(s, { error: 'Prerendering failed', logs: ['Error: boom', '500 /studio/about/ (linked from /studio)'] }, ctx);
+    expect(r.message).toBe('The production build failed while building the About page (/studio/about/).');
+    // The page goes with it by id, as the address the build named is not the page's own route (#1851).
+    expect(r.pageId).toBe(Object.values(s.pages).find((p) => p.route === '/about/')!.id);
+  });
+
+  it('keeps the page an error was raised in under the public address path, even when its own route starts with that path (#1851)', () => {
+    const s = state();
+    s.site.baseUrl = 'https://open-doors.example/visit/';
+    const contact = Object.values(s.pages).find((p) => p.route === '/contact/')!;
+    s.pages.pg_visitcontact = { ...structuredClone(contact), id: 'pg_visitcontact', title: 'Visit contact', route: '/visit/contact/' };
+    const r = explainBuildFailure(s, { error: 'x', failure: { message: 'Build failed', cause: { message: 'Unexpected token', id: '<project>/src/routes/visit/contact/+page.svelte', loc: { line: 7 } } }, logs: [] }, ctx);
+    expect(r.message).toBe('The production build failed while building the Visit contact page (/visit/contact/).');
+    expect(r.pageId).toBe('pg_visitcontact');
   });
 
   it('names a route that is not one of the pages', () => {

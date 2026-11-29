@@ -291,10 +291,13 @@ export function readBuildFailure(state: ProjectState, build: BuildReport, ctx: B
     }
   }
   let route = FAILED_ROUTE.map((tier) => routeIn(text, tier)).find(Boolean);
-  if (!route && raised && file) route = pageForFile(state, file)?.route;
+  // The page of the file an error was raised in is that page itself: its route is the project's own, never the build's
+  // address under the site's public address path, so it is not read as one (#1851).
+  let page = !route && raised && file ? pageForFile(state, file) : undefined;
+  if (page) route = page.route;
   route ??= routeIn(text, PROGRESS_ROUTE);
   // A page is named only for the route that is its own: a request for something else that failed is not that page.
-  const page = route ? pageForRoute(state, route) : file ? pageForFile(state, file) : undefined;
+  page ??= route ? pageForRoute(state, route) : file ? pageForFile(state, file) : undefined;
   if (page && !route) route = page.route;
   const componentName = file ? Object.values(state.components).find((c) => defFile(c) === file)?.name : undefined;
   // Names and paths are the project's own text, of any length: the headline and report show a bounded form.

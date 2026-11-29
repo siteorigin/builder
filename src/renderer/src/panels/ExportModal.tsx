@@ -18,7 +18,7 @@ import { websiteFormNotes, websiteFormProblems, websiteTrees } from '@engine/val
 import { publishedState } from '@generator/index';
 import { destinationLabel, noteState } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
-import { dialogFixLines, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, type FixLine, type HealthNotes } from '../lib/export-summary';
+import { dialogFixLines, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { ClientReview, type ReviewBusy } from './ClientReview';
@@ -525,11 +525,10 @@ export function ExportModal() {
   const foldNotes = rowNotes.length > MANY_NOTES;
   const notesId = useId();
   const hostingId = useId();
-  // The page a failed build names by its address, when exactly one page has it: the author's way back to fix it.
+  // The page a failed build was working on: the author's way back to fix it.
   const failedPage = useMemo(() => {
     if (!shown || shown.ok || !state) return null;
-    const named = Object.values(state.pages).filter((p) => shown.message.includes(`(${p.route})`));
-    return named.length === 1 ? named[0] : null;
+    return failedExportPage(shown, state.pages);
   }, [shown, state]);
   const fix = failedPage ? (
     <button className="btn btn-sm btn-primary export-fix" disabled={!!reviewBusy} onClick={() => openFailedPage(failedPage.id)}>

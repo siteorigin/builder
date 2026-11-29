@@ -2039,7 +2039,7 @@ export function blankPageWarnings(state: ProjectState): string[] {
  */
 const MISSING_ID = /no element with id|handleMissingId|prerender_missing_id/i;
 
-export function explainBuildFailure(state: ProjectState, build: BuildReport, ctx: BuildFailureContext = {}): { message: string; warnings: string[]; details: string } {
+export function explainBuildFailure(state: ProjectState, build: BuildReport, ctx: BuildFailureContext = {}): { message: string; warnings: string[]; details: string; pageId?: string } {
   const read = readBuildFailure(state, build, ctx);
   const all = read.entries;
   const dynamic = dynamicRoutesFailure(state, read);
@@ -2080,8 +2080,12 @@ function dynamicRoutesFailure(state: ProjectState, read: ExplainedBuild): { mess
   return { message, warnings, details: read.report(message) };
 }
 
-/** Any other failure: the headline names where the build was, and the first details say what went wrong. */
-function generalFailure(read: ExplainedBuild): { message: string; warnings: string[]; details: string } {
+/**
+ * Any other failure: the headline names where the build was, and the first details say what went wrong. The page it
+ * was building goes with it by id, since the headline names it at its address on the website, which under the site's
+ * public address path is not the page's own route (#1851).
+ */
+function generalFailure(read: ExplainedBuild): { message: string; warnings: string[]; details: string; pageId?: string } {
   const { page, route, file, line, component } = read.where;
   const place = file ? `${file}${line ? `, line ${line}` : ''}` : '';
   // A project component is named as the author knows it; its file is how a developer finds it.
@@ -2090,7 +2094,7 @@ function generalFailure(read: ExplainedBuild): { message: string; warnings: stri
   const warnings = [...read.causes];
   if (at && (page || route)) warnings.push(`The build was working in ${at}.`);
   if (!warnings.length) warnings.push('The build did not say what went wrong. The technical details list everything it printed.');
-  return { message, warnings: warnings.slice(0, 8), details: read.report(message) };
+  return { message, warnings: warnings.slice(0, 8), details: read.report(message), ...(page ? { pageId: page.id } : {}) };
 }
 
 
