@@ -555,8 +555,7 @@ export function ExportModal() {
   const [busy, setBusy] = useState<ExportKind | null>(null);
   // The website export under way (#1891): its ID, whether the main process has been asked for it yet (its edits are
   // saved first), and whether the author called it off. The stage it last said it reached, and that it is being called off.
-  // `early` ends the wait for the edits once it is called off before it was asked for: they go on being saved.
-  const siteRun = useRef<{ id: string; asked: boolean; stopAsked: boolean; early: () => void } | null>(null);
+  const siteRun = useRef<{ id: string; asked: boolean; stopAsked: boolean } | null>(null);
   const [stage, setStage] = useState<ExportStage | null>(null);
   const [stopping, setStopping] = useState(false);
   // What a website export the author called off said, until the next export or the options are shown again.
@@ -687,10 +686,7 @@ export function ExportModal() {
     if (busy || reviewBusy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp))) return;
     setBusy(kind);
     setCancelled('');
-    const calledOff: ExportResult = { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
-    let early: Promise<{ ok: true; value: ExportResult }> | null = null;
-    const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false, early: (): void => undefined } : null;
-    if (job) early = new Promise((resolve) => (job.early = () => resolve({ ok: true, value: calledOff })));
+    const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false } : null;
     siteRun.current = job;
     setStage(null);
     setStopping(false);
@@ -698,21 +694,25 @@ export function ExportModal() {
     try {
       // What is still being typed (an edit on the canvas, a field) is saved first, so the export holds what is on
       // screen. Something that can't be saved stops it before anything is asked or written, and is said here. Called off
-      // meanwhile, the export no longer waits for them (`early`), and the main process is never asked for it.
-      const settling = afterEditsSettle(
+      // while they are saved, the main process is never asked for it.
+      const started = await afterEditsSettle(
         () => settleEdits(),
         async (): Promise<ExportResult | null> => {
           if (getState().snapshot?.workspaceKey !== opening) return null;
           if (!job) return await api.project.exportSource(format);
-          if (job.stopAsked) return calledOff;
+          if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           job.asked = true;
           // The website is built only if it still publishes the pages and entries counted here.
           return await api.project.exportStatic(format, plan ? publicationIds(plan) : undefined, job.id);
         }
       );
-      // An export no longer waited for still settles on its own, and fails, if it does, with nobody to tell.
-      if (early) void settling.catch(() => undefined);
-      const started = await (early ? Promise.race([settling, early]) : settling);
+      // Called off while a change that could not be saved held it: said as called off, with what was not saved.
+      if (!started.ok && job?.stopAsked) {
+        setResult(null);
+        setCancelled(`${EXPORT_CANCELLED} A change isn’t saved yet. ${started.problems.join(' ')}`.trim());
+        settle.current = kind;
+        return;
+      }
       if (!started.ok) {
         settle.current = 'result';
         setResult({ ok: false, message: NOT_STARTED, warnings: started.problems, report: newReportId() });
@@ -753,7 +753,8 @@ export function ExportModal() {
     if (busy !== 'static' || !job || job.stopAsked || stage?.phase === 'save') return;
     job.stopAsked = true;
     setStopping(true);
-    if (!job.asked) return job.early();
+    // Not asked for yet (its edits are being saved): it never will be.
+    if (!job.asked) return;
     void api.project.stopExport(job.id).catch(() => {
       // Not heard: Cancel export can be used again, while this is still the export under way.
       if (siteRun.current !== job) return;

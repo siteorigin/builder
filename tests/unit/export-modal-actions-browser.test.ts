@@ -706,14 +706,13 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await site.click();
     await expect.poll(() => page.locator('.export-progress').innerText()).toContain('Preparing your website…');
     await page.locator('.modal-foot').getByRole('button', { name: 'Cancel export' }).click();
-    // It no longer waits for the edits, which go on being saved: the dialog is free at once.
-    await expect.poll(() => page.getByTestId('export-cancelled').innerText()).toContain('Website export canceled.');
+    await expect.poll(() => page.locator('.export-progress').innerText()).toContain('Canceling the export…');
+    // Once the edits land, the export called off is never asked for.
+    await release.evaluate((f: () => void) => f());
+    await expect.poll(() => page.getByTestId('export-cancelled').innerText()).toBe('Website export canceled. Nothing was saved, and earlier exports are unchanged.');
+    expect(await page.evaluate('window.__calls')).toEqual([]);
     expect(await page.locator('.export-progress').innerText()).toBe('');
     await expect.poll(() => page.evaluate(`!!document.activeElement?.closest('.export-card:not(.secondary)')`)).toBe(true);
-    // Once they land, the export called off is still never asked for.
-    await release.evaluate((f: () => void) => f());
-    await page.evaluate('new Promise((r) => setTimeout(r, 50))');
-    expect(await page.evaluate('window.__calls')).toEqual([]);
   });
 
   it('captures the pages chosen, not only the home page, and drops a page that is no longer published (#1134)', async () => {

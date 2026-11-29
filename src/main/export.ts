@@ -1191,7 +1191,7 @@ export async function publishFolder(from: string, dest: string, beforeCommit?: (
   } catch (e) {
     await fs.rm(tmp, { recursive: true, force: true }).catch(() => undefined);
     // Removed only while it is still the empty folder claimed above.
-    await fs.rmdir(dest).catch(() => undefined);
+    if (!(e as { claimReleased?: boolean }).claimReleased) await fs.rmdir(dest).catch(() => undefined);
     throw e;
   }
 }
@@ -1230,7 +1230,12 @@ export async function replaceEmptyFolder(tmp: string, dest: string, beforeMove?:
   await fs.rmdir(dest).catch((e: NodeJS.ErrnoException) => {
     if (e.code !== 'ENOENT') occupied(e, ['ENOTEMPTY', 'ENOTDIR', 'EEXIST']);
   });
-  beforeMove?.();
+  try {
+    beforeMove?.();
+  } catch (e) {
+    // Called off with the claimed folder already gone: the name is no longer this export's to remove.
+    throw Object.assign(e as Error, { claimReleased: true });
+  }
   await fs.rename(tmp, dest).catch((e) => occupied(e, ['EEXIST', 'EPERM', 'ENOTEMPTY']));
 }
 
