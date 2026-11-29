@@ -94,6 +94,13 @@ describe('image edit geometry (#1932)', () => {
       expect(roundRect(far, bounds)).toEqual({ x: 100, y: 100, width: 267, height: 200 });
       const nw = dragRect(start, 'nw', -1000, -1000, bounds, 1);
       expect(nw).toEqual({ x: 0, y: 0, width: 200, height: 200 });
+      // Dragged inward along one side only, it shrinks, whichever side that is.
+      expect(dragRect(start, 'se', -20, 0, bounds, 1)).toEqual({ x: 100, y: 100, width: 80, height: 80 });
+      expect(dragRect(start, 'se', 0, -30, bounds, 1)).toEqual({ x: 100, y: 100, width: 70, height: 70 });
+      expect(dragRect(start, 'nw', 20, 0, bounds, 1)).toEqual({ x: 120, y: 120, width: 80, height: 80 });
+      expect(dragRect(start, 'ne', 0, 30, bounds, 1)).toEqual({ x: 100, y: 130, width: 70, height: 70 });
+      // Never below the smallest crop, in that shape.
+      expect(dragRect(start, 'se', -500, -500, bounds, 2)).toEqual({ x: 100, y: 100, width: 32, height: 16 });
       expect(cropHandles(1)).toEqual(['nw', 'ne', 'sw', 'se']);
       expect(cropHandles(null)).toHaveLength(8);
     });

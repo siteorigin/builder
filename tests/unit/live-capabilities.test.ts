@@ -67,7 +67,8 @@ const REFUSED_OPERATIONS = [
   'asset.update',
   'asset.remove',
   'asset.replace',
-  'asset.relink'
+  'asset.relink',
+  'asset.edit'
 ];
 
 /** Host-only BuilderApi methods: projects, dialogs, export, settings and credentials, AI, source, versions, conflicts and history. */

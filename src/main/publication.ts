@@ -175,7 +175,10 @@ export async function libraryAsShipped(dir: string, state: ProjectState): Promis
   const files = new Set((await stagedFiles(dir)).filter((rel) => rel.startsWith('static/') && snapshotPlace(rel).kind === 'tree'));
   const readShipped = async (rel: unknown) => (typeof rel === 'string' && files.has(rel) && (await fs.stat(join(dir, rel))).size <= GIT_LIMITS.maxBlobBytes ? fs.readFile(join(dir, rel)) : null);
   const assets: ProjectState['assets']['assets'] = {};
-  for (const [id, a] of Object.entries(state.assets.assets)) {
+  for (const [id, record] of Object.entries(state.assets.assets)) {
+    // A cropped picture's source (#1932) is no file of the website's: the publication has the picture its uses show.
+    const { edit, ...rest } = record;
+    const a = edit ? rest : record;
     const shipped = await readShipped(a.file);
     if (!text.includes(JSON.stringify(id)) && !(a.kind === 'font' && shipped)) continue;
     assets[id] = shipped && (shipped.length !== a.bytes || sha(shipped) !== a.hash) ? { ...a, bytes: shipped.length, hash: sha(shipped) } : a;

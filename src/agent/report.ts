@@ -513,6 +513,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'asset.relink':
         return plain(op, `Gave ${quoted(assetName(op.assetId))} a new image file`);
+      case 'asset.edit':
+        return plain(op, op.edit ? `Cropped or turned ${quoted(assetName(op.assetId))}` : `Showed ${quoted(assetName(op.assetId))} as it was before it was cropped or turned`);
       case 'collection.create':
         return plain(op, `Added the ${quoted(after.collections[op.collectionId]?.settings.name ?? op.collectionId)} collection`, collectionLink(op.collectionId));
       case 'collection.update':

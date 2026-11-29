@@ -88,6 +88,7 @@ const api: BuilderApi = {
     setSourceSecret: invoke('project:setSourceSecret'),
     webCopyPlan: invoke('project:webCopyPlan'),
     makeWebCopy: invoke('project:makeWebCopy'),
+    editImage: invoke('project:editImage'),
     photoMetadata: invoke('project:photoMetadata'),
     locateAsset: invoke('project:locateAsset'),
     regenerateAssetCopies: invoke('project:regenerateAssetCopies'),

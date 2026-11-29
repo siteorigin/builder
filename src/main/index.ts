@@ -12,6 +12,7 @@ import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewS
 import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
 import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
+import { parseImageEdit } from '@shared/image-edit';
 import { Controller, resourcesDir, suggestedProjectsFolder } from './controller';
 import { installedCatalogue, loadInstalledPacks, packPreview, packRoots } from './packs/installed';
 import { createPacksGate } from './packs/gate';
@@ -975,6 +976,13 @@ function registerIpc() {
   handle('project:makeWebCopy', (assetId: unknown, opts: unknown) => {
     const o = (opts ?? {}) as { replace?: unknown; opening?: unknown };
     return typeof assetId === 'string' && typeof o.opening === 'string' ? controller.makeWebCopy(assetId, { replace: o.replace === true, opening: o.opening }) : { ok: false };
+  });
+  handle('project:editImage', (assetId: unknown, opts: unknown) => {
+    const o = (opts ?? {}) as { edit?: unknown; expected?: { hash?: unknown; edit?: unknown } | null; opening?: unknown };
+    const edit = parseImageEdit(o.edit);
+    const expected = o.expected && typeof o.expected === 'object' ? { hash: o.expected.hash, edit: parseImageEdit(o.expected.edit) } : null;
+    if (typeof assetId !== 'string' || typeof o.opening !== 'string' || edit === undefined || !expected || typeof expected.hash !== 'string' || expected.edit === undefined) return { ok: false };
+    return controller.editImage(assetId, { edit, expected: { hash: expected.hash, edit: expected.edit }, opening: o.opening });
   });
   handle('project:photoMetadata', (assetId: unknown) => (typeof assetId === 'string' ? controller.photoMetadata(assetId) : null));
   handle('project:locateAsset', (assetId: string, path?: string) => controller.locateAsset(String(assetId), typeof path === 'string' && path ? path : undefined));

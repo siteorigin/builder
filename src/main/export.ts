@@ -352,7 +352,7 @@ const importedToken = (name: string) => name.match(/-([a-f0-9]{8})(?:-\d+w)?\.[a
  * Remove from a staged copy of the project (Duplicate project, #1378) the files the importer made that are there only
  * for the original's undo and saved versions, which the copy does not take: a document replaced with a new edition, a
  * deleted image. Built as a plain SvelteKit project, the copy would otherwise publish them at addresses the project has
- * retired. Every file an asset record lists stays, used or not: as the copied asset document lists it, and as the
+ * retired. Every file an asset record lists stays, used or not (a cropped picture's source too): as the copied asset document lists it, and as the
  * project holds it. Any other file the importer made stays when something in the copy names it, hand-written or
  * generated, public or an authoring document, drafts included; the brief (the author's notes) and the asset document
  * (whose original names are files on the author's computer) never keep one. A picture or font is named by its eight
@@ -368,10 +368,12 @@ const importedToken = (name: string) => name.match(/-([a-f0-9]{8})(?:-\d+w)?\.[a
  */
 export async function leaveOutRetiredAssets(copy: string, state: ProjectState, opts: { authoring?: boolean } = {}): Promise<string[]> {
   const library = libraryAssetFiles(state);
+  // A cropped or turned picture's source (#1932) is the project's to go back to, wherever it is copied.
+  for (const a of Object.values(state.assets.assets)) if (typeof a.edit?.source?.file === 'string') library.add(a.edit.source.file);
   try {
     const text = await fs.readFile(join(copy, 'siteorigin', 'assets.json'), 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
-    const doc = text === null ? null : (JSON.parse(text) as { assets?: Record<string, { file?: unknown; variants?: Array<{ file?: unknown }> } | null> } | null);
-    for (const a of Object.values(doc?.assets ?? {})) for (const f of [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : [])]) if (typeof f === 'string') library.add(f);
+    const doc = text === null ? null : (JSON.parse(text) as { assets?: Record<string, { file?: unknown; variants?: Array<{ file?: unknown }>; edit?: { source?: { file?: unknown } } } | null> } | null);
+    for (const a of Object.values(doc?.assets ?? {})) for (const f of [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : []), a?.edit?.source?.file]) if (typeof f === 'string') library.add(f);
   } catch {
     return [];
   }

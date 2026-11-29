@@ -2403,6 +2403,7 @@ export class Orchestrator {
         if (stepped) return refused('CONFLICT', `This request ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}, so it can change nothing more. Tell the user what was done; they can ask for more changes in a new message.`, false);
         // Asset records are created only by the verified importer, never by the model.
         if (operations.some((o) => o.type === 'asset.add' || o.type === 'asset.relink')) return refused('SCOPE_MISMATCH', 'The assistant cannot add images. Ask the user to import them, then use search_assets.', false);
+        if (operations.some((o) => o.type === 'asset.edit')) return refused('SCOPE_MISMATCH', 'The assistant cannot crop or turn images. Ask the user to do it in Assets, with Crop and rotate.', false);
         if (operations.some((o) => o.type === 'component.import')) return refused('SCOPE_MISMATCH', 'The assistant cannot import component packages. Ask the user to import the package from the component library.', false);
         // A collaborator's request changes only what that collaborator could change by hand, checked as its own edits
         // are, and first: its limits on copies hold before anything below copies the project to check the batch.

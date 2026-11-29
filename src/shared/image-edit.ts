@@ -5,6 +5,8 @@
  * changing the edit or going back to the source never works from a copy of a copy.
  */
 
+import type { AssetEditSource, AssetRecord } from './types';
+
 export type QuarterTurn = 0 | 90 | 180 | 270;
 
 export interface Size {
@@ -40,6 +42,10 @@ export const CROP_SHAPES: ReadonlyArray<{ id: string; label: string; ratio: numb
 /** The smallest side a crop may have, in the picture's pixels: smaller is no picture a page could use. */
 export const MIN_CROP = 16;
 
+/** The picture a library image's edits are made from: the source its edit kept, or before any edit its own file. */
+export const editSourceOf = (a: Pick<AssetRecord, 'file' | 'mime' | 'bytes' | 'hash' | 'width' | 'height' | 'edit'>): AssetEditSource =>
+  a.edit?.source ? { ...a.edit.source } : { file: a.file, mime: a.mime, bytes: a.bytes, hash: a.hash, width: a.width ?? 0, height: a.height ?? 0 };
+
 export const isQuarterTurn = (n: unknown): n is QuarterTurn => n === 0 || n === 90 || n === 180 || n === 270;
 
 /** A turn a quarter further clockwise (`dir` 1) or anticlockwise (-1). */
@@ -74,6 +80,19 @@ export function roundRect(r: CropRect, bounds: Size): CropRect {
   const [x, width] = axis(r.x, r.width, bounds.width);
   const [y, height] = axis(r.y, r.height, bounds.height);
   return { x, y, width, height };
+}
+
+/** An edit as it arrives from outside (IPC): one of whole numbers and a quarter turn, null for none, undefined when it is no edit at all. */
+export function parseImageEdit(v: unknown): ImageEdit | null | undefined {
+  if (v === null) return null;
+  if (!v || typeof v !== 'object') return undefined;
+  const { rotate, crop } = v as { rotate?: unknown; crop?: unknown };
+  if (!isQuarterTurn(rotate)) return undefined;
+  if (crop === undefined) return { rotate };
+  if (!crop || typeof crop !== 'object') return undefined;
+  const { x, y, width, height } = crop as Record<string, unknown>;
+  const whole = [x, y, width, height].every((n) => Number.isSafeInteger(n) && (n as number) >= 0);
+  return whole ? { rotate, crop: { x: x as number, y: y as number, width: width as number, height: height as number } } : undefined;
 }
 
 /** Why `edit` can't be made of a source picture of `source` size, or null when it can. */
@@ -145,8 +164,9 @@ export function dragRect(start: CropRect, handle: CropHandle, dx: number, dy: nu
   const maxW = east ? bounds.width - left : west ? right : start.width;
   const maxH = south ? bounds.height - top : north ? bottom : start.height;
   if (ratio && (east || west) && (north || south)) {
-    // The shape is kept: the side the pointer moved further leads, and both are held inside the picture.
-    width = Math.max(width, height * ratio);
+    // The shape is kept: the side the pointer moved further (in the shape's terms) leads, in or out, and both are held
+    // inside the picture.
+    if (Math.abs(height - start.height) * ratio > Math.abs(width - start.width)) width = height * ratio;
     width = Math.min(width, maxW, maxH * ratio);
     width = Math.max(width, minW, minH * ratio);
     // A picture too small for the smallest crop of this shape keeps what fits.

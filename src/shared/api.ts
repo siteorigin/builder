@@ -6,6 +6,7 @@ import type { PerformanceStatus } from './performance';
 import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, ElementRef, OwnerRef, ProjectState } from './types';
+import type { ImageEdit } from './image-edit';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
 import type { CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
@@ -1785,6 +1786,12 @@ export interface BuilderApi {
      * workspaceKey the author asked in; any other refuses it.
      */
     makeWebCopy(assetId: string, opts: { replace: boolean; opening: string }): Promise<{ ok: boolean; assetId?: string; entryId?: string; revision?: number; message?: string }>;
+    /**
+     * Crop and turn a library image (#1932), made from the picture it was added as, or with `edit` null show it as it
+     * was: one step that can be undone. `expected` is the image as the editor showed it when the crop was chosen (its
+     * hash and edit): one changed since is left as it is. ok without an entry: it already was that picture.
+     */
+    editImage(assetId: string, opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null }; opening: string }): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }>;
     /** What private metadata an image asset's original carries, which website exports leave out. Null when it cannot be read. */
     photoMetadata(assetId: string): Promise<{ location: boolean; device: boolean } | null>;
     /**

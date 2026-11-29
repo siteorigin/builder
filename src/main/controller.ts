@@ -42,7 +42,8 @@ import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
-import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, reviewImportFile, storeLibraryWebCopy } from './project/assets';
+import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
+import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
 import { gitClient, remoteGitClient } from './git/process';
@@ -5194,6 +5195,58 @@ export class Controller {
           return { ok: true, assetId: made.record.id, entryId: r.entryId, revision: r.revision };
         } catch (e) {
           if (e instanceof AssetChanged) return { ok: false, message: `${name} changed while its copy was being made. Look at it again in Assets.` };
+          return { ok: false, message: (e as Error).message };
+        }
+      })
+    );
+  }
+
+  /**
+   * Crop and turn a library image (#1932), or with `edit` null show it as it was: one step that can be undone, which
+   * every use of the image follows, with its alt text. The picture is made from the image's source (its own file
+   * before any edit), never from an earlier edit's result. `expected` is the image as the editor showed it when the crop
+   * was chosen, its picture and its edit: one that has changed since (relinked, edited again, undone) is left as it is,
+   * so a crop is never made of a picture it was not chosen on.
+   */
+  async editImage(assetId: string, opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null }; opening: string }): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }> {
+    const s = this.session;
+    if (!s) return { ok: false };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    if (opts.opening !== this.workspaceKey) return { ok: false, message: 'The project was closed before the picture could be changed.' };
+    const before = s.state.assets.assets[assetId];
+    if (before?.kind !== 'image') return { ok: false, message: 'That image is no longer in the library.' };
+    const name = before.name.trim() || 'The image';
+    const asShown = (a: AssetRecord | undefined): a is AssetRecord => a?.kind === 'image' && a.hash === opts.expected.hash && sameEdit(a.edit, opts.expected.edit);
+    const changed = { ok: false, message: `${name} changed while it was being cropped, so it was left as it is. Open Crop and rotate again.` };
+    if (!asShown(before)) return changed;
+    const settled = opts.edit && settleEdit(opts.edit, editSourceOf(before));
+    // Already the picture asked for: no step, nothing made.
+    if (sameEdit(settled, before.edit)) return { ok: true };
+    // The picture is written before the record names it, so the session holds off sweeping assets meanwhile, and waits
+    // for imports in progress.
+    return this.serialImport(() =>
+      s.withImport(async () => {
+        const record = s.state.assets.assets[assetId];
+        if (!asShown(record)) return changed;
+        try {
+          const at = { revision: -1 };
+          const fence = this.writeFence(s, () => {
+            if (!asShown(s.state.assets.assets[assetId])) throw new AssetChanged();
+            // What the record change that follows the write expects to build on: anything landing between is a conflict.
+            at.revision = s.revision;
+          });
+          const stored = await storeImageEdit(s.dir, record, settled, fence);
+          const label = settled ? `Crop and rotate ${name}` : `Show ${name} as it was`;
+          const apply = (expectedRevision: number) => s.apply({ operations: [{ type: 'asset.edit', assetId, edit: settled, ...stored }], expectedRevision }, { label, source: 'user' });
+          // Only on top of the project as it was when the picture was written (or now, when going back wrote nothing); an
+          // unrelated change meanwhile is no reason to fail, as long as the image is as it was shown.
+          let r = await apply(at.revision >= 0 ? at.revision : s.revision);
+          if (r.error?.code === 'STALE_REVISION' && asShown(s.state.assets.assets[assetId])) r = await apply(s.revision);
+          if (r.error?.code === 'STALE_REVISION') return changed;
+          if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be changed.` };
+          return { ok: true, entryId: r.entryId, revision: r.revision };
+        } catch (e) {
+          if (e instanceof AssetChanged) return changed;
           return { ok: false, message: (e as Error).message };
         }
       })
