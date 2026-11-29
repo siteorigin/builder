@@ -515,6 +515,29 @@ describe('site search as the website runs it', () => {
     expect(searchPages([{ route: '/g/', title: '\uac00', text: '' }], '\u1100\u1161').total).toBe(1);
   });
 
+  it('tells Hindi and Tamil words apart by their vowel signs (#1889)', async () => {
+    const { searchPages } = await runtime('export default [];');
+    const pages = [
+      { route: '/day-plan/', title: 'दिन की योजना', text: 'सुबह की सैर और काम।' },
+      { route: '/donation-plan/', title: 'दान की योजना', text: 'हर महीने कुछ देना।' },
+      { route: '/fish/', title: 'மீன்', text: 'கடல் உணவு.' },
+      { route: '/deer/', title: 'மான்', text: 'காட்டு விலங்கு.' },
+      { route: '/quai/', title: 'Café du quai', text: '' }
+    ];
+    const routes = (q: string) => searchPages(pages, q).results.map((r) => r.route);
+    expect(routes('दान की योजना')).toEqual(['/donation-plan/']);
+    expect(routes('दिन की योजना')).toEqual(['/day-plan/']);
+    expect(routes('மான்')).toEqual(['/deer/']);
+    expect(routes('மீன்')).toEqual(['/fish/']);
+    expect(marked(searchPages(pages, 'दान').results[0].title)).toEqual(['दान']);
+    expect(marked(searchPages(pages, 'மான்').results[0].title)).toEqual(['மான்']);
+    // A Devanagari letter with its nukta is another letter: "फ़" (f) is not "फ" (ph), precomposed or not.
+    expect(searchPages([{ route: '/f/', title: 'फ़', text: '' }], 'फ़').total).toBe(1);
+    expect(searchPages([{ route: '/f/', title: 'फ', text: '' }], 'फ़').total).toBe(0);
+    // The accent-insensitive control still holds.
+    expect(routes('cafe du quai')).toEqual(['/quai/']);
+  });
+
   it('marks a word with its accents, every place it overlaps itself, and in text that expands when folded', async () => {
     const { searchPages } = await runtime('export default [];');
     const title = (t: string, q: string) => marked(searchPages([{ route: '/a/', title: t, text: '' }], q).results[0].title);
