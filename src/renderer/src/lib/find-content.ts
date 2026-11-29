@@ -138,6 +138,8 @@ export interface EntryTextAt {
 
 export interface FindOptions {
   matchCase?: boolean;
+  /** Only where the words stand on their own: not inside a longer word ("art" never in "party"). */
+  wholeWord?: boolean;
   /** Stop after this many matches. */
   limit?: number;
 }
@@ -580,7 +582,14 @@ function partsOf(state: ProjectState, f: ContentField): Part[] {
 export function contentPattern(query: string, opts: FindOptions = {}): RegExp | null {
   const words = query.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return null;
-  return new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), opts.matchCase ? 'gu' : 'giu');
+  const body = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+  // A whole word has no letter, digit or underscore running into it, at an edge that is one ("C++" ends in a symbol, so
+  // only its start is held).
+  const word = /^[\p{L}\p{M}\p{N}_]/u;
+  const last = [...words.at(-1)!].at(-1)!;
+  const lead = opts.wholeWord && word.test(words[0]) ? '(?<![\\p{L}\\p{M}\\p{N}_])' : '';
+  const trail = opts.wholeWord && word.test(last) ? '(?![\\p{L}\\p{M}\\p{N}_])' : '';
+  return new RegExp(lead + body + trail, opts.matchCase ? 'gu' : 'giu');
 }
 
 /** Whether a range of rich text runs across the edge of a link (part of it linked, part not, or two links). */
@@ -829,6 +838,8 @@ export interface ReplacePlan {
   skipped: number;
   /** What the edits leave out of step that the author should know before replacing: a header no longer naming the site. */
   notice?: string;
+  /** The IDs of the chosen matches the edits change: a match that already reads as the replacement, or whose field the project stores as it was, is not one. */
+  replaced?: string[];
 }
 
 /** Replaces the ranges (right to left, so earlier offsets hold) in a string. */
@@ -877,7 +888,7 @@ function linkedRuns(spans: RichSpan[]): number[][] {
 const spansText = (spans: RichSpan[]) => shownText(breaksShown(spans.map((s) => s.text).join('')));
 
 /** The field's next value with the chosen matches replaced, and what that changes in words. */
-function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[], replacement: string): { value: unknown; changes: ContentChange[]; error?: string } | null {
+function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[], replacement: string): { value: unknown; changes: ContentChange[]; ids: string[]; error?: string } | null {
   const parts = new Map(partsOf(state, f).map((p) => [p.path, p]));
   const byPart = new Map<string, ContentMatch[]>();
   for (const m of matches) {
@@ -893,14 +904,14 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
     const text = spliceText(part.text, ms, replacement);
     const next: LinkValue = { ...f.value, target: text.slice(part.offset ?? 0) };
     if (sameLink(next, f.value)) return null;
-    return { value: next, changes: [{ field: f, kind: 'link', before: describeLink(state, f.value), after: describeLink(state, next) }] };
+    return { value: next, changes: [{ field: f, kind: 'link', before: describeLink(state, f.value), after: describeLink(state, next) }], ids: ms.map((m) => m.id) };
   }
   if (!f.rich) {
     const ms = byPart.get('t');
     if (typeof f.value !== 'string' || !ms) return null;
     const next = spliceText(f.value, ms, replacement);
     if (next === f.value) return null;
-    return { value: next, changes: [{ field: f, kind: 'text', before: shownText(f.value), after: shownText(next) }] };
+    return { value: next, changes: [{ field: f, kind: 'text', before: shownText(f.value), after: shownText(next) }], ids: ms.map((m) => m.id) };
   }
   const blocks = structuredClone(richOf(f));
   const spansAt = (p: Part): RichSpan[] => {
@@ -908,6 +919,7 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
     return isTextBlock(b) ? b.spans : (spanRuns(b)[p.item!] ?? []);
   };
   const changes: ContentChange[] = [];
+  const ids: string[] = [];
   // Destinations first, each over the spans its run covered before any change: they keep every span's words, so
   // the text ranges below still line up.
   for (const [path, ms] of byPart) {
@@ -919,6 +931,7 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
     if (sameLink(next, was)) continue;
     for (let i = part.span; i < (part.spanEnd ?? part.span + 1); i++) spans[i].link = { ...next };
     changes.push({ field: f, kind: 'link', before: describeLink(state, was), after: describeLink(state, stored(state, next)) });
+    ids.push(...ms.map((m) => m.id));
   }
   for (const [path, ms] of byPart) {
     const part = parts.get(path);
@@ -928,12 +941,15 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
     // The links as they were, before any destination above changed: two links made the same are still two.
     const runs = linkedRuns(part.spans!);
     for (const m of [...ms].sort((a, b) => b.start - a.start)) spliceSpans(spans, m.start, m.end, replacement);
-    if (runs.some((r) => !r.some((i) => spans[i].text.trim()))) return { value: f.value, changes: [], error: `Replacing “${ms[0].match}” would remove a link from ${f.label} on ${f.where}. Leave that match out, or change it in the ${f.entry ? 'writer' : 'inspector'}.` };
+    if (runs.some((r) => !r.some((i) => spans[i].text.trim()))) return { value: f.value, changes: [], ids: [], error: `Replacing “${ms[0].match}” would remove a link from ${f.label} on ${f.where}. Leave that match out, or change it in the ${f.entry ? 'writer' : 'inspector'}.` };
     // Compared as the project stores them: formatting and a non-breaking space are changes too.
-    if (JSON.stringify(cleanSpans(structuredClone(spans))) !== JSON.stringify(cleanSpans(was))) changes.push({ field: f, kind: 'text', before: spansText(was), after: spansText(spans) });
+    if (JSON.stringify(cleanSpans(structuredClone(spans))) !== JSON.stringify(cleanSpans(was))) {
+      changes.push({ field: f, kind: 'text', before: spansText(was), after: spansText(spans) });
+      ids.push(...ms.map((m) => m.id));
+    }
   }
   if (!changes.length) return null;
-  return { value: cleanBlocks(blocks), changes };
+  return { value: cleanBlocks(blocks), changes, ids };
 }
 
 /** The value of one field of a list item, as the placement shows it. */
@@ -991,6 +1007,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   const operations: EditOperation[] = [];
   const changes: ContentChange[] = [];
   const planned = new Set<string>();
+  /** The chosen matches each planned field's edit changes, by the field's key. */
+  const replacedBy = new Map<string, string[]>();
   // One patch per list item, so its fields (and a kept link) are set together.
   const patches = new Map<string, { owner: OwnerRef; nodeId: string; prop: string; itemId: string; value: Record<string, unknown> }>();
   const entryEdits = new Map<string, { collectionId: string; entryId: string; value: Partial<Record<Exclude<EntryField, 'body' | 'value'>, string>> & { body?: RichText }; values?: Record<string, unknown> }>();
@@ -1004,6 +1022,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     if (!next) continue;
     if (next.error) return { operations: [], changes: [], error: next.error, skipped };
     planned.add(f.key);
+    replacedBy.set(f.key, next.ids);
     changes.push(...next.changes);
     const owner = f.owner;
     if (f.setting) {
@@ -1118,7 +1137,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     }
     if (Object.keys(edit).length) operations.push({ type: 'entry.update', collectionId: e.collectionId, entryId: e.entryId, ...edit });
   }
-  if (!operations.length) return { operations, changes, skipped };
+  if (!operations.length) return { operations, changes, skipped, replaced: [] };
   // Checked as the project checks an edit it is sent (a title's length, say), which a dry run alone does not.
   const checked: EditOperation[] = [];
   for (const op of operations) {
@@ -1157,7 +1176,10 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     if (JSON.stringify(a?.links ?? []) !== JSON.stringify(b?.links ?? [])) reviewed.push({ field, kind: 'link', before: a?.links.join(', ') || 'No link', after: b?.links.join(', ') || 'No link', knockOn: true });
   }
   const notice = renameNotice(state, after);
-  return { operations, changes: reviewed, skipped, ...(notice ? { notice } : {}) };
+  // Counted by the fields the project stores differently: one it reads back as it was changes none of its matches.
+  const stays = new Set(changes.filter((c) => !reviewed.some((r) => r.field.key === c.field.key)).map((c) => c.field.key));
+  const replaced = [...replacedBy].filter(([key]) => planned.has(key) && !stays.has(key)).flatMap(([, ids]) => ids);
+  return { operations, changes: reviewed, skipped, replaced, ...(notice ? { notice } : {}) };
 }
 
 /** The most a site name holds (see site.update in @shared/ops). */
