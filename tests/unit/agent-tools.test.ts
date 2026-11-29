@@ -2063,7 +2063,8 @@ describe('selection tools', () => {
     expect(text).toContain('"selection"');
     expect(text).not.toContain('"shell"');
     expect(text).not.toContain('Navigation');
-    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000);
+    // The hero's anchor and entrance beside its props (#2052) take 57 tokens of it, measured.
+    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 60);
   });
 });
 

@@ -26,6 +26,7 @@ import { normalizeProp, normalizeScalar } from '@engine/values';
 import { compactPropsSchema, IMAGE_SCHEMA, REQUIRED_IMAGE_SCHEMA, type JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
 import { applyFailure, replayed, stamp, toolError, type ResultOutcome, type ToolResult } from './result';
+import { PLACEMENT_ARGS, PLACEMENT_LIST, PLACEMENT_LIST_SCHEMA, placementFields, placementOps } from './placement-fields';
 
 const MAX_SECTIONS = 16;
 
@@ -34,7 +35,9 @@ export const SECTION_ARGS = z.object({
   index: z.number().int().min(0).optional().describe('With repair: the section index the error named.'),
   variant: z.string().optional(),
   variants: z.record(z.string(), z.string()).optional().describe('Options by axis, such as { "tone": "muted", "layout": "two-columns" }. Axes left out keep their choice.'),
-  props: z.record(z.string(), z.unknown()).optional()
+  props: z.record(z.string(), z.unknown()).optional(),
+  /** Its anchor, entrance and form tool, from the call's placements: kept with the section, so a draft holds them for a repair. */
+  placement: z.object(PLACEMENT_ARGS).optional()
 });
 export type SectionInput = Omit<z.infer<typeof SECTION_ARGS>, 'index'>;
 
@@ -113,15 +116,16 @@ export const UPSERT_ARGS = z.object({
   addToFooterNav: z.boolean().optional(),
   removeOtherSections: z.boolean().optional(),
   sections: z.array(SECTION_ARGS).min(1).max(MAX_SECTIONS).optional(),
+  placements: PLACEMENT_LIST.max(MAX_SECTIONS).optional(),
   repair: z.boolean().optional().describe('After an error: sections holds only the failed sections, each with its index.')
 });
 export type UpsertArgs = z.infer<typeof UPSERT_ARGS>;
 
 export const UPSERT_DESCRIPTION =
-  'Create or update a whole page in one call, top to bottom; addToHeaderNav / addToFooterNav ask for its menu links. No page IDs or revisions needed. From copy or notes the user supplies, put every block of it, in reading order, in the section that fits it, keeping its wording, figures, lists, quotes and links, add nothing the copy does not call for, and set or clear each sample text the section shows so only the supplied copy remains. On an existing page, a section with the same componentId is updated in place (props you omit keep their value; a list you send sets its items and their order, and an item keeps the fields you omit when it has its id from read_page, or no id and the same name or title as exactly one existing item); other existing sections stay unless removeOtherSections is true. Pass it when a draft of the whole page replaces a title-only introduction or starter sample sections, or when the user asks to replace the page; never to add to a page, and keep sections the author wrote otherwise. Internal links may use the route of a page you have not built yet; they connect when that page is created. If a section is invalid, nothing is applied and the error names the section and field: call again with repair: true and only that section, with its index.';
+  'Create or update a whole page in one call, top to bottom; addToHeaderNav / addToFooterNav ask for its menu links. No page IDs or revisions needed. From copy or notes the user supplies, put every block of it, in reading order, in the section that fits it, keeping its wording, figures, lists, quotes and links, add nothing the copy does not call for, and set or clear each sample text the section shows so only the supplied copy remains. On an existing page, a section with the same componentId is updated in place (props you omit keep their value; a list you send sets its items and their order, and an item keeps the fields you omit when it has its id from read_page, or no id and the same name or title as exactly one existing item); other existing sections stay unless removeOtherSections is true. Pass it when a draft of the whole page replaces a title-only introduction or starter sample sections, or when the user asks to replace the page; never to add to a page, and keep sections the author wrote otherwise. Internal links may use the route of a page you have not built yet; they connect when that page is created. placements sets sections\' anchors, entrances and form WebMCP tools. If a section is invalid, nothing is applied and the error names the section and field: call again with repair: true and only that section, with its index.';
 
 export const UPSERT_BRIEF =
-  'Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked. Links may use routes of pages not built yet. A contact form reads formName only when provider is "netlify": leave it out otherwise. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave; steps replaces the whole list.';
+  'Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked. Links may use routes of pages not built yet. A contact form reads formName only when provider is "netlify": leave it out otherwise. placements: a section\'s anchor, appear, webmcp fields by index. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave; steps replaces the whole list.';
 
 /** A link whose page does not exist yet. It connects as soon as a page takes that route. */
 export interface PendingLink {
@@ -767,6 +771,28 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     return toolError('SCOPE_MISMATCH', message);
   }
 
+  // Each section's anchor, entrance and form tool go with it from here, by the index the call gave it.
+  const sentAt = new Map<number, number>();
+  if (rawArgs.placements) {
+    const { placements, ...rest } = rawArgs;
+    const sent = [...(rest.sections ?? [])];
+    const bad: FieldIssue[] = [];
+    placements.forEach(({ index, ...fields }, k) => {
+      // A repair sending one index twice keeps the last, as the draft merge below does.
+      const i = rest.repair ? sent.findLastIndex((s) => s.index === index) : index < sent.length ? index : -1;
+      if (i < 0 || sentAt.has(index)) {
+        bad.push({ field: `placements[${k}].index`, message: sentAt.has(index) ? `another placement names section ${index}` : rest.repair ? `no section sent with this repair has index ${index}` : `sections has ${sent.length ? `indexes 0 to ${sent.length - 1}` : 'no sections'}` });
+        return;
+      }
+      sentAt.set(index, k);
+      sent[i] = { ...sent[i], placement: { ...sent[i].placement, ...fields } };
+    });
+    if (bad.length) return fieldError(bad, 'Nothing was applied.');
+    rawArgs = { ...rest, ...(rest.sections ? { sections: sent } : {}) };
+  }
+  /** Where a section's placement fields are named in an error: in this call's placements, or else as its draft holds them. */
+  const placementAt = (i: number) => (sentAt.has(i) ? `placements[${sentAt.get(i)}].` : `sections[${i}].placement.`);
+
   // Repairing: the rejected page is still held, so only the named sections come back.
   let args: UpsertArgs = rawArgs;
   if (rawArgs.repair) {
@@ -783,7 +809,8 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     (rawArgs.sections ?? []).forEach(({ index, ...section }, n) => {
       if (index === undefined) issues.push({ field: `sections[${n}].index`, message: 'required with repair' });
       else if (index >= merged.length) issues.push({ field: `sections[${n}].index`, message: `the draft has sections 0 to ${merged.length - 1}` });
-      else merged[index] = section;
+      // Its placement fields not sent again stay as the draft held them, as the sections not repaired keep theirs.
+      else merged[index] = merged[index].placement ? { ...section, placement: { ...merged[index].placement, ...section.placement } } : section;
     });
     if (issues.length) return fieldError(issues, 'Nothing was applied.');
     const { repair: _r, sections: _s, ...meta } = rawArgs;
@@ -825,6 +852,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   }
 
   const issues: FieldIssue[] = [];
+  const owner = { kind: 'page' as const, id: pageId };
   const resolved = sections.map((s) => sectionDefinition(scratch, s.componentId));
   // Only a catalogue request may match another definition of the same component; a project one names its own.
   const publicIdOf = (r: NonNullable<(typeof resolved)[number]>) => ('componentId' in r.ref ? r.def.componentId : undefined);
@@ -859,7 +887,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       return schema?.type === 'list' && Array.isArray(list) ? withStoredFields(schema, sent, list, (item) => effectiveItem(scratch, schema, item)).ids : [];
     };
     const { props, deferred } = checkProps(def, s.props ?? {}, scratch, `${at}.props`, issues, node?.props, itemIds);
-    return { def, ref, props, deferred, variants, defId: def.id, publicId: publicIdOf(r) };
+    // Its anchor, entrance and form tool, set on the placement it updates or on the one it places, by an ID chosen here.
+    const nodeId = node?.id ?? newId('n');
+    const content = placementOps(owner, nodeId, s.placement ?? {}, placementFields(scratch, placed, node), placementAt(i), issues);
+    return { def, ref, props, deferred, variants, defId: def.id, publicId: publicIdOf(r), nodeId, content };
   });
   // A block sent as a section cannot be repaired away (a repair replaces an index, never removes one): the page is sent again.
   const repairNote = compiled.some((c, i) => !c && isThemeBlock(themeDesign(scratch, sections[i].componentId)))
@@ -872,7 +903,6 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const good = compiled as Array<NonNullable<(typeof compiled)[number]>>;
 
   // Compile: page, removals, sections in their final order, navigation, then links waiting for this page.
-  const owner = { kind: 'page' as const, id: pageId };
   const ops: EditOperation[] = [];
   const opSection: Array<number | null> = [];
   const push = (op: EditOperation, section: number | null = null) => {
@@ -904,6 +934,12 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   if (Object.keys(settings).length) push({ type: 'page.update', pageId, ...settings });
 
   for (const id of plan.removed) push({ type: 'node.remove', owner, nodeId: id });
+  // An anchor a kept section gives up is let go before any section takes one, so sections can trade theirs in one call.
+  good.forEach((c, i) => {
+    const held = updates.get(i)?.anchor;
+    const next = c.content.find((op) => op.type === 'node.setContent' && op.field === 'anchor') as Extract<EditOperation, { type: 'node.setContent' }> | undefined;
+    if (held && next && String(next.value ?? '').replace(/^#/, '') !== held) push({ type: 'node.setContent', owner, nodeId: c.nodeId, field: 'anchor', value: '' }, i);
+  });
   const order = (page?.rootIds ?? []).filter((id) => !plan.removed.includes(id));
   // Places this call gives a value of its own. A link still waiting there is replaced by that value, never
   // filled later; an item field left out keeps its waiting link.
@@ -916,7 +952,8 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       if (slot.kind === 'new') {
         const c = good[slot.section];
         insertAt.set(ops.length, slot.section);
-        push({ type: 'node.insert', owner, index: position, ...c.ref, ...(c.variants ? { variants: c.variants } : {}), props: c.props }, slot.section);
+        push({ type: 'node.insert', owner, index: position, ...(c.content.length ? { newNodeId: c.nodeId } : {}), ...c.ref, ...(c.variants ? { variants: c.variants } : {}), props: c.props }, slot.section);
+        for (const op of c.content) push(op, slot.section);
         order.splice(position, 0, `new:${slot.section}`);
         return;
       }
@@ -951,6 +988,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       }
       // One choice per axis, so tone and layout set together each keep the other.
       for (const [axis, variant] of Object.entries(c.variants ?? {})) push({ type: 'instance.setVariant', owner, nodeId: slot.id, variant, axis }, slot.section);
+      for (const op of c.content) push(op, slot.section);
     });
   }
 
@@ -966,7 +1004,9 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     } catch (e) {
       const section = opSection[i];
       keepDraft();
-      return fieldError([{ field: section === null ? 'page' : `sections[${section}]`, message: (e as Error).message }], section === null ? 'Nothing was applied.' : repairNote);
+      // An anchor, entrance or form tool the engine refuses is named by its field, as a property is.
+      const field = section === null ? 'page' : op.type === 'node.setContent' ? `${placementAt(section)}${op.field}` : `sections[${section}]`;
+      return fieldError([{ field, message: (e as Error).message }], section === null ? 'Nothing was applied.' : repairNote);
     }
   }
   const label = args.navLabel || page?.navLabel || title;
@@ -1158,6 +1198,7 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
         description:
           'The page, top to bottom. variant picks one option; variants picks one per axis, such as { "tone": "muted", "layout": "two-columns" }, and axes left out keep their choice. Link props are strings: a route such as /contact/, an https:// URL, mailto:, tel:, #anchor, or "". Rich text is a string with blank lines between paragraphs.'
       },
+      placements: { ...PLACEMENT_LIST_SCHEMA, maxItems: MAX_SECTIONS },
       repair: { type: 'boolean', description: 'After an error: sections holds only the failed sections, each with the index the error named.' }
     },
     required: ['slug'],

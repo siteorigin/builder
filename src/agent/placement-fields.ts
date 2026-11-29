@@ -1,0 +1,122 @@
+/**
+ * What a placement or element keeps outside its component's properties: the anchor links jump to, how it enters as it
+ * scrolls into view, and a contact or signup form's WebMCP tool name and description. The selection and page tools
+ * take them beside `props` (a component may name a property "anchor" of its own) and compile each to the same
+ * node.setContent operation the Inspector sends, so the engine checks them as it checks any edit.
+ *
+ * A list's staggered entrances (appearStagger) are not among them: only a repeat in a component's design takes one,
+ * which neither tool reaches; upsert_managed_component sets it.
+ */
+import { z } from 'zod';
+import { APPEAR_PRESETS, type ComponentDefinition, type GraphNode, type OwnerRef, type ProjectState } from '@shared/types';
+import { isWebMcpForm, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX } from '@shared/webmcp';
+import type { EditOperation } from '@shared/ops';
+import { anchorCapable, entranceCapable } from '@engine/tree';
+import type { JsonSchema } from './propschema';
+import type { FieldIssue } from './macros';
+
+export const PLACEMENT_FIELDS = ['anchor', 'appear', 'webmcpToolName', 'webmcpToolDescription'] as const;
+export type PlacementField = (typeof PLACEMENT_FIELDS)[number];
+
+const APPEAR_CHOICES = ['', ...APPEAR_PRESETS, 'none'] as const;
+
+const DESCRIPTIONS: Record<PlacementField, string> = {
+  anchor: 'The #id links jump to, such as "pricing".',
+  appear: 'Entrance on scroll; "none" turns the design\'s off.',
+  webmcpToolName: 'What AI agents in visitors\' browsers call this form (WebMCP). "": the default.',
+  webmcpToolDescription: 'What the form is for, as those agents are told. "": the default.'
+};
+
+/** What a small model's brief says of them, when the tool offers any. */
+export const PLACEMENT_BRIEF = '"" clears anchor, appear or webmcp fields.';
+
+
+/**
+ * The arguments as each tool parses them: any text, so a value out of range is reported at its field (and a page's
+ * other sections are kept for a repair) rather than refused before the call is read.
+ */
+export const PLACEMENT_ARGS = {
+  anchor: z.string().optional().describe(DESCRIPTIONS.anchor),
+  appear: z.string().optional().describe(DESCRIPTIONS.appear),
+  webmcpToolName: z.string().optional().describe(DESCRIPTIONS.webmcpToolName),
+  webmcpToolDescription: z.string().optional().describe(DESCRIPTIONS.webmcpToolDescription)
+};
+export type PlacementArgs = Partial<Record<PlacementField, string>>;
+
+const SCHEMAS: Record<PlacementField, JsonSchema> = {
+  anchor: { type: 'string', description: DESCRIPTIONS.anchor },
+  appear: { type: 'string', enum: [...APPEAR_CHOICES], description: DESCRIPTIONS.appear },
+  webmcpToolName: { type: 'string', maxLength: WEBMCP_TYPED_NAME_MAX, description: DESCRIPTIONS.webmcpToolName },
+  webmcpToolDescription: { type: 'string', maxLength: WEBMCP_DESCRIPTION_MAX, description: DESCRIPTIONS.webmcpToolDescription }
+};
+
+/**
+ * The fields a node can take, each with why another cannot: a placement's anchor and entrance reach the page only
+ * when its design (or code) places them, and only a contact or signup form has a WebMCP tool. Any other element but
+ * a repeat or a slot takes an anchor. `node` absent: a section about to be placed with `def`.
+ */
+export function placementFields(state: ProjectState, def: ComponentDefinition | undefined, node?: GraphNode): Map<PlacementField, string | null> {
+  const out = new Map<PlacementField, string | null>();
+  if (node && node.kind !== 'instance') {
+    const anchored = node.kind !== 'repeat' && node.kind !== 'slot';
+    out.set('anchor', anchored ? null : 'a list or slot has no anchor');
+    out.set('appear', node.kind === 'element' ? null : 'only sections and containers have an entrance');
+    for (const f of ['webmcpToolName', 'webmcpToolDescription'] as const) out.set(f, 'only a contact or signup form has a WebMCP tool');
+    return out;
+  }
+  // One stored before its component changed can still be cleared, as the Inspector clears it.
+  const placed = node?.kind === 'instance' ? node : undefined;
+  out.set('anchor', anchorCapable(state, def) || !!placed?.anchor ? null : 'this section\'s component places no anchor (only sections built in the editor, or code that places id={so_id})');
+  out.set('appear', entranceCapable(state, def) || placed?.appear !== undefined ? null : 'this section\'s component places no entrance (only sections built in the editor, or code that places data-appear={so_appear})');
+  const form = isWebMcpForm(def) ? null : 'only a contact or signup form has a WebMCP tool';
+  out.set('webmcpToolName', form);
+  out.set('webmcpToolDescription', form);
+  return out;
+}
+
+/** The JSON schema of the fields a node can take, for the selection tool, built for the one element selected. */
+export function placementFieldsSchema(fields: Map<PlacementField, string | null>): Record<string, JsonSchema> {
+  return Object.fromEntries(PLACEMENT_FIELDS.filter((f) => fields.get(f) === null).map((f) => [f, SCHEMAS[f]]));
+}
+
+/**
+ * The page tool's `placements`: each section's fields by its index, one list for the whole call. A tool listing dozens
+ * of sections, each typed by its component, would otherwise repeat them in every one, and a small model's window has
+ * no room for that. What a section's component cannot take is refused by field when it is sent.
+ */
+export const PLACEMENT_LIST_SCHEMA: JsonSchema = {
+  type: 'array',
+  // Bare, as a small model's grammar reads it: the one description says what each is.
+  items: { type: 'object', properties: { index: { type: 'integer', minimum: 0 }, ...Object.fromEntries(PLACEMENT_FIELDS.map((f) => [f, f === 'appear' ? { type: 'string', enum: [...APPEAR_CHOICES] } : { type: 'string' }])) }, required: ['index'], additionalProperties: false },
+  description: 'By section index: anchor (#id links jump to), appear (entrance; "none" turns the design\'s off) and a form\'s WebMCP tool. "" clears.'
+};
+
+/** The same, as the page tool parses it. */
+export const PLACEMENT_LIST = z.array(z.object({ index: z.number().int().min(0), ...PLACEMENT_ARGS }));
+
+/**
+ * The node.setContent operations the fields sent compile to, in a fixed order. A field the node cannot take is an
+ * issue at `at` + its name; what the value must be (an anchor's form, a name's letters, one anchor per page) is the
+ * engine's to check, as for an edit in the Inspector.
+ */
+export function placementOps(owner: OwnerRef, nodeId: string, sent: PlacementArgs, fields: Map<PlacementField, string | null>, at: string, issues: FieldIssue[]): EditOperation[] {
+  const ops: EditOperation[] = [];
+  for (const field of PLACEMENT_FIELDS) {
+    const v = sent[field];
+    if (v === undefined) continue;
+    const why = fields.get(field);
+    // "" asks for nothing a node without the field could hold: a repair sends it to take back a field refused before.
+    if (why && !v.trim()) continue;
+    if (why) {
+      issues.push({ field: `${at}${field}`, message: why });
+      continue;
+    }
+    if (field === 'appear' && !(APPEAR_CHOICES as readonly string[]).includes(v)) {
+      issues.push({ field: `${at}${field}`, message: `must be one of ${APPEAR_PRESETS.join(', ')}, none, or "" for the design's own` });
+      continue;
+    }
+    const value = field === 'appear' ? v || null : v.trim();
+    ops.push({ type: 'node.setContent', owner, nodeId, field, value });
+  }
+  return ops;
+}

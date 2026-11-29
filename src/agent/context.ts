@@ -681,6 +681,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
   const base: Record<string, unknown> = { id: n.id, name: displayName(state, n) };
   // A language's own header or footer (shell.localize): its top-level nodes show on that language's pages alone.
   if (typeof n.language === 'string' && n.language) base.language = n.language;
+  // The ID links jump to (node.setContent anchor; a section's or element's anchor in the selection and page tools).
+  if ('anchor' in n && n.anchor) base.anchor = n.anchor;
   switch (n.kind) {
     case 'instance': {
       const def = state.components[n.definitionId];

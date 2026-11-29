@@ -19,11 +19,12 @@ import { answered, applyFailure, toolError } from './result';
 import { repeatedPartList } from '@shared/item-styles';
 import { codePartReach, partReach, type CodePartTexts, type PartReach } from './scope';
 import { enclosingGroup, partInInteractionGroup } from '@shared/interaction-groups';
+import { PLACEMENT_ARGS, PLACEMENT_BRIEF, placementFields, placementFieldsSchema, placementOps } from './placement-fields';
 
 type ContentField = Extract<EditOperation, { type: 'node.setContent' }>['field'];
 
 export const SELECTION_ARGS = {
-  update_selected_props: z.object({ props: z.record(z.string(), z.unknown()).optional(), variant: z.string().optional(), variants: z.record(z.string(), z.string()).optional() }),
+  update_selected_props: z.object({ props: z.record(z.string(), z.unknown()).optional(), variant: z.string().optional(), variants: z.record(z.string(), z.string()).optional(), ...PLACEMENT_ARGS }),
   edit_selected_list: z.object({
     prop: z.string(),
     action: z.enum(['update', 'insert', 'remove', 'move']),
@@ -284,17 +285,20 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
   const shown = reach ? Object.fromEntries(Object.entries(r.properties).filter(([k]) => placementWide(k))) : r.properties;
   const variants = r.def && !reach ? [...new Set(variantOptions(r.def).map((o) => o.id))] : [];
   const byAxis = r.def && !reach ? variantsJsonSchema(r.def, true) : null;
-  if (Object.keys(shown).length || variants.length)
+  // The anchor, entrance and form tool are the whole placement's (or element's), so a selected part never offers them.
+  const own = reach ? {} : placementFieldsSchema(placementFields(state, r.def, r.node));
+  if (Object.keys(shown).length || variants.length || Object.keys(own).length)
     tools.push({
       name: 'update_selected_props',
       description: SELECTION_DESCRIPTIONS.update_selected_props,
-      brief: SELECTION_BRIEFS.update_selected_props,
+      brief: Object.keys(own).length ? `${SELECTION_BRIEFS.update_selected_props} ${PLACEMENT_BRIEF}` : SELECTION_BRIEFS.update_selected_props,
       parameters: {
         type: 'object',
         properties: {
           props: propsJsonSchema({ properties: shown }),
           ...(variants.length ? { variant: { type: 'string', enum: variants, description: 'Visual variant: one option, on whichever axis has it. To set several axes, use variants.' } } : {}),
-          ...(byAxis ? { variants: byAxis } : {})
+          ...(byAxis ? { variants: byAxis } : {}),
+          ...own
         },
         additionalProperties: false
       }
@@ -440,12 +444,17 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
       // The selected element's own options are the only ones there are, so the message lists them.
       for (const i of found) issues.push(i.field === 'variant' ? { field: 'variant', message: `must be one of: ${[...new Set(variantOptions(r.def).map((o) => o.id))].join(', ') || 'none'}` } : i);
     }
+    // A selected part shows none of them: they change the whole placement.
+    const fields = placementFields(state, r.def, r.node);
+    if (selectedPartReach(r, target)) for (const f of fields.keys()) fields.set(f, `belongs to the whole ${r.def?.name ?? 'section'}, not the selected part`);
+    const own = placementOps(owner, nodeId, a, fields, '', issues);
     if (issues.length) return fieldError(issues, note);
     const ops: EditOperation[] = Object.entries(props).map(([prop, value]) =>
       r.node.kind === 'instance' ? { type: 'instance.setProp', owner, nodeId, prop, value } : { type: 'node.setContent', owner, nodeId, field: prop as ContentField, value }
     );
     // One choice per axis, so tone and layout sent together each keep the other.
     for (const [axis, variant] of Object.entries(chosen ?? {})) ops.push({ type: 'instance.setVariant', owner, nodeId, variant, axis });
+    ops.push(...own);
     return applySelected(ops, host, 'Edit selection', callId);
   }
 
