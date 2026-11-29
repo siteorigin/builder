@@ -327,21 +327,44 @@ describe('${test[2].replace(/['\\]/g, '')}', () => {
 export interface CodeChangeOptions extends SaveCodeFileOptions {
   /** Move a file to the system's Trash (Electron's shell.trashItem): a delete the developer can take back. */
   trash?: (abs: string) => Promise<void>;
+  /** Told, inside the fence, the moment the change has landed on disk: nothing is told of a change refused. */
+  landed?: () => void;
 }
 
-/** Why nothing was changed: something is already at the path a new or renamed file would take. */
-const taken = (path: string) => refuse('exists', `${path} is already in the project. Choose another name.`);
+/** A refusal about the name a new or renamed file would take, rather than the file itself: the name is to fix. */
+type RefusedName = Refused & { target: true };
+const ofName = (r: Refused): RefusedName => ({ ...r, target: true });
 
-/** No link in the way of a path: lstat of a folder on it says so. */
-const LINK_ON_THE_WAY = (path: string) => refuse('refused', `${path} is reached through a link, so the workspace does not make it. Use your own code editor.`);
+/** Why nothing was changed: something is already at the path a new or renamed file would take. */
+const taken = (path: string) => ofName(refuse('exists', `${path} is already in the project. Choose another name.`));
+
+/** A file changed on disk since the editor read it, so a rename or delete left it as it is. */
+const changedSince = (path: string) => refuse('changed', `${path} changed on disk since it was opened, so it was left as it is.`);
+
+/**
+ * The policy for a path a new or renamed file takes: a read's, and no folder on the way a path the app writes (a
+ * folder made at the generated server hook's name would keep the app from writing it again).
+ */
+function namePolicy(path: unknown, appWrites: AppWrites): RefusedName | null {
+  const refused = policy(path, appWrites);
+  if (refused) return ofName(refused);
+  const parts = (path as string).split('/');
+  for (let i = 2; i < parts.length; i++) {
+    const folder = parts.slice(0, i).join('/');
+    if (appWrites(folder)) return ofName(refuse('claimed', `SiteOrigin Builder writes ${folder}, so nothing can be made inside it.`));
+  }
+  return null;
+}
 
 /**
  * The folder `path` (checked by codePathProblem) goes in, made where it is missing, one folder at a time: each one
  * already there a folder of its own, spelled as the disk spells it, never a link. `made` gathers the folders made, the
- * deepest last, for a change that does not land to take away again.
+ * deepest last, for a change that does not land to take away again. A folder swapped for a link between this look and
+ * the change that follows can still be overtaken, as a save can (see saveCodeFile).
  */
-async function folderFor(dir: string, path: string, made: string[]): Promise<{ ok: true; abs: string } | Refused> {
+async function folderFor(dir: string, path: string, made: string[]): Promise<{ ok: true; abs: string } | RefusedName> {
   const parts = path.split('/').slice(0, -1);
+  const failed = (e: unknown) => ofName(refuse('refused', `${path} could not be made: ${(e as Error).message}`));
   let at = dir;
   for (const part of parts) {
     const next = join(at, part);
@@ -349,7 +372,7 @@ async function folderFor(dir: string, path: string, made: string[]): Promise<{ o
     try {
       names = await fs.readdir(at);
     } catch (e) {
-      return refuse('refused', `${path} could not be made: ${(e as Error).message}`);
+      return failed(e);
     }
     if (!names.includes(part)) {
       try {
@@ -358,14 +381,14 @@ async function folderFor(dir: string, path: string, made: string[]): Promise<{ o
         await syncDir(at);
       } catch (e) {
         // Another spelling of the name already there (on a disk that ignores case), or a folder made meanwhile: looked at below.
-        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return refuse('refused', `${path} could not be made: ${(e as Error).message}`);
-        if (!(await fs.readdir(at).catch(() => [] as string[])).includes(part)) return refuse('refused', `${path} is spelled differently from a folder already in the project. Use the folder’s own spelling.`);
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return failed(e);
+        if (!(await fs.readdir(at).catch(() => [] as string[])).includes(part)) return ofName(refuse('refused', `${path} is spelled differently from a folder already in the project. Use the folder’s own spelling.`));
       }
     }
     const st = await fs.lstat(next).catch(() => null);
-    if (!st) return refuse('refused', `${path} could not be made: a folder on the way went missing.`);
-    if (st.isSymbolicLink()) return LINK_ON_THE_WAY(path);
-    if (!st.isDirectory()) return refuse('refused', `${path} can’t be made: ${next.slice(dir.length + 1).split(/[\\/]/).join('/')} is a file, not a folder.`);
+    if (!st) return ofName(refuse('refused', `${path} could not be made: a folder on the way went missing.`));
+    if (st.isSymbolicLink()) return ofName(refuse('refused', `${path} is reached through a link, so the workspace does not make it. Use your own code editor.`));
+    if (!st.isDirectory()) return ofName(refuse('refused', `${path} can’t be made: ${next.slice(dir.length + 1).split(/[\\/]/).join('/')} is a file, not a folder.`));
     at = next;
   }
   return { ok: true, abs: at };
@@ -376,22 +399,37 @@ async function unmake(made: string[]): Promise<void> {
   for (const d of [...made].reverse()) await fs.rmdir(d).catch(() => undefined);
 }
 
-/** Write `data` as a new file at `abs`, never over anything there (a link included): false when something is. */
-async function writeNew(abs: string, data: Buffer, mode = 0o666): Promise<boolean> {
+/**
+ * Write `data` as a new file at `abs`, never over anything there (a link included), with exactly `mode` when given:
+ * false when something is there. A write that fails part way takes away the file it made, so nothing half written stays.
+ */
+async function writeNew(abs: string, data: Buffer, mode?: number): Promise<boolean> {
   let handle: import('node:fs/promises').FileHandle;
   try {
-    handle = await fs.open(abs, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0), mode);
+    handle = await fs.open(abs, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0), mode ?? 0o666);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
     throw e;
   }
   try {
     await handle.writeFile(data);
+    // The umask can only take bits away from the mode asked for: chmod makes it exact.
+    if (mode !== undefined) await handle.chmod(mode);
     await handle.sync();
-  } finally {
-    await handle.close();
+  } catch (e) {
+    await handle.close().catch(() => undefined);
+    await fs.rm(abs, { force: true }).catch(() => undefined);
+    throw e;
   }
+  // Written and on disk: a close that fails now loses nothing.
+  await handle.close().catch(() => undefined);
   return true;
+}
+
+/** Whether `abs` is still the file `was` describes (the same one on the disk, reached without a link). */
+async function stillThere(abs: string, was: { dev: bigint; ino: bigint }): Promise<boolean> {
+  const st = await fs.lstat(abs, { bigint: true }).catch(() => null);
+  return !!st && st.isFile() && st.dev === was.dev && st.ino === was.ino;
 }
 
 /**
@@ -401,14 +439,14 @@ async function writeNew(abs: string, data: Buffer, mode = 0o666): Promise<boolea
  */
 export async function createCodeFile(dir: string, path: unknown, opts: CodeChangeOptions): Promise<{ ok: true; path: string; hash: string } | Refused> {
   return inTurn(dir, [path], async () => {
-    const refused = policy(path, opts.appWrites);
+    const refused = namePolicy(path, opts.appWrites);
     if (refused) return refused;
     const rel = path as string;
     const data = Buffer.from(starterText(rel), 'utf8');
     let outcome: { ok: true; path: string; hash: string } | Refused = refuse('closed', 'The project was closed before this file could be made.');
     const fenced = await opts.fence(async () => {
       if (!opts.open()) return;
-      const again = policy(rel, opts.appWrites);
+      const again = namePolicy(rel, opts.appWrites);
       if (again) return void (outcome = again);
       const made: string[] = [];
       try {
@@ -418,8 +456,10 @@ export async function createCodeFile(dir: string, path: unknown, opts: CodeChang
         if (!opts.open()) return;
         if (!(await writeNew(abs, data))) return void (outcome = taken(rel));
         made.length = 0;
-        await syncDir(folder.abs);
         outcome = { ok: true, path: rel, hash: sha(data) };
+        opts.landed?.();
+        // The file itself is on disk already; a folder that cannot be flushed loses nothing more.
+        await syncDir(folder.abs).catch(() => undefined);
       } catch (e) {
         outcome = refuse('refused', `${rel} could not be made: ${(e as Error).message}`);
       } finally {
@@ -433,25 +473,25 @@ export async function createCodeFile(dir: string, path: unknown, opts: CodeChang
 /**
  * The file at `rel` read for a rename or delete: one of the project's own, holding the bytes whose hash is
  * `expectedHash` (what the editor read). `still` asks again, just before the change, that it is the same file holding
- * the same bytes, the project's own, in an opening still open.
+ * the same bytes, in an opening still open, and (unless `owned` is false) that it is still the project's own.
  */
-async function readForChange(dir: string, rel: string, expectedHash: string, opts: CodeChangeOptions): Promise<{ ok: true; abs: string; st: BigIntStats; bytes: Buffer; still: () => Promise<Refused | null> } | Refused> {
+async function readForChange(dir: string, rel: string, expectedHash: string, opts: CodeChangeOptions): Promise<{ ok: true; abs: string; st: BigIntStats; bytes: Buffer; still: (owned?: boolean) => Promise<Refused | null> } | Refused> {
   const found = await checkedFile(dir, rel);
   if (!found.ok) return found;
   const read = await readChecked(rel, found.abs, found.st);
   if (!read.ok) return read;
-  if (sha(read.bytes) !== expectedHash) return changedOnDisk(rel);
+  if (sha(read.bytes) !== expectedHash) return changedSince(rel);
   const closed = () => refuse('closed', 'The project was closed before this file could be changed.');
-  const still = async (): Promise<Refused | null> => {
+  const still = async (owned = true): Promise<Refused | null> => {
     if (!opts.open()) return closed();
-    const again = policy(rel, opts.appWrites);
+    const again = owned ? policy(rel, opts.appWrites) : null;
     if (again) return again;
     const now = await checkedFile(dir, rel);
     if (!now.ok) return now;
-    if (now.st.dev !== found.st.dev || now.st.ino !== found.st.ino) return changedOnDisk(rel);
+    if (now.st.dev !== found.st.dev || now.st.ino !== found.st.ino) return changedSince(rel);
     const bytes = await readChecked(rel, now.abs, now.st);
     if (!bytes.ok) return bytes;
-    if (sha(bytes.bytes) !== expectedHash) return changedOnDisk(rel);
+    if (sha(bytes.bytes) !== expectedHash) return changedSince(rel);
     return opts.open() ? null : closed();
   };
   return { ok: true, abs: found.abs, st: found.st, bytes: read.bytes, still };
@@ -461,24 +501,26 @@ async function readForChange(dir: string, rel: string, expectedHash: string, opt
  * Move one of the project's own code files to `to`, never over anything there (another spelling of the same name, on a
  * disk that ignores case, included), only while it still holds what the editor read. The file is linked at its new
  * name and then let go of at its old one where the disk can, so it is at one name or both but never half written, and
- * copied (with its mode) where it can't.
+ * copied (with its mode) where it can't. The old name goes only once the new one is on disk and still holds what this
+ * rename put there; a rename that does not land takes away only the name it made, and only while that still holds it.
+ * Refusals about the new name say so (`target`).
  */
-export async function renameCodeFile(dir: string, from: unknown, to: unknown, expectedHash: unknown, opts: CodeChangeOptions): Promise<{ ok: true; path: string } | Refused> {
+export async function renameCodeFile(dir: string, from: unknown, to: unknown, expectedHash: unknown, opts: CodeChangeOptions): Promise<{ ok: true; path: string } | Refused | RefusedName> {
   if (typeof expectedHash !== 'string') return refuse('refused', 'That is not a change the workspace can make.');
   return inTurn(dir, [from, to], async () => {
-    const refused = policy(from, opts.appWrites) ?? policy(to, opts.appWrites);
+    const refused = policy(from, opts.appWrites) ?? namePolicy(to, opts.appWrites);
     if (refused) return refused;
     const src = from as string;
     const dest = to as string;
-    if (src === dest) return refuse('refused', 'The new name is the same as the old one.');
+    if (src === dest) return ofName(refuse('refused', 'The new name is the same as the old one.'));
     const read = await readForChange(dir, src, expectedHash, opts);
     if (!read.ok) return read;
     let outcome: { ok: true; path: string } | Refused = refuse('closed', 'The project was closed before this file could be renamed.');
     const fenced = await opts.fence(async () => {
-      const before = (await read.still()) ?? policy(dest, opts.appWrites);
+      const before = (await read.still()) ?? namePolicy(dest, opts.appWrites);
       if (before) return void (outcome = before);
       const made: string[] = [];
-      let placed: string | null = null;
+      let placed: { abs: string; dev: bigint; ino: bigint } | null = null;
       try {
         const folder = await folderFor(dir, dest, made);
         if (!folder.ok) return void (outcome = folder);
@@ -493,24 +535,32 @@ export async function renameCodeFile(dir: string, from: unknown, to: unknown, ex
           linked = false;
           if (!(await writeNew(abs, read.bytes, Number(read.st.mode & 0o7777n)))) return void (outcome = taken(dest));
         }
-        placed = abs;
+        const st = await fs.lstat(abs, { bigint: true });
+        placed = { abs, dev: st.dev, ino: st.ino };
         // A link names whatever file was at the old name just then: it must be the one read.
-        if (linked) {
-          const st = await fs.lstat(abs, { bigint: true });
-          if (st.dev !== read.st.dev || st.ino !== read.st.ino) return void (outcome = changedOnDisk(src));
-        }
-        const late = await read.still();
+        if (linked && (st.dev !== read.st.dev || st.ino !== read.st.ino)) return void (outcome = changedSince(src));
+        // The old name is let go of next, so it is asked whether it still holds what was read, not whether the app
+        // holds it now: with a server hook's new name in place, the old one (src/hooks.server.js) is the generated one's.
+        const late = await read.still(false);
         if (late) return void (outcome = late);
+        if (!(await stillThere(abs, placed))) {
+          placed = null;
+          return void (outcome = refuse('changed', `${dest} changed while ${src} was being renamed to it, so ${src} was kept.`));
+        }
+        // The new name is on disk before the old one goes, so a power loss leaves the file at one name or both.
+        await syncDir(folder.abs);
         await fs.rm(read.abs);
         placed = null;
         made.length = 0;
-        await syncDir(folder.abs);
         outcome = { ok: true, path: dest };
+        opts.landed?.();
+        await syncDir(join(read.abs, '..')).catch(() => undefined);
       } catch (e) {
         outcome = refuse('refused', `${src} could not be renamed: ${(e as Error).message}`);
       } finally {
-        // A rename that did not land leaves the file at its old name only: the new name this rename made goes.
-        if (placed) await fs.rm(placed).catch(() => undefined);
+        // A rename that did not land leaves the file at its old name only: the new name this rename made goes, while
+        // it still holds what this rename put there.
+        if (placed && (await stillThere(placed.abs, placed))) await fs.rm(placed.abs).catch(() => undefined);
         await unmake(made);
       }
     });
@@ -523,7 +573,8 @@ const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', '
 
 /**
  * Move one of the project's own code files to the system's Trash, only while it still holds what the editor read,
- * checked again just before it goes. A Trash that cannot take it leaves it where it is.
+ * checked again just before it goes (a file saved over at that very moment goes to the Trash with it, where it can be
+ * taken back). A Trash that cannot take it leaves it where it is.
  */
 export async function deleteCodeFile(dir: string, path: unknown, expectedHash: unknown, opts: CodeChangeOptions): Promise<{ ok: true } | Refused> {
   if (typeof expectedHash !== 'string') return refuse('refused', 'That is not a change the workspace can make.');
@@ -541,10 +592,11 @@ export async function deleteCodeFile(dir: string, path: unknown, expectedHash: u
       if (late) return void (outcome = late);
       try {
         await trash(read.abs);
-        outcome = { ok: true };
       } catch (e) {
-        outcome = refuse('refused', `${rel} could not be moved to the Trash, so it was kept: ${(e as Error).message}`);
+        return void (outcome = refuse('refused', `${rel} could not be moved to the Trash, so it was kept: ${(e as Error).message}`));
       }
+      outcome = { ok: true };
+      opts.landed?.();
     });
     return fenced ? outcome : refuse('closed', 'The project was closed before this file could be deleted.');
   });

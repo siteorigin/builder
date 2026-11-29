@@ -126,6 +126,10 @@ describe('the code workspace in the controller', () => {
     expect(readFileSync(join(dir, 'src/hooks.server.ts'), 'utf8')).toContain('sequence(siteoriginHandle, yourHandle)');
     expect(existsSync(generatedHook)).toBe(false);
     expect(session.appWrites()('src/hooks.server.ts')).toBe(false);
+    // Asked again, it is refused, and nothing follows: no publication, no word to the editor.
+    sent.length = 0;
+    expect(await c.createCodeFile(opening, 'src/hooks.server.ts')).toMatchObject({ ok: false, reason: 'exists' });
+    expect(sent.some(([ch]) => ch === 'project:changed')).toBe(false);
     // Renamed away, the generated hook comes back; renamed back, it goes again.
     const hook = sha(readFileSync(join(dir, 'src/hooks.server.ts')));
     expect(await c.renameCodeFile(opening, 'src/hooks.server.ts', 'src/lib/hook-draft.ts', hook)).toEqual({ ok: true, path: 'src/lib/hook-draft.ts' });
@@ -276,5 +280,23 @@ describe('the code workspace in the controller', () => {
     const started = await c.runProjectCheck(opening, 'test');
     const run = await ended(sent, started.ok ? started.run.runId : '');
     expect(run).toMatchObject({ status: 'not-started', summary: expect.stringContaining('no test script') });
+  });
+});
+
+describe('the code workspace’s IPC for new, renamed and deleted files (#1873)', () => {
+  // The browser tests stand in for the bridge, and the controller tests call the controller: a method wired to another
+  // channel, or a channel the main process never handles, would pass them all.
+  const preload = readFileSync('src/preload/index.ts', 'utf8');
+  const main = readFileSync('src/main/index.ts', 'utf8');
+  it.each([
+    ['createCodeFile', 'controller.createCodeFile(opening, path)'],
+    ['renameCodeFile', 'controller.renameCodeFile(opening, from, to, expectedHash)'],
+    ['deleteCodeFile', 'controller.deleteCodeFile(opening, path, expectedHash)']
+  ])('project.%s invokes its own channel, which the main process hands to the controller', (method, call) => {
+    expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
+    const at = main.indexOf(`handle('project:${method}'`);
+    expect(at).toBeGreaterThan(-1);
+    expect(main.indexOf(`handle('project:${method}'`, at + 1)).toBe(-1);
+    expect(main.slice(at, main.indexOf('\n', at))).toContain(call);
   });
 });

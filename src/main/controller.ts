@@ -90,7 +90,7 @@ import { shapesGeneration } from './project/page-module';
 import { checkEditorApp, desktopHandOff, openInEditor } from './external-editor';
 import { compileFile, type Compile } from './compile-file';
 import type { CompiledBatch } from './compile-client';
-import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileChange, type CodeFileList, type CodeFileRead, type CodeFileSave, type EditorOpenResult, type EditorTarget, type PreviewLogLine, type ProjectCheckProblem, type ProjectCheckRun } from '@shared/code-workspace';
+import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileChange, type CodeFileList, type CodeFileRefusal, type CodeFileRead, type CodeFileSave, type EditorOpenResult, type EditorTarget, type PreviewLogLine, type ProjectCheckProblem, type ProjectCheckRun } from '@shared/code-workspace';
 import { NETWORK_CODES, ToolsDownloadError } from './runtime/availability';
 import { type BuildTools, createPreviewStage, KeptTools, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
 import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
@@ -137,6 +137,9 @@ import type { KeptPageStore } from './kept-page-store';
 import type { KeptShot } from './kept-page-shot';
 import { takeInputs } from './kept-page-inputs';
 import { readKeptFrame, readKeptPlace, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
+
+/** A refusal from the project's code files (code-files.ts), as the code workspace is told it. */
+type CodeFileRefused = { ok: false; reason: CodeFileRefusal; message: string; target?: true };
 
 /** Said with every editable project export: a statement, never a note to review, since nothing needs doing about it. */
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
@@ -5819,19 +5822,22 @@ export class Controller {
    * the opening `opening` of `s`. One that changes which files the app generates (a server hook, a route file) brings
    * them up to date in the same turn of the project; `warning` then says when that could not be done.
    */
-  private codeChange(s: ProjectSession, opening: unknown, paths: unknown[]): { opts: CodeChangeOptions; warning: () => string | null } {
+  private codeChange(s: ProjectSession, opening: unknown, paths: unknown[]): { opts: CodeChangeOptions; finish: (r: { ok: true; path?: string } | CodeFileRefused) => CodeFileChange } {
     const epoch = this.codeEpoch;
     const fence = this.writeFence(s);
     const shaping = paths.some((p) => typeof p === 'string' && shapesGeneration(p));
     let warning: string | null = null;
+    let landed = false;
     return {
       opts: {
         appWrites: (p) => s.appWrites()(p),
-        fence: (write) => fence(shaping ? async () => void (warning = await s.codeFilesChangedLocked(paths as string[], write)) : write),
+        fence: (write) => fence(shaping ? async () => void (warning = await s.codeFilesChangedLocked(paths as string[], write, () => landed)) : write),
         open: () => this.session === s && this.workspaceKey === opening && !this.closing && !s.readOnly && this.codeEpoch === epoch,
-        trash: (abs) => shell.trashItem(abs)
+        trash: (abs) => shell.trashItem(abs),
+        landed: () => void (landed = true)
       },
-      warning: () => warning
+      // The change landed, perhaps with the generated files left behind; or it was refused, perhaps by the session.
+      finish: (r) => (r.ok ? { ok: true, ...(r.path ? { path: r.path } : {}), ...(warning ? { warning } : {}) } : !landed && warning ? { ok: false, reason: 'read-only', message: warning } : r)
     };
   }
 
@@ -5842,8 +5848,7 @@ export class Controller {
     const readOnly = this.codeReadOnly(at.session);
     if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
     const change = this.codeChange(at.session, opening, [path]);
-    const r = await createCodeFile(at.session.dir, path, change.opts);
-    return r.ok ? { ok: true, path: r.path, ...(change.warning() ? { warning: change.warning()! } : {}) } : r;
+    return change.finish(await createCodeFile(at.session.dir, path, change.opts));
   }
 
   /** Rename one of the project's own code files, only while it holds what was read (see code-files' renameCodeFile). */
@@ -5853,8 +5858,7 @@ export class Controller {
     const readOnly = this.codeReadOnly(at.session);
     if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
     const change = this.codeChange(at.session, opening, [from, to]);
-    const r = await renameCodeFile(at.session.dir, from, to, expectedHash, change.opts);
-    return r.ok ? { ok: true, path: r.path, ...(change.warning() ? { warning: change.warning()! } : {}) } : r;
+    return change.finish(await renameCodeFile(at.session.dir, from, to, expectedHash, change.opts));
   }
 
   /** Move one of the project's own code files to the Trash, only while it holds what was read (see code-files' deleteCodeFile). */
@@ -5864,8 +5868,7 @@ export class Controller {
     const readOnly = this.codeReadOnly(at.session);
     if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
     const change = this.codeChange(at.session, opening, [path]);
-    const r = await deleteCodeFile(at.session.dir, path, expectedHash, change.opts);
-    return r.ok ? { ok: true, ...(change.warning() ? { warning: change.warning()! } : {}) } : r;
+    return change.finish(await deleteCodeFile(at.session.dir, path, expectedHash, change.opts));
   }
 
   /** Hand a file, a code component's file or the project's folder to the code editor chosen in Settings. */

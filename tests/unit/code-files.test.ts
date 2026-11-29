@@ -2,8 +2,8 @@
  * The code workspace's file access (#1483): which project files it reaches, and that a save only ever replaces the
  * file it read, as it read it, while the project still holds it as its own.
  */
-import { afterEach, describe, expect, it } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -293,6 +293,18 @@ describe('createCodeFile (#1873)', () => {
     }
   });
 
+  it('makes nothing inside a path the app writes, and tells only of a file that landed', async () => {
+    const dir = project({ 'src/lib/util.js': '' });
+    const landed = vi.fn();
+    const r = await createCodeFile(dir, 'src/hooks.server.js/helper.ts', changeOpts({ appWrites: (p) => p === 'src/hooks.server.js', landed }));
+    expect(r).toMatchObject({ ok: false, reason: 'claimed', target: true });
+    expect(existsSync(join(dir, 'src/hooks.server.js'))).toBe(false);
+    expect(await createCodeFile(dir, 'src/lib/util.js', changeOpts({ landed }))).toMatchObject({ ok: false, reason: 'exists', target: true });
+    expect(landed).not.toHaveBeenCalled();
+    expect(await createCodeFile(dir, 'src/lib/fresh.ts', changeOpts({ landed }))).toMatchObject({ ok: true });
+    expect(landed).toHaveBeenCalledTimes(1);
+  });
+
   it('checks again inside the fence, and leaves no folder behind when nothing was made', async () => {
     const dir = project({ 'src/lib/util.js': '' });
     let claimed = false;
@@ -354,6 +366,51 @@ describe('renameCodeFile (#1873)', () => {
     expect(raced).toMatchObject({ ok: false, reason: 'exists' });
     expect(readFileSync(join(dir, 'src/hooks.server.ts'), 'utf8')).toBe('their hook\n');
     expect(readFileSync(join(dir, 'src/lib/draft.ts'), 'utf8')).toBe('theirs\n');
+  });
+
+  it('keeps both files when either name changes after the new one is placed, and never takes away another’s', async () => {
+    // still() asks open() twice before the move and first again just after the new name is placed.
+    const after = (fn: () => void) => {
+      let calls = 0;
+      return () => (++calls === 3 && fn(), true);
+    };
+    const dir = project({ 'src/lib/draft.ts': 'one\n' });
+    const read = hashOf(dir, 'src/lib/draft.ts');
+    // Another editor puts its own file at the new name meanwhile: it stays, and so does the old name.
+    const replaced = await renameCodeFile(dir, 'src/lib/draft.ts', 'src/lib/final.ts', read, changeOpts({ open: after(() => (rmSync(join(dir, 'src/lib/final.ts')), writeFileSync(join(dir, 'src/lib/final.ts'), 'theirs\n'))) }));
+    expect(replaced).toMatchObject({ ok: false, reason: 'changed' });
+    expect(readFileSync(join(dir, 'src/lib/final.ts'), 'utf8')).toBe('theirs\n');
+    expect(readFileSync(join(dir, 'src/lib/draft.ts'), 'utf8')).toBe('one\n');
+    rmSync(join(dir, 'src/lib/final.ts'));
+    // The old name saved over meanwhile: it stays with what was saved, and the new name goes.
+    const saved = await renameCodeFile(dir, 'src/lib/draft.ts', 'src/lib/moved/final.ts', read, changeOpts({ open: after(() => writeFileSync(join(dir, 'src/lib/draft.ts'), 'saved\n')) }));
+    expect(saved).toMatchObject({ ok: false, reason: 'changed' });
+    expect(readFileSync(join(dir, 'src/lib/draft.ts'), 'utf8')).toBe('saved\n');
+    expect(existsSync(join(dir, 'src/lib/moved'))).toBe(false);
+  });
+
+  it('copies, with its exact mode, where the disk makes no link', async () => {
+    const dir = project({ 'src/lib/draft.ts': 'one\n' });
+    if (process.platform !== 'win32') chmodSync(join(dir, 'src/lib/draft.ts'), 0o664);
+    const link = vi.spyOn(fsp, 'link').mockRejectedValueOnce(Object.assign(new Error('cross-device link not permitted'), { code: 'EXDEV' }));
+    try {
+      expect(await renameCodeFile(dir, 'src/lib/draft.ts', 'src/lib/final.ts', hashOf(dir, 'src/lib/draft.ts'), changeOpts())).toEqual({ ok: true, path: 'src/lib/final.ts' });
+      expect(link).toHaveBeenCalledTimes(1);
+    } finally {
+      link.mockRestore();
+    }
+    expect(existsSync(join(dir, 'src/lib/draft.ts'))).toBe(false);
+    expect(readFileSync(join(dir, 'src/lib/final.ts'), 'utf8')).toBe('one\n');
+    if (process.platform !== 'win32') expect(statSync(join(dir, 'src/lib/final.ts')).mode & 0o777).toBe(0o664);
+  });
+
+  it('moves the project’s own src/hooks.server.js to src/hooks.server.ts, though the old name is the app’s once the new one is there', async () => {
+    const dir = project({ 'src/hooks.server.js': 'export const handle = ({ event, resolve }) => resolve(event);\n' });
+    const appWrites = (p: string) => p === 'src/hooks.server.js' && existsSync(join(dir, 'src/hooks.server.ts'));
+    const landed = vi.fn();
+    expect(await renameCodeFile(dir, 'src/hooks.server.js', 'src/hooks.server.ts', hashOf(dir, 'src/hooks.server.js'), changeOpts({ appWrites, landed }))).toEqual({ ok: true, path: 'src/hooks.server.ts' });
+    expect(existsSync(join(dir, 'src/hooks.server.js'))).toBe(false);
+    expect(landed).toHaveBeenCalledTimes(1);
   });
 
   it('takes turns with saves of either name', async () => {

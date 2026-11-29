@@ -129,7 +129,7 @@ export type CodeFileSave = { ok: true; hash: string } | { ok: false; reason: Cod
  * new or renamed one; none after a delete). `warning` says the file change landed but the generated files that follow
  * from it (the generated server hook, a page's route module) could not be brought up to date.
  */
-export type CodeFileChange = { ok: true; path?: string; warning?: string } | { ok: false; reason: CodeFileRefusal; message: string };
+export type CodeFileChange = { ok: true; path?: string; warning?: string } | { ok: false; reason: CodeFileRefusal; message: string; /** The refusal is about the name a new or renamed file would take, which can be changed. */ target?: true };
 
 /** What the developer's own code editor opens: a project code file, a code component's file, or the project's folder. */
 export type EditorTarget = { kind: 'file'; path: string } | { kind: 'component'; definitionId: string } | { kind: 'project' };
