@@ -125,6 +125,8 @@ interface Case {
   fail: (s: ProjectState, revision: number, ids: { note: string; design: string }) => unknown;
   /** The code a call fails with. */
   code: (typeof TOOL_ERROR_CODES)[number];
+  /** A tool only a small model is offered: the run's model has a small window. */
+  small?: boolean;
   /**
    * In a run, the failing call goes in the same step as the one that works, with these arguments when they differ: a
    * tool the success takes out of the next step's offer (the only update done, the scope widened) is still offered.
@@ -190,6 +192,16 @@ const CASES = {
   update_page_seo: { where: 'site', ok: (s) => ({ pageId: s.site.homePageId, description: 'Handmade pots from the river.' }), fail: (s) => ({ pageId: s.site.homePageId, socialImage: 'a_missing0' }), code: 'VALIDATION_FAILED' },
   update_site_seo: { where: 'site', ok: () => ({ language: 'en-NZ' }), fail: () => ({ socialImage: 'a_missing0' }), code: 'VALIDATION_FAILED' },
   update_archive_seo: { where: 'site', ok: () => ({ collectionId: 'posts', description: 'Notes from the studio.' }), fail: () => ({ collectionId: 'nothing', description: 'Notes.' }), code: 'VALIDATION_FAILED' },
+  // A small model's page and redirect tools (#1909): a large one sends page.remove and redirect.* as operations.
+  delete_page: {
+    where: 'site',
+    small: true,
+    seed: (session) => session.apply({ operations: [{ type: 'page.create', title: 'Old offer', route: '/old-offer/' }], expectedRevision: session.revision }, { label: 'Add page' }),
+    ok: () => ({ pageId: '/old-offer/' }),
+    fail: () => ({ pageId: '/nothing-here/' }),
+    code: 'VALIDATION_FAILED'
+  },
+  manage_redirects: { where: 'site', small: true, ok: () => ({ action: 'add', from: '/old-home/', to: '/' }), fail: () => ({ action: 'remove', from: '/never-kept/' }), code: 'INVALID_ARGUMENT' },
   upsert_managed_component: {
     where: 'site',
     ok: () => ({ name: 'Card', nodes: [{ kind: 'element', id: 'root', tag: 'div' }] }),
@@ -390,7 +402,7 @@ describe('one result envelope for every tool (#744)', () => {
         return finish('Done.');
       }
     ];
-    const caps: Partial<ModelCapabilities> = c.where === 'design' ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 } : {};
+    const caps: Partial<ModelCapabilities> = c.where === 'design' || c.small ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 } : {};
     const { run } = runner(session, turns, caps);
     const sel = selectionAt(session.state, c.where);
     await run(c.request ?? 'Go on', { selection: sel, selectionLabel: sel ? 'the selection' : null, ...(c.where === 'design' ? { component: { id: ids.design, name: 'Split hero' } } : {}), ...(c.where === 'ask' ? { mode: 'ask' as const } : {}), ...(c.where === 'layout' ? { template: { collectionId: 'posts', name: 'Posts' } } : {}), ...c.context });

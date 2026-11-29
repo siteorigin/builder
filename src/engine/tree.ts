@@ -346,17 +346,23 @@ export function menuRoom(schema: Extract<ComponentDefinition['properties'][strin
 }
 
 /**
- * The links of the shared header's menu (its own, or its design's defaults) and the room it has for another, at the
- * top level and in a submenu. Null for a site whose header has no menu.
+ * The links of the shared header's or footer's menu that a new link can join: its own list, or its design's while it
+ * has none, with the room it has for another, at the top level and in a submenu (#1931). Null when that part has no
+ * menu, or its list is filled from somewhere else (a binding, or a list connected to a collection), as the engine then
+ * adds no link to it.
  */
-export function headerMenuRoom(state: ProjectState): ({ links: Array<Record<string, unknown>> } & MenuRoom) | null {
-  const menu = headerMenu(state);
-  if (!menu) return null;
-  const stored = menu.node.props.links ?? menu.schema.default;
-  // A list bound to the enclosing component's property holds no links of its own.
-  const links = (Array.isArray(stored) ? stored : []) as Array<Record<string, unknown>>;
-  return { links, ...menuRoom(menu.schema, links) };
+export function shellMenuRoom(state: ProjectState, part: 'header' | 'footer'): ({ links: Array<Record<string, unknown>> } & MenuRoom) | null {
+  const menu = shellMenu(state, part);
+  if (!menu || isBinding(menu.node.props.links) || (menu.node.listSources && Object.hasOwn(menu.node.listSources, 'links'))) return null;
+  const links = menu.node.props.links ?? menu.schema.default ?? [];
+  if (!Array.isArray(links)) return null;
+  return { links: links as Array<Record<string, unknown>>, ...menuRoom(menu.schema, links) };
 }
+
+/** The header menu's room for a new page's link (see shellMenuRoom). */
+export const headerMenuRoom = (state: ProjectState) => shellMenuRoom(state, 'header');
+/** The footer links' room for a new link (#1882; see shellMenuRoom). */
+export const footerMenuRoom = (state: ProjectState) => shellMenuRoom(state, 'footer');
 
 /** The shared header's or footer's instance whose `links` list (label + link items) is that part's menu, if there is one. */
 export function shellMenu(state: ProjectState, part: 'header' | 'footer'): { node: InstanceNode; schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }> } | null {

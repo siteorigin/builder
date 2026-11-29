@@ -7,7 +7,7 @@ import type { AssetRecord, ElementRef, GraphNode, InstanceNode, LinkNode, PageDo
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
-import { headerMenu } from '@engine/tree';
+import { headerMenu, shellMenu } from '@engine/tree';
 import { assetUsages } from '@engine/apply';
 import { chatSuggestions, countChatStarters, type ChatSuggestion, type SuggestionInput } from '../../src/renderer/src/lib/chatSuggestions';
 import type { SeoFinding } from '@shared/seo';
@@ -194,6 +194,11 @@ describe('a missing page is offered explicitly, and a page that goes by another 
     expect(create(s)).toBe('Create a new Contact page with a short note, how to get in touch and a simple way to send a message, and link it from the header menu');
   });
 
+  /** Give every link in the header menu and the footer's links the same label (the page joined both when it was added). */
+  const relabelMenus = (state: ProjectState, label: string) => {
+    for (const part of ['header', 'footer'] as const) (shellMenu(state, part)!.node.props.links as Array<{ label: string }>).forEach((l) => (l.label = label));
+  };
+
   it('does not duplicate a destination renamed to another title, menu label or address, or in another language', () => {
     // The page's Japanese title gives it a Japanese contact address: give it a neutral one, so only the field each case sets names it.
     const base = () => {
@@ -215,8 +220,8 @@ describe('a missing page is offered explicitly, and a page that goes by another 
     ];
     for (const [title, set] of renames) {
       const { state, second } = base();
-      // The header's label for the page would name it too: leave it out, so only the renamed field is tested.
-      (headerMenu(state)!.node.props.links as Array<{ label: string }>).forEach((l) => (l.label = 'Link'));
+      // The header's and footer's labels for the page would name it too: leave them out, so only the renamed field is tested.
+      relabelMenus(state, 'Link');
       set(state.pages[second]);
       expect(create(state), title).not.toMatch(/Contact/);
     }
@@ -229,7 +234,7 @@ describe('a missing page is offered explicitly, and a page that goes by another 
     const stale = base();
     stale.state.pages[stale.second].title = 'Say hello';
     stale.state.site.redirects = [{ from: '/contact/', pageId: 'pg_gone' }];
-    (headerMenu(stale.state)!.node.props.links as Array<{ label: string }>).forEach((l) => (l.label = 'Say hello'));
+    relabelMenus(stale.state, 'Say hello');
     expect(create(stale.state)).toMatch(/^Create a new Contact page/);
     // A page renamed later is still known by the label the header gives its link.
     const labelled = base();
@@ -238,8 +243,7 @@ describe('a missing page is offered explicitly, and a page that goes by another 
     // A page that is not about contact leaves Contact to be offered, as an explicit create.
     const other = base();
     other.state.pages[other.second].title = 'Say hello';
-    const menu = headerMenu(other.state)!;
-    (menu.node.props.links as Array<{ label: string }>).forEach((l) => (l.label = 'Say hello'));
+    relabelMenus(other.state, 'Say hello');
     expect(create(other.state)).toMatch(/^Create a new Contact page/);
   });
 

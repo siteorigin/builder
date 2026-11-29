@@ -311,7 +311,8 @@ export function createStarterState(starter: StarterId, siteName: string, withSam
   s.site.shell.footer = tree(
     inst(s, 'shell.footer', {
       siteName,
-      tagline: 'Calm, considered interiors for homes and small workplaces.',
+      // The site's description, which the tagline follows until the author gives it words of its own (#1882).
+      tagline: s.site.description,
       links: nav,
       copyright: `© {year} ${siteName}. All rights reserved.`
     })

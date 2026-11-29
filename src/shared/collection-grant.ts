@@ -2,9 +2,10 @@
  * What one batch of an AI run may change of a collection. The project refuses every collection change from an AI run,
  * its layouts included, unless the batch comes with one of these grants and is exactly the shape it allows:
  * - entry: the assistant's entry tool (upsert_collection_entry, #400): new terms of the collection, each one filed on
- *   the entry, then that one entry written.
+ *   the entry, then that one entry written; or, asked to delete it (#1909), that one entry removed and nothing else.
  * - schema: its collection tool (define_collection, #679): one collection created, or one changed without losing a
- *   field, an option or a term it has.
+ *   field, an option or a term it has but those the call named for removal, nor moving its fields but to the order it
+ *   named; or, asked to delete it (#1909), that one collection removed.
  * - layout: a request sent while a collection's layout is open (#679), or a whole-site run's layout tool
  *   (edit_collection_layout, #1408): every operation changes that one layout.
  * - indexLayout: that layout tool starting a collection's own index layout (#1408), in place of the ready-made cards:
@@ -29,13 +30,30 @@ export type CollectionWriteGrant =
   | {
       kind: 'entry';
       collectionId: string;
-      /** The entry the call updates; absent when it creates one. */
+      /** The entry the call updates or deletes; absent when it creates one. */
       entryId?: string;
+      /** The call deletes that entry: the batch is its one `entry.remove`, pointing nothing elsewhere. */
+      remove?: true;
     }
-  | { kind: 'schema'; collectionId: string; action: 'create' | 'update' }
+  | {
+      kind: 'schema';
+      collectionId: string;
+      action: 'create' | 'update' | 'delete';
+      /** What an update was asked to remove: these and nothing else may go. */
+      remove?: SchemaRemoval;
+      /** The order an update was asked to give the fields, every one of them; without it the fields it keeps keep theirs. */
+      fieldOrder?: string[];
+    }
   | { kind: 'layout'; owner: LayoutOwner }
   | { kind: 'indexLayout'; collectionId: string }
   | { kind: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string } };
+
+/** What define_collection was asked to remove of a collection (#1909), by field name, option value and grouping ID. */
+export interface SchemaRemoval {
+  fields?: string[];
+  options?: Array<{ field: string; values: string[] }>;
+  taxonomies?: string[];
+}
 
 /** Fields the entry tool never sends: a new address and an old one kept working reach the site's addresses. */
 const NEVER_SENT = ['slug', 'redirectFrom', 'entryId'] as const;
@@ -49,7 +67,18 @@ export const syncedRefusal = (name: string) => `The ${name} collection is synced
 type Collections = Record<string, Collection> | undefined;
 const collectionIn = (collections: Collections, id: string) => (collections && Object.hasOwn(collections, id) ? collections[id] : undefined);
 
+/** A deletion is that one entry removed, its links refused rather than pointed elsewhere (the engine says where they are). */
+function entryRemoveRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'entry' }>, collections: Collections): string | null {
+  const [op, ...rest] = ops;
+  if (!op || rest.length || op.type !== 'entry.remove' || grant.entryId === undefined || op.entryId !== grant.entryId || op.collectionId !== grant.collectionId) return 'The entry tool may delete only the one entry it was asked to.';
+  if (op.replacementEntryId !== undefined || op.replacementPageId !== undefined) return 'The entry tool never points links to a deleted entry elsewhere.';
+  const c = collectionIn(collections, grant.collectionId);
+  if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
+  return null;
+}
+
 function entryRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'entry' }>, collections: Collections): string | null {
+  if (grant.remove) return entryRemoveRefusal(ops, grant, collections);
   const write = ops.at(-1);
   const terms = ops.slice(0, -1);
   if (!write) return 'The entry tool sent nothing to change.';
@@ -76,31 +105,64 @@ const canonical = (v: unknown): string =>
   Array.isArray(v) ? `[${v.map(canonical).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v);
 
 /**
- * What an update would lose or change of a collection's fields and groupings: each field it has stays as it is but for
- * its label and choices added after its own, and each grouping keeps every term it has, under the same name.
+ * What an update would lose or change of a collection's fields and groupings beyond what the call was asked to: each
+ * field it has stays as it is but for its label, its choices added after its own and those named for removal (and its
+ * default, when that was one of them, moving to the first choice left), unless the field is
+ * named for removal; the fields it keeps keep their order, or take the whole order named; and each grouping keeps every
+ * term it has, under the same name, unless the grouping is named for removal.
  */
-function schemaLoss(op: SchemaOp, c: Collection): string | null {
+function schemaLoss(op: SchemaOp, c: Collection, grant: Extract<CollectionWriteGrant, { kind: 'schema' }>): string | null {
   const name = c.settings.name;
+  const removable = new Set(grant.remove?.fields ?? []);
+  const dropped = (field: string) => new Set(grant.remove?.options?.find((o) => o.field === field)?.values ?? []);
   if (op.fields !== undefined) {
     const next = op.fields as Record<string, Record<string, unknown>>;
-    for (const [field, was] of Object.entries(c.settings.fields ?? {})) {
+    const have = c.settings.fields ?? {};
+    for (const [field, was] of Object.entries(have)) {
       const now = Object.hasOwn(next, field) ? next[field] : undefined;
-      if (!now) return `The collection tool never removes a field: ${name} would lose “${field}”.`;
+      if (!now) {
+        if (removable.has(field)) continue;
+        return `The collection tool removes only the fields it was asked to: ${name} would lose “${field}”.`;
+      }
       if (now.type !== was.type) return `The collection tool never changes a field’s type: “${field}” is ${was.type}.`;
+      let moved: unknown;
       if (was.type === 'enum') {
+        const gone = dropped(field);
         const options = Array.isArray(now.options) ? now.options : [];
-        if (was.options.some((o, i) => canonical(o) !== canonical(options[i]))) return `The collection tool never removes or changes a choice of “${field}”, only adds them after its own.`;
+        const kept = was.options.filter((o) => !gone.has(o.value));
+        if (kept.some((o, i) => canonical(o) !== canonical(options[i]))) return `The collection tool removes no choice of “${field}” but those it was asked to, and changes none, only adding them after its own.`;
+        // A choice removed never comes back in the same change, under another label or at all.
+        const valueOf = (o: unknown) => (typeof o === 'string' ? o : (o as { value?: unknown } | null)?.value);
+        if (options.some((o) => gone.has(valueOf(o) as string))) return `The collection tool never adds back a choice of “${field}” it was asked to remove.`;
+        // A default removed with its choice moves to the first choice left, as a new choice field's is its first, and a
+        // required field's to the first that is something.
+        if (gone.has(was.default)) {
+          const values = options.map(valueOf);
+          moved = (was.required ? values.find((v) => typeof v === 'string' && v.trim() !== '') : undefined) ?? values[0];
+        }
       }
       const { label: _a, options: _b, ...rest } = now;
       const { label: _c, options: _d, ...before } = was as unknown as Record<string, unknown>;
-      if (canonical(rest) !== canonical(before)) return `The collection tool changes no more of “${field}” than its label and new choices.`;
+      if (moved !== undefined) before.default = moved;
+      if (canonical(rest) !== canonical(before)) return `The collection tool changes no more of “${field}” than its label and its choices.`;
+    }
+    const order = Object.keys(next);
+    if (grant.fieldOrder) {
+      if (canonical(order) !== canonical(grant.fieldOrder)) return `The collection tool puts the fields of ${name} only in the order it was asked to.`;
+    } else {
+      const kept = order.filter((f) => Object.hasOwn(have, f));
+      if (canonical(kept) !== canonical(Object.keys(have).filter((f) => kept.includes(f)))) return `The collection tool moves the fields of ${name} only when asked for their order.`;
     }
   }
   if (op.taxonomies !== undefined) {
     const next = op.taxonomies;
+    const gone = new Set(grant.remove?.taxonomies ?? []);
     for (const [id, was] of Object.entries(c.settings.taxonomies ?? {})) {
       const now = Object.hasOwn(next, id) ? next[id] : undefined;
-      if (!now) return `The collection tool never removes a grouping: ${name} would lose “${id}”.`;
+      if (!now) {
+        if (gone.has(id)) continue;
+        return `The collection tool removes only the groupings it was asked to: ${name} would lose “${id}”.`;
+      }
       for (const [term, t] of Object.entries(was.terms ?? {})) {
         const kept = now.terms && Object.hasOwn(now.terms, term) ? now.terms[term] : undefined;
         if (!kept) return `The collection tool never removes a term: “${id}” would lose “${term}”.`;
@@ -113,13 +175,19 @@ function schemaLoss(op: SchemaOp, c: Collection): string | null {
 
 function schemaRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'schema' }>, collections: Collections): string | null {
   const [op, ...rest] = ops;
-  if (!op || rest.length || op.type !== (grant.action === 'create' ? 'collection.create' : 'collection.update') || op.collectionId !== grant.collectionId) return 'The collection tool may change only the one collection it was asked to.';
+  const type = grant.action === 'create' ? 'collection.create' : grant.action === 'delete' ? 'collection.remove' : 'collection.update';
+  if (!op || rest.length || op.type !== type || op.collectionId !== grant.collectionId) return 'The collection tool may change only the one collection it was asked to.';
+  // Deleting it takes its entries with it, which the call was asked for; the engine refuses one anything outside it needs.
+  if (op.type === 'collection.remove') {
+    const c = collectionIn(collections, op.collectionId);
+    return c && isSyncedCollection(c.settings) ? syncedRefusal(c.settings.name) : null;
+  }
   if (NEVER_SET.some((k) => k in op && (op as Record<string, unknown>)[k] !== undefined)) return 'The collection tool never detaches a collection from its source, nor sets its index layout.';
   if (op.type === 'collection.create') return null;
   const c = collectionIn(collections, op.collectionId);
   if (!c) return null;
   if (isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
-  return schemaLoss(op, c);
+  return schemaLoss(op, c, grant);
 }
 
 /**
@@ -211,7 +279,7 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
 /**
  * Why a batch is not what the grant allows, or null when it is. `collections`: the project's collections as the batch
  * finds them, which an entry or schema grant is checked against (a synced collection's are read-only, and an update
- * keeps every field, option and term).
+ * keeps every field, option and term it was not asked to remove).
  */
 export function collectionGrantRefusal(ops: readonly EditOperation[], grant: CollectionWriteGrant, collections?: Collections): string | null {
   switch (grant.kind) {
