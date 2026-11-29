@@ -165,6 +165,12 @@ for (let kept = 0; (await sampleRow.count()) && kept < 3; kept++) {
   await pause(200);
 }
 if (await sampleRow.count()) throw new Error('the starter’s sample contact details are still listed after keeping them');
+// So is the starter's sample content (#1782), all of it at once, so the project checks out.
+const keepAllSamples = win.locator('.modal [data-group="samples"] .health-group-head button', { hasText: 'Keep all' });
+if (await keepAllSamples.count()) {
+  await keepAllSamples.click();
+  await win.locator('.modal [data-group="samples"]').waitFor({ state: 'detached' });
+}
 await closeHealth();
 
 await shot('sb-clean', '.status-bar .problems', { area: 'status', text: 'No problems' });

@@ -21,7 +21,7 @@ import { stableHash } from '@shared/ids';
 import { allTrees } from './tree';
 import { showsPart } from '@shared/page-shell';
 import { isBackgroundPath } from './image-uses';
-import type { Diagnostic } from './validate';
+import type { Diagnostic, SampleNaming } from './validate';
 import type { CheckedTree, Keeper } from './validation-cache';
 
 /** The codes of these findings: a design's sample default, an element's first words, the Business starter's copy and photos. */
@@ -99,8 +99,17 @@ function quoted(text: string): string {
   return `“${line.length > 60 ? `${line.slice(0, 57).trimEnd()}…` : line}”`;
 }
 
+/** The words a short name (Diagnostic.sample) carries: all of them, on one line, for Project health to show in full on request. */
+const shortWords = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+/** A short name for a finding: what holds it, and the words it shows. */
+const naming = (what: string, words?: string, photo = false): SampleNaming => ({ what, ...(words?.trim() ? { words: shortWords(words) } : {}), ...(photo ? { photo: true as const } : {}) });
+
 /** "Hero’s", "Contact details’". */
 const whose = (name: string) => (/s$/i.test(name.trim()) ? `${name}’` : `${name}’s`);
+
+/** "Heading" from "heading". */
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const own = <T>(map: Record<string, T> | undefined, k: string | undefined): T | undefined => (map && k !== undefined && Object.hasOwn(map, k) ? map[k] : undefined);
 
@@ -193,7 +202,7 @@ function starterPhotos(state: ProjectState): Map<string, StarterAsset> {
 const cellText = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 
 /** The rows and columns a table shows, in order, and the words in it. */
-function tableShown(v: unknown): { shape: unknown; words: string[] } | null {
+function tableShown(v: unknown): { shape: { head: string[]; cells: string[][] }; words: string[] } | null {
   if (!v || typeof v !== 'object') return null;
   const t = v as { columns?: unknown; rows?: unknown };
   const columns = (Array.isArray(t.columns) ? t.columns : []).filter((c): c is { id: string; label?: unknown } => !!c && typeof c === 'object' && typeof (c as { id?: unknown }).id === 'string');
@@ -231,9 +240,9 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
   const { owner, tree, label } = t;
   const out: Diagnostic[] = [];
   const parents = treeParents(tree);
-  const found = (code: string, message: string, nodeId: string, at: SamplePlace, value: unknown) => {
+  const found = (code: string, message: string, nodeId: string, at: SamplePlace, value: unknown, sample: SampleNaming) => {
     // What the site hides at every size, its own styles or a container's around it, shows nothing to replace.
-    if (!hiddenInTree(tree, nodeId, parents)) out.push({ severity: 'warning', code, message: `${label}: ${message}`, owner, nodeId, site: siteOf(at, value) });
+    if (!hiddenInTree(tree, nodeId, parents)) out.push({ severity: 'warning', code, message: `${label}: ${message}`, owner, nodeId, site: siteOf(at, value), sample });
   };
   const placed = (nodeId: string) => {
     const n = own(tree.nodes, nodeId);
@@ -279,13 +288,14 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     if (!f || (f.type !== 'string' && f.type !== 'richtext')) continue;
     const at: SamplePlace = { kind: 'prop', nodeId: c.nodeId, prop, ...(field !== undefined ? { field } : {}) };
     const name = field === undefined ? where : `${where} → ${f.label}`;
+    const short = naming(field === undefined ? schema.label : `${schema.label} → ${f.label}`, words);
     // An object's field starts as the object's own default gives it, or else as the field's.
     const expected = field === undefined ? f.default : schema.type === 'object' && Object.hasOwn(schema.default ?? {}, field) ? schema.default[field] : f.default;
     if (starterWrote(copy, p.contract, `${prop}|${field ?? ''}`, c.value, [expected], names)) {
-      found('SAMPLE_STARTER_COPY', `${name} still shows sample text, ${quoted(words)}. Write your own, or keep it as it is.`, c.nodeId, at, c.value);
+      found('SAMPLE_STARTER_COPY', `${name} still shows sample text, ${quoted(words)}. Write your own, or keep it as it is.`, c.nodeId, at, c.value, short);
       continue;
     }
-    if (f.sampleDefault && same(c.value, expected)) found('SAMPLE_DEFAULT', `${name} still shows the sample text its design starts with, ${quoted(words)}. Write your own, or keep it as it is.`, c.nodeId, at, c.value);
+    if (f.sampleDefault && same(c.value, expected)) found('SAMPLE_DEFAULT', `${name} still shows the sample text its design starts with, ${quoted(words)}. Write your own, or keep it as it is.`, c.nodeId, at, c.value, short);
   }
 
   // Each list item shown: one of the items a sample list starts with (one finding for the item), or else each field
@@ -321,6 +331,8 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     const index = list.findIndex((it) => !!it && typeof it === 'object' && (it as { id?: unknown }).id === row.itemId);
     if (index < 0) continue;
     const item = `${schema.itemLabel?.trim() || 'Item'} ${index + 1} of ${whose(p.def.name)} ${schema.label}`;
+    // Within its section: "Card 2", or "Logos item 2" for a list whose items have no name of their own.
+    const itemShort = schema.itemLabel?.trim() ? `${schema.itemLabel.trim()} ${index + 1}` : `${schema.label} item ${index + 1}`;
     // The item's name (its title field), or else its first words, leads.
     const lead = row.fields.find((f) => f.field === schema.titleField) ?? row.fields[0];
     const at = (field: string): SamplePlace => ({ kind: 'prop', nodeId: row.nodeId, prop: row.prop, itemId: row.itemId, field });
@@ -328,14 +340,15 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     const defaults = (field: string) => [own(schema.fields, field)?.default, ...(Array.isArray(schema.default) ? schema.default.map((it) => own(it as Record<string, unknown>, field)) : [])];
     const starter = new Set(row.fields.filter((f) => starterWrote(copy, p.contract, `${row.prop}|${f.field}`, f.value, defaults(f.field), names)));
     if (!starter.size && schema.sampleDefault && seededRows(row.nodeId, row.prop, schema, list).has(row.itemId)) {
-      found('SAMPLE_DEFAULT', `${item} is still one of the sample items its design starts with, ${quoted(lead.words)}. Write your own, remove it, or keep it as it is.`, row.nodeId, at(lead.field), list[index]);
+      found('SAMPLE_DEFAULT', `${item} is still one of the sample items its design starts with, ${quoted(lead.words)}. Write your own, remove it, or keep it as it is.`, row.nodeId, at(lead.field), list[index], naming(itemShort, lead.words));
       continue;
     }
     for (const f of row.fields) {
       const fs = own(schema.fields, f.field);
       const name = `${item} → ${fs?.label ?? f.field}`;
-      if (starter.has(f)) found('SAMPLE_STARTER_COPY', `${name} still shows sample text, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value);
-      else if (fs?.sampleDefault && same(f.value, fs.default)) found('SAMPLE_DEFAULT', `${name} still shows the sample text a new item starts with, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value);
+      const short = naming(`${itemShort} → ${fs?.label ?? f.field}`, f.words);
+      if (starter.has(f)) found('SAMPLE_STARTER_COPY', `${name} still shows sample text, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value, short);
+      else if (fs?.sampleDefault && same(f.value, fs.default)) found('SAMPLE_DEFAULT', `${name} still shows the sample text a new item starts with, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value, short);
     }
   }
 
@@ -347,7 +360,7 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     const now = tableShown(stored(p.n, schema, prop));
     const start = tableShown(schema.default);
     if (!now || !start || !now.words.some((w) => w.trim()) || !same(now.shape, start.shape)) continue;
-    found('SAMPLE_DEFAULT', `${whose(p.def.name)} ${schema.label} still holds the sample rows and columns its design starts with. Write your own, or keep it as it is.`, nodeId, { kind: 'prop', nodeId, prop }, now.shape);
+    found('SAMPLE_DEFAULT', `${whose(p.def.name)} ${schema.label} still holds the sample rows and columns its design starts with. Write your own, or keep it as it is.`, nodeId, { kind: 'prop', nodeId, prop }, now.shape, naming(schema.label, now.shape.head.filter((h) => h.trim()).join(', ') || now.words.find((w) => w.trim())));
   }
 
   // The starter's photos, wherever the tree holds one: a placement's picture (one of its list items', or an object's),
@@ -377,18 +390,22 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     // A list its collection fills, or the site's pages, shows their pictures, not the ones it keeps.
     if (p && prop && (Object.hasOwn(p.n.listSources ?? {}, prop) || (schema?.type === 'list' && schema.feed))) return;
     let at: SamplePlace = { kind: 'element', nodeId };
-    let where = isBackgroundPath(path) ? 'a background' : n.kind === 'image' ? 'an image' : `${typeof n.name === 'string' && n.name.trim() ? n.name.trim() : 'an element'}`;
+    const named = typeof n.name === 'string' && n.name.trim() ? n.name.trim() : '';
+    let where = isBackgroundPath(path) ? 'a background' : n.kind === 'image' ? 'an image' : named || 'an element';
+    let what = isBackgroundPath(path) ? 'Background' : n.kind === 'image' ? 'Image' : named || 'Element';
     if (p && prop && schema) {
-      if (path.length === 2) (at = { kind: 'prop', nodeId, prop }), (where = `${whose(p.def.name)} ${schema.label}`);
-      else if (schema.type === 'object' && path.length === 3) (at = { kind: 'prop', nodeId, prop, field: String(path[2]) }), (where = `${whose(p.def.name)} ${schema.label}`);
+      if (path.length === 2) (at = { kind: 'prop', nodeId, prop }), (where = `${whose(p.def.name)} ${schema.label}`), (what = schema.label);
+      else if (schema.type === 'object' && path.length === 3) (at = { kind: 'prop', nodeId, prop, field: String(path[2]) }), (where = `${whose(p.def.name)} ${schema.label}`), (what = schema.label);
       else if (schema.type === 'list' && path.length === 4 && typeof path[2] === 'string') {
         const list = stored(p.n, schema, prop);
         const index = Array.isArray(list) ? list.findIndex((it) => (it as { id?: unknown } | null)?.id === path[2]) : -1;
         at = { kind: 'prop', nodeId, prop, itemId: path[2], field: String(path[3]) };
         where = `${schema.itemLabel?.trim() || 'Item'} ${index + 1} of ${whose(p.def.name)} ${schema.label}`;
+        const fieldLabel = own(schema.fields, String(path[3]))?.label;
+        what = `${schema.itemLabel?.trim() ? `${schema.itemLabel.trim()} ${index + 1}` : `${schema.label} item ${index + 1}`}${fieldLabel ? ` → ${fieldLabel}` : ''}`;
       }
     }
-    found('SAMPLE_STARTER_PHOTO', `${where} still shows the sample photo “${asset.name}”. Replace it with a picture of your own, or keep it as it is.`, nodeId, at, [asset.id, path]);
+    found('SAMPLE_STARTER_PHOTO', `${where} still shows the sample photo “${asset.name}”. Replace it with a picture of your own, or keep it as it is.`, nodeId, at, [asset.id, path], naming(what, asset.name, true));
   }
 
   /** A basic element still showing the words it was inserted with, in the shape it was inserted as. */
@@ -409,7 +426,7 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
       what = 'a button';
       words = n.label;
     }
-    if (what) found('SAMPLE_ELEMENT_STUB', `${what} still says “${words}”, the words it was added with. Write your own, or keep it as it is.`, n.id, { kind: 'element', nodeId: n.id }, words);
+    if (what) found('SAMPLE_ELEMENT_STUB', `${what} still says “${words}”, the words it was added with. Write your own, or keep it as it is.`, n.id, { kind: 'element', nodeId: n.id }, words, naming(capital(what.replace(/^an? /, '')), words));
   }
 }
 
@@ -438,18 +455,18 @@ export function sampleContentDiagnostics(state: ProjectState, live: ProjectState
   }
   const description = live.site.description;
   if (copy && isStarterCopy(copy.descriptions, description, names))
-    out.push({ severity: 'warning', code: 'SAMPLE_STARTER_COPY', message: 'The site description is still sample text. Write your own in Site details, or keep it as it is.', site: siteOf({ kind: 'site', field: 'description' }, description) });
+    out.push({ severity: 'warning', code: 'SAMPLE_STARTER_COPY', message: 'The site description is still sample text. Write your own in Site details, or keep it as it is.', site: siteOf({ kind: 'site', field: 'description' }, description), sample: naming('Site description', String(description ?? '')) });
   const social = typeof live.site.socialImage === 'string' ? photos.get(live.site.socialImage) : undefined;
-  if (social) out.push({ severity: 'warning', code: 'SAMPLE_STARTER_PHOTO', message: `The site’s sharing image is still the sample photo “${social.name}”. Choose a picture of your own in Site details, or keep it as it is.`, site: siteOf({ kind: 'site', field: 'socialImage' }, social.id) });
+  if (social) out.push({ severity: 'warning', code: 'SAMPLE_STARTER_PHOTO', message: `The site’s sharing image is still the sample photo “${social.name}”. Choose a picture of your own in Site details, or keep it as it is.`, site: siteOf({ kind: 'site', field: 'socialImage' }, social.id), sample: naming('Sharing image', social.name, true) });
   for (const id of live.site.pageOrder) {
     const page = own(live.pages, id);
     if (!page?.seo || typeof page.seo !== 'object') continue;
     const owner = { kind: 'page', id };
     const text = page.seo.description;
     if (copy && typeof text === 'string' && isStarterCopy(copy.descriptions, text, names))
-      out.push({ severity: 'warning', code: 'SAMPLE_STARTER_COPY', message: `${page.title}: its search description is still sample text. Write your own in its Search & sharing settings, or keep it as it is.`, owner, site: siteOf({ kind: 'pageSeo', pageId: id, field: 'description' }, text) });
+      out.push({ severity: 'warning', code: 'SAMPLE_STARTER_COPY', message: `${page.title}: its search description is still sample text. Write your own in its Search & sharing settings, or keep it as it is.`, owner, site: siteOf({ kind: 'pageSeo', pageId: id, field: 'description' }, text), sample: naming('Search description', text) });
     const shared = typeof page.seo.socialImage === 'string' ? photos.get(page.seo.socialImage) : undefined;
-    if (shared) out.push({ severity: 'warning', code: 'SAMPLE_STARTER_PHOTO', message: `${page.title}: its sharing image is still the sample photo “${shared.name}”. Choose a picture of your own in its Search & sharing settings, or keep it as it is.`, owner, site: siteOf({ kind: 'pageSeo', pageId: id, field: 'socialImage' }, shared.id) });
+    if (shared) out.push({ severity: 'warning', code: 'SAMPLE_STARTER_PHOTO', message: `${page.title}: its sharing image is still the sample photo “${shared.name}”. Choose a picture of your own in its Search & sharing settings, or keep it as it is.`, owner, site: siteOf({ kind: 'pageSeo', pageId: id, field: 'socialImage' }, shared.id), sample: naming('Sharing image', shared.name, true) });
   }
   return out;
 }

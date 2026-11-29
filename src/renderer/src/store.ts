@@ -61,7 +61,7 @@ export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth
   viewport: restoreViewport(saved.viewport),
   zoom: restoreZoom(saved.zoom)
 });
-export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' } | { kind: 'export'; section?: 'review' } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'paste-style'; ref: ElementRef; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string };
+export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' } | { kind: 'export'; section?: 'review' } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'paste-style'; ref: ElementRef; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string };
 
 export interface Rect {
   x: number;
@@ -429,6 +429,17 @@ export interface State {
   keptSamples: string[];
   /** Sample content Project health named that the author chose to keep as it is (LocalWorkspaceState.keptSampleContent). */
   keptSampleContent: string[];
+  /**
+   * The last time sample content was kept in Project health, for its Undo: the keys that keep added (none it already
+   * had), what it says it did, and the opening it was in. Kept until undone, replaced by the next keep, or the project
+   * closes, so reopening Project health still offers it.
+   */
+  sampleKeep: { keys: string[]; text: string; workspaceKey: string } | null;
+  /**
+   * Where the author is in Project health's sample content, so leaving it to rewrite a field and coming back carries
+   * on there: the places they opened, and the item they last went to (its place, its key, its position in the place).
+   */
+  sampleReview: { workspaceKey: string; open: string[]; at: { area: string; key: string; index: number } | null } | null;
   /** This project's Get started list (shared/first-steps), or null for a project that has none. */
   firstSteps: FirstStepsRecord | null;
   /** A field to bring into view and focus once its component shows in the Inspector ("Open in inspector"). */
@@ -585,6 +596,8 @@ const live = create<State>((set) => ({
   chatFocus: null,
   keptSamples: [],
   keptSampleContent: [],
+  sampleKeep: null,
+  sampleReview: null,
   firstSteps: null,
   inspectorFocus: null,
   heldEdits: [],
@@ -842,6 +855,29 @@ export function keepSamples(values: string[], keep: boolean) {
   const next = keep ? [...new Set([...was, ...values])] : was.filter((v) => !values.includes(v));
   setState({ keptSamples: next });
   saveLocal({ keptSamples: next });
+}
+
+/**
+ * Keep sample content as it is (LocalWorkspaceState.keptSampleContent, keys from engine keptSampleKey): one item, a
+ * page's, or all of it. `text` is what Project health's Undo says was done; Undo takes back exactly the keys this added.
+ */
+export function keepSampleContent(keys: string[], text: string) {
+  const s = getState();
+  const added = [...new Set(keys)].filter((k) => !s.keptSampleContent.includes(k));
+  if (!added.length) return;
+  const next = [...s.keptSampleContent, ...added];
+  setState({ keptSampleContent: next, sampleKeep: { keys: added, text, workspaceKey: s.snapshot?.workspaceKey ?? '' } });
+  saveLocal({ keptSampleContent: next });
+}
+
+/** Take back the last keep of sample content: what it kept is listed again, and nothing kept before it changes. */
+export function undoSampleKeep() {
+  const s = getState();
+  const last = s.sampleKeep;
+  if (!last) return;
+  const next = s.keptSampleContent.filter((k) => !last.keys.includes(k));
+  setState({ keptSampleContent: next, sampleKeep: null });
+  saveLocal({ keptSampleContent: next });
 }
 
 /** Show the preview at `width` and remember it for this project, wherever the width was chosen. */

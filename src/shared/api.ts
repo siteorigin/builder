@@ -151,6 +151,8 @@ export interface Diagnostic {
   site?: string;
   /** For a finding in a collection's layout: the published entry whose page shows it (see the engine's Diagnostic). */
   entryId?: string;
+  /** For sample content: what holds it within its section or setting, and the words or photo it still shows (see the engine's Diagnostic). */
+  sample?: { what: string; words?: string; photo?: true };
 }
 
 /**

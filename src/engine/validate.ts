@@ -63,6 +63,19 @@ export interface Diagnostic {
    * health opens the layout on that entry. Where to look, not what the problem is: no part of telling it apart.
    */
   entryId?: string;
+  /**
+   * For sample content (engine/sample-content.ts): what holds it, named within its section or setting ("Eyebrow",
+   * "Card 1 → Title", "Heading", "Search description"), and the words or the photo's name it still shows, so Project
+   * health can list it in short under its page and section. No part of telling it apart either.
+   */
+  sample?: SampleNaming;
+}
+
+/** A sample finding's short name (Diagnostic.sample). */
+export interface SampleNaming {
+  what: string;
+  words?: string;
+  photo?: true;
 }
 
 /**

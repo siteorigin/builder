@@ -18,7 +18,7 @@ import { websiteFormNotes, websiteFormProblems, websiteTrees } from '@engine/val
 import { publishedState } from '@generator/index';
 import { destinationLabel, noteState } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
-import { dialogFixes, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, type HealthNotes } from '../lib/export-summary';
+import { dialogFixLines, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { ClientReview, type ReviewBusy } from './ClientReview';
@@ -167,12 +167,12 @@ const IDENTITY_NAMES: Record<SampleIdentityField, string> = { email: 'Email', te
  * sample details opens each one, to see where it is, replace it everywhere at once, or keep it, which this project
  * remembers.
  */
-function VisitorReview({ forms, groups, kept, disabled, readOnly, onSettle }: { forms: ExportNote[]; groups: SampleContactGroup[]; kept: SampleContactGroup[]; disabled: boolean; readOnly: boolean; onSettle: () => void }) {
+function VisitorReview({ forms, groups, kept, disabled, readOnly, onSettle, startOpen = false }: { forms: ExportNote[]; groups: SampleContactGroup[]; kept: SampleContactGroup[]; disabled: boolean; readOnly: boolean; onSettle: () => void; /** Opened with the sample details' choices showing (from an export's result). */ startOpen?: boolean }) {
   const baseId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<string | null>(null);
   // The sample details' own choices are one click away, behind Review.
-  const [samplesOpen, setSamplesOpen] = useState(false);
+  const [samplesOpen, setSamplesOpen] = useState(startOpen);
   // A job that starts folds them away again: their actions wait for it.
   useEffect(() => {
     if (disabled) setSamplesOpen(false);
@@ -326,22 +326,38 @@ function VisitorReview({ forms, groups, kept, disabled, readOnly, onSettle }: { 
 }
 
 /**
- * Everything else Project health lists, as one counted line with the way there: the search and sharing findings, and
- * the project's other notes. Each is fixed in Project health, and none of them stops the export. With nothing to count,
- * there is no line.
+ * Everything else Project health lists, as counted lines with the way there: the search and sharing findings and the
+ * project's other notes, then the sample content the website still shows, in the words Project health and the status
+ * bar count it in, leading to its own list. Each is dealt with in Project health, and none of them stops the export.
+ * With nothing to count, there is no line.
  */
 function HealthSummary({ notes, disabled }: { notes: HealthNotes; disabled: boolean }) {
   const lineId = useId();
+  const sampleId = useId();
   const text = healthNotesText(notes);
-  if (!text) return null;
+  const samples = sampleItemsText(notes.samples);
+  if (!text && !samples) return null;
   return (
-    <p className="export-health" data-testid="export-health-summary">
-      <span id={lineId}>{text}</span>
-      <button type="button" className="link-btn export-health-go" disabled={disabled} aria-describedby={lineId} onClick={() => setState({ modal: notes.atSeo ? { kind: 'health', section: 'seo' } : { kind: 'health' } })}>
-        Review in Project health
-        <ChevronRight size={13} aria-hidden />
-      </button>
-    </p>
+    <>
+      {text && (
+        <p className="export-health" data-testid="export-health-summary">
+          <span id={lineId}>{text}</span>
+          <button type="button" className="link-btn export-health-go" disabled={disabled} aria-describedby={lineId} onClick={() => setState({ modal: notes.atSeo ? { kind: 'health', section: 'seo' } : { kind: 'health' } })}>
+            Review in Project health
+            <ChevronRight size={13} aria-hidden />
+          </button>
+        </p>
+      )}
+      {samples && (
+        <p className="export-health" data-testid="export-sample-summary">
+          <span id={sampleId}>{samples}</span>
+          <button type="button" className="link-btn export-health-go" disabled={disabled} aria-describedby={sampleId} onClick={() => setState({ modal: { kind: 'health', section: 'samples' } })}>
+            Review sample content
+            <ChevronRight size={13} aria-hidden />
+          </button>
+        </p>
+      )}
+    </>
   );
 }
 
@@ -422,9 +438,9 @@ function BuildDetails({ text, fix }: { text: string; fix?: ReactNode }) {
  * What the dialog lists to fix besides the export's own notes: the starter's sample contact details not kept on purpose,
  * and what keeps the website from being found or shared. A result never says "Nothing to fix." over them.
  */
-function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: readonly Diagnostic[]): string[] {
+function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: readonly Diagnostic[]): FixLine[] {
   const notes = healthNotesOf(state, diagnostics);
-  return dialogFixes({ samples: sampleGroups(state).flatMap((g) => (kept.includes(g.value) ? [] : [g.value])), seo: notes.seo, other: notes.otherDue });
+  return dialogFixLines({ samples: sampleGroups(state).flatMap((g) => (kept.includes(g.value) ? [] : [g.value])), seo: notes.seo, other: notes.otherDue, content: notes.samples });
 }
 
 /** What Project health lists beside what the dialog shows itself, counted once each (healthNotes). */
@@ -487,7 +503,7 @@ export function ExportModal() {
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   // Each report carries its own id, shown on the result (data-report): the same report drawn again after a cancelled
   // retry keeps its id, a new one (even with the same words) gets another, so a test can tell them apart.
-  const [result, setResult] = useState<(ExportResult & { report: string; fixesListed?: string[] }) | null>(null);
+  const [result, setResult] = useState<(ExportResult & { report: string; fixesListed?: FixLine[] }) | null>(null);
   const [format, setFormat] = useState<ExportFormat>('folder');
   const linksId = useId();
   const [linksOpen, setLinksOpen] = useState(false);
@@ -573,15 +589,17 @@ export function ExportModal() {
     if (document.activeElement === document.body) firstControl()?.focus();
     // The count line goes too once Project health has nothing left, which can change without the project (a missing
     // file restored on disk).
-  }, [availability, longLinks, state, health?.seo, health?.other]);
+  }, [availability, longLinks, state, health?.seo, health?.other, health?.samples]);
   const resultRef = useRef<HTMLDivElement>(null);
   const buttons = useRef<Record<ExportKind, HTMLButtonElement | null>>({ static: null, source: null });
   // Where focus goes once the job ends: the result when there is one to read, else back on the button used.
   // Going back to the options lands on the first control, never on a card that would start an export.
-  const settle = useRef<ExportKind | 'result' | 'setup' | null>(null);
+  const settle = useRef<ExportKind | 'result' | 'setup' | 'contacts' | null>(null);
   useEffect(() => {
     if (busy || !settle.current) return;
-    const target = settle.current === 'result' ? resultRef.current : settle.current === 'setup' ? firstControl() : buttons.current[settle.current];
+    // From a result's sample contact details: their review, open, at its first choice.
+    const contacts = settle.current === 'contacts' ? rootRef.current?.querySelector<HTMLElement>('.export-samples-list .btn:not(:disabled)') : null;
+    const target = settle.current === 'result' ? resultRef.current : settle.current === 'contacts' ? (contacts ?? firstControl()) : settle.current === 'setup' ? firstControl() : buttons.current[settle.current];
     settle.current = null;
     target?.focus();
   }, [busy, result]);
@@ -618,8 +636,11 @@ export function ExportModal() {
       setBusy(null);
     }
   };
-  const backToOptions = () => {
-    settle.current = 'setup';
+  // Back to the options from a result's sample contact details: their review opens there, with its choices.
+  const [contactsFirst, setContactsFirst] = useState(false);
+  const backToOptions = (contacts = false) => {
+    settle.current = contacts ? 'contacts' : 'setup';
+    setContactsFirst(contacts);
     setNotesOpen(false);
     setResult(null);
   };
@@ -787,7 +808,7 @@ export function ExportModal() {
           )}
           <span className="spacer" />
           {succeeded && (
-            <button className="btn" onClick={backToOptions}>
+            <button className="btn" onClick={() => backToOptions()}>
               Back to export options
             </button>
           )}
@@ -823,10 +844,26 @@ export function ExportModal() {
                 <strong>{shown.message}</strong>
                 {/* On success the newest recent export, directly below, already shows this path. */}
                 {shown.path && recent[0]?.path !== shown.path && <ExportPath path={shown.path} />}
+                {/* What is still to check, in Project health's words and weights: the sample contact details keep their
+                    warning glyph, and each line in Project health leads there. */}
                 {shown.ok &&
                   shown.fixesListed?.map((line, i) => (
-                    <span className="export-note-line" key={`listed-${i}`}>
-                      • {line}
+                    <span className={`export-note-line${line.kind === 'contacts' ? ' warn' : ''}`} key={`listed-${i}`}>
+                      {line.kind === 'contacts' && (
+                        <>
+                          <TriangleAlert aria-hidden />
+                          <strong>Visitors can’t reach you yet.</strong>{' '}
+                        </>
+                      )}
+                      {line.text}{' '}
+                      <button
+                        type="button"
+                        className="link-btn export-health-go"
+                        onClick={() => (line.kind === 'contacts' ? backToOptions(true) : setState({ modal: line.kind === 'samples' ? { kind: 'health', section: 'samples' } : line.kind === 'seo' ? { kind: 'health', section: 'seo' } : { kind: 'health' } }))}
+                      >
+                        {line.kind === 'contacts' ? 'Review contact details' : line.kind === 'samples' ? 'Review sample content' : 'Review'}
+                        <ChevronRight size={13} aria-hidden />
+                      </button>
                     </span>
                   ))}
                 {notesInRow ? (
@@ -836,7 +873,7 @@ export function ExportModal() {
                 ) : (
                   shown.warnings.map((w, i) => (
                     <span className="export-note-line" key={i}>
-                      • {w}
+                      {w}
                     </span>
                   ))
                 )}
@@ -936,7 +973,7 @@ export function ExportModal() {
                 </div>
               </div>
             )}
-            {state && <VisitorReview forms={formNotes} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} onSettle={() => firstControl()?.focus()} />}
+            {state && <VisitorReview forms={formNotes} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
             {health && <HealthSummary notes={health} disabled={locked} />}
             {plan && pagesText?.long && <PageLists published={plan.published} drafts={plan.drafts} />}
             {history}

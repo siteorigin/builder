@@ -3,6 +3,7 @@ import type { SeoFinding } from '@shared/seo';
 import type { Diagnostic } from '@shared/api';
 import type { PageDoc } from '@shared/types';
 import { diagnosticKey } from '@engine/validate';
+import { isSampleFinding } from '@engine/sample-content';
 
 /** More pages than this are counted, with the full lists one click away, so they never push the export choices out of view. */
 const LONG_PAGE_LIST = 6;
@@ -131,8 +132,13 @@ export interface HealthNotes {
   /** The project's own problems and warnings among `other`: worth checking before publishing, unlike a suggestion. */
   otherDue: number;
   /**
-   * Project health opens at Search & AI readiness: it holds what the line leads with, or all there is. A problem of the
-   * project's own comes first, in the summary above it.
+   * The sample content the website still shows (engine/sample-content.ts), counted apart from `other` as Project health
+   * lists it apart: the author's to replace or keep, not a note about something wrong.
+   */
+  samples: number;
+  /**
+   * Project health opens at Search & AI readiness: it holds what the line leads with, or all there is. A problem or
+   * warning of the project's own comes first, in the summary above it, so the dialog opens there instead.
    */
   atSeo: boolean;
 }
@@ -146,13 +152,19 @@ export function healthNotes({ seo, diagnostics, shown }: { seo: readonly SeoFind
   const seoKeys = new Set(seo.map(diagnosticKey));
   const shownKeys = new Set(shown.map(formKey));
   // Links to drafts the dialog lists itself, above the export they stop.
-  const rest = diagnostics.filter((d) => d.code !== 'CONFLICT' && d.code !== 'LINK_TO_DRAFT' && !seoKeys.has(diagnosticKey(d)) && !shownKeys.has(formKey(d)));
+  const listed = diagnostics.filter((d) => d.code !== 'CONFLICT' && d.code !== 'LINK_TO_DRAFT' && !seoKeys.has(diagnosticKey(d)) && !shownKeys.has(formKey(d)));
+  const rest = listed.filter((d) => !isSampleFinding(d));
   const due = seo.filter((f) => f.severity !== 'info').length;
   const restDue = rest.filter((d) => d.severity !== 'info');
-  return { seo: due, other: seo.length - due + rest.length, otherDue: restDue.length, atSeo: !restDue.some((d) => d.severity === 'error') && (due > 0 || rest.length === 0) };
+  return { seo: due, other: seo.length - due + rest.length, otherDue: restDue.length, samples: listed.length - rest.length, atSeo: !restDue.length && (due > 0 || rest.length === 0) };
 }
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** "105 sample items to replace or keep.": the sample content the website still shows, as Project health counts it. */
+export function sampleItemsText(n: number): string {
+  return n ? `${count(n, 'sample item')} to replace or keep.` : '';
+}
 
 /** "2 search and sharing suggestions and 3 more notes.", or whichever of them there are; empty when there are none. */
 export function healthNotesText({ seo, other }: Pick<HealthNotes, 'seo' | 'other'>): string {
@@ -167,9 +179,30 @@ export function healthNotesText({ seo, other }: Pick<HealthNotes, 'seo' | 'other
  * and warnings in Project health. Suggestions are not something to fix, so an export's result says "Nothing to fix."
  * over them, and only when this is empty.
  */
-export function dialogFixes({ samples, seo, other = 0 }: { samples: string[]; seo: number; other?: number }): string[] {
+export function dialogFixes(listed: { samples: string[]; seo: number; other?: number; content?: number }): string[] {
+  return dialogFixLines(listed).map((l) => l.text);
+}
+
+/**
+ * One of the lines an export's result lists of what is still to check (dialogFixLines): the starter's sample contact
+ * details (a warning: visitors who use them reach no one), the search and sharing findings, the project's own notes, or
+ * the sample content still on the website, each leading to where it is dealt with.
+ */
+export interface FixLine {
+  kind: 'contacts' | 'seo' | 'notes' | 'samples';
+  text: string;
+}
+
+/** dialogFixes, each line with what it is about. */
+export function dialogFixLines({ samples, seo, other = 0, content = 0 }: { samples: string[]; seo: number; other?: number; content?: number }): FixLine[] {
   const inHealth = (n: number) => (n === 1 ? 'is' : 'are') + ' in Project health.';
-  return [...(samples.length ? [sampleContactsLine(samples)] : []), ...(seo ? [`${count(seo, 'search and sharing suggestion')} ${inHealth(seo)}`] : []), ...(other ? [`${count(other, 'note')} to check ${inHealth(other)}`] : [])];
+  return [
+    ...(samples.length ? [{ kind: 'contacts' as const, text: sampleContactsLine(samples) }] : []),
+    ...(seo ? [{ kind: 'seo' as const, text: `${count(seo, 'search and sharing suggestion')} ${inHealth(seo)}` }] : []),
+    ...(other ? [{ kind: 'notes' as const, text: `${count(other, 'note')} to check ${inHealth(other)}` }] : []),
+    // Sample content last, in the words Project health and the status bar count it in.
+    ...(content ? [{ kind: 'samples' as const, text: `${count(content, 'sample item')} to replace or keep ${inHealth(content)}` }] : [])
+  ];
 }
 
 /** What a website export says it published: "3 pages", "3 pages and 3 entries from Posts", as the dialog counts them. */
@@ -178,6 +211,6 @@ export function exportedCounts(pages: number, entries: SiteEntry[]): string {
 }
 
 /** Whether an export's result may say "Nothing to fix.": it finished with no notes, and the dialog listed nothing to fix. */
-export function nothingToFix(result: { ok: boolean; warnings: string[]; fixesListed?: string[] }): boolean {
+export function nothingToFix(result: { ok: boolean; warnings: string[]; fixesListed?: readonly unknown[] }): boolean {
   return result.ok && !result.warnings.length && !result.fixesListed?.length;
 }

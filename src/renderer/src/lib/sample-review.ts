@@ -5,9 +5,11 @@
  * project's own findings, so the status bar never says "No problems" over a detail the Export dialog asks about.
  */
 import type { Diagnostic } from '@shared/api';
-import type { ProjectState } from '@shared/types';
+import type { OwnerRef, ProjectState } from '@shared/types';
 import type { SampleContactKind } from '@shared/sample-contact';
+import { isSampleFinding, samplePlace } from '@engine/sample-content';
 import { sampleContactMatches, type ContentField, type SampleContactGroup } from './find-content';
+import { breadcrumb, treeFor } from './model';
 
 /** "Contact", "Contact and the shared footer": where a sample detail is, by page or shared part, in reading order. */
 export function placesOf(fields: ContentField[]): string {
@@ -74,4 +76,93 @@ export function healthDiagnostics(state: ProjectState | undefined, diagnostics: 
   const out = samples.length ? [...(diagnostics ?? NONE), ...samples] : ((diagnostics as Diagnostic[] | undefined) ?? NONE);
   last = { state, diagnostics, kept, out };
   return out;
+}
+
+/** One piece of sample content as Project health lists it: what holds it, within its section, and what it still shows. */
+export interface SampleItem {
+  d: Diagnostic;
+  /** "Eyebrow", "Card 1 → Title", "Heading"; a placement inside the section is named first ("Text → Heading"). */
+  what: string;
+  /** The words, or the photo's name, it still shows; empty for nothing to quote. */
+  words: string;
+  photo: boolean;
+}
+
+/** A section of a page (its top-level element, as Layers names it), or a page's own settings, with its sample content. */
+export interface SampleSection {
+  key: string;
+  /** Null where the place has no sections (Site settings). */
+  name: string | null;
+  items: SampleItem[];
+}
+
+/** Where on the website sample content is: a page, the shared header or footer, another layout, or Site settings. */
+export interface SampleArea {
+  key: string;
+  kind: 'page' | 'header' | 'footer' | 'other' | 'site';
+  /** "Home page", "Shared footer", "Site settings". */
+  name: string;
+  sections: SampleSection[];
+  count: number;
+}
+
+const TREE_OWNERS = new Set(['page', 'shell', 'template', 'archive']);
+
+/**
+ * The sample content Project health lists (isSampleFinding), by where it is on the website, in the site's order: each
+ * page in the Pages order, the shared header and footer, any other layout, then Site settings. Within a place, by
+ * section in the order the page shows them, then the page's own Search & sharing settings. Each item is named in short
+ * (Diagnostic.sample), or, for one without a short name, by its message.
+ */
+export function sampleInventory(state: ProjectState, diagnostics: readonly Diagnostic[]): SampleArea[] {
+  type Built = { area: SampleArea; rank: number; sections: Map<string, { section: SampleSection; rank: number }> };
+  const areas = new Map<string, Built>();
+  let seen = 0;
+  for (const d of diagnostics) {
+    if (!isSampleFinding(d)) continue;
+    seen++;
+    const o = d.owner;
+    const page = o?.kind === 'page' && Object.hasOwn(state.pages, o.id) ? state.pages[o.id] : null;
+    const key = !o ? 'site' : `${o.kind}:${o.id}`;
+    let built = areas.get(key);
+    if (!built) {
+      const kind: SampleArea['kind'] = !o ? 'site' : page ? 'page' : o.kind === 'shell' ? (o.id === 'footer' ? 'footer' : 'header') : 'other';
+      const order = page ? state.site.pageOrder.indexOf(page.id) : -1;
+      const name = !o ? 'Site settings' : page ? `${page.title} page` : kind === 'header' ? 'Shared header' : kind === 'footer' ? 'Shared footer' : d.message.includes(': ') ? d.message.slice(0, d.message.indexOf(': ')) : 'Elsewhere';
+      const rank = kind === 'page' ? (order < 0 ? 1e5 : order) : kind === 'header' ? 2e5 : kind === 'footer' ? 2e5 + 1 : kind === 'other' ? 3e5 + seen : 4e5;
+      built = { area: { key, kind, name, sections: [], count: 0 }, rank, sections: new Map() };
+      areas.set(key, built);
+    }
+    // The section: the element at the top of the page that holds it.
+    let sKey = '';
+    let sName: string | null = null;
+    let sRank = 1e6;
+    let what = d.sample?.what ?? d.message;
+    const tree = o && d.nodeId && TREE_OWNERS.has(o.kind) ? treeFor(state, o as OwnerRef) : null;
+    if (o && d.nodeId && tree && Object.hasOwn(tree.nodes, d.nodeId)) {
+      const crumbs = breadcrumb(state, { owner: o as OwnerRef, instancePath: [], nodeId: d.nodeId });
+      const top = crumbs[1];
+      if (top?.ref) {
+        sKey = top.ref.nodeId;
+        sName = top.label;
+        sRank = tree.rootIds.indexOf(sKey);
+        if (sRank < 0) sRank = 1e5;
+        // A placement inside the section names itself first: its fields' names are its own.
+        if (d.sample && samplePlace(d)?.kind === 'prop' && d.nodeId !== sKey) what = `${crumbs[crumbs.length - 1].label} → ${d.sample.what}`;
+      }
+    } else if (page) {
+      sKey = 'settings';
+      sName = 'Search & sharing';
+    }
+    let section = built.sections.get(sKey);
+    if (!section) {
+      section = { section: { key: sKey || `none:${built.sections.size}`, name: sName, items: [] }, rank: sRank };
+      built.sections.set(sKey, section);
+    }
+    section.section.items.push({ d, what, words: d.sample?.words ?? '', photo: !!d.sample?.photo });
+    built.area.count++;
+  }
+  return [...areas.values()]
+    .sort((a, b) => a.rank - b.rank)
+    .map((b) => ({ ...b.area, sections: [...b.sections.values()].sort((x, y) => x.rank - y.rank).map((x) => x.section) }));
 }
