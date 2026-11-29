@@ -68,7 +68,7 @@ export function plainFailure(code: ToolErrorCode): string {
     case 'CANCELLED':
       return 'This was cancelled.';
     default:
-      return 'This did not work, so nothing was changed.';
+      return 'This step did not work.';
   }
 }
 

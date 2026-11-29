@@ -4537,7 +4537,7 @@ describe('a code component part reaches the text its code marks inside it (#1416
   it('shows the author a plain line for a failed step with no wording of its own, never the model message (#1975)', async () => {
     let session!: ProjectSession;
     const env = await setup([
-      () => [call('c1', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.copy', owner: { kind: 'page', id: homeId(session.state) }, nodeId: 'notknown' }] })],
+      () => [call('c1', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.copy', owner: { kind: 'page', id: homeId(session.state) }, nodeId: 'notknown', toOwner: { kind: 'page', id: homeId(session.state) }, toParentId: 'root', toIndex: 0 }] })],
       () => finish('Could not do that.')
     ]);
     session = env.session;
@@ -4546,6 +4546,7 @@ describe('a code component part reaches the text its code marks inside it (#1416
     expect(refused.ok).toBe(false);
     const step = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities?.find((a) => a.tool === 'apply_operations');
     expect(step).toMatchObject({ status: 'error', detail: plainFailure(refused.error.code) });
+    expect(refused.error.message).toMatch(/notknown/);
     expect(step?.detail).not.toBe(refused.error.message);
     expect(step?.detail).not.toMatch(/notknown|node\.copy|repair|\.\./);
   });
