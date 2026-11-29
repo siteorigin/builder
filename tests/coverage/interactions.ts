@@ -2004,9 +2004,9 @@ export const INTERACTIONS: Interaction[] = [
     area: 'preview',
     intent: 'Join someone else’s live session from my own copy of Builder, and edit their site with them, or watch it, until I leave or the session ends',
     start: 'Welcome or a project of my own open, a host’s invite link, the relay in its local simulator',
-    routes: ['welcome:Join live session', 'menu:File > Join Live Session…', 'dialog:Join live session › Ask to join', 'dialog:Join live session › Stop asking', 'toolbar:Live session', 'item:RemoteSession:*: *', 'item:RemoteSession:Leave session…', 'item:Toolbar:Leave live session…', 'toolbar:Leave session', 'chat:Ask the host’s AI', 'chat:Send'],
+    routes: ['welcome:Join live session', 'menu:File > Join Live Session…', 'dialog:Join live session › Ask to join', 'dialog:Join live session › Stop asking', 'toolbar:Live session', 'item:RemoteSession:*: *', 'item:RemoteSession:Leave session…', 'item:Toolbar:Leave live session…', 'toolbar:Leave session', 'chat:Your request to the host’s AI', 'item:RemoteChat:<data>', 'item:RemoteChat:Edit', 'item:RemoteChat:Ask', 'chat:Send'],
     outcome:
-      'The host is asked under the name given, and once it admits the guest the editor shows the host’s project and its preview; a collaborator’s selection is outlined on the host’s canvas; its edits land on the host’s disk as the guest’s own History steps, come back to the guest and reach the room’s viewers; it resolves the room’s pinned notes; once the host allows it, its AI requests run on the host’s AI and their changes are the guest’s History steps, and one the host stops says so; the host refuses a code edit from it, and the remote shell blocks Export; a viewer, or a guest made one, cannot edit; it stays in the room while the host’s connection drops and comes back; leaving, being removed, an expiry or the host ending the session puts the editor back on Welcome, saying why, with this computer’s projects as they were',
+      'The host is asked under the name given, and once it admits the guest the editor shows the host’s project and its preview; a collaborator’s selection is outlined on the host’s canvas; its edits land on the host’s disk as the guest’s own History steps, come back to the guest and reach the room’s viewers; it resolves the room’s pinned notes; once the host allows it, its AI requests run on the host’s AI, about the selection, the page or the whole site as chosen from the scope chip’s menu, or as a question that changes nothing, and their changes are the guest’s History steps, and one the host stops says so; the host refuses a code edit from it, and the remote shell blocks Export; a viewer, or a guest made one, cannot edit; it stays in the room while the host’s connection drops and comes back; leaving, being removed, an expiry or the host ending the session puts the editor back on Welcome, saying why, with this computer’s projects as they were',
     scenario: 'blank · none · relay simulator; business · none · relay simulator, two apps',
     proof: [
       { test: L_COLLAB, kind: 'e2e', step: 'the second app joins through the invite link and waits for the host' },
@@ -2026,9 +2026,14 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/live-guest.test.ts', kind: 'unit' },
       { test: 'tests/unit/live-guest-preview.test.ts', kind: 'unit' },
       { test: 'tests/unit/remote-shell-editor.test.ts', kind: 'unit' },
+      { test: 'tests/unit/remote-chat-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/live-ai.test.ts', kind: 'unit', step: 'takes a question about the page, reading the project as guests are given it, and an edit of the whole site (#1806)' },
       { test: 'tests/unit/canvas-navigation.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'The second app going back to Welcome when it leaves, is removed or its access expires is proven by unit tests only (leaving and removal in tests/unit/live-remote-shell.test.ts and tests/unit/remote-shell-editor.test.ts, expiry in tests/unit/live-guest.test.ts and tests/unit/relay-expiry.test.ts); the two-app scripts prove it only for the host ending the session', owner: 'preview' }]
+    gaps: [
+      { missing: 'The collaborator’s Edit and Ask choice in the composer’s mode menu is chosen only by the screen capture tests/e2e/design/remote-chat.mjs; tests/unit/live-ai.test.ts proves the host takes a question, but no test picks Ask in the panel and checks the request goes as one', owner: 'preview' },
+      { missing: 'The second app going back to Welcome when it leaves, is removed or its access expires is proven by unit tests only (leaving and removal in tests/unit/live-remote-shell.test.ts and tests/unit/remote-shell-editor.test.ts, expiry in tests/unit/live-guest.test.ts and tests/unit/relay-expiry.test.ts); the two-app scripts prove it only for the host ending the session', owner: 'preview' }
+    ]
   },
   // ---- export ----
   {

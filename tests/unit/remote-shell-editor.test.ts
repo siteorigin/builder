@@ -810,18 +810,18 @@ describe('the host’s AI (#769)', () => {
     const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
     const render = () => renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(RemoteChat)));
     expect(render()).toContain('AI editing is off');
-    expect(render()).not.toContain('Ask the host’s AI');
+    expect(render()).not.toContain('Your request to the host’s AI');
     store.setState({ remoteAi: ai('join-1', { turns: [{ runId: 'run-1', request: 'Make the heading bigger', reply: 'Made it bigger.', status: 'completed', activities: [], question: null, result: { status: 'completed', summary: 'Made it bigger.', changes: ['Heading size'] } }] }) });
     const html = render();
-    expect(html).toContain('Running on the host’s AI.');
-    expect(html).toContain('2 requests left.');
+    expect(html).toContain('Runs on the host’s AI');
+    expect(html).toContain('2 requests left');
     expect(html).toContain('Make the heading bigger');
     expect(html).toContain('Heading size');
-    expect(html).toContain('aria-label="Ask the host’s AI"');
+    expect(html).toContain('aria-label="Your request to the host’s AI"');
     expect(html).toContain('using their AI provider and its quota');
     // With an element selected on the page, the request is about it by default.
     store.setState({ selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: Object.keys(state.pages[home].nodes)[0] } });
-    expect(render()).toMatch(/checked=""[^>]*>Selection · /);
+    expect(render()).toMatch(/aria-label="What the AI may change: (?!Whole site)[^"]+ · Home"[^>]*><svg[^>]*lucide-mouse-pointer-click/);
     // Made a viewer: no AI view at all.
     session.applyRemoteState(admitted({ role: 'viewer' }));
     expect(render()).toBe('');
