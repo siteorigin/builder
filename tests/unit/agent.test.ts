@@ -1239,7 +1239,7 @@ describe('read-only questions (#203)', () => {
       expect(page.scope, mode).toEqual({ route: '/about/' });
       expect(page.findings.map((f: { code: string }) => f.code), mode).toContain('PERF_HERO_NOT_PRELOADED');
       const activities = [...events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities ?? [];
-      expect(activities.map((a) => a.label), mode).toEqual(expect.arrayContaining(['Reading site performance', 'Reading the performance of /about/']));
+      expect(activities.map((a) => a.label), mode).toEqual(expect.arrayContaining(['Reading site performance', `Reading the performance of ${about.title}`]));
       expect(session.revision, mode).toBe(asked);
     }
   });
