@@ -281,7 +281,8 @@ export const isArticleCollection = (collection: Pick<Collection, 'settings'> | u
  * first letter ("FAQ", "R&D", "McKinsey", "iPhone") and a lone letter ("Plan B") keep their capitals.
  */
 export function inSentence(name: string): string {
-  return name.replace(/[^\s-]+/g, (word) => (/^\p{Lu}\p{Ll}\P{Lu}*$/u.test(word) ? word.toLowerCase() : word));
+  // Words part at spaces, hyphens, dashes and slashes, and a quote or bracket before one doesn't hide it ("“Case Study”").
+  return name.replace(/[^\s\-–—/]+/g, (word) => word.replace(/^(\P{L}*)(\p{Lu}\p{Ll}\P{Lu}*)$/u, (_, lead: string, rest: string) => lead + rest.toLowerCase()));
 }
 
 /** The same, as it reads inside a sentence ("Delete this team member?"). */

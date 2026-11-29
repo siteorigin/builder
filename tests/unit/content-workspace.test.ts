@@ -504,6 +504,9 @@ describe('what a collection’s entries are called in a sentence', () => {
     expect(inSentence('FAQs')).toBe('FAQs');
     expect(inSentence('Posts')).toBe('posts');
     expect(inSentence('Études Récentes')).toBe('études récentes');
+    expect(inSentence('Case–Study / “Team Notes”')).toBe('case–study / “team notes”');
+    expect(inSentence('Q&A Version2 Notes')).toBe('Q&A version2 notes');
+    expect(inSentence('')).toBe('');
     expect(pluralNoun(entryNounLower(named('Case Study')))).toBe('case studies');
     expect(pluralNoun(entryNounLower(named('FAQ')))).toBe('FAQs');
     expect(nothingOpenNote(named('Case Study', 'Case Studies'))).toBe('Nothing in Case Studies yet. Add the first case study from the sidebar.');
