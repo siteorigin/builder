@@ -41,7 +41,7 @@ export const MANAGE_REDIRECTS_ARGS = z
 export type ManageRedirectsArgs = z.infer<typeof MANAGE_REDIRECTS_ARGS>;
 
 export const MANAGE_REDIRECTS_DESCRIPTION =
-  'Keep an old address of the site working, sending visitors and search engines on with a permanent redirect (add), send one somewhere else (update), or stop keeping one (remove, with only from). add and update name exactly one of pageId, entryId or to. Moving a page already keeps its old address working; deleting one does not. read_project sections ["redirects"] lists the ones it keeps.';
+  'Keep an old address of the site working, sending visitors and search engines on with a permanent redirect (add), send one somewhere else (update), or stop keeping one (remove, with only from). add and update name exactly one of pageId, entryId or to. Moving a page already keeps its old address working; deleting one does not.';
 export const MANAGE_REDIRECTS_BRIEF = 'Redirect an old address: add or update with exactly one of pageId, entryId or to; remove with only from.';
 
 const pagesListed = (host: ToolHost) => {
