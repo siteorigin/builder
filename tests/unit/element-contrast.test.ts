@@ -14,6 +14,7 @@ import { applyOperations } from '@engine/apply';
 import { adviceValidation, blocksSaving, validateState, type Diagnostic } from '@engine/validate';
 import { bodyPaints, elementContrastDiagnostics } from '@engine/element-contrast';
 import { ValidationCache } from '@engine/validation-cache';
+import { itemOverrideClass } from '@shared/item-styles';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 
 const LOW = 'TEXT_CONTRAST_LOW';
@@ -466,6 +467,17 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     expect(found[0].message).toContain('The text “Closed Mondays” in “Notice card”');
     // Its own colour is the design's, not a property's: nothing to point to but the placement.
     expect(found[0].prop).toBeUndefined();
+    // A theme rule naming the class the first item's own styles give it may repaint it: not measured.
+    (home(s).nodes.n_notes as InstanceNode).itemOverrides!.note.items.i1 = { base: { fontWeight: '400' } };
+    expect(contrast(s)).toHaveLength(1);
+    const packs = listThemes();
+    const theme = getTheme(s.site.themeId);
+    registerPacks(packs.map((p) => (p.id === theme.id ? { ...p, baseCss: `${p.baseCss}\n.${itemOverrideClass('n_notes', 'note', 'i1')} { color: #111 !important; }` } : p)));
+    try {
+      expect(contrast(s)).toEqual([]);
+    } finally {
+      registerPacks(packs);
+    }
     (home(s).nodes.n_notes as InstanceNode).props.showNotes = false;
     expect(contrast(s)).toEqual([]);
   });
@@ -496,6 +508,66 @@ describe('text in a placed managed component’s own design (#1893)', () => {
       registerPacks(packs);
     }
     expect(contrast(issue())).toHaveLength(1);
+  });
+
+  it('stays quiet where the site’s own stylesheet may paint or size the design’s text', () => {
+    // The author's CSS loaded last repaints the heading: not measured.
+    let s = issue();
+    s.site.globalCss = '.so-p-card__d_title { color: #111 !important; }';
+    expect(contrast(s)).toEqual([]);
+    // #888 on the pale card is 3.3:1: too little for 16px text, enough once a rule may make it large.
+    s = issue();
+    s.tokens.overrides['color.brand'] = '#888888';
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak', 'n_strong']);
+    s.site.globalCss = '.so-p-card__d_title { font-size: 32px !important; }';
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']);
+    // A plain rule by tag sizes only text no rule of its own sizes: the design's 16px still needs 4.5:1.
+    s.site.globalCss = 'h2 { font-size: 32px; }';
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak', 'n_strong']);
+  });
+
+  it('gives a theme rule the classes the markup carries, in its order, and an item’s own class', () => {
+    const packs = listThemes();
+    const s = issue();
+    const def = s.components.p_card;
+    // Options of a first axis style only the root; the second's option styles the heading, which carries its class.
+    def.variantAxes = {
+      tone: { label: 'Tone', default: 'plain', options: { plain: { label: 'Plain', styles: { d_root: { base: { padding: '8px' } } } } } },
+      size: { label: 'Size', default: 'large', options: { large: { label: 'Large', styles: { d_title: { base: { letterSpacing: '0' } } } } } }
+    } as never;
+    const theme = getTheme(s.site.themeId);
+    const withRule = (rule: string) => registerPacks(packs.map((p) => (p.id === theme.id ? { ...p, baseCss: `${p.baseCss}\n${rule}` } : p)));
+    try {
+      withRule('[class^="so-p-card__d_title so-p-card--size-large"] { color: #111 !important; }');
+      expect(contrast(s)).toEqual([]);
+    } finally {
+      registerPacks(packs);
+    }
+    expect(contrast(s)).toHaveLength(1);
+  });
+
+  it('reads nothing the page put in a slot the design never shows where it can be read', () => {
+    let s = fresh();
+    const def = managedCard(s);
+    def.slots = { content: { label: 'Content' } } as never;
+    const inner = { ...managedCard(s), id: 'p_inner', componentId: 'p_inner', name: 'Inner', slots: { content: { label: 'Content' } } } as ComponentDefinition;
+    inner.tree = { rootIds: ['i_root'], nodes: { i_root: el('i_root', undefined, ['i_slot']), i_slot: { id: 'i_slot', kind: 'slot', slot: 'content', when: { $prop: 'show' } } as never } };
+    inner.properties = { show: { type: 'boolean', label: 'Show', default: false } } as never;
+    s.components.p_inner = inner;
+    // The outer design hands its slot on to the inner component, which never shows it.
+    def.tree!.nodes.d_inner = { id: 'd_inner', kind: 'instance', definitionId: 'p_inner', props: {}, slots: { content: [] } } as never;
+    def.tree!.nodes.d_handed = { id: 'd_handed', kind: 'slot', slot: 'content' } as never;
+    (def.tree!.nodes.d_inner as InstanceNode).slots = { content: ['d_handed'] };
+    (def.tree!.nodes.d_root as ElementNode).children.push('d_inner');
+    const inst = { ...makeInstance(def, {}), id: 'n_holder' } as InstanceNode;
+    s = page([text('n_t', undefined, { base: { color: '#ffffff', background: '#ffffff' } })], s, inst);
+    expect(contrast(s)).toEqual([]);
+  });
+
+  it('survives a project damaged by hand', () => {
+    const s = issue();
+    (s.site as { pageOrder: unknown }).pageOrder = null;
+    expect(() => elementContrastDiagnostics(s)).not.toThrow();
   });
 
   it('is worked out again when the design changes, as validation without the cache would', () => {

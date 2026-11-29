@@ -1,8 +1,9 @@
 import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles, StyleProps, StyleValue, TokenDef } from '@shared/types';
 import { TEXT_TAGS, isBinding, parseStyleScopeKey, repeatProp, slotChildren, slotFallback } from '@shared/types';
 import { cascadeStyles, followedText, isGradient, isStylePropRef, linkOf, parseCustomCss, styleBindingProblem, textMetrics, tokenVar, type StyleLayer } from '@shared/styles';
-import { designLayers, selectedVariants } from '@shared/variants';
-import { liveItemStyles } from '@shared/item-styles';
+import { axesOf, designLayers, selectedVariants } from '@shared/variants';
+import { itemOverrideClass, liveItemStyles } from '@shared/item-styles';
+import { INTERACTION_GROUP_CLASS, isInteractionGroup } from '@shared/interaction-groups';
 import { evaluate, rendersIn, type Scope } from '@generator/checks';
 import { parseColor, type Rgba } from '@shared/color';
 import { compositeOver, contrastBetween, formatRatio, relativeLuminance, TEXT_CONTRAST } from '@shared/contrast';
@@ -10,11 +11,11 @@ import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { getTheme } from '@catalogue/index';
 import { showsPart } from '@shared/page-shell';
-import { detachedClasses, effectiveTokens, keepWeakerHides, nodeClass, overrideClass, pageNodeClass, variantClass } from '@generator/index';
+import { detachedClasses, effectiveTokens, keepWeakerHides, nodeAxes, nodeClass, overrideClass, pageNodeClass, variantClass } from '@generator/index';
 import { placementStart } from './detach';
 import { paintsPicture } from '@generator/background';
 import { displayName } from './tree';
-import { rulesOf, themePaintRules, type ThemeLayoutRules } from './theme-layout-rules';
+import { rulesOf, themePaintRules, themeTextSizeRules, type ThemeLayoutRules } from './theme-layout-rules';
 import type { Diagnostic } from './validate';
 import type { Keeper } from './validation-cache';
 
@@ -327,39 +328,51 @@ interface Finding {
 
 /** Text an element's colours make hard to read, in every page and the shared header and footer. */
 export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): Diagnostic[] {
-  const out: Diagnostic[] = [];
   const shared = () => {
+    // The theme's stylesheet, and the author's own loaded after it (SiteDoc.globalCss): what either may paint, or size.
     let theme: ThemeLayoutRules;
+    let sizes: ThemeLayoutRules;
     try {
-      theme = themePaintRules(getTheme(state.site.themeId).baseCss ?? '');
+      const sheets = [getTheme(state.site.themeId).baseCss ?? '', typeof state.site.globalCss === 'string' ? state.site.globalCss : ''];
+      const either = (read: (css: string) => ThemeLayoutRules): ThemeLayoutRules => {
+        const [a, b] = sheets.map(read);
+        return { page: a.page || b.page, reaches: (classes, tags) => a.reaches(classes, tags) || b.reaches(classes, tags) };
+      };
+      theme = either(themePaintRules);
+      sizes = either(themeTextSizeRules);
     } catch {
-      theme = { page: true, reaches: () => true };
+      theme = sizes = { page: true, reaches: () => true };
     }
     const schemes: PaletteScheme[] = hasDarkPalette(state.tokens) ? ['light', 'dark'] : ['light'];
     const palettes = schemes.map((scheme) => {
       const tokens = effectiveTokens(state, scheme);
       return { scheme, tokens, read: colorReader(tokens) };
     });
-    return { theme, schemes, palettes, body: bodyPaints(getTheme(state.site.themeId).baseCss ?? '') };
+    return { theme, sizes, schemes, palettes, body: bodyPaints(getTheme(state.site.themeId).baseCss ?? '') };
   };
-  const context = keep ? keep.shared('elementContrast', shared) : shared();
-  // The shared header and footer, while a page or a collection's pages show them.
-  const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
-  const shown = (part: 'header' | 'footer') => Object.keys(state.collections ?? {}).length > 0 || pages.some((p) => showsPart(p, part));
-  const trees: Array<{ owner: OwnerRef; tree: NodeTree; label: string }> = [];
-  if (shown('header')) trees.push({ owner: { kind: 'shell', id: 'header' }, tree: state.site.shell.header, label: 'Header' });
-  if (shown('footer')) trees.push({ owner: { kind: 'shell', id: 'footer' }, tree: state.site.shell.footer, label: 'Footer' });
-  for (const id of state.site.pageOrder) if (Object.hasOwn(state.pages, id)) trees.push({ owner: { kind: 'page', id }, tree: state.pages[id], label: state.pages[id].title });
-  for (const t of trees) {
-    const run = () => {
-      try {
-        return treeContrast(state, t.owner, t.tree, t.label, context);
-      } catch {
-        /* a document damaged by hand: the structural checks say what is wrong with it */
-        return [];
-      }
-    };
-    for (const d of keep ? keep.tree(t, 'elementContrast', run) : run()) out.push(d);
+  const out: Diagnostic[] = [];
+  try {
+    const context = keep ? keep.shared('elementContrast', shared) : shared();
+    // The shared header and footer, while a page or a collection's pages show them.
+    const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
+    const shown = (part: 'header' | 'footer') => Object.keys(state.collections ?? {}).length > 0 || pages.some((p) => showsPart(p, part));
+    const trees: Array<{ owner: OwnerRef; tree: NodeTree; label: string }> = [];
+    if (shown('header')) trees.push({ owner: { kind: 'shell', id: 'header' }, tree: state.site.shell.header, label: 'Header' });
+    if (shown('footer')) trees.push({ owner: { kind: 'shell', id: 'footer' }, tree: state.site.shell.footer, label: 'Footer' });
+    for (const id of state.site.pageOrder) if (Object.hasOwn(state.pages, id)) trees.push({ owner: { kind: 'page', id }, tree: state.pages[id], label: state.pages[id].title });
+    for (const t of trees) {
+      const run = () => {
+        try {
+          return treeContrast(state, t.owner, t.tree, t.label, context);
+        } catch {
+          /* a document damaged by hand: the structural checks say what is wrong with it */
+          return [];
+        }
+      };
+      for (const d of keep ? keep.tree(t, 'elementContrast', run) : run()) out.push(d);
+    }
+  } catch {
+    /* a project damaged by hand (its page order, say): the structural checks say what is wrong with it */
   }
   return out;
 }
@@ -369,7 +382,7 @@ function treeContrast(
   owner: OwnerRef,
   tree: NodeTree,
   label: string,
-  { theme, schemes, palettes, body }: { theme: ThemeLayoutRules; schemes: PaletteScheme[]; palettes: Array<{ scheme: PaletteScheme; tokens: TokenDef[]; read: ReturnType<typeof colorReader> }>; body: boolean }
+  { theme, sizes, schemes, palettes, body }: { theme: ThemeLayoutRules; sizes: ThemeLayoutRules; schemes: PaletteScheme[]; palettes: Array<{ scheme: PaletteScheme; tokens: TokenDef[]; read: ReturnType<typeof colorReader> }>; body: boolean }
 ): Diagnostic[] {
   if (!tree || typeof tree !== 'object' || !tree.nodes || !Array.isArray(tree.rootIds)) return [];
   const found = new Map<string, Finding>();
@@ -411,7 +424,10 @@ function treeContrast(
     const linked = acts || (n.kind === 'element' && n.link !== undefined && n.link !== null);
     const renders = typeof tag === 'string' ? [tag, ...(linked ? ['a'] : [])] : undefined;
     const runtime = acts ? ['so-card-link', 'so-action', 'so-action--image'] : linked ? ['so-card-link'] : [];
-    if (theme.reaches([...(design ? design.classes : [pageNodeClass(n.id), ...detachedClasses(n)]), ...runtime], renders)) return null;
+    const classes = [...(design ? design.classes : [pageNodeClass(n.id), ...detachedClasses(n)]), ...runtime];
+    if (theme.reaches(classes, renders)) return null;
+    // A rule of the theme's or the site's own that may size its text: how large the text is, is not known.
+    const sized = sizes.reaches(classes, renders);
     const layers: StyleLayer[] = design ? design.layers : [{ styles: n.styles, strength: 1 }];
     /** The sizes custom CSS may paint at: nothing inside can be read there. */
     const custom = new Set<Size>();
@@ -511,6 +527,7 @@ function treeContrast(
             next.weight = Number.isFinite(w) ? w : 700;
           }
         }
+        if (sized) [next.px, next.weight] = [null, null];
         out.set(key, next);
       }
     return out;
@@ -543,17 +560,16 @@ function treeContrast(
 
   /**
    * A page's placement of a managed component, its design read as the placement renders it (see the comment at the
-   * top). Nothing when it is a code component's, or its design can't be read.
+   * top). False when it is a code component's, or its design can't be read.
    */
-  const placement = (inst: InstanceNode, around: Paints) => {
+  const placement = (inst: InstanceNode, around: Paints): boolean => {
     const def = Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
     const design = def?.kind === 'managed' ? def.tree : undefined;
-    if (!def || !design || !design.nodes || !Array.isArray(design.rootIds) || design.rootIds.length !== 1) return;
+    if (!def || !design || !design.nodes || !Array.isArray(design.rootIds) || design.rootIds.length !== 1) return false;
     const rootId = design.rootIds[0];
     const label = inst.name ?? def.name;
     const start = placementStart(state, def, inst, owner.kind === 'page' ? owner.id : undefined);
     const chosen = selectedVariants(def, inst.variants);
-    const axes = Object.entries(def.variantAxes ?? {});
     const partNode = (pid: string) => (Object.hasOwn(def.parts ?? {}, pid) ? def.parts[pid]?.nodeId : pid === 'root' ? rootId : undefined);
     const overrides = Object.keys(inst.overrides ?? {});
     const itemParts = Object.keys(inst.itemOverrides ?? {});
@@ -574,23 +590,31 @@ function treeContrast(
       return out as ResponsiveStyles;
     };
     /** One of the design's elements as this placement renders it: its classes, its tag, and its rules, weakest first. */
-    const view = (n: GraphNode & { kind: 'element' | 'text' }, scope: Scope, items: Record<string, string>): DesignView => {
+    const view = (n: GraphNode & { kind: 'element' | 'text' }, scope: Scope, items: Record<string, string>, path: string[]): DesignView => {
       const layers: StyleLayer[] = designLayers(def, n.id, inst.variants).map((l) => ({ ...l, styles: followable(n, l.styles) }));
       const designed = layers.map((l) => l.styles);
-      const classes = [nodeClass(def, n.id), ...axes.map(([axis, a]) => variantClass(def, axis, typeof chosen[axis] === 'string' ? (chosen[axis] as string) : a.default))];
-      if (n.id === rootId) classes.push(pageNodeClass(inst.id));
+      const root = n.id === rootId;
+      // The classes in the order the generated markup writes them (the generator's classExpr), since a rule may match
+      // how the class list starts: the node's, its group's, each part's change and its item's, the options', and at the
+      // root what the page gives the placement.
+      const classes = [nodeClass(def, n.id), ...(isInteractionGroup(n) ? [INTERACTION_GROUP_CLASS] : []), ...detachedClasses(n)];
+      const option = (axis: string) => (typeof chosen[axis] === 'string' ? (chosen[axis] as string) : (def.variantAxes?.[axis]?.default ?? ''));
+      for (const pid of Object.keys(def.parts ?? {})) {
+        if (partNode(pid) !== n.id) continue;
+        if (Object.hasOwn(inst.overrides ?? {}, pid)) classes.push(overrideClass(inst.id, pid));
+        const item = path.at(-1);
+        if (item !== undefined && Object.hasOwn(liveItemStyles(def, inst, pid)?.items ?? {}, item)) classes.push(itemOverrideClass(inst.id, pid, item));
+      }
+      for (const axis of root ? axesOf(def).map(([a]) => a) : nodeAxes(def, n.id)) classes.push(variantClass(def, axis, option(axis)));
+      if (root) classes.push(...detachedClasses(inst));
       for (const pid of overrides)
-        if (partNode(pid) === n.id) {
-          classes.push(overrideClass(inst.id, pid));
-          layers.push({ styles: followable(n, inst.overrides![pid]), strength: 3, wideColumns: true, unhides: designed });
-        }
+        if (partNode(pid) === n.id) layers.push({ styles: followable(n, inst.overrides![pid]), strength: 3, wideColumns: true, unhides: designed });
       for (const pid of itemParts) {
         if (partNode(pid) !== n.id) continue;
         const entry = liveItemStyles(def, inst, pid);
         const item = entry ? items[entry.list] : undefined;
         const mine = entry && item !== undefined && Object.hasOwn(entry.items, item) ? entry.items[item] : undefined;
         if (!mine || typeof mine !== 'object') continue;
-        classes.push(overrideClass(inst.id, pid));
         layers.push({ styles: followable(n, keepWeakerHides(def, inst, pid, mine)), strength: 4, wideColumns: true, unhides: [...designed, inst.overrides?.[pid]] });
       }
       // A tag a property chooses, as it chooses it here: one that is not a text's tag is not known.
@@ -607,7 +631,7 @@ function treeContrast(
       switch (n.kind) {
         case 'element':
         case 'text': {
-          const v = view(n, scope, items);
+          const v = view(n, scope, items, path);
           const paints2 = inside(n, paints, v);
           if (!paints2) return;
           if (n.kind === 'element') return n.children.forEach((c) => walk(c, paints2, scope, items, path, inner));
@@ -641,6 +665,7 @@ function treeContrast(
       }
     };
     walk(rootId, around, start.scope, {}, [], new Set());
+    return true;
   };
 
   const seen = new Set<string>();
@@ -658,8 +683,8 @@ function treeContrast(
     }
     if (n.kind !== 'instance') return;
     // A managed design is read as the placement renders it. What the page placed in a slot the design does not show
-    // where it can be read (one handed on to a component inside it) is read as below, as it is in a code component.
-    placement(n, around);
+    // where it can be read (one handed on to a component inside it, or not shown at all) is not read.
+    if (placement(n, around)) return;
     // A placed code component's markup and stylesheet are its own: what is placed in its slots starts from nothing
     // known, though it stays hidden wherever the placement is. A part of it hidden at some size may hold the slot:
     // nothing placed in it is read then.

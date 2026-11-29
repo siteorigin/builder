@@ -263,6 +263,22 @@ export function themePaintRules(css: string): ThemeLayoutRules {
   return rules;
 }
 
+const sizeCache = new Map<string, ThemeLayoutRules>();
+
+/**
+ * Which boxes a stylesheet's rules may size the text of (engine/element-contrast), so that text this large is not known:
+ * rules naming a class, which can beat an element's own size, and important ones by tag. A plain rule by tag sizes only
+ * text no class rule of the element's own sizes, which is read as the theme's own size. Its `page` is not read.
+ */
+export function themeTextSizeRules(css: string): ThemeLayoutRules {
+  const cached = sizeCache.get(css);
+  if (cached) return cached;
+  const sizing = (d: { prop: string }) => /^(font|font-size|font-weight|zoom)$/.test(d.prop);
+  const rules = readRules(css, sizing, (d) => sizing(d) && /!important/.test(d.value));
+  sizeCache.set(css, rules);
+  return rules;
+}
+
 export function themeLayoutRules(css: string): ThemeLayoutRules {
   const cached = cache.get(css);
   if (cached) return cached;
@@ -271,8 +287,11 @@ export function themeLayoutRules(css: string): ThemeLayoutRules {
   return rules;
 }
 
-/** The rules of a stylesheet whose declarations `decides` picks out, as `ThemeLayoutRules` reads them. */
-function readRules(css: string, decides: (d: { prop: string; value: string }) => boolean): ThemeLayoutRules {
+/**
+ * The rules of a stylesheet whose declarations `decides` picks out, as `ThemeLayoutRules` reads them; a rule naming no
+ * class counts only when `byTag` picks one of its declarations out too.
+ */
+function readRules(css: string, decides: (d: { prop: string; value: string }) => boolean, byTag: (d: { prop: string; value: string }) => boolean = decides): ThemeLayoutRules {
   let page = false;
   /** Tags a rule naming no class may lay out ('*' for any element). */
   const tags = new Set<string>();
@@ -304,7 +323,7 @@ function readRules(css: string, decides: (d: { prop: string; value: string }) =>
           continue;
         }
         const tag = subjectTag(branch);
-        if (tag === null) continue;
+        if (tag === null || !decls.some(byTag)) continue;
         // The site's own wrappers are these (its app root is a div): positioning one may position the page.
         if (tag === 'html' || tag === 'body' || tag === 'main' || tag === 'div' || tag === '*' || /#main\b/.test(branch)) page ||= containing;
         if (tag !== 'html' && tag !== 'body') tags.add(tag);
