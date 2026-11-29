@@ -524,8 +524,9 @@ describe('the assistant', () => {
     const state = (tool?.parameters as { properties: { state: { enum: string[]; description: string } } }).properties.state;
     return { states: state.enum, named: tool!.description.includes('groupHover') || state.description.includes('groupHover') };
   }
-  const OWN = ['hover', 'focus', 'active', 'selected'];
-  const ALL = ['groupHover', 'groupFocus', 'hover', 'focus', 'active', 'selected'];
+  // None of these designs has a button to choose, so "selected" is not offered either.
+  const OWN = ['hover', 'focus', 'active'];
+  const ALL = ['groupHover', 'groupFocus', 'hover', 'focus', 'active'];
 
   it('offers the group states only to a selection a group can reach', async () => {
     let s = cards();
