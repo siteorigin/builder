@@ -247,6 +247,11 @@ const ASSET_FILE = z.string().regex(new RegExp(`^static/assets/[a-z0-9][a-z0-9-]
 const RELINK_MIME = z.string().regex(new RegExp(`^(image/[a-z0-9.+-]+|${Object.values(DOCUMENT_FORMATS).map((f) => f.mime.replace(/[.+]/g, '\\$&')).join('|')})$`));
 /** A picture's responsive copies: each a width and an importer-named file, whose extension says its format. */
 const ASSET_VARIANTS = z.array(z.object({ width: z.number().int().positive(), file: z.string().regex(/^static\/assets\/[a-z0-9][a-z0-9-]*\.(jpg|png|webp|avif)$/) }));
+/** A crop and turn of a library image (shared/image-edit.ts): a quarter turn clockwise, then a crop of whole pixels. */
+const IMAGE_EDIT = z.object({
+  rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+  crop: z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative(), width: z.number().int().positive(), height: z.number().int().positive() }).optional()
+});
 
 /** A dated article's details, as page.create and page.update take them (see shared/articles.ts). */
 const ARTICLE_FIELDS = {
@@ -1270,6 +1275,14 @@ export const OPERATION_SCHEMAS = {
   'asset.relink': z.object({
     type: z.literal('asset.relink'), assetId: z.string(), file: ASSET_FILE, mime: RELINK_MIME, bytes: z.number(), hash: z.string(),
     width: z.number().optional(), height: z.number().optional(), variants: ASSET_VARIANTS.optional(), originalName: z.string().max(255).optional()
+  }),
+  // Editor only: a library image cropped and turned in Assets (#1932), or with `edit` null shown as it was before.
+  // The file details are the picture now shown, already written, whose copies are made once it lands (copiesPending);
+  // the picture it was made from is kept on the image. Its uses, name and descriptions stay.
+  'asset.edit': z.object({
+    type: z.literal('asset.edit'), assetId: z.string(), edit: IMAGE_EDIT.nullable(),
+    file: ASSET_FILE, mime: RELINK_MIME, bytes: z.number().int().nonnegative(), hash: z.string().regex(/^[a-f0-9]{64}$/), width: z.number().int().positive(), height: z.number().int().positive(),
+    copiesPending: z.literal(true).optional()
   })
 } as const;
 

@@ -373,7 +373,7 @@ const importedToken = (name: string) => name.match(/-([a-f0-9]{8})(?:-\d+w)?\.[a
  * Remove from a staged copy of the project (Duplicate project, #1378) the files the importer made that are there only
  * for the original's undo and saved versions, which the copy does not take: a document replaced with a new edition, a
  * deleted image. Built as a plain SvelteKit project, the copy would otherwise publish them at addresses the project has
- * retired. Every file an asset record lists stays, used or not: as the copied asset document lists it, and as the
+ * retired. Every file an asset record lists stays, used or not (a cropped picture's source too): as the copied asset document lists it, and as the
  * project holds it. Any other file the importer made stays when something in the copy names it, hand-written or
  * generated, public or an authoring document, drafts included; the brief (the author's notes) and the asset document
  * (whose original names are files on the author's computer) never keep one. A picture or font is named by its eight
@@ -389,16 +389,23 @@ const importedToken = (name: string) => name.match(/-([a-f0-9]{8})(?:-\d+w)?\.[a
  */
 export async function leaveOutRetiredAssets(copy: string, state: ProjectState, opts: { authoring?: boolean } = {}): Promise<string[]> {
   const library = libraryAssetFiles(state);
+  // A cropped or turned picture's source (#1932) is the project's to go back to, wherever it is copied; the copies made
+  // of it before it was edited are no one's, so it keeps none of them (its eight hash characters keep nothing).
+  const sources = new Set<string>();
+  for (const a of Object.values(state.assets.assets)) if (typeof a.edit?.source?.file === 'string') sources.add(a.edit.source.file);
   try {
     const text = await fs.readFile(join(copy, 'siteorigin', 'assets.json'), 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
-    const doc = text === null ? null : (JSON.parse(text) as { assets?: Record<string, { file?: unknown; variants?: Array<{ file?: unknown }> } | null> } | null);
-    for (const a of Object.values(doc?.assets ?? {})) for (const f of [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : [])]) if (typeof f === 'string') library.add(f);
+    const doc = text === null ? null : (JSON.parse(text) as { assets?: Record<string, { file?: unknown; variants?: Array<{ file?: unknown }>; edit?: { source?: { file?: unknown } } } | null> } | null);
+    for (const a of Object.values(doc?.assets ?? {})) {
+      for (const f of [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : [])]) if (typeof f === 'string') library.add(f);
+      if (typeof a?.edit?.source?.file === 'string') sources.add(a.edit.source.file);
+    }
   } catch {
     return [];
   }
   // Without case, as the disk may read paths: a record of `static/Assets/…` keeps its file wherever the folder is.
-  const listed = new Set([...library].map((f) => f.toLowerCase()));
-  const shared = new Set([...listed].filter((f) => /^static\/assets\/[^/]+$/.test(f) && IMPORTED_MEDIA_FILE.test(basename(f))).map((f) => importedToken(basename(f))));
+  const listed = new Set([...library, ...sources].map((f) => f.toLowerCase()));
+  const shared = new Set([...library].map((f) => f.toLowerCase()).filter((f) => /^static\/assets\/[^/]+$/.test(f) && IMPORTED_MEDIA_FILE.test(basename(f))).map((f) => importedToken(basename(f))));
   const dir = join(copy, 'static', 'assets');
   const st = await fs.stat(dir).catch(() => null);
   if (!st?.isDirectory()) return [];
@@ -486,7 +493,7 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
 }
 
 /** Files the website build reads as text, searched for the asset file names they use. */
-const TEXT_FILE =/\.(svelte|svx|[cm]?[jt]sx?|css|html?|json|webmanifest|xml|txt|svg|mdx?|csv|tsv|ya?ml|toml)$/i;
+const TEXT_FILE =/\.(svelte|svx|[cm]?[jt]sx?|css|s[ac]ss|less|styl|html?|json|webmanifest|xml|txt|svg|mdx?|csv|tsv|ya?ml|toml)$/i;
 
 /** Does `text` name `file` as a whole file name, so that `a-1234abcd.svg` is not found inside `ba-1234abcd.svg`? */
 export function namesFile(text: string, file: string): boolean {
@@ -708,9 +715,10 @@ export async function pruneWebsiteAssets(project: string, state: ProjectState): 
  * website names (as pruneWebsiteAssets finds one) is never held. Of the rest, an asset record any of whose files the
  * drafts name, in that text or in a file of a component only drafts place that the website never reaches, is held
  * whole: its original and every copy, so a draft's photo goes with whichever copies its page shows; so is one the
- * drafts use by its ID where the published pages and entries do not, whether or not they show it. Only records' own
- * files are held, as only those does an opening put back (restoreDraftAssets). Files nothing names stay, as the
- * editable project keeps its whole library.
+ * drafts use by its ID where the published pages and entries do not, whether or not they show it. A cropped or turned
+ * picture's source (#1932) goes with it, unless the website names it. Only records' own files are held, as only those
+ * does an opening put back (restoreDraftAssets). Files nothing names stay, as the editable project keeps its whole
+ * library.
  */
 export async function draftOnlyAssetFiles(project: string, state: ProjectState, drafts: ReadonlyMap<string, string>): Promise<string[]> {
   const live = publishedState(state);
@@ -739,11 +747,48 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
   const exact = new Set(candidates);
   const library = new Set<string>();
   for (const a of Object.values(state.assets.assets)) {
-    const own = [a.file, ...(a.variants ?? []).map((v) => v.file)].flatMap((f) => (typeof f !== 'string' ? [] : exact.has(f) ? (unshipped.has(f) ? [f] : []) : (spelled.get(f.toLowerCase()) ?? [])));
+    const own = [a.file, ...(a.variants ?? []).map((v) => v.file), a.edit?.source?.file].flatMap((f) => (typeof f !== 'string' ? [] : exact.has(f) ? (unshipped.has(f) ? [f] : []) : (spelled.get(f.toLowerCase()) ?? [])));
     for (const f of own) library.add(f);
     if (drafted.has(a.id) || own.some((f) => held.has(f))) for (const f of own) held.add(f);
   }
   return candidates.filter((rel) => held.has(rel) && library.has(rel));
+}
+
+/**
+ * The sources of cropped or turned pictures (#1932) in a staged editable project, for holdDraftAssets to keep out of
+ * the handoff's own build, which serves static/ as it is: the picture as it was before its crop is the project's to go
+ * back to, never the website's. One the website names (as pruneWebsiteAssets finds it), or another record shows, stays.
+ */
+export async function editSourceFiles(project: string, state: ProjectState): Promise<string[]> {
+  // Without case, as the disk may read paths: a source renamed only in case is still the source.
+  const sources = new Set(Object.values(state.assets.assets).flatMap((a) => (typeof a.edit?.source?.file === 'string' ? [a.edit.source.file.toLowerCase()] : [])));
+  if (!sources.size) return [];
+  const shown = new Set([...libraryAssetFiles(state)].map((f) => f.toLowerCase()));
+  const site = await websiteFiles(project, state);
+  const candidates = site.files.filter((rel) => sources.has(rel.toLowerCase()) && !shown.has(rel.toLowerCase()));
+  if (!candidates.length) return [];
+  const named = await websiteNames(project, site, candidates.map((rel) => basename(rel)));
+  return candidates.filter((rel) => !namesAsset(named, rel));
+}
+
+/** The export's note for an editable project whose cropped pictures' sources it kept out of its build (editSourceFiles), or null. */
+export function heldEditSourcesNote(state: ProjectState, files: readonly string[]): string | null {
+  if (!files.length) return null;
+  const held = new Set(files.map((f) => f.toLowerCase()));
+  const names = [...new Set(Object.values(state.assets.assets).flatMap((a) => (a.edit && held.has(a.edit.source.file.toLowerCase()) ? [a.name.trim() || basename(a.file)] : [])))].sort((a, b) => a.localeCompare(b));
+  return `The originals of cropped or rotated images are kept in ${DRAFT_ASSETS_DIR}/ rather than static/assets/, so a build of the exported project leaves them out: ${listNames(names)}. Opening the project in SiteOrigin Builder puts them back.`;
+}
+
+/** The export's notes on cropped or turned pictures (#1932) whose sources are not in the staged editable project: they can't be cropped again or restored there. */
+export async function missingEditSourceWarnings(project: string, state: ProjectState): Promise<string[]> {
+  const out: string[] = [];
+  for (const a of Object.values(state.assets.assets)) {
+    const source = a.edit?.source;
+    if (a.kind !== 'image' || typeof source?.file !== 'string' || !/^static\/assets\/[^/]+$/.test(source.file)) continue;
+    const there = await fs.lstat(join(project, source.file)).then((st) => st.isFile(), () => false);
+    if (!there) out.push(`${a.name.trim() || basename(a.file)} is missing the original it was cropped or rotated from in the project folder, so the exported project can't crop it again or restore it. Locate the original in Crop and rotate, then export again.`);
+  }
+  return out;
 }
 
 /** The export's note for an editable project whose drafts' own files it kept out of its build (draftOnlyAssetFiles), or null. */
@@ -1159,8 +1204,14 @@ export async function locatedPhotos(project: string, state: ProjectState): Promi
   const out: string[] = [];
   for (const a of Object.values(state.assets.assets)) {
     if (a.kind !== 'image') continue;
-    const buf = await readLibraryImage(project, a);
-    if (buf && photoMetadata(buf)?.location) out.push(a.name);
+    // A cropped picture keeps no location of its own; the source it was cropped from (#1932), which the project keeps, may.
+    for (const shown of a.edit ? [a, { ...a, ...a.edit.source }] : [a]) {
+      const buf = await readLibraryImage(project, shown);
+      if (buf && photoMetadata(buf)?.location) {
+        out.push(a.name);
+        break;
+      }
+    }
   }
   return out.sort();
 }
@@ -1701,7 +1752,9 @@ export async function finishExportedSource(dest: string, state: ProjectState, no
   const syncs = await writeSyncScript(dest, state, syncCli);
   const readmePath = join(dest, 'README.md');
   const readme = await readIfExists(readmePath);
-  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site)));
+  // An image cropped or rotated keeps its original (#1932), which an editable export holds out of the build.
+  const originals = Object.values(state.assets.assets).some((a) => !!a.edit);
+  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals));
   const usesSamples = STARTER_ASSETS.some((a) => state.assets.assets[a.id]);
   if (usesSamples && !existsSync(join(dest, 'NOTICE.md')) && existsSync(noticePath)) await fs.copyFile(noticePath, join(dest, 'NOTICE.md'));
   // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.
@@ -1785,7 +1838,7 @@ export function isGeneratedReadme(text: string): boolean {
   const named = normalized.match(/\n## Editing in SiteOrigin Builder\n\nThis project uses the installed theme (.+) \(`([^`\n]+)`\) ([^\s,]+), /);
   const theme = named ? { name: named[1], id: named[2], version: named[3] } : null;
   return notices
-    .flatMap((n) => (Object.keys(README_HOSTS) as RedirectHost[]).flatMap((h) => [false, true].flatMap((drafts) => [false, true].flatMap((entries) => [false, true].flatMap((sources) => [false, true].map((node) => projectReadme(title, drafts, n, entries, h, sources, theme, node)))))))
+    .flatMap((n) => (Object.keys(README_HOSTS) as RedirectHost[]).flatMap((h) => [false, true].flatMap((drafts) => [false, true].flatMap((entries) => [false, true].flatMap((sources) => [false, true].flatMap((node) => [false, true].map((originals) => projectReadme(title, drafts, n, entries, h, sources, theme, node, originals))))))))
     .includes(normalized);
 }
 
@@ -1802,6 +1855,13 @@ This project uses the installed theme ${theme.name} (\`${theme.id}\`) ${theme.ve
 const DRAFTS_SECTION = `## Draft pages
 
 This project has draft pages. Their documents are in \`siteorigin/pages/\`, but this export has no page files for them, so \`npm run build\` leaves them out. Pictures and documents from the asset library that only drafts use are kept in \`siteorigin/draft-assets/\` rather than \`static/assets/\`, so the build leaves those out too. Opening the project in SiteOrigin Builder writes their files back for editing and previewing, with those pictures and documents back in \`static/assets/\`, and from then on a build of that folder includes them: export the website from SiteOrigin Builder to publish without drafts.
+
+`;
+
+/** Where an export keeps the pictures cropped or rotated images were made from (#1932), and what opening the project changes about that. */
+const ORIGINALS_SECTION = `## Originals of cropped images
+
+Some images in the asset library were cropped or rotated in SiteOrigin Builder, which keeps each one's original so the crop can be changed or undone. This export keeps those originals in \`siteorigin/draft-assets/\` rather than \`static/assets/\`, so \`npm run build\` leaves them out. Opening the project in SiteOrigin Builder puts them back in \`static/assets/\`, and from then on a build of that folder includes them: export the website from SiteOrigin Builder to publish only the pictures the site shows.
 
 `;
 
@@ -1853,7 +1913,7 @@ const README_HOSTS: Record<RedirectHost, { notFound: string; redirects: string; 
  * The README an exported project gets, for the host its redirect rules are written for. One exported with drafts
  * says how its build treats them.
  */
-export function projectReadme(name: string, drafts = false, notice = NOTICE, draftEntries = false, host: RedirectHost = 'cloudflare', sources = false, theme: { id: string; name: string; version: string } | null = null, node = false): string {
+export function projectReadme(name: string, drafts = false, notice = NOTICE, draftEntries = false, host: RedirectHost = 'cloudflare', sources = false, theme: { id: string; name: string; version: string } | null = null, node = false, originals = false): string {
   return `# ${name}
 
 ${README_INTRO} It is a normal [SvelteKit](https://svelte.dev/docs/kit) project and does not need SiteOrigin Builder to run or build.
@@ -1906,7 +1966,7 @@ Files generated by SiteOrigin Builder start with a comment. If you edit them by 
 ${SITE_HANDLE_USAGE}
 \`\`\`
 
-${drafts ? DRAFTS_SECTION : ''}${draftEntries ? DRAFT_ENTRIES_SECTION : ''}${sources ? SOURCES_SECTION : ''}${theme ? installedThemeSection(theme) : ''}## Notices
+${drafts ? DRAFTS_SECTION : ''}${draftEntries ? DRAFT_ENTRIES_SECTION : ''}${originals ? ORIGINALS_SECTION : ''}${sources ? SOURCES_SECTION : ''}${theme ? installedThemeSection(theme) : ''}## Notices
 
 ${notice}
 `;

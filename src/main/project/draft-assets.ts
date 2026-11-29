@@ -136,7 +136,7 @@ export async function holdDraftAssets(dir: string, files: readonly string[]): Pr
 
 /**
  * Put the library files an export held back (holdDraftAssets) where the project uses them, in `static/assets/`, and
- * remove the folder once it is empty. Only one of `assets`' own files (an original or a copy, its path matched
+ * remove the folder once it is empty. Only one of `assets`' own files (an original, a copy or an edit's source, its path matched
  * without case) is ever put back: anything else there is no file an export held. A file is never put over one already
  * there: one with the same bytes at exactly that name is the same file (a move cut short), so the held copy goes;
  * anything else stays as it is, beside the held copy. Nothing is moved, compared or removed through a link.
@@ -147,7 +147,8 @@ export async function restoreDraftAssets(dir: string, assets: Readonly<Record<st
   const held = join(dir, DRAFT_ASSETS_DIR);
   if (!(await fs.lstat(held).then((st) => st.isDirectory(), () => false))) return [];
   const library = new Set<string>();
-  for (const a of Object.values(assets)) for (const f of [a?.file, ...(a?.variants ?? []).map((v) => v?.file)]) if (typeof f === 'string') library.add(f.toLowerCase());
+  // A cropped or turned picture's source (#1932) is one of its record's files too.
+  for (const a of Object.values(assets)) for (const f of [a?.file, ...(a?.variants ?? []).map((v) => v?.file), a?.edit?.source?.file]) if (typeof f === 'string') library.add(f.toLowerCase());
   const kept: string[] = [];
   const opened = new Map<string, number>();
   try {

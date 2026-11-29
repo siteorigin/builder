@@ -8,6 +8,7 @@ import { LATEST_SCHEMA_VERSION } from './migrations';
 import type { RichListType, RichSpan, RichText } from './richtext';
 import type { CrawlerPolicy } from './crawler-policy';
 import type { CollectionQuery } from './collection-query';
+import type { ImageEdit } from './image-edit';
 
 export type { RichBlock, RichImageBlock, RichListBlock, RichListType, RichSpan, RichText, RichTextBlock } from './richtext';
 
@@ -1352,7 +1353,28 @@ export interface AssetRecord {
    * package pictures, copies made in Assets).
    */
   originalName?: string;
+  /**
+   * How the picture was cropped and turned in Assets (#1932). Its file, size and copies above are then the edited
+   * picture, which every use shows, and `source` is the picture it was made from, kept in the project so the edit can
+   * be changed or undone without working from a copy of a copy. Absent for a picture as it was added.
+   */
+  edit?: AssetEdit;
   createdAt: string;
+}
+
+/** The picture an edited library image was made from: its file in static/assets/, as an import stored it. */
+export interface AssetEditSource {
+  file: string;
+  mime: string;
+  bytes: number;
+  hash: string;
+  /** Its size as it shows, turned the way its orientation says. */
+  width: number;
+  height: number;
+}
+
+export interface AssetEdit extends ImageEdit {
+  source: AssetEditSource;
 }
 
 /** The kind of face a font is, which decides the generic fallback a stack using it ends in. */

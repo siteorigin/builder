@@ -2,6 +2,7 @@ import { propBindingSchema, withProp } from '@shared/bindings';
 import type {
   DividerNode,
   AltReview,
+  AssetEdit,
   AssetRecord,
   ComponentDefinition,
   ElementNode,
@@ -33,6 +34,8 @@ import { withAuthoredRel } from '@shared/link-rel';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
+import { editProblem, editSourceOf, settleEdit, turnedSize } from '@shared/image-edit';
+import { copyMime, isCopyMime } from '@shared/picture-formats';
 import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
@@ -660,8 +663,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       a.bytes = op.bytes;
       a.hash = op.hash;
       // Details the new file does not have are dropped, never left over from the old one: copies still being made of the
-      // old file are no longer this image's.
-      for (const k of ['width', 'height', 'variants', 'copiesPending', 'originalName'] as const) delete a[k];
+      // old file are no longer this image's, and a crop and turn (#1932) was made of another picture.
+      for (const k of ['width', 'height', 'variants', 'copiesPending', 'originalName', 'edit'] as const) delete a[k];
       if (op.width !== undefined) a.width = op.width;
       if (op.height !== undefined) a.height = op.height;
       if (op.variants?.length) a.variants = clone(op.variants);
@@ -686,6 +689,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       }
       return { altReview };
     }
+    case 'asset.edit':
+      return editAsset(state, op);
   }
   fail(`Unsupported operation "${(op as { type: string }).type}".`);
 }
@@ -896,6 +901,45 @@ function collectionImageValues(state: ProjectState, assetId: string): ImageValue
 /** A stored link to a library document (see LinkValue). */
 export function isDocumentLink(v: unknown): v is LinkValue & { type: 'document' } {
   return !!v && typeof v === 'object' && (v as { type?: unknown }).type === 'document' && typeof (v as { target?: unknown }).target === 'string';
+}
+
+/**
+ * A library image cropped and turned in Assets (#1932), or (`edit` null) shown again as it was. The picture shown is the
+ * one the op names, already written. The picture it was made from is kept as the edit's source: the image's own file
+ * at its first edit, and that same source at every edit after, so no edit is ever made of another's result. Going back
+ * names that source again. Its uses, name, descriptions and alt text stay as they are: it is the same picture.
+ */
+function editAsset(state: ProjectState, op: Op<'asset.edit'>): Record<string, never> {
+  const a = own(state.assets.assets, op.assetId) ?? fail(`Asset "${op.assetId}" does not exist.`);
+  const name = a.name.trim() || 'This image';
+  if (a.kind !== 'image') fail(`"${name}" is not an image.`);
+  const source = editSourceOf(a);
+  if (!isCopyMime(source.mime) || !(source.width > 0) || !(source.height > 0)) fail(`${name} can't be cropped or turned: only a JPEG, PNG, WebP or AVIF picture of a known size can.`);
+  // The edited picture is written in its source's format, under a name that says so.
+  if (op.mime !== source.mime || copyMime(op.file) !== source.mime) fail(`The edited picture of ${name} must keep the format of the one it was made from.`);
+  let edit: AssetEdit | undefined;
+  if (op.edit === null) {
+    if (!a.edit) fail(`${name} has not been cropped or turned.`);
+    if (op.file !== source.file || op.hash !== source.hash || op.bytes !== source.bytes || op.width !== source.width || op.height !== source.height) fail(`${name} can only go back to the picture it was made from.`);
+  } else {
+    const problem = editProblem(op.edit, source);
+    if (problem) fail(problem);
+    const settled = settleEdit(op.edit, source) ?? fail(`That leaves ${name} as it was: show it as it was instead.`);
+    const shown = settled.crop ?? turnedSize(source, settled.rotate);
+    if (op.width !== shown.width || op.height !== shown.height) fail(`The edited picture of ${name} is not the size its crop and turn make.`);
+    edit = { ...settled, source: { ...source } };
+  }
+  a.file = op.file;
+  a.mime = op.mime;
+  a.bytes = op.bytes;
+  a.hash = op.hash;
+  a.width = op.width;
+  a.height = op.height;
+  // The copies of the picture shown before are not this one's: its own are made once it lands.
+  for (const k of ['variants', 'copiesPending', 'edit'] as const) delete a[k];
+  if (op.copiesPending) a.copiesPending = true;
+  if (edit) a.edit = edit;
+  return {};
 }
 
 /** Whether a file is one of the document formats, its name and MIME type agreeing. */

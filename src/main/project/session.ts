@@ -330,7 +330,8 @@ function libraryFiles(text: string | null | undefined): string[] {
   if (!text) return [];
   try {
     const doc = JSON.parse(text) as ProjectState['assets'];
-    return Object.values(doc.assets ?? {}).flatMap((a) => [a?.file, ...(a?.variants ?? []).map((v) => v?.file)]).filter((f): f is string => typeof f === 'string');
+    // A cropped or turned picture's source (#1932) is the library's too: the edit is changed or undone from it.
+    return Object.values(doc.assets ?? {}).flatMap((a) => [a?.file, ...(a?.variants ?? []).map((v) => v?.file), a?.edit?.source?.file]).filter((f): f is string => typeof f === 'string');
   } catch {
     return [];
   }
@@ -3954,6 +3955,9 @@ export class ProjectSession extends EventEmitter {
       // A library image's file is only ever one the importer checked and wrote.
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.relink'))
         return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can give an image a new file. Ask the user to locate it in Assets.', recoverable: true } };
+      // So is the picture a crop or turn makes (#1932), and the one it goes back to.
+      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.edit'))
+        return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can crop or turn an image. Ask the user to do it in Assets, with Crop and rotate.', recoverable: true } };
       // Removing a file of a font the site uses changes how its text is drawn: the author decides, having seen what changes.
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.remove' && o.fontUses !== undefined))
         return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can remove a file of a font the site uses. Change the styles that use the font first, or ask the user to remove the file in Assets, where they see what changes.', recoverable: true } };

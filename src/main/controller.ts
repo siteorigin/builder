@@ -40,11 +40,12 @@ import { reviewSheet, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
-import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, heldDraftAssetsNote, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
-import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, reviewImportFile, storeLibraryWebCopy } from './project/assets';
+import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
+import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
 import { gitClient, remoteGitClient } from './git/process';
@@ -5492,6 +5493,104 @@ export class Controller {
   }
 
   /**
+   * Crop and turn a library image (#1932), or with `edit` null show it as it was: one step that can be undone, which
+   * every use of the image follows, with its alt text. The picture is made from the image's source (its own file
+   * before any edit), never from an earlier edit's result. `expected` is the image as the editor showed it when the crop
+   * was chosen, its picture and its edit: one that has changed since (relinked, edited again, undone) is left as it is,
+   * so a crop is never made of a picture it was not chosen on.
+   */
+  async editImage(assetId: string, opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }> {
+    const s = this.session;
+    if (!s) return { ok: false };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    if (opts.opening !== this.workspaceKey) return { ok: false, message: 'The project was closed before the picture could be changed.' };
+    const before = s.state.assets.assets[assetId];
+    if (before?.kind !== 'image') return { ok: false, message: 'That image is no longer in the library.' };
+    const name = before.name.trim() || 'The image';
+    // Its picture, its edit and the source the edit is made from: two sources can crop to the very same picture.
+    const asShown = (a: AssetRecord | undefined): a is AssetRecord => a?.kind === 'image' && a.hash === opts.expected.hash && sameEdit(a.edit, opts.expected.edit) && editSourceOf(a).hash === opts.expected.source;
+    const changed = { ok: false, message: `${name} changed while it was being cropped, so it was left as it is. Open Crop and rotate again.` };
+    if (!asShown(before)) return changed;
+    const settled = opts.edit && settleEdit(opts.edit, editSourceOf(before));
+    // Already the picture asked for, its file there: no step, nothing made. One whose file has gone is made again.
+    if (sameEdit(settled, before.edit) && (!settled || (await Promise.resolve().then(() => fs.lstat(safeJoin(s.dir, before.file))).then((st) => st.isFile(), () => false)))) return { ok: true };
+    // The picture is written before the record names it, so the session holds off sweeping assets meanwhile, and waits
+    // for imports in progress.
+    return this.serialImport(() =>
+      s.withImport(async () => {
+        const record = s.state.assets.assets[assetId];
+        if (!asShown(record)) return changed;
+        try {
+          const at = { revision: -1 };
+          const fence = this.writeFence(s, () => {
+            if (!asShown(s.state.assets.assets[assetId])) throw new AssetChanged();
+            // What the record change that follows the write expects to build on: anything landing between is a conflict.
+            at.revision = s.revision;
+          });
+          const stored = await storeImageEdit(s.dir, record, settled, fence);
+          // Copies that could not be made of these bytes before (their file went missing) are made of the file written now.
+          this.copiesFailed.delete(`${assetId}:${stored.hash}`);
+          const label = settled ? `Crop and rotate ${name}` : `Show ${name} as it was`;
+          const apply = (expectedRevision: number) => s.apply({ operations: [{ type: 'asset.edit', assetId, edit: settled, ...stored }], expectedRevision }, { label, source: 'user' });
+          // Only on top of the project as it was when the picture was written (or now, when going back wrote nothing); an
+          // unrelated change meanwhile is no reason to fail, as long as the image is as it was shown.
+          let r = await apply(at.revision >= 0 ? at.revision : s.revision);
+          if (r.error?.code === 'STALE_REVISION' && asShown(s.state.assets.assets[assetId])) r = await apply(s.revision);
+          if (r.error?.code === 'STALE_REVISION') return changed;
+          if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be changed.` };
+          this.copyPending(s);
+          return { ok: true, entryId: r.entryId, revision: r.revision };
+        } catch (e) {
+          if (e instanceof AssetChanged) return changed;
+          return { ok: false, message: (e as Error).message };
+        }
+      })
+    );
+  }
+
+  /**
+   * Put back the original of a cropped or turned image (#1932) that has left the project folder, from the file the
+   * author locates: only its very bytes are taken, and the project itself does not change. `path` skips the dialog.
+   */
+  async locateEditSource(assetId: string, expected: { file: string; hash: string }, path?: string): Promise<{ ok: boolean; message?: string }> {
+    const s = this.session;
+    if (!s) return { ok: false };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    const before = s.state.assets.assets[assetId];
+    if (before?.kind !== 'image' || !before.edit) return { ok: false, message: 'That image has no original to locate.' };
+    const name = before.name.trim() || 'the image';
+    // The original the author is looking for: one the image no longer has is not put back.
+    const same = () => {
+      const source = s.state.assets.assets[assetId]?.edit?.source;
+      return !!source && source.file === expected.file && source.hash === expected.hash;
+    };
+    const changed = { ok: false, message: `${before.name.trim() || 'The image'} changed while the file was being chosen. Look at it again in Assets.` };
+    if (!same()) return changed;
+    let file = path;
+    if (!file) {
+      const r = await dialog.showOpenDialog(this.getWindow()!, { title: `Locate the original of ${name}`, buttonLabel: 'Use this file', properties: ['openFile'], filters: [{ name: 'Images', extensions: IMAGE_EXTENSIONS }] });
+      if (r.canceled || !r.filePaths[0]) return { ok: false };
+      file = r.filePaths[0];
+    }
+    if (this.session !== s) return { ok: false, message: 'The project was closed before the original could be put back.' };
+    // The file is written while no sweep can find it unnamed, after any import in progress.
+    return this.serialImport(() =>
+      s.withImport(async () => {
+        if (!same()) return changed;
+        try {
+          const written = await restoreEditSource(s.dir, s.state.assets.assets[assetId], file, this.writeFence(s, () => {
+            if (!same()) throw new AssetChanged();
+          }));
+          return { ok: true, message: written ? `The original of ${name} is back in the project folder.` : `The original of ${name} is already in the project folder.` };
+        } catch (e) {
+          if (e instanceof AssetChanged) return changed;
+          return { ok: false, message: (e as Error).message };
+        }
+      })
+    );
+  }
+
+  /**
    * Find the file of a library image whose original is missing. The same picture is put back where the library
    * expects it, with its smaller copies, and the project itself does not change. A different picture becomes the
    * image's file (one step that can be undone), so every use, with its alt text, shows it. A font takes only its very
@@ -6132,6 +6231,12 @@ export class Controller {
       const draftOnly = await timed('export.draftAssets', () => draftOnlyAssetFiles(folder, snap.state, snap.drafts ?? new Map()))();
       const heldNote = heldDraftAssetsNote(snap.state, draftOnly);
       if (heldNote) warn(heldNote);
+      // And the pictures cropped or turned images were made from (#1932), which a build would serve uncropped: held with
+      // them, for an opening to put back. One only a draft uses is held as a draft's file already.
+      const sources = (await timed('export.editSources', () => editSourceFiles(folder, snap.state))()).filter((f) => !draftOnly.includes(f));
+      const sourcesNote = heldEditSourcesNote(snap.state, sources);
+      if (sourcesNote) warn(sourcesNote);
+      warn(...(await missingEditSourceWarnings(folder, snap.state)));
       for (const { file, route, draft, markdown } of withheldStaticFiles(folder, snap.state))
         warn(
           markdown
@@ -6146,7 +6251,7 @@ export class Controller {
       // The handoff is never built here: a server hook of its own that leaves the site's out is only seen in a build.
       const ownHook = await ownServerHookNote(folder);
       if (ownHook) warn(ownHook);
-      await holdDraftAssets(folder, draftOnly);
+      await holdDraftAssets(folder, [...draftOnly, ...sources]);
       const problem = await this.publish(s, folder, dest, format, `${slugify(snap.state.site.name) || 'website'}-source`);
       if (problem) return { ok: false, message: problem, warnings: [] };
       this.exportPaths.add(dest);

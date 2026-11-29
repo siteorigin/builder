@@ -421,6 +421,7 @@ const NEVER_OFFERED = new Set<OperationType>([
   'component.updateSource',
   'asset.add',
   'asset.relink',
+  'asset.edit',
   'component.import',
   'theme.refresh',
   'node.paste',

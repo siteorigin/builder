@@ -159,6 +159,7 @@ const LOOK: Record<OperationType, Look> = {
   'asset.remove': 'none',
   'asset.replace': 'shared',
   'asset.relink': 'none',
+  'asset.edit': 'none',
   'collection.create': 'fields',
   'collection.update': 'lists',
   'collection.remove': 'lists',

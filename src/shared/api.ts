@@ -7,6 +7,7 @@ import type { RecordTable } from './record-table';
 import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, ElementRef, OwnerRef, ProjectState } from './types';
+import type { ImageEdit } from './image-edit';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
 import type { CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
@@ -1951,6 +1952,17 @@ export interface BuilderApi {
      * workspaceKey the author asked in; any other refuses it.
      */
     makeWebCopy(assetId: string, opts: { replace: boolean; opening: string }): Promise<{ ok: boolean; assetId?: string; entryId?: string; revision?: number; message?: string }>;
+    /**
+     * Crop and turn a library image (#1932), made from the picture it was added as, or with `edit` null show it as it
+     * was: one step that can be undone. `expected` is the image as the editor showed it when the crop was chosen (its
+     * hash, edit and source's hash): one changed since is left as it is. ok without an entry: it already was that picture.
+     */
+    editImage(assetId: string, opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }>;
+    /**
+     * Put back the original of a cropped or turned image that has left the project folder, from a file the author
+     * locates: only its very bytes, and only while the image's original is still `expected` (its file and hash).
+     */
+    locateEditSource(assetId: string, expected: { file: string; hash: string }): Promise<{ ok: boolean; message?: string }>;
     /** What private metadata an image asset's original carries, which website exports leave out. Null when it cannot be read. */
     photoMetadata(assetId: string): Promise<{ location: boolean; device: boolean } | null>;
     /**

@@ -13,6 +13,7 @@ import { MAX_LIBRARY_FILE, readLibraryFile } from './library-image';
 import { stampOf } from './stable-read';
 import { sanitizeSvg } from './svg';
 import { isCopyMime, type CopyMime } from '@shared/picture-formats';
+import type { ImageEdit } from '@shared/image-edit';
 
 /**
  * Widths of the smaller copies, each made only when it is meaningfully smaller than the picture. The 160px copy
@@ -85,6 +86,16 @@ export const keepsAvif = (avifBytes: number, webpBytes: number) => avifBytes * 1
 /** The type note libvips writes after EXIF text when it reads it back, which it drops again when it writes the text. */
 const EXIF_TEXT_NOTE = '(ASCII, 1 components, 1 bytes)';
 
+/** A WebP or AVIF written with a photo's credits (author, copyright, XMP), which an export cannot add to them, and nothing else. */
+function withCredits(img: Sharp, credits: CreditText): Sharp {
+  // libvips reads a trailing " (…)" in EXIF text as its own type note and drops it: one is added for it to drop, so a
+  // credit such as "Ana Field (Studio)" keeps its own.
+  const exif = (v: string) => `${v} ${EXIF_TEXT_NOTE}`;
+  if (credits.artist || credits.copyright) img = img.withExif({ IFD0: { ...(credits.artist ? { Artist: exif(credits.artist) } : {}), ...(credits.copyright ? { Copyright: exif(credits.copyright) } : {}) } });
+  if (credits.xmp) img = img.withXmp(credits.xmp);
+  return img;
+}
+
 /**
  * Deterministic responsive copies of a still JPEG, PNG, WebP or AVIF. `width` is the displayed width; the copies are
  * turned the way the picture's EXIF orientation says. A picture gets three sets of copies, one per format a page offers:
@@ -131,14 +142,7 @@ export async function renderVariants(buf: Buffer, mime: string, width: number, t
       ? await pixelsAt(t.width).then(({ data, info }) => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } }))
       : // Never enlarged: a picture smaller than its header claimed keeps the size it has.
         sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS }).autoOrient().resize({ width: t.width, withoutEnlargement: true });
-    if (t.mime === 'image/webp' || t.mime === 'image/avif') {
-      credits ??= creditText(cleanPhoto(buf)?.credits ?? {});
-      // libvips reads a trailing " (…)" in EXIF text as its own type note and drops it: one is added for it to drop, so a
-      // credit such as "Ana Field (Studio)" keeps its own.
-      const exif = (v: string) => `${v} ${EXIF_TEXT_NOTE}`;
-      if (credits.artist || credits.copyright) img = img.withExif({ IFD0: { ...(credits.artist ? { Artist: exif(credits.artist) } : {}), ...(credits.copyright ? { Copyright: exif(credits.copyright) } : {}) } });
-      if (credits.xmp) img = img.withXmp(credits.xmp);
-    }
+    if (t.mime === 'image/webp' || t.mime === 'image/avif') img = withCredits(img, (credits ??= creditText(cleanPhoto(buf)?.credits ?? {})));
     const made = () => tallied(tally, (n, ms) => ((n.encodes++), (n.formatMs[t.mime] = (n.formatMs[t.mime] ?? 0) + ms)), () => ENCODE[t.mime](img).toBuffer());
     const data = await (t.mime === 'image/avif' ? inAvifTurn(made) : made());
     return { ...t, data };
@@ -199,6 +203,48 @@ export async function renderWebCopy(buf: Buffer | string, maxEdge = WEB_EDGE, ta
   if (size.width !== shown.width || size.height !== shown.height) img.resize({ width: size.width, height: size.height, fit: 'fill' });
   const { data, info } = await tallied(tally, (t, ms) => ((t.encodes++), (t.webCopyMs += ms)), () => (clear ? img.png() : img.flatten({ background: '#ffffff' }).jpeg({ quality: 82 })).toBuffer({ resolveWithObject: true }));
   return { data, mime: clear ? 'image/png' : 'image/jpeg', width: info.width, height: info.height };
+}
+
+/**
+ * How a cropped or turned picture (#1932) is written: in its source's format, at a quality its responsive copies,
+ * made from it in turn, lose little more from. A PNG stays lossless.
+ */
+const EDIT_ENCODE: Record<CopyMime, (img: Sharp) => Sharp> = {
+  'image/jpeg': (img) => img.jpeg({ quality: 92 }),
+  'image/png': (img) => img.png(),
+  'image/webp': (img) => img.webp({ quality: 92 }),
+  'image/avif': (img) => img.avif({ quality: 72, effort: 4 })
+};
+
+/** What a crop and turn made of a picture: its bytes, its size, and the size of the picture it was made from as it shows. */
+export interface EditedPicture {
+  data: Buffer;
+  width: number;
+  height: number;
+  source: { width: number; height: number };
+}
+
+/**
+ * A library image cropped and turned (#1932): turned the way its orientation says, then clockwise by the edit's turn,
+ * then cut to its crop (in the turned picture's pixels), and written in its own format in sRGB without metadata. A WebP
+ * or AVIF carries its source's credits from here; a JPEG's or PNG's are added after, as a web-sized copy's are. Still
+ * pictures only: a moving one is refused, as is a crop outside the turned picture. Deterministic.
+ */
+export async function renderEdit(buf: Buffer, mime: string, edit: ImageEdit, tally?: Tally): Promise<EditedPicture> {
+  if (!isCopyMime(mime) || (mime === 'image/png' && isAnimatedPng(buf)) || (mime === 'image/avif' && avifBrands(buf).includes('avis'))) throw new Error('Only a still JPEG, PNG, WebP or AVIF picture can be cropped or turned.');
+  const open = () => sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error' });
+  const meta = await open().metadata();
+  if ((meta.pages ?? 1) > 1) throw new Error('Only a still JPEG, PNG, WebP or AVIF picture can be cropped or turned.');
+  const source = { width: meta.autoOrient?.width ?? meta.width ?? 0, height: meta.autoOrient?.height ?? meta.height ?? 0 };
+  const turned = edit.rotate % 180 ? { width: source.height, height: source.width } : source;
+  const c = edit.crop;
+  if (c && (c.x < 0 || c.y < 0 || c.width < 1 || c.height < 1 || c.x + c.width > turned.width || c.y + c.height > turned.height)) throw new Error('The crop goes outside the picture.');
+  let img = open().autoOrient();
+  if (edit.rotate) img = img.rotate(edit.rotate);
+  if (c) img = img.extract({ left: c.x, top: c.y, width: c.width, height: c.height });
+  if (mime === 'image/webp' || mime === 'image/avif') img = withCredits(img, creditText(cleanPhoto(buf)?.credits ?? {}));
+  const { data, info } = await tallied(tally, (t, ms) => ((t.encodes++), (t.formatMs[mime] = (t.formatMs[mime] ?? 0) + ms)), () => EDIT_ENCODE[mime](img).toBuffer({ resolveWithObject: true }));
+  return { data, width: info.width, height: info.height, source };
 }
 
 /**
@@ -381,6 +427,12 @@ async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantRe
     const buf = m.path ? await readFile(m.path) : Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength);
     if (tally && m.path) tally.readBytes += buf.length;
     if (m.kind === 'opaque') return { id: m.id, ok: true, variants: [], opaque: await isOpaque(buf, tally) };
+    if (m.kind === 'edit' && m.edit) {
+      // A picture the decoder refuses is said to be unreadable; anything failing after that (a crop outside it) is the edit's.
+      if (!(await isReadable(buf, m.mime, tally))) return { id: m.id, ok: false, error: 'The picture could not be decoded.', unreadable: true };
+      const made = await renderEdit(buf, m.mime, m.edit, tally);
+      return { id: m.id, ok: true, variants: [], edited: { ...made, data: new Uint8Array(made.data.buffer, made.data.byteOffset, made.data.byteLength) } };
+    }
     if (m.kind === 'icons') {
       // Whatever stops the drawing here (a picture the decoder refuses, or too many pixels to decode) is the picture's
       // doing, and would be the same every time: the icons are then made from the monogram instead.
