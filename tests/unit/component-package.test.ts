@@ -967,14 +967,21 @@ describe('component packages: export and import (#371)', () => {
     await Promise.all([s.close(), dest.close(), deep.close()]);
   });
 
-  it('lets only the editor import: the assistant, and an edit without the checked package, land nothing', async () => {
+  it('lands only a package the main process checked: the assistant’s own batch, and an edit without it, land nothing', async () => {
     const dest = await blank('Dest');
     const pkg = await readComponentPackage(writePackage(codePackage(`<h3>Hi</h3>\n`)));
     const prepared = await preparePackageImport(dest.dir, dest.state, pkg, { codeAllowed: true });
     const op = { type: 'component.import' as const, importId: prepared.input.id };
-    const ai = await dest.apply({ operations: [op] }, { label: 'AI', source: 'ai', componentImport: prepared.input });
+    // A batch of the model's own never carries the checked package (only the main process's import of a saved
+    // component does, for its run, #1970): it is refused for that, whatever it names.
+    const ai = await dest.apply({ operations: [op] }, { label: 'AI', source: 'ai' });
     expect(ai.ok).toBe(false);
     expect(ai.error!.code).toBe('SCOPE_MISMATCH');
+    expect(await dest.beginRun('run_x')).toBeNull();
+    const run = await dest.apply({ operations: [op] }, { label: 'AI', source: 'ai', runId: 'run_x', history: false });
+    expect(run.ok).toBe(false);
+    expect(run.error!.code).toBe('SCOPE_MISMATCH');
+    await dest.abortRun();
     const bare = await dest.apply({ operations: [op] }, { label: 'Edit', source: 'user' });
     expect(bare.ok).toBe(false);
     expect(bare.error!.message).toMatch(/no longer open/);
