@@ -26,8 +26,6 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { P, item } = await import('@catalogue/dsl');
 const { projectDesign } = await import('./fixtures/packs');
-const { installComponent, makeInstance } = await import('@engine/install');
-const { showsNetlifyForms } = await import('@generator/checks');
 
 const dirs: string[] = [];
 const cleanups: Array<() => unknown> = [];
@@ -185,27 +183,21 @@ describe('exported-site previews', () => {
     expect(body).not.toContain('<title>Contact · About</title>');
     expect(body).toContain('Export preview');
     expect(body).toMatch(/Netlify/);
-    // Reading the page is unchanged.
+    // Before the slash is added too: a 301 there would have the browser ask for the page again, and take it for sent.
+    const bare = await fetch(`${url}about`, { method: 'POST', body: 'x=1', redirect: 'manual' });
+    expect([bare.status, bare.headers.get('location')]).toEqual([405, null]);
+    // Reading the page is unchanged, HEAD included.
     await expectProof(url, 'Contact', '/docs');
+    const head = await fetch(`${url}about/`, { method: 'HEAD' });
+    expect([head.status, await head.text()]).toEqual([200, '']);
   });
-});
 
-describe('issue 1875: a website preview that cannot send its Netlify forms', () => {
-  /** The business starter with a contact form on a page of its own, sent through `provider`. */
-  function withForm(provider: string) {
-    const state = createStarterState('business', 'Forms Site', false);
-    const defId = installComponent(state, 'contact.form');
-    const node = makeInstance(state.components[defId], { provider, formName: 'contact', action: 'https://forms.example.test/f/abc' });
-    const page = state.pages[state.site.homePageId];
-    page.nodes[node.id] = node;
-    page.rootIds.push(node.id);
-    return state;
-  }
-
-  it('is told by whether the website shows a form sent through Netlify Forms', () => {
-    expect(showsNetlifyForms(withForm('netlify'))).toBe(true);
-    expect(showsNetlifyForms(withForm('endpoint'))).toBe(false);
-    expect(showsNetlifyForms(createStarterState('blank', 'No Forms', false))).toBe(false);
+  it('issue 1875: still says a moved proof has stopped when a form is sent to it', async () => {
+    const parent = temp('out');
+    const path = site('Moved', join(parent, 'site'));
+    const url = await previews().serve(path);
+    renameSync(path, join(parent, 'moved'));
+    expect((await fetch(`${url}about/`, { method: 'POST', body: 'x=1' })).status).toBe(410);
   });
 });
 
