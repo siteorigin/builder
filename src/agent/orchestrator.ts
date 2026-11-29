@@ -3,7 +3,7 @@ import { installedFonts } from '@catalogue/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
+import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
@@ -34,6 +34,8 @@ import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
+import { attachedFileChars, attachedFileLabel, attachedFileMap, attachedFilesContext, messageTextFiles } from './attached-files';
+import { checkTextFiles } from '@shared/chat-text-files';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { authorityCheck, authorityLabel, canEditContracts, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, widenChoices, type Authority } from './scope';
@@ -103,7 +105,7 @@ const QUESTION_TOOLS = new Set(['request_clarification', 'request_wider_scope'])
  * Reads of the project, the catalogue, images and the live preview: none changes anything or asks the author, so the
  * ones a response asks for one after another run together (#976), each still reported in its turn.
  */
-const OVERLAPPING_TOOLS = new Set(['read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'list_collection_entries', 'read_collection_entry', 'audit_seo', 'audit_performance', 'locate_field', 'inspect_layout']);
+const OVERLAPPING_TOOLS = new Set(['read_attached_file', 'read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'list_collection_entries', 'read_collection_entry', 'audit_seo', 'audit_performance', 'locate_field', 'inspect_layout']);
 /** A message that only asks to carry on with the previous request, as the Continue button sends it. */
 const CONTINUE = /^\s*(please )?(continue|carry on|keep going|go on|resume|finish( it| the rest| up)?)( please)?[\s.!]*$/i;
 
@@ -408,10 +410,10 @@ function savedImages(raw: unknown): ChatImageRef[] {
   return Array.isArray(raw) ? raw.filter((i): i is ChatImageRef => !!i && typeof i.assetId === 'string' && typeof i.name === 'string') : [];
 }
 
-/** An earlier request as the model hears it again: its words, then the images and documents it attached. */
-function withAttachments(text: string, raw: unknown): string {
-  const images = savedImages(raw);
-  return images.length ? `${text}\n(Attached ${images.map(imageLabel).join(', ')})` : text;
+/** An earlier request as the model hears it again: its words, then the images, documents and text files it attached. */
+function withAttachments(text: string, raw: unknown, files: ChatTextFile[] = []): string {
+  const named = [...savedImages(raw).map(imageLabel), ...files.map(attachedFileLabel)];
+  return named.length ? `${text}\n(Attached ${named.join(', ')})` : text;
 }
 
 /** What a question tool hears when the user stops the request instead of answering. */
@@ -1586,11 +1588,17 @@ export class Orchestrator {
     // Attached images are checked against the project as it is now, before the request joins the conversation.
     const attached = attachedImages(session.state, context.assetIds);
     if ('error' in attached) return { ok: false, message: attached.error };
+    // So are its text files (#1925): each a whole, readable text file, within what a message carries.
+    const texts = checkTextFiles(context.textFiles);
+    if ('error' in texts) return { ok: false, message: texts.error };
     const runId = newId('run');
     // The request keeps the IDs it was checked with, so "Continue" and "Edit and try again" carry the same images.
     const stored = structuredClone(context);
     if (attached.images.length) stored.assetIds = attached.images.map((i) => i.assetId);
     else delete stored.assetIds;
+    // And the files as checked: their text is kept with the request alone, in the project's private conversation.
+    if (texts.files.length) stored.textFiles = texts.files;
+    else delete stored.textFiles;
     const userMsg: ChatMessage = { id: newId('m'), role: 'user', text: text.trim(), time: new Date().toISOString(), context: stored, ...(attached.images.length ? { images: attached.images } : {}) };
     const assistant: ChatMessage = { id: newId('m'), role: 'assistant', text: '', time: new Date().toISOString(), runId, activities: [] };
     // A collaborator's turn says whose it is, in the host's conversation and on the guest's (#769).
@@ -2006,6 +2014,9 @@ export class Orchestrator {
       const cut = (l: string) => cutAtWord(l, 120);
       return { undoTakesBack: h.undoLabel ? cut(h.undoLabel) : null, redoPutsBack: h.redoLabel ? cut(h.redoLabel) : null };
     };
+    /** The text files this request attached (#1925), and every one its run may read: these and the earlier requests' it hears. */
+    const requestFiles = messageTextFiles(userMsg);
+    const attachedFiles = attachedFileMap([...earlier, userMsg]);
     /** The run's tools, with update_project_brief when the author's message asked to change the brief. A narrower scope
      *  keeps it: the project's scope check asks the author to widen before it changes anything. */
     const withBriefTool = (t: RunTools): RunTools => (briefAllowance && t.mode !== 'ask' && t.mode !== 'layout' ? { ...t, tools: [...t.tools, updateBriefTool(briefAllowance.actions)] } : t);
@@ -2041,6 +2052,7 @@ export class Orchestrator {
         ...(reviewAsked ? { reviewRequest: true } : {}),
         ...(captureAsked ? { captureRequest: true } : {}),
         attachedImages: !!userMsg.images?.length,
+        attachedFiles: attachedFiles.size > 0,
         ask,
         focused: onlyFocused,
         page: authority.kind === 'page' && Object.hasOwn(session.state.pages, authority.pageId) ? { route: session.state.pages[authority.pageId].route } : null,
@@ -2076,7 +2088,7 @@ export class Orchestrator {
         if (!h || typeof h !== 'object') continue;
         if (h.role === 'user') {
           // A transcript is read back from disk: only text is replayed, never anything else a malformed one holds.
-          const said = withAttachments(typeof h.text === 'string' ? h.text : '', h.images);
+          const said = withAttachments(typeof h.text === 'string' ? h.text : '', h.images, messageTextFiles(h));
           if (said) items.push({ kind: 'user', text: said });
         }
         else {
@@ -2130,6 +2142,8 @@ export class Orchestrator {
      * first: bounded by the model's window. A question, a selection and a component's design start from what they are about.
      */
     const glanceChars = pageGlanceChars(capabilities.contextWindowTokens);
+    /** The room the request's attached files have for their text (#1925): shrunk, like a page's, when it does not fit. */
+    let fileChars = attachedFileChars(capabilities.contextWindowTokens);
     /** The room a layout run's first look at its layout has: shrunk, like a page's, when the request does not fit. */
     let layoutChars = glanceChars;
     let glance = !ask && ctx && !ctx.seo && (authority.kind === 'page' || authority.kind === 'site') ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent) : null;
@@ -2181,6 +2195,8 @@ export class Orchestrator {
           // The library images and documents the user attached: their names, a document's format, and asset IDs only,
           // never the files (#679, #1924); search_assets reads what the library says about them.
           ...(userMsg.images?.length ? { attachedImages: userMsg.images.map((i) => { const live = libraryAttachment(session.state, i.assetId); return live ? imageRef(live) : { ...i, removed: true }; }) } : {}),
+          // The text files the user attached as source copy (#1925): each whole, or its start, within the window's room.
+          ...(requestFiles.length ? { attachedFiles: attachedFilesContext(requestFiles, fileChars) } : {}),
           // A constrained edit run without code has no code tool to steer away from; a question may still be about code.
           ...(constrainedJson && !ask && !codeEnabled ? {} : { customCode: codeEnabled ? 'allowed (code is checked before saving)' : `not available for components: use theme components, primitives and styles only (a source's converter is not component code)${delegation ? '' : '. Developer mode is off: when what the user asks needs code, say that it needs Developer mode, which they can turn on in Settings > General (you cannot)'}` }),
           allowedScope: ask
@@ -2582,6 +2598,7 @@ export class Orchestrator {
       ...(this.deps.inspectComponent ? { inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => this.deps.inspectComponent!(steps, signal, scheme) } : {}),
       // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
       ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal) } : {}),
+      attachedFile: (id) => attachedFiles.get(id) ?? null,
       ask: (question, choices, widenScope, images) => askUser(question, choices, widenScope, images),
       authorEdits: () => {
         const saves = run.authorEdits.splice(0);
@@ -2955,6 +2972,13 @@ export class Orchestrator {
         for (const room of [Math.floor(diagnosticsRoom / 2), 0]) {
           if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || diagnosticsRoom <= 0 || !diagnostics()) break;
           diagnosticsRoom = room;
+          requestItem.text = requestMessage();
+          budget = fit();
+        }
+        // Still too long: the attached files' text is one read_attached_file away, so less of it is shown, then none.
+        for (const share of [4, 0]) {
+          if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || !requestFiles.length || fileChars <= 0) break;
+          fileChars = share ? Math.floor(attachedFileChars(capabilities.contextWindowTokens) / share) : 0;
           requestItem.text = requestMessage();
           budget = fit();
         }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Expand, FileText, X } from 'lucide-react';
-import type { ChatImageRef } from '@shared/api';
+import type { ChatImageRef, ChatTextFile } from '@shared/api';
+import { sizeLabel, textBytes, textFileKind } from '@shared/chat-text-files';
 import type { AssetRecord } from '@shared/types';
 import { useStore } from '../store';
 import { imageLabels } from '../lib/chatQuestions';
@@ -147,6 +148,37 @@ export function ImageChips({ images, onRemove, label, among }: { images: ChatIma
       {labelled.map((i) => (
         <ImageChip key={i.assetId} image={i} label={i.label} sharedName={i.sharedName} onRemove={onRemove ? () => onRemove(i.assetId) : undefined} />
       ))}
+    </div>
+  );
+}
+
+/**
+ * Text files attached to a message as source copy (#1925): a file glyph, the name, what it is and its size, and (in the
+ * message being written) the button that takes it out again. Their text goes with the message.
+ */
+export function TextFileChips({ files, onRemove, label }: { files: readonly ChatTextFile[]; onRemove?: (id: string) => void; label: string }) {
+  if (!files.length) return null;
+  return (
+    <div className="image-chips" role="group" aria-label={label}>
+      {files.map((f) => {
+        const about = `${textFileKind(f.name)} · ${sizeLabel(textBytes(f.text))}`;
+        return (
+          <span key={f.id} className={`image-chip document-chip text-file-chip${onRemove ? ' removable' : ''}`} data-file-id={f.id}>
+            <span className="image-chip-open" title={`${f.name} (${about})`}>
+              <FileText className="document-chip-icon" aria-hidden="true" />
+              <span className="image-chip-text">
+                <span className="ellipsis">{f.name}</span>
+                <span className="image-chip-id">{about}</span>
+              </span>
+            </span>
+            {onRemove && (
+              <button type="button" className="image-chip-remove" aria-label={`Remove ${f.name} from the message`} title="Remove from the message" onClick={() => onRemove(f.id)}>
+                <X />
+              </button>
+            )}
+          </span>
+        );
+      })}
     </div>
   );
 }

@@ -40,7 +40,7 @@ import { editLabel, fieldLabel, placeWords, subjectWords } from './edit-label';
 import { listEditLabel } from './list-editor';
 import { heldContent, removalKey, type HeldContent } from './delete-content';
 import { dropRefusal, savingProblems } from './insert-drop';
-import { draftFor, imagesFor, withDraft } from './chatDrafts';
+import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
 import { compactSidePanels } from './layout';
 import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
 import { admittedRemote, aiHandoffOffered, guestAiWaits, isRemoteShell } from './remote-session';
@@ -1377,7 +1377,7 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
     return openSeoChat(h, true);
   }
   let conversation = s.conversation;
-  if (draftFor(s.chatDrafts, conversation.id).trim() || imagesFor(s.chatImages, conversation.id).length) {
+  if (draftFor(s.chatDrafts, conversation.id).trim() || imagesFor(s.chatImages, conversation.id).length || textFilesFor(s.chatTextFiles, conversation.id).length) {
     seoOpening = true;
     try {
       conversation = await api.ai.newConversation();

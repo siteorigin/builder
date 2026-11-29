@@ -27,6 +27,20 @@ export function retargetDrops(from: string | null, to: string | null): void {
 }
 
 /**
+ * Run `fn` for the unsent message of `conversationId`, which `target` names wherever it moves meanwhile, and null once
+ * it is discarded (see retargetDrops): text files being read for it (#1925) follow it as dropped images do.
+ */
+export async function forDraft<T>(conversationId: string, fn: (target: () => string | null) => Promise<T>): Promise<T> {
+  const drop = { to: conversationId as string | null };
+  pending.add(drop);
+  try {
+    return await fn(() => drop.to);
+  } finally {
+    pending.delete(drop);
+  }
+}
+
+/**
  * Import the dropped files as images and attach what arrives to the unsent message of `conversationId`, or of the
  * conversation it has moved to since (see retargetDrops). Nothing is attached when the project was closed or opened
  * again meanwhile, or the message was discarded. Returns the asset IDs attached, and where.

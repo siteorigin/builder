@@ -1,12 +1,12 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel } from '../lib/model';
 import { api, getState, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, inspectorFocusRequest, openThread, openRunThread, replaceThread } from '../store';
-import { afterSendMessage, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, unsentDrafts, withDraft, withImages } from '../lib/chatDrafts';
+import { afterSendMessage, afterSendTextFiles, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, moveTextFiles, textFilesFor, unsentDrafts, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
 import { importIntoChat, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-model';
@@ -14,7 +14,8 @@ import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
 import { chatSuggestions } from '../lib/chatSuggestions';
-import { AI_IMAGE_PRIVACY } from '../lib/ai-privacy';
+import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
+import { isTextFileName, readTextFile } from '@shared/chat-text-files';
 import { auditOnce } from '../lib/seo-health';
 import { headroomWarning, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
 import { contentChoiceCount, openCollectionList, openComponentStudio, openFromChat, openLayout, openPost, selectPage, showArchiveLayout } from '../lib/actions';
@@ -36,8 +37,9 @@ import { perfCount, perfOn, perfWork } from '../lib/perf';
 import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
 import { Spinner, useMenu, type MenuItem } from '../components/ui';
-import { ImageChips, ImageChoices } from '../components/ChatImages';
+import { ImageChips, ImageChoices, TextFileChips } from '../components/ChatImages';
 import { CopyText } from '../components/CopyText';
+import { attachTextFilesToChat, readDroppedTextFiles } from '../lib/chat-text-attach';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { ConversationsModal } from './Conversations';
 import { activityHint, runLabel } from '../lib/conversations';
@@ -420,6 +422,8 @@ export function Chat() {
   const draft = useStore(selectChatDraft);
   // ...and the library images attached to it, by asset ID.
   const images = useStore(selectChatImages);
+  // ...and the text files attached to it as source copy (#1925), whole.
+  const textFiles = useStore((s) => textFilesFor(s.chatTextFiles, s.conversation?.id));
   const selection = useStore((s) => s.selection);
   const pageId = useStore((s) => s.pageId);
   const definitionMode = useStore((s) => s.definitionMode);
@@ -952,17 +956,32 @@ export function Chat() {
     }
     focusComposer();
   };
+  /** Choose text files from this computer to attach as source copy (#1925): read once, never imported into Assets. */
+  const chooseTextFiles = () => {
+    if (!conversation) return;
+    setDroppingCount((n) => n + 1);
+    void attachTextFilesToChat(() => api.ai.chooseTextFiles(), conversation.id)
+      .then(({ added, to }) => added && to === getState().conversation?.id && focusComposer())
+      .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
+  };
   const addImages = (el: HTMLElement, focusLast = false) => {
     attachMenu.openAt(
       el,
       [
         { heading: 'Add to your message' },
-        // Two with the same name are told apart by their IDs, as the message names them; a document says what it is.
-        ...imageLabels(attachable).map((i) => ({ label: i.kind === 'document' ? `${i.label} (${i.format})` : i.label, checked: images.includes(i.assetId), toggle: true, onSelect: () => toggleImage(i.assetId) })),
+        { label: 'Text files…', icon: <FileText />, description: 'Markdown, text, CSV, TSV or JSON for the AI to read', onSelect: chooseTextFiles },
+        ...(attachable.length
+          ? [
+              { separator: true },
+              { heading: 'From Assets' },
+              // Two with the same name are told apart by their IDs, as the message names them; a document says what it is.
+              ...imageLabels(attachable).map((i) => ({ label: i.kind === 'document' ? `${i.label} (${i.format})` : i.label, checked: images.includes(i.assetId), toggle: true, onSelect: () => toggleImage(i.assetId) }))
+            ]
+          : []),
         { separator: true },
         { label: 'Browse in Assets…', onSelect: () => setState({ leftTab: 'assets' }) }
       ],
-      'Images and documents',
+      'Attach files',
       { focusLast, above: true }
     );
   };
@@ -1267,7 +1286,7 @@ export function Chat() {
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;
     // Freeze the exact context at send time.
-    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, ask: askMode });
+    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, ask: askMode });
     // Keep focus in the composer: the Send button is about to be disabled.
     taRef.current?.focus();
     setSending(true);
@@ -1308,8 +1327,9 @@ export function Chat() {
     const s = getState();
     if (s.snapshot?.workspaceKey !== opening) return true;
     const after = afterSendMessage(s.chatDrafts, s.chatImages, conversationId, text, ctx.assetIds ?? []);
-    if (after.drafts === s.chatDrafts && after.images === s.chatImages) return true;
-    setState({ chatDrafts: after.drafts, chatImages: after.images });
+    const files = afterSendTextFiles(s.chatTextFiles, conversationId, (ctx.textFiles ?? []).map((f) => f.id));
+    if (after.drafts === s.chatDrafts && after.images === s.chatImages && files === s.chatTextFiles) return true;
+    setState({ chatDrafts: after.drafts, chatImages: after.images, chatTextFiles: files });
     if (after.drafts !== s.chatDrafts && taRef.current && s.conversation?.id === conversationId) taRef.current.style.height = '';
     return true;
   };
@@ -1376,7 +1396,7 @@ export function Chat() {
   const opening = snap.workspaceKey;
   const stillOpen = () => getState().snapshot?.workspaceKey === opening;
   // Only the latest switch shows, and a thread whose request is still going is shown as main has it (openThread).
-  const show = (pending: Promise<NonNullable<typeof conversation>>, unsent?: (c: NonNullable<typeof conversation>) => Pick<ReturnType<typeof getState>, 'chatDrafts' | 'chatImages'>) =>
+  const show = (pending: Promise<NonNullable<typeof conversation>>, unsent?: (c: NonNullable<typeof conversation>) => Pick<ReturnType<typeof getState>, 'chatDrafts' | 'chatImages' | 'chatTextFiles'>) =>
     void openThread(pending, opening, unsent).then(
       (shown) => shown && focusComposer(),
       (e: Error) => stillOpen() && toast(e.message || 'Could not open that conversation.', 'error')
@@ -1407,7 +1427,7 @@ export function Chat() {
     if (!listed || !stillOpen()) return;
     const { list } = listed;
     // A new conversation left before anything was sent is not saved, so its draft is offered here instead.
-    const unsent = unsentDrafts(getState().chatDrafts, list.map((c) => c.id), getState().conversation?.id, getState().chatImages);
+    const unsent = unsentDrafts(getState().chatDrafts, list.map((c) => c.id), getState().conversation?.id, getState().chatImages, getState().chatTextFiles);
     if (!list.length && !unsent.length) return toast('No earlier conversations yet.', 'info');
     const now = new Date();
     historyRun.current = `${getState().runStatus ?? ''}:${getState().runConversationId ?? ''}`;
@@ -1417,7 +1437,7 @@ export function Chat() {
         ...(unsent.length
           ? [
               { heading: 'Not sent yet' },
-              ...unsent.map((d) => ({ label: d.text.trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id) })) }))
+              ...unsent.map((d) => ({ label: d.text.trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id) })) }))
             ]
           : []),
         // Listed by their latest activity, so a conversation continued today is near the top.
@@ -1444,7 +1464,7 @@ export function Chat() {
         (c) => {
           if (!stillOpen()) return;
           retargetDrops(null, null);
-          replaceThread(c, { chatDrafts: {}, chatImages: {} });
+          replaceThread(c, { chatDrafts: {}, chatImages: {}, chatTextFiles: {} });
           focusComposer();
         },
         (e: Error) => stillOpen() && toast(e.message || 'Could not clear the history.', 'error')
@@ -1459,7 +1479,7 @@ export function Chat() {
     freshing.current = true;
     const from = conversation.id;
     const opened = api.ai.newConversation().finally(() => (freshing.current = false));
-    show(opened, (c) => (moveWidened(from, c.id), { chatDrafts: moveDraft(getState().chatDrafts, from, c.id), chatImages: moveImages(getState().chatImages, from, c.id) }));
+    show(opened, (c) => (moveWidened(from, c.id), { chatDrafts: moveDraft(getState().chatDrafts, from, c.id), chatImages: moveImages(getState().chatImages, from, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, from, c.id) }));
   };
 
   /**
@@ -1532,9 +1552,9 @@ export function Chat() {
   const privacy =
     provider?.id === 'local' && configured
       ? provider.warning
-        ? AI_IMAGE_PRIVACY
-        : `Page text and structure go to your local model, on this computer. ${AI_IMAGE_PRIVACY}`
-      : `Page text and structure go to ${configured && provider ? provider.label : 'the provider you choose'}. ${AI_IMAGE_PRIVACY}`;
+        ? `${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`
+        : `Page text and structure go to your local model, on this computer. ${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`
+      : `Page text and structure go to ${configured && provider ? provider.label : 'the provider you choose'}. ${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`;
 
   return (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
@@ -1967,13 +1987,23 @@ export function Chat() {
             fileDepth.current = 0;
             setFileOver(false);
             if (!conversation) return;
-            if (asking) return void toast('Answer the question first. Images can go with your next message.', 'info');
-            const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+            if (asking) return void toast('Answer the question first. Files can go with your next message.', 'info');
+            // Text files are source copy for the AI to read (#1925): attached whole, never imported into Assets.
+            const dropped = [...e.dataTransfer.files];
+            const texts = dropped.filter((f) => isTextFileName(f.name));
+            const paths = dropped.filter((f) => !isTextFileName(f.name)).map((f) => api.pathForFile(f)).filter(Boolean);
+            // The composer is focused for what was added only while it shows their message, and nothing else has focus.
+            const refocus = (added: number, to: string | null) => added && to === getState().conversation?.id && (document.activeElement === document.body || document.activeElement === taRef.current) && focusComposer();
+            if (texts.length) {
+              setDroppingCount((n) => n + 1);
+              void attachTextFilesToChat(() => readDroppedTextFiles(texts), conversation.id)
+                .then(({ added, to }) => refocus(added, to))
+                .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
+            }
             if (!paths.length) return;
             setDroppingCount((n) => n + 1);
             void importIntoChat(paths, conversation.id)
-              // The composer is focused for the images only while it shows their message, and nothing else has focus.
-              .then(({ ids, to }) => ids.length && to === getState().conversation?.id && (document.activeElement === document.body || document.activeElement === taRef.current) && focusComposer())
+              .then(({ ids, to }) => refocus(ids.length, to))
               .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
           }}
           onMouseDown={(e) => {
@@ -2056,7 +2086,7 @@ export function Chat() {
           />
           {/* What goes with the message, under it: what it applies to, then its images. While a question waits, the
               composer only answers it, and both come back afterwards. */}
-          {!asking && (scopeNow || images.length > 0) && (
+          {!asking && (scopeNow || images.length > 0 || textFiles.length > 0) && (
             <div className="composer-context">
               {scopeNow && (
                 <>
@@ -2101,6 +2131,15 @@ export function Chat() {
                   focusComposer();
                 }}
               />
+              <TextFileChips
+                files={textFiles}
+                label="Text files in your next message"
+                onRemove={(id) => {
+                  if (!conversation) return;
+                  setState({ chatTextFiles: withTextFiles(getState().chatTextFiles, conversation.id, textFilesFor(getState().chatTextFiles, conversation.id).filter((f) => f.id !== id)) });
+                  focusComposer();
+                }}
+              />
             </div>
           )}
           <div className="composer-foot">
@@ -2126,9 +2165,10 @@ export function Chat() {
             )}
             {!asking && modelButton}
             <span className="grow" />
-            {!asking && attachable.length > 0 && (
-              // Library images and documents join the message in one click, by name and ID; Assets is a click further for browsing.
-              <button type="button" className="icon-btn sm composer-attach" title="Add images or documents from Assets" aria-label="Add images or documents from Assets" {...attachMenu.triggerProps()}
+            {!asking && (
+              // Text files from this computer (#1925), and library images and documents in one click, by name and ID;
+              // Assets is a click further for browsing.
+              <button type="button" className="icon-btn sm composer-attach" title="Attach text files, or images and documents from Assets" aria-label="Attach files" {...attachMenu.triggerProps()}
                 onClick={(e) => addImages(e.currentTarget)}
                 onKeyDown={(e) => {
                   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -2136,7 +2176,7 @@ export function Chat() {
                   addImages(e.currentTarget, e.key === 'ArrowUp');
                 }}
               >
-                <ImagePlus />
+                <Paperclip />
               </button>
             )}
             {asking ? (
@@ -2208,6 +2248,7 @@ const UserMessage = memo(function UserMessage({ m, previous }: { m: ChatMessage;
   // The same words can name two different elements ("Home → Heading"), so the target itself must match too.
   const repeated = !!caption && caption === captionOf(previous, state) && requestTarget(m) === requestTarget(previous);
   const images = Array.isArray(m.images) ? m.images.filter((i) => typeof i?.assetId === 'string' && typeof i.name === 'string') : [];
+  const files = Array.isArray(m.context?.textFiles) ? m.context.textFiles.flatMap((f) => readTextFile(f) ?? []) : [];
   const guest = typeof m.guest?.name === 'string' ? m.guest.name : null;
   return (
     <div className={`msg-user${guest ? ' from-guest' : ''}`} data-message-id={m.id}>
@@ -2217,6 +2258,7 @@ const UserMessage = memo(function UserMessage({ m, previous }: { m: ChatMessage;
       {guest && <span className="sr-only">: </span>}
       {typeof m.text === 'string' ? m.text : ''}
       {images.length > 0 && <ImageChips images={images} label="Attached images and documents" />}
+      {files.length > 0 && <TextFileChips files={files} label="Attached text files" />}
       {caption && <span className={repeated ? 'sr-only' : 'ctx'}>{repeated ? ` (${caption})` : caption}</span>}
     </div>
   );
@@ -2688,14 +2730,18 @@ function ResultCard({
     // The request's images come back with it, whether or not they are still in Assets: a missing one is shown so.
     const originalImages = Array.isArray(request?.context?.assetIds) ? request.context.assetIds.filter((id): id is string => typeof id === 'string') : [];
     const attached = imagesFor(getState().chatImages, conv.id);
-    const otherImages = attached.length > 0 && attached.join('\n') !== originalImages.join('\n');
+    // Its text files come back too, as they were when it was sent (#1925).
+    const originalFiles = Array.isArray(request?.context?.textFiles) ? request.context.textFiles.flatMap((f) => readTextFile(f) ?? []) : [];
+    const attachedFiles = textFilesFor(getState().chatTextFiles, conv.id);
+    const filesKey = (list: readonly { id: string }[]) => list.map((f) => f.id).join('\n');
+    const otherImages = (attached.length > 0 && attached.join('\n') !== originalImages.join('\n')) || (attachedFiles.length > 0 && filesKey(attachedFiles) !== filesKey(originalFiles));
     // Never discard something the user is writing without asking.
     if ((typed && typed !== original?.trim()) || otherImages) {
       const ok = await confirmDialog({
         title: 'Replace your draft?',
         body: 'The original request goes back into the message box, so you can edit it and try again.',
         details: [
-          { kind: 'lose', text: typed && typed !== original?.trim() ? (otherImages ? 'The message you’re writing now, and its images, are replaced.' : 'The message you’re writing now is replaced.') : 'The images attached to your message now are replaced.' },
+          { kind: 'lose', text: typed && typed !== original?.trim() ? (otherImages ? 'The message you’re writing now, and what’s attached to it, are replaced.' : 'The message you’re writing now is replaced.') : 'What’s attached to your message now is replaced.' },
           { kind: 'final', text: 'What’s replaced can’t be brought back.' }
         ],
         confirmLabel: 'Replace draft',
@@ -2719,7 +2765,7 @@ function ResultCard({
       // writer cannot leave yet (text it could not save) stays open, and the box keeps what it holds.
       if (view?.post && !(await openPost(view.post.collectionId, view.post.entryId))) return;
       // Anything written into the box while the open post was saving is the author's own: it is never replaced unasked.
-      if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n')))
+      if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') || filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles)))
         return void toast('The post is open. What you wrote meanwhile is kept, so the earlier request was not put back.', 'info');
       // A request about a page leaves the Posts workspace or the SEO view, and a collection's layout behind it, whose
       // post, view or layout would otherwise stay in front of the page it is about. A request about a layout goes back
@@ -2745,6 +2791,7 @@ function ResultCard({
         ...layout,
         chatDrafts: withDraft(getState().chatDrafts, conv.id, user.text),
         chatImages: withImages(getState().chatImages, conv.id, originalImages),
+        chatTextFiles: withTextFiles(getState().chatTextFiles, conv.id, originalFiles),
         // Editing a component everywhere happens in Edit, never in Preview.
         ...(view ? { ...(view.pageId ? { pageId: view.pageId } : {}), definitionMode: view.definitionMode, ...(view.definitionMode ? { mode: 'edit' as const } : {}) } : {}),
         selection: view?.selection ?? null,
