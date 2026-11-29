@@ -328,3 +328,11 @@ export function collectionRouteOwner(state: ProjectState, route: string): RouteO
   const key = route.toLowerCase();
   return collectionRoutes(state).find((o) => o.route.toLowerCase() === key) ?? archiveRouteOwner(state, route);
 }
+
+/** What one entry of a collection is called, capitalised: its singular name, "Post" for the blog, else "Entry". */
+export function entryNoun(collection: { settings: { id?: unknown; singularName?: unknown; kind?: unknown } } | undefined): string {
+  const s = collection?.settings;
+  const own = typeof s?.singularName === 'string' ? s.singularName.trim() : '';
+  if (own) return own;
+  return !s || s.id === POSTS_COLLECTION_ID || collectionKind(s) === 'editorial' ? 'Post' : 'Entry';
+}

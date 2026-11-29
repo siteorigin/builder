@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
@@ -28,6 +28,8 @@ import { saveOpenPost } from '../lib/post-draft';
 import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
 import { summaryNow, turnState } from '@shared/turns';
 import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
+import { isLocatedDestination } from '@engine/locate';
+import { openEditorDestination } from '../lib/open-destination';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
 import { requestRoutingReview } from '../lib/formRoutingReview';
@@ -2362,18 +2364,29 @@ function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; rec
   );
 }
 
-/** The fields an answer points to, each with the way to open it. */
+/** Where a located place opens, for its button: Site styles, the Inspector, or the entry in Content. */
+function opensIn(l: FieldLocation): { label: string; icon: ReactNode } {
+  const kind = l.destination.kind;
+  if (kind === 'site' || kind === 'colors') return { label: 'Site styles', icon: <Palette /> };
+  if (kind === 'entry') return { label: 'Content', icon: <FileText /> };
+  return { label: 'inspector', icon: <SlidersHorizontal /> };
+}
+
+/** The places an answer points to, each with the way to open it. */
 function Locations({ list }: { list: FieldLocation[] }) {
   return (
     <ul className="locations" aria-label="Where to change it">
-      {list.map((l, i) => (
-        <li key={i}>
-          <span className="location-path">{l.path.join(' → ')}</span>
-          <button className="btn btn-sm" onClick={() => openLocation(l)} title={`Open ${l.path.at(-1)} in the Inspector`}>
-            <SlidersHorizontal /> Open in inspector
-          </button>
-        </li>
-      ))}
+      {list.map((l, i) => {
+        const at = opensIn(l);
+        return (
+          <li key={i}>
+            <span className="location-path">{l.path.join(' → ')}</span>
+            <button className="btn btn-sm" onClick={() => openLocation(l)} title={`Open ${l.path.at(-1)} in ${at.label === 'inspector' ? 'the Inspector' : at.label}`}>
+              {at.icon} Open in {at.label}
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -2486,22 +2499,20 @@ const AssistantMessage = memo(function AssistantMessage({
   );
 });
 
-/** The located fields of a result read back from disk: anything malformed is left out, never shown broken. */
+/** The located places of a result read back from disk: anything malformed is left out, never shown broken. */
 function storedLocations(list: unknown): FieldLocation[] {
   if (!Array.isArray(list)) return [];
-  const text = (v: unknown) => typeof v === 'string';
   return list.filter((l): l is FieldLocation => {
     if (!l || typeof l !== 'object') return false;
     const x = l as Partial<FieldLocation>;
-    const owner = !!x.owner && text(x.owner.id) && (x.owner.kind === 'page' || (x.owner.kind === 'shell' && (x.owner.id === 'header' || x.owner.id === 'footer')));
-    const item = x.itemId === undefined ? x.field === undefined : text(x.itemId) && text(x.field);
-    return owner && item && text(x.nodeId) && text(x.prop) && Array.isArray(x.path) && x.path.length > 0 && x.path.every(text);
+    return isLocatedDestination(x.destination) && Array.isArray(x.path) && x.path.length > 0 && x.path.every((p) => typeof p === 'string');
   });
 }
 
 /**
- * Open a located field where it is now: its page, its component selected in the Inspector, the list item open
- * and the field focused. Nothing in the site changes. A field that has gone is said so, and nothing moves.
+ * Open a located place where it is now: a component's field on its page, selected in the Inspector with the list item
+ * open and the field focused; anything else where the editor edits it. Nothing in the site changes. A place that has
+ * gone is said so, and nothing moves.
  */
 function openLocation(l: FieldLocation) {
   const s = getState();
@@ -2509,13 +2520,16 @@ function openLocation(l: FieldLocation) {
   if (!st || !s.snapshot) return;
   const target = locationTarget(st, s.pageId, l);
   if ('error' in target) return toast(target.error, 'info');
+  if ('destination' in target) return openEditorDestination(target.destination);
+  const d = l.destination;
+  if (d.kind !== 'prop') return;
   selectPage(target.pageId);
   setState({
     selection: target.selection,
     mode: 'edit',
     rightTab: 'inspect',
     dockOpen: true,
-    inspectorFocus: inspectorFocusRequest({ opening: s.snapshot.workspaceKey, owner: target.selection.owner, nodeId: l.nodeId, prop: l.prop, ...(l.itemId !== undefined ? { itemId: l.itemId, field: l.field } : l.field !== undefined ? { field: l.field } : {}), label: l.path.at(-1) ?? 'That field' })
+    inspectorFocus: inspectorFocusRequest({ opening: s.snapshot.workspaceKey, owner: target.selection.owner, nodeId: d.nodeId, prop: d.prop, ...(d.itemId !== undefined ? { itemId: d.itemId, field: d.field } : d.field !== undefined ? { field: d.field } : {}), label: l.path.at(-1) ?? 'That field' })
   });
 }
 

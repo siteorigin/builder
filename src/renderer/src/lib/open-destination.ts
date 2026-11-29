@@ -37,7 +37,21 @@ const PAGE_SEO_FIELDS: Record<Extract<EditorDestination, { kind: 'pageSeo' }>['f
   canonical: '#page-seo-canonical',
   socialImage: '[data-seo-field="socialImage"] button',
   structuredData: '#page-structured-type',
-  pageTitle: '[data-seo-field="pageTitle"] input'
+  pageTitle: '[data-seo-field="pageTitle"] input',
+  route: '[aria-label="Page address"]',
+  draft: '#page-draft',
+  showHeader: '#page-show-header',
+  showFooter: '#page-show-footer'
+};
+
+/** The page Inspector section each page setting is in. */
+const PAGE_SECTIONS: Partial<Record<Extract<EditorDestination, { kind: 'pageSeo' }>['field'], string>> = {
+  structuredData: 'page-structured-data',
+  pageTitle: 'page-basic',
+  route: 'page-basic',
+  draft: 'page-basic',
+  showHeader: 'page-shell',
+  showFooter: 'page-shell'
 };
 
 /** What Site styles is asked to show by SHOW_COLORS_EVENT: a palette, and a colour's row in Colors. */
@@ -80,7 +94,7 @@ export function openEditorDestination(dest: EditorDestination) {
     // what the page is) opened at the field.
     selectPage(dest.pageId, null);
     setState({ modal: null, rightTab: 'inspect', dockOpen: true });
-    const section = dest.field === 'structuredData' ? 'page-structured-data' : dest.field === 'pageTitle' ? 'page-basic' : 'page-seo';
+    const section = PAGE_SECTIONS[dest.field] ?? 'page-seo';
     return revealWhenShown(section, PAGE_SEO_FIELDS[dest.field]);
   }
   if (dest.kind === 'entry') {

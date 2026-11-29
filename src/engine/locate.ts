@@ -1,20 +1,27 @@
-import type { FieldLocation } from '@shared/api';
-import type { ListItem, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import type { EditorDestination, LocatedDestination } from '@shared/api';
+import { isBinding, type ListItem, type NodeTree, type OwnerRef, type ProjectState, type PropSchema } from '@shared/types';
 import { groupFields, listItemImage, listRowTitle } from '@shared/fields';
 import { effectiveItem } from '@shared/page-teasers';
 import { formServiceSetup } from '@shared/form-contract';
 import { headerHiddenProps } from '@shared/header-logo';
 import { displayName } from './tree';
-import { pageShowing, partName } from '@shared/page-shell';
+import { pageShowing, partName, showsPart } from '@shared/page-shell';
+import { collectionHasBody, collectionKind, entryNoun, hasDetailPages, isSyncedCollection } from '@shared/collections';
+import { hasDarkPalette } from '@shared/color-scheme';
+import { richTextToPlain } from '@shared/richtext';
+import { effectiveTokens } from '@generator/index';
 
 /** A content field of a placed component, named by IDs. */
-export type FieldTarget = Omit<FieldLocation, 'path'>;
+export type FieldTarget = Omit<Extract<EditorDestination, { kind: 'prop' }>, 'kind'>;
 
 /**
- * Where a field is now. `path` is what the Inspector shows on the way to it; `pageId` is the page to open it on.
- * A failure has a `message` for the author and a `hint` that lists what the AI could have named instead.
+ * Where a field is now. `path` is what the editor shows on the way to it; `pageId` is the page to open a page's or
+ * the shared header's or footer's field on (a layout's or a component design's opens where it is edited). A failure
+ * has a `message` for the author and a `hint` that lists what the AI could have named instead.
  */
-export type Located = { ok: true; pageId: string; owner: OwnerRef; path: string[]; value: unknown; shown?: string } | { ok: false; message: string; hint?: string };
+export type Located = { ok: true; pageId?: string; owner: OwnerRef; path: string[]; value: unknown; shown?: string } | { ok: false; message: string; hint?: string };
+/** Where any place the AI can point to is now: `path` is the labels the editor shows on the way to it. */
+export type LocatedPlace = { ok: true; path: string[]; value: unknown; shown?: string } | { ok: false; message: string; hint?: string };
 
 const has = <T>(o: Record<string, T> | undefined, k: string): T | undefined => (o && Object.hasOwn(o, k) ? o[k] : undefined);
 /** For a choice, the option label the Inspector shows for a stored value. */
@@ -36,6 +43,7 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
   let tree: NodeTree | undefined;
   let pageId: string | undefined;
   let where: string;
+  let gone: string;
   if (owner?.kind === 'page') {
     // Only on its own page: a component moves within its page, and one on another page with the same ID (copied
     // documents can share IDs) is not the one that was found.
@@ -45,15 +53,33 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
     tree = page;
     pageId = page.id;
     where = page.title;
+    gone = `on ${page.title}`;
   } else if (owner?.kind === 'shell' && (owner.id === 'header' || owner.id === 'footer')) {
     tree = state.site.shell[owner.id];
     // The page being viewed when it shows this part, else the first page that does: pages choose each on its own.
     pageId = pageShowing(state, owner.id, currentPageId);
     if (!pageId) return { ok: false, message: `No page shows ${partName(owner.id)}.` };
     where = owner.id === 'header' ? 'Header' : 'Footer';
-  } else return { ok: false, message: 'Only fields of a component placed on a page, or in the shared header or footer, can be opened in the Inspector.' };
+    gone = `in the shared ${owner.id}`;
+  } else if (owner?.kind === 'template' || owner?.kind === 'archive') {
+    // A collection's layout, named as the Inspector heads it: "Posts layout", "Posts index layout".
+    const collection = has(state.collections ?? {}, owner.id);
+    if (!collection) return { ok: false, message: 'That collection is no longer in the site.' };
+    const layout = owner.kind === 'template' ? collection.settings.template : collection.settings.archiveTemplate;
+    if (!layout || typeof layout !== 'object') return { ok: false, message: `The ${collection.settings.name} collection has no ${owner.kind === 'template' ? '' : 'index '}layout.` };
+    tree = layout;
+    where = `${collection.settings.name} ${owner.kind === 'template' ? '' : 'index '}layout`;
+    gone = `in the ${where}`;
+  } else if (owner?.kind === 'component') {
+    // A component placed inside another component's design, edited in Component Studio.
+    const design = has(state.components, owner.id);
+    if (!design || design.kind !== 'managed' || !design.tree) return { ok: false, message: 'That component design is no longer in the project.' };
+    tree = design.tree;
+    where = design.name;
+    gone = `in the ${design.name} design`;
+  } else return { ok: false, message: 'Only fields of a component placed on a page, in the shared header or footer, in a collection layout or in a component design can be opened in the Inspector.' };
   const node = has(tree?.nodes, nodeId);
-  if (!node) return { ok: false, message: `That component is no longer in the shared ${owner.id}.` };
+  if (!node) return { ok: false, message: `That component is no longer ${gone}.` };
   if (node.kind !== 'instance') return { ok: false, message: 'Only the Content fields of a placed component can be opened in the Inspector.', hint: `"${nodeId}" is a ${node.kind} element. Name the component it belongs to and the property bound to it.` };
   const def = has(state.components, node.definitionId);
   if (!def) return { ok: false, message: 'That component is missing from the project.' };
@@ -65,6 +91,8 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
   const entry = group?.items.find((i) => i.key === prop);
   const keys = (gs: typeof groups) => gs.flatMap((g) => g.items.map((i) => i.key)).join(', ');
   if (!group || !entry) return { ok: false, message: `${name} has no such field in its Content.`, hint: `Its fields: ${keys(groups)}.` };
+  // In a design, a property the design passes on from its own, or binds to each item of a list, has no field here.
+  if (owner.kind === 'component' && isBinding(has(node.props, prop))) return { ok: false, message: `${entry.label ?? entry.schema.label} in ${name} is set by the ${where} design, not here.` };
   // A button inside a declared group ("Actions") is a group of its own within it.
   const inner = group.groups?.find((g) => g.items.some((i) => i.key === prop));
   const head = [where, name, 'Content', ...(group.title ? [group.title] : []), ...(inner?.title ? [inner.title] : [])];
@@ -73,16 +101,16 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
     // An object shows its fields under its own name; one field is opened by `field`.
     if (target.itemId !== undefined) return { ok: false, message: `${schema.label} is an object, not a list.`, hint: `Leave out itemId; give field, one of ${Object.keys(schema.fields).join(', ')}.` };
     const objectValue = has(node.props, prop) ?? schema.default;
-    if (target.field === undefined) return { ok: true, pageId, owner, path: [...head, entry.label ?? schema.label], value: objectValue };
+    if (target.field === undefined) return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, entry.label ?? schema.label], value: objectValue };
     const f = has(schema.fields, target.field);
     if (!f) return { ok: false, message: `${schema.label} has no field "${target.field}".`, hint: `Its fields: ${Object.keys(schema.fields).join(', ')}.` };
     const fieldValue = objectValue && typeof objectValue === 'object' && Object.hasOwn(objectValue, target.field) ? (objectValue as Record<string, unknown>)[target.field] : f.default;
-    return { ok: true, pageId, owner, path: [...head, entry.label ?? schema.label, f.label], value: fieldValue, ...shownAs(f, fieldValue) };
+    return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, entry.label ?? schema.label, f.label], value: fieldValue, ...shownAs(f, fieldValue) };
   }
   if (schema.type !== 'list') {
     if (target.itemId !== undefined || target.field !== undefined) return { ok: false, message: `${schema.label} is a single field, not a list.`, hint: 'Leave out itemId and field.' };
     const value = has(node.props, prop) ?? schema.default;
-    return { ok: true, pageId, owner, path: [...head, entry.label ?? schema.label], value, ...shownAs(schema, value) };
+    return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, entry.label ?? schema.label], value, ...shownAs(schema, value) };
   }
   const value = has(node.props, prop) ?? schema.default;
   const items = (Array.isArray(value) ? value : []).filter((it): it is ListItem => !!it && typeof it === 'object');
@@ -103,5 +131,182 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
   // A page list's card field that follows its page reads as the page's value, as the card shows it.
   const item = items[index];
   const itemValue = has(effectiveItem(state, schema, item), target.field);
-  return { ok: true, pageId, owner, path: [...head, schema.label, rowTitle(item, index), ...(itemGroup.title ? [itemGroup.title] : []), ...(itemInner?.title ? [itemInner.title] : []), field.label ?? field.schema.label], value: itemValue, ...shownAs(field.schema as PropSchema, itemValue) };
+  return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, schema.label, rowTitle(item, index), ...(itemGroup.title ? [itemGroup.title] : []), ...(itemInner?.title ? [itemInner.title] : []), field.label ?? field.schema.label], value: itemValue, ...shownAs(field.schema as PropSchema, itemValue) };
+}
+
+type SiteField = Extract<EditorDestination, { kind: 'site' }>['field'];
+type PageField = Extract<EditorDestination, { kind: 'pageSeo' }>['field'];
+type EntryField = Extract<EditorDestination, { kind: 'entry' }>['field'];
+
+/** An image setting's value as the editor names it: the library image's name, or none. */
+const imageNamed = (state: ProjectState, id: unknown) => (typeof id === 'string' && id ? (has(state.assets.assets, id)?.name ?? id) : null);
+const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/**
+ * Each site setting under Site styles: its section, the group inside it when it has one, and the control's label
+ * (see SiteStyles, AgentDiscovery, CrawlerPolicy, SiteSearchFields and RedirectsManager), with the value it holds.
+ */
+function siteSetting(state: ProjectState, field: SiteField): { path: string[]; value: unknown } {
+  const site = state.site;
+  const identity = record(site.identity);
+  const details = (group: string, label: string, value: unknown) => ({ path: ['Site details', group, label], value });
+  switch (field) {
+    case 'name':
+      return details('Website', 'Site name', site.name);
+    case 'description':
+      return details('Website', 'Default description', site.description);
+    case 'baseUrl':
+      return details('Website', 'Public URL', site.baseUrl);
+    case 'favicon':
+      return details('Images', 'Favicon', imageNamed(state, site.favicon));
+    case 'socialImage':
+      return details('Images', 'Social sharing image', imageNamed(state, site.socialImage));
+    case 'identity':
+      return details('Publisher', 'Published by', identity.kind ?? null);
+    case 'publisherUrl':
+      return details('Publisher', 'Home page', identity.url ?? null);
+    case 'logo':
+      return details('Publisher', identity.kind === 'Person' ? 'Photo' : 'Logo', imageNamed(state, identity.logo));
+    case 'sameAs':
+      return details('Publisher', 'Profiles', identity.sameAs ?? []);
+    case 'llmsTxt':
+      return { path: ['AI agents', 'Page index for AI tools'], value: site.llmsTxt ?? null };
+    case 'webmcp':
+      return { path: ['AI agents', 'Forms and search for browser assistants'], value: site.webmcp ?? null };
+    case 'crawlerPolicy':
+      return { path: ['Crawlers', 'Crawler policy'], value: record(site.crawlerPolicy).preset ?? null };
+    case 'redirects':
+      return { path: ['Redirects'], value: `${Array.isArray(site.redirects) ? site.redirects.length : 0} redirects` };
+    case 'headCode':
+      return { path: ['Custom code', 'Head code'], value: clipped(typeof site.headCode === 'string' ? site.headCode : '') };
+    case 'search':
+      return { path: ['Site search', 'Search with'], value: record(site.search).provider ?? null };
+  }
+}
+
+/** The sections of a page's own settings (see the page Inspector), and the label of each setting in them. */
+const PAGE_SETTINGS: Record<PageField, [section: string, label: string]> = {
+  pageTitle: ['Page', 'Title'],
+  route: ['Page', 'Address'],
+  draft: ['Page', 'Keep as draft'],
+  showHeader: ['Header & footer', 'Show shared header'],
+  showFooter: ['Header & footer', 'Show shared footer'],
+  title: ['Search & sharing', 'Search title'],
+  description: ['Search & sharing', 'Description'],
+  socialImage: ['Search & sharing', 'Sharing image'],
+  noindex: ['Search & sharing', 'Hide from search engines'],
+  canonical: ['Search & sharing', 'Canonical URL'],
+  structuredData: ['Structured data', 'Page type']
+};
+export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode'];
+export const PAGE_FIELDS = Object.keys(PAGE_SETTINGS) as PageField[];
+export const ENTRY_FIELDS: readonly EntryField[] = ['title', 'excerpt', 'seoTitle', 'seoDescription', 'canonical', 'body'];
+
+/** The longest text value a located field reports: a post's whole text is not what the author asked to find. */
+const VALUE_CHARS = 400;
+const clipped = (v: unknown) => (typeof v === 'string' && v.length > VALUE_CHARS ? `${v.slice(0, VALUE_CHARS)}…` : v);
+
+/**
+ * Find any place the AI can point the author to, by the labels the editor shows on the way to it: a site setting or
+ * colour in Site styles, a page's own setting in the Inspector, a field of a collection entry in its writer, or a
+ * placed component's content field (see locateField). It is found by IDs, so it is reported gone once it is.
+ */
+export function locate(state: ProjectState, dest: LocatedDestination, currentPageId?: string | null): LocatedPlace {
+  if (dest.kind === 'site') {
+    if (!SITE_FIELDS.includes(dest.field)) return { ok: false, message: 'Site styles has no such setting.', hint: `Its settings: ${SITE_FIELDS.join(', ')}.` };
+    const { path, value } = siteSetting(state, dest.field);
+    return { ok: true, path: ['Site styles', ...path], value };
+  }
+  if (dest.kind === 'colors') {
+    const dual = hasDarkPalette(state.tokens);
+    if (dest.scheme === 'dark' && !dual) return { ok: false, message: 'The site has only one palette: it has no dark colors.', hint: 'Use scheme "light".' };
+    const palette = dual ? [dest.scheme === 'dark' ? 'Dark colors' : 'Light colors'] : [];
+    const colors = effectiveTokens(state, dest.scheme).filter((t) => t.group === 'color');
+    if (dest.token === undefined) return { ok: true, path: ['Site styles', 'Colors', ...palette], value: null };
+    const token = colors.find((t) => t.id === dest.token);
+    if (!token) return { ok: false, message: 'Colors has no such color.', hint: `Its colors: ${colors.map((t) => `${t.id} (${t.label})`).join(', ')}.` };
+    return { ok: true, path: ['Site styles', 'Colors', ...palette, token.label], value: token.value };
+  }
+  if (dest.kind === 'pageSeo') {
+    const page = has(state.pages, dest.pageId);
+    if (!page) return { ok: false, message: 'That page is no longer in the site.' };
+    const setting = has(PAGE_SETTINGS, dest.field);
+    if (!setting) return { ok: false, message: 'A page has no such setting.', hint: `Its settings: ${PAGE_FIELDS.join(', ')}.` };
+    const home = state.site.homePageId === page.id;
+    // The Home page is always published, and always at /.
+    if (dest.field === 'draft' && home) return { ok: false, message: 'The home page is always published: it has no draft setting.' };
+    const seo = record(page.seo);
+    const values: Record<PageField, unknown> = {
+      pageTitle: page.title,
+      route: home ? '/' : page.route,
+      draft: !!page.draft,
+      showHeader: showsPart(page, 'header'),
+      showFooter: showsPart(page, 'footer'),
+      title: seo.title ?? '',
+      description: seo.description ?? '',
+      socialImage: imageNamed(state, seo.socialImage),
+      noindex: !!seo.noindex,
+      canonical: seo.canonical ?? '',
+      structuredData: record(seo.structuredData).type ?? null
+    };
+    return { ok: true, path: [page.title, ...setting], value: values[dest.field] };
+  }
+  if (dest.kind === 'entry') {
+    const collection = has(state.collections ?? {}, dest.collectionId);
+    if (!collection) return { ok: false, message: 'That collection is no longer in the site.' };
+    const entry = has(collection.entries, dest.entryId);
+    const name = collection.settings.name;
+    if (!entry) return { ok: false, message: `That entry is no longer in ${name}.` };
+    if (isSyncedCollection(collection.settings)) return { ok: false, message: `${name} is synced from an external source: its entries are changed there, not in the editor.` };
+    // The writer's own labels (see PostWriter and PostSearchFields): a record's details are under Publishing, and a
+    // collection without pages of its own has no search settings.
+    const noun = entryNoun(collection);
+    const head = ['Content', name, entry.title || `Untitled ${noun.toLowerCase()}`];
+    const paged = hasDetailPages(collection.settings);
+    const fields: Record<EntryField, string[] | string> = {
+      title: [`${noun} title`],
+      excerpt: [collectionKind(collection.settings) === 'structured' ? 'Publishing' : `${noun} details`, 'Excerpt'],
+      seoTitle: paged ? ['Search & sharing', 'Search title'] : `${name} has no pages of its own, so its entries have no search settings.`,
+      seoDescription: paged ? ['Search & sharing', 'Description'] : `${name} has no pages of its own, so its entries have no search settings.`,
+      canonical: paged ? ['Search & sharing', 'Canonical URL'] : `${name} has no pages of its own, so its entries have no search settings.`,
+      body: collectionHasBody(collection.settings) ? [`${noun} text`] : `Entries of ${name} have no text of their own.`
+    };
+    const at = has(fields, dest.field);
+    if (at === undefined) return { ok: false, message: 'An entry has no such field.', hint: `Its fields: ${ENTRY_FIELDS.join(', ')}.` };
+    if (typeof at === 'string') return { ok: false, message: at };
+    const seo = record(entry.seo);
+    const values: Record<EntryField, unknown> = { title: entry.title, excerpt: entry.excerpt ?? '', seoTitle: seo.title ?? '', seoDescription: seo.description ?? '', canonical: seo.canonical ?? '', body: clipped(Array.isArray(entry.body) ? richTextToPlain(entry.body) : '') };
+    return { ok: true, path: [...head, ...at], value: values[dest.field] };
+  }
+  const { kind: _kind, ...target } = dest;
+  const found = locateField(state, target, currentPageId);
+  return found.ok ? { ok: true, path: found.path, value: found.value, ...(found.shown !== undefined ? { shown: found.shown } : {}) } : found;
+}
+
+const OWNER_KINDS: readonly string[] = ['page', 'shell', 'template', 'archive', 'component'];
+const isText = (v: unknown): v is string => typeof v === 'string';
+
+/** Whether a location read back from disk is one the chat can still open: anything else is left out, never shown broken. */
+export function isLocatedDestination(v: unknown): v is LocatedDestination {
+  if (!v || typeof v !== 'object') return false;
+  const d = v as Record<string, unknown>;
+  switch (d.kind) {
+    case 'site':
+      return SITE_FIELDS.includes(d.field as SiteField);
+    case 'colors':
+      return (d.scheme === 'light' || d.scheme === 'dark') && (d.token === undefined || isText(d.token));
+    case 'pageSeo':
+      return isText(d.pageId) && PAGE_FIELDS.includes(d.field as PageField);
+    case 'entry':
+      return isText(d.collectionId) && isText(d.entryId) && ENTRY_FIELDS.includes(d.field as EntryField);
+    case 'prop': {
+      const owner = record(d.owner);
+      const owned = OWNER_KINDS.includes(owner.kind as string) && isText(owner.id) && (owner.kind !== 'shell' || owner.id === 'header' || owner.id === 'footer');
+      // A list item's field names both; an object's field names only the field.
+      const at = d.itemId === undefined ? d.field === undefined || isText(d.field) : isText(d.itemId) && isText(d.field);
+      return owned && at && isText(d.nodeId) && isText(d.prop);
+    }
+    default:
+      return false;
+  }
 }
