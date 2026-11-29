@@ -250,7 +250,7 @@ export function stateStyleError(prop: string, state?: StyleState | null): string
 /** A list in words: "a, b and c". */
 const inWords = (items: readonly string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 /** What an element's own hover, focus or press may style, in words for the agent's instructions. */
-export const STATE_STYLE_WORDS: string = `${inWords(STATE_STYLE_PROPS.map((p) => STYLE_PROP_MAP[p].label.toLowerCase()))}; hover and focus may also set ${inWords(OWN_STATE_MOTION_PROPS)}`;
+export const STATE_STYLE_WORDS: string = `${inWords(STATE_STYLE_PROPS.map((p) => STYLE_PROP_MAP[p].label.toLowerCase()))}; hover and focus may also shift and scale it`;
 /** The values an enum style property takes, for the agent's instructions: "ease, ease-out ... or overshoot", or with `last` ", " a plain list. */
 export function styleOptionWords(id: string, last = ' or '): string {
   const values = (STYLE_PROP_MAP[id]?.options ?? []).map((o) => o.value);
