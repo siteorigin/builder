@@ -13,7 +13,7 @@ import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-mod
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
-import { chatSuggestions } from '../lib/chatSuggestions';
+import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { readTextFile } from '@shared/chat-text-files';
 import { auditOnce } from '../lib/seo-health';
@@ -876,11 +876,11 @@ export function Chat() {
     localModel && !asking && settings
       ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && !component && !scope.post && !scope.template && !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection)) })
       : null;
-  // Starters come from what this project holds: the page, the selection, the pages and the images that exist.
-  // The starters are changes to make, so a question starts from an empty box. They are about pages, so a component
-  // edited everywhere offers none.
+  // Starters come from what this project holds: the page, the selection, the pages and the images that exist. With a
+  // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
+  // collection layout), they come from what it shows instead, never from the page out of sight under it (#2059).
   // A local server or model that failed its last check is said instead, so no starters are offered.
-  const fresh = !component && !scope.post && !scope.empty && !scope.template && msgs.length === 0 && configured && !notReady && !!conversation && !draft.trim();
+  const fresh = msgs.length === 0 && configured && !notReady && !!conversation && !draft.trim();
   // Worked out only while the panel shows: they read the page, the selection, the site's images and its search
   // findings, which a hidden panel need not follow. Hidden, it keeps the ones it last showed; shown again, it works
   // them out in that same render.
@@ -889,7 +889,8 @@ export function Chat() {
     ? shownStarters.current
     : (shownStarters.current = !fresh
     ? []
-    : askMode
+    : (workspaceStarters({ state: st, scope, ask: askMode, toSelection, developerMode: !!settings?.developerMode, seoFindings: scope.seo ? seoFindingsOf(st) : undefined, entryNoun: scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : undefined }) ??
+      (askMode
       ? // A question's strongest use is finding where something is edited, so its starters ask that about what is here.
         page
         ? [
@@ -897,7 +898,7 @@ export function Chat() {
             `Which parts of the “${page.title}” page are shared with other pages?`
           ].map((text) => ({ text, kind: 'ask' }))
         : []
-      : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: seoPage ?? pageId, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }));
+      : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: page?.id ?? null, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }))));
   const stepNow = currentStep(working?.activities);
   // The run strip is the one place that says what a run is doing now: an edit's current step, or its phase. A question
   // says its current step, or "Reading the site" as the dock tab and the canvas say it; that it changes nothing is said
@@ -1667,7 +1668,7 @@ export function Chat() {
                       onClick={() => {
                         // A starter about another page, a new page or the whole site needs more than this page, so it
                         // widens the chip to Whole site, where the change shows before anything is sent.
-                        if (!askMode && !component && s.kind !== 'page' && s.kind !== 'selection' && chosen !== 'site') {
+                        if (!askMode && !component && s.kind !== 'page' && s.kind !== 'selection' && s.kind !== 'workspace' && chosen !== 'site') {
                           starterWidened.current.set(conversation.id, ctxChosen.scope);
                           widenedHere.current = conversation.id;
                           widen();

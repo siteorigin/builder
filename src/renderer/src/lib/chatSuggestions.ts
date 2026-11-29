@@ -2,7 +2,7 @@ import type { AssetRecord, ComponentDefinition, ElementRef, ImageValue, NodeTree
 import type { SeoFinding } from '@shared/seo';
 import { propBindingValue } from '@shared/bindings';
 import { isBinding } from '@shared/types';
-import { keptPublishedAddresses } from '@shared/collections';
+import { collectionHasBody, isSyncedCollection, keptPublishedAddresses } from '@shared/collections';
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
 import { childLists, headerMenuRoom } from '@engine/tree';
@@ -15,7 +15,8 @@ import { listPropFor, refLabel, resolveRef } from './model';
  * keeps its target, and its page, once it is edited, sent or restored from a draft. One starter can be about how well
  * the site is found and read by search engines and AI agents, chosen from the SEO audit's findings (#599).
  */
-export type SuggestionKind = 'page' | 'cross-page' | 'create-page' | 'selection' | 'site';
+/** `workspace` and `ask` are a workspace's own (workspaceStarters): they fill the box and never widen its reach. */
+export type SuggestionKind = 'page' | 'cross-page' | 'create-page' | 'selection' | 'site' | 'workspace' | 'ask';
 
 export interface ChatSuggestion {
   kind: SuggestionKind;
@@ -502,4 +503,132 @@ function suggest(input: SuggestionInput): ChatSuggestion[] {
   // A small site with little to point at still gets something to try that does not depend on any page.
   if (out.length < 3) out.push({ kind: 'site', text: 'Make the brand color a deep navy blue across the whole site' });
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Starters for a workspace that covers the page (#2059)
+// ---------------------------------------------------------------------------
+
+/** What covers the canvas page while the chat is open, as the composer's scope names it (lib/chatTarget's ComposerScope). */
+export interface WorkspaceScope {
+  component: { id: string; name: string } | null;
+  selection: ElementRef | null;
+  selectionLabel: string | null;
+  post?: { collectionId: string; entryId: string; title: string } | null;
+  empty?: true;
+  seo?: { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: string; id: string }; title: string };
+  template?: { collectionId: string; archive?: true; name: string } | null;
+}
+
+export interface WorkspaceStarterInput {
+  state: ProjectState;
+  scope: WorkspaceScope;
+  /** A question (Ask) rather than a change (Edit). */
+  ask: boolean;
+  /** The next message keeps to the selection. */
+  toSelection: boolean;
+  /** Developer mode is on, so the AI may change a code component's source (#1410). */
+  developerMode: boolean;
+  seoFindings?: readonly SeoFinding[];
+  /** How an entry of the post's collection is called in a sentence ("post", "essay"). */
+  entryNoun?: string;
+}
+
+/** A slot outlet with no fallback of its own: it draws nothing, so an edit kept to it has nothing to restyle. */
+function emptyOutlet(state: ProjectState, componentId: string, nodeId: string): boolean {
+  const def = own(state.components, componentId);
+  const node = def?.kind === 'managed' && def.tree ? own(def.tree.nodes, nodeId) : undefined;
+  return node?.kind === 'slot' && !node.children?.length;
+}
+
+const AUDIT_STARTER = 'Audit the site’s SEO and AI readiness and fix what you can';
+const SITE_TEXTS_STARTER = 'Improve the search titles and meta descriptions of the site’s pages';
+
+/** Up to three distinct starters of one kind, in order. */
+const workspaceList = (texts: Array<string | null | undefined>, kind: WorkspaceSuggestionKind): ChatSuggestion[] =>
+  [...new Set(texts.filter((t): t is string => !!t))].slice(0, 3).map((text) => ({ kind, text }));
+
+export type WorkspaceSuggestionKind = 'workspace' | 'ask';
+
+/**
+ * The starters for a workspace in front of the canvas: the SEO view's Overview or an archive, a post in the writer,
+ * a component edited everywhere, or a collection layout. Each names what that workspace shows, never the page out of
+ * sight under it, and asks only for what a request from there can do. Null when no such workspace is in front, so the
+ * page's own starters apply; empty when one is, with nothing to offer (the writer with no post open, a synced entry
+ * or a code component without Developer mode in Edit).
+ */
+export function workspaceStarters(input: WorkspaceStarterInput): ChatSuggestion[] | null {
+  try {
+    const { scope } = input;
+    if (scope.post || scope.template || scope.component || scope.seo) countStarters?.();
+    return workspace(input);
+  } catch {
+    // Read while the chat renders: a damaged document offers nothing rather than taking the editor down.
+    return [];
+  }
+}
+
+function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
+  const { state, scope, ask } = input;
+  const kind: WorkspaceSuggestionKind = ask ? 'ask' : 'workspace';
+  if (scope.post) {
+    const noun = input.entryNoun || 'post';
+    const title = quoted(scope.post.title);
+    const c = own(state.collections ?? {}, scope.post.collectionId);
+    // An entry with no body of its own is only its fields: nothing opens it.
+    const body = collectionHasBody(c?.settings);
+    if (ask) return workspaceList([`Summarize the ${noun} ${title} in a few sentences`, body ? `What would make the opening of the ${noun} ${title} clearer?` : `Which details of the ${noun} ${title} are missing or unclear?`], kind);
+    // A synced collection's entries change at their source, never here.
+    if (isSyncedCollection(c?.settings)) return [];
+    return workspaceList([`Proofread the ${noun} ${title} and fix spelling and grammar`, body ? `Tighten the opening paragraph of the ${noun} ${title}` : `Ask me for any details the ${noun} ${title} is missing, then fill them in`], kind);
+  }
+  if (scope.template) {
+    const layout = `${quoted(scope.template.name.trim() || 'Collection')} ${scope.template.archive ? 'index layout' : 'entry layout'}`;
+    if (ask) return workspaceList([`Which fields does the ${layout} show?`, `How do I change what the ${layout} shows, and where?`], kind);
+    return workspaceList(
+      scope.template.archive
+        ? [`Add more space between the entries in the ${layout}`, `Make each entry’s title stand out more in the ${layout}`]
+        : [`Make the title stand out more in the ${layout}`, `Improve the spacing of the ${layout} on phones`],
+      kind
+    );
+  }
+  if (scope.component) {
+    const name = quoted(scope.component.name);
+    const sel = scope.selectionLabel?.toLowerCase();
+    const selected = input.toSelection && !!scope.selection && !!sel;
+    if (ask) return workspaceList([selected ? `What does the ${sel} in ${name} show, and where does it come from?` : `Which properties can I change on ${name}, and where?`, `What defaults and variants does ${name} define?`], kind);
+    const code = own(state.components, scope.component.id)?.kind === 'code';
+    // A code component's source changes only with Developer mode on: a starter it could not send is not offered.
+    if (code) return input.developerMode ? workspaceList([`Make the layout of ${name} work better on phones`, `Fix any accessibility issues in the markup of ${name}`], kind) : [];
+    // A selected element inside the component: its look alone, which an edit kept to it can always change. Its words
+    // may come from the component's properties or a repeated item, which an edit of the element cannot rewrite.
+    if (selected && emptyOutlet(state, scope.component.id, scope.selection!.nodeId)) return [];
+    if (selected) return workspaceList([`Make the ${sel} stand out more`, `Improve the spacing around the ${sel} on phones`], kind);
+    return workspaceList([`Make the spacing in ${name} work better on phones`, `Improve the contrast and readability of the text in ${name}`], kind);
+  }
+  if (scope.seo) {
+    const findings = input.seoFindings ?? [];
+    if (scope.seo.view === 'archive') {
+      const isIndex = !scope.seo.term;
+      const what = `${quoted(scope.seo.title.trim() || 'Untitled')} ${isIndex ? 'index' : 'archive'}`;
+      if (ask) return workspaceList([`What title and description does the site give the ${what} in search results?`, `How do search engines and AI agents find the entries in the ${what}?`], kind);
+      // A synced collection's index and archives change at its source: what can still change is the rest of the site.
+      const c = own(state.collections ?? {}, scope.seo.collectionId);
+      if (isSyncedCollection(c?.settings)) return workspaceList([AUDIT_STARTER, SITE_TEXTS_STARTER], kind);
+      // A tag's archive has no description of its own to change (agent/seo-tools' update_archive_seo): only its name.
+      const tag = scope.seo.term?.taxonomy === 'tags';
+      return workspaceList(
+        [tag ? `Suggest a clearer name for the ${what} in search results, and ask me before renaming it` : `Write a better search description for the ${what}`, tag ? null : `Improve how the ${what} reads in search results and link previews`, AUDIT_STARTER],
+        kind
+      );
+    }
+    if (ask) {
+      const pageTexts = findings.some(isPageText);
+      return workspaceList(['Which SEO findings should I fix first, and why?', pageTexts ? 'Which pages are missing a search title or meta description?' : null, 'How well can AI agents read and cite this site?'], kind);
+    }
+    return workspaceList([seoStarter(state, findings, undefined)?.text, AUDIT_STARTER, SITE_TEXTS_STARTER], kind);
+  }
+  // The writer with no post open: nothing is in front to start from.
+  if (scope.empty) return [];
+  return null;
 }
