@@ -19,7 +19,7 @@ import { readTextFile } from '@shared/chat-text-files';
 import { auditOnce } from '../lib/seo-health';
 import { headroomWarning, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
 import { contentChoiceCount, openCollectionList, openComponentStudio, openFromChat, openLayout, openPost, selectPage, showArchiveLayout } from '../lib/actions';
-import { openEditorDestination } from '../lib/open-destination';
+import { openChangeView, openEditorDestination } from '../lib/open-destination';
 import { listedCollection, postShown, postWorkspace } from '../lib/posts';
 import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
@@ -2945,7 +2945,8 @@ let changeOpening = 0;
 
 /**
  * Show a change: its page, a collection's layout on the canvas or a component in Component Studio (each at the
- * element when it is still there), an entry in the post writer, or a collection's entries in Content.
+ * element when it is still there), an entry in the post writer, a collection's entries in Content, or a section of
+ * Site styles, Assets or the Project brief.
  */
 function openChange(c: ChatChange) {
   const snap = getState().snapshot;
@@ -2954,6 +2955,11 @@ function openChange(c: ChatChange) {
   if (!target) return;
   if ('error' in target) return toast(target.error, 'info');
   const seq = ++changeOpening;
+  if ('view' in target) {
+    openChangeView(target.view, snap.workspaceKey);
+    if (target.note) toast(target.note, 'info');
+    return;
+  }
   // A newer click, another project, or a choice made in Content while the open entry saved: that stands instead.
   const { post, contentCollection } = getState();
   const choices = contentChoiceCount();

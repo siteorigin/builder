@@ -6,6 +6,8 @@ import { colorAtStrength, linkOf } from '@shared/styles';
 import { allTrees } from './tree';
 import { itemStyleRecords } from '@shared/item-styles';
 import { darkValue } from '@shared/color-scheme';
+import { buttonStyleIds } from '@shared/button-styles';
+import type { SiteStylesSection } from '@shared/api';
 
 export interface TokenRefSite {
   /** Where the reference is, in words ("Home", "Feature card", "Site styles"). */
@@ -158,6 +160,23 @@ export function tokenUsageCounts(state: ProjectState): Record<string, number> {
 /** Theme tokens plus the project's custom tokens, without overrides applied. */
 export function declaredTokens(state: ProjectState): TokenDef[] {
   return [...getTheme(state.site.themeId).tokens, ...state.tokens.custom];
+}
+
+/**
+ * The section of Site styles a style is edited in, as its own panel finds it (SiteStyles' jumpToToken): the theme's
+ * button styles in Buttons, colours in Colors, fonts in Basics, text styles in Text styles, the rest in Layout. Null
+ * when the site has no such style.
+ */
+export function styleSection(state: ProjectState, tokenId: string): SiteStylesSection | null {
+  const theme = getTheme(state.site.themeId).tokens;
+  const t = declaredTokens(state).find((d) => d.id === tokenId);
+  if (!t) return null;
+  const buttons = buttonStyleIds(theme);
+  if (t.id === buttons.radius || t.id === buttons.text) return 'tok-buttons';
+  if (t.group === 'color') return 'tok-color';
+  if (t.group === 'font') return 'tok-basics';
+  if (t.group === 'text') return 'tok-text';
+  return 'tok-layout';
 }
 
 /**
