@@ -1120,7 +1120,7 @@ describe('listing and capturing client review editions from Chat (#1984)', () =>
     basePath: '',
     routes: routes.map((route) => ({ route, title: route === '/' ? 'Home' : 'About' })),
     widths,
-    captures: routes.flatMap((route) => widths.map((w, i) => (i < missing ? { route, width: w.width, status: 'unavailable' as const, reason: 'fonts' as const, detail: 'A font did not load.' } : { route, width: w.width, status: 'captured' as const, file: 'x.png', height: 900, sha256: 'a'.repeat(64) }))),
+    captures: routes.flatMap((route) => widths.map((w, i) => (i < missing ? { route, width: w.width, status: 'unavailable' as const, reason: 'fonts' as const, detail: 'A font did not load.' } : { route, width: w.width, status: 'captured' as const, file: 'x.png', height: 900, sha256: 'a'.repeat(64), copy: null }))),
     siteDigest: 'b'.repeat(64),
     contentDigest: 'c'.repeat(64)
   });

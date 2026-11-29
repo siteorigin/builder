@@ -61,6 +61,45 @@ beforeAll(async () => {
   put('broken/index.html', page('Broken', '', '<img src="/client/corrupt.png" width="40" height="40">'));
   put('analytics/index.html', page('Analytics', '', '<p>Counted</p>').replace('</head>', '<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" defer></script></head>'));
   put('blocked-style/index.html', page('Blocked', '', '<p>Unstyled</p>').replace('</head>', '<link rel="stylesheet" href="/client/blocked.css"></head>'));
+  // A page's words, as a generated page lays them out: a header and footer around its main landmark, and text that is
+  // shown at one width only, hidden, transparent or kept from assistive technology.
+  put(
+    'copy/index.html',
+    page(
+      'Copy',
+      '.desk{display:block}.phone{display:none}@media (max-width: 600px){.desk{display:none}.phone{display:block}}.badge{display:inline-block;padding:0 4px}.btn{display:inline-block}.flex{display:inline-flex}',
+      `<header><nav><a href="/">Site menu</a></nav></header>
+      <main id="main">
+        <h1>Follow the <span class="badge">covered</span> route</h1>
+        <p>Take the <em>covered</em> <strong>route</strong> from the car park,<br>then the lift to <a class="flex" href="#"><span>level 2</span></a>.</p>
+        <ul><li>Step-free entrance</li><li><p>Ramp at the back</p><p>with a rail</p></li></ul>
+        <ul><li>Second list</li></ul>
+        <ol><li>Take the lift</li><li>Turn left</li></ol>
+        <h2>First<span style="display:block">Second</span>Third</h2>
+        <div><span style="display:contents"><span>Shown through a wrapper</span></span></div>
+        <div>Call us<a class="btn" href="#">Book now</a>today</div>
+        <div>Before a box<div style="height:1em"></div>after it</div>
+        <details><summary>More</summary>Folded words</details>
+        <p class="desk">Wide directions</p><p class="phone">Phone directions</p>
+        <p hidden>Hidden words</p><p style="opacity:0">Faded words</p><p aria-hidden="true">Decorative words</p>
+        <div style="visibility:hidden">Invisible <span style="visibility:visible">but this</span></div>
+        <p>Choose <select><option>Option words</option><option>Other option</option></select> a time<span aria-hidden="true">Icon words</span><span style="opacity:0">Faded inline</span>. Try <span class="badge">this</span>.</p>
+        <ul class="cards"><li><h2>Card title</h2><p>Card excerpt</p></li></ul>
+        <h3>Opening   hours</h3>
+        <p>Phone us<a class="btn" href="#">Book now</a>today</p>
+        <details><summary><h4>FAQ</h4></summary><p>Folded answer</p></details>
+        <ul><li><h2 hidden>Gone</h2>Item under a hidden heading</li></ul>
+        <ul><li>Parent <ol><li>Child</li></ol> tail</li></ul>
+        <ul><li>Options<div><ul style="display:contents"><li>Basic</li></ul></div>Details</li></ul>
+        <script>window.secret = "Script words";</script>
+        <select><option>Option words</option></select>
+      </main>
+      <footer><p>Footer words</p></footer>`
+    )
+  );
+  put('plain-main/index.html', page('Plain main', '', '<p>Outside</p><main><p>Inside</p></main>'));
+  put('boxless-main/index.html', page('Boxless main', '', '<main id="main" style="display:contents"><p>Visible copy</p></main>'));
+  put('hidden-main/index.html', page('Hidden main', '', '<main aria-hidden="true">Kept from readers<p>and this</p></main>'));
   put('lazy/index.html', page('Lazy', '', `${tall(3000)}<img id="late" loading="lazy" src="/client/blue.png" width="40" height="40" style="display:block">`));
   server = await previews.serve(root, '/client');
   if (browserInstalled) browser = await chromium.launch();
@@ -124,6 +163,50 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
     // Anything else left out is still a page that did not load whole.
     const stylesheet = async (context: BrowserContext) => void (await context.route('**/client/blocked.css', (route) => route.abort('blockedbyclient')));
     expect(await shoot('blocked-style/', 800, {}, stylesheet)).toMatchObject({ ok: false, reason: 'assets' });
+  });
+
+  it('reads the words of the main landmark it pictured, as laid out at its width, and nothing it does not show (#1863)', async () => {
+    const desk = await shoot('copy/', 1440);
+    expect(desk.ok).toBe(true);
+    if (!desk.ok) return;
+    const blocks = [
+      { type: 'heading', level: 1, text: 'Follow the covered route' },
+      { type: 'text', text: 'Take the covered route from the car park, then the lift to level 2.' },
+      { type: 'item', list: 0, ordered: false, text: 'Step-free entrance' },
+      { type: 'item', list: 0, ordered: false, text: 'Ramp at the back with a rail' },
+      { type: 'item', list: 1, ordered: false, text: 'Second list' },
+      { type: 'item', list: 2, ordered: true, text: 'Take the lift' },
+      { type: 'item', list: 2, ordered: true, text: 'Turn left' },
+      { type: 'heading', level: 2, text: 'First Second Third' },
+      { type: 'text', text: 'Shown through a wrapper' },
+      { type: 'text', text: 'Call us Book now today' },
+      { type: 'text', text: 'Before a box' },
+      { type: 'text', text: 'after it' },
+      { type: 'text', text: 'More' },
+      { type: 'text', text: 'Wide directions' },
+      { type: 'text', text: 'but this' },
+      { type: 'text', text: 'Choose a time. Try this.' },
+      { type: 'heading', level: 2, text: 'Card title' },
+      { type: 'text', text: 'Card excerpt' },
+      { type: 'heading', level: 3, text: 'Opening hours' },
+      { type: 'text', text: 'Phone us Book now today' },
+      { type: 'heading', level: 4, text: 'FAQ' },
+      { type: 'item', list: 3, ordered: false, text: 'Item under a hidden heading' },
+      { type: 'item', list: 4, ordered: false, text: 'Parent tail' },
+      { type: 'item', list: 5, ordered: true, text: 'Child' },
+      { type: 'item', list: 6, ordered: false, text: 'Options Details' },
+      { type: 'item', list: 7, ordered: false, text: 'Basic' }
+    ];
+    expect(desk.copy).toEqual({ complete: true, blocks });
+    // At a phone width, the phone's words in place of the desktop's, and the rest as they were.
+    const phone = await shoot('copy/', 390);
+    expect(phone.ok && phone.copy).toEqual({ complete: true, blocks: blocks.map((b) => (b.text === 'Wide directions' ? { ...b, text: 'Phone directions' } : b)) });
+    // A main landmark without the generator's id, else the whole body; a main kept from assistive technology gives none.
+    expect(await shoot('plain-main/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [{ type: 'text', text: 'Inside' }] } });
+    expect(await shoot('über/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [{ type: 'text', text: 'Über uns' }] } });
+    expect(await shoot('hidden-main/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [] } });
+    // A main laid out without a box of its own still shows its children.
+    expect(await shoot('boxless-main/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [{ type: 'text', text: 'Visible copy' }] } });
   });
 
   it('lays the page out at a phone width', async () => {

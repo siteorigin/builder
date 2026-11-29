@@ -6839,7 +6839,7 @@ export class Controller {
           while (await exists(named(i))) i++;
           file = named(i);
         }
-        const r = await writeReviewSheet(file, reviewSheet(edition.manifest, edition.picture), { fresh: !!typed, stillOpen: open });
+        const r = await writeReviewSheet(file, reviewSheet(edition.manifest, edition.picture, edition.copy), { fresh: !!typed, stillOpen: open });
         if (r === 'closed') return { ok: false, message: closed };
         if (r === 'written') break;
       }
