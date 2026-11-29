@@ -162,7 +162,7 @@ function headerMenu(state: ProjectState, def: ComponentDefinition, node: Instanc
  * the brand row; without it the whole header, notice and all, stays over the top of the page, taller than the scroll
  * margin the theme gives every anchor (#1839). Each value is read as the generator writes it (a missing or empty one
  * takes the property's default); a bound notice, or one of another kind, is one it cannot vouch for. A header told not
- * to stick still pins when its own style places it (a position, or custom CSS that may set one).
+ * to stick still pins where its root's own style makes it sticky (custom CSS cannot set a position: see styles.ts).
  */
 function headerNotice(def: ComponentDefinition, node: InstanceNode): 'none' | 'notice' | 'unknown' {
   const props: unknown = node.props;
@@ -186,9 +186,9 @@ function headerNotice(def: ComponentDefinition, node: InstanceNode): 'none' | 'n
   if (typeof root !== 'object') return 'unknown';
   for (const styles of Object.values(root)) {
     if (!styles || typeof styles !== 'object') return 'unknown';
-    const { position, customCss } = styles as Record<string, unknown>;
-    if (position !== undefined && position !== null && position !== 'static' && position !== 'relative') return 'notice';
-    if (typeof customCss === 'string' && /position/i.test(customCss)) return 'notice';
+    // Of the positions a style can choose, only sticky stays on screen; one it does not know may too.
+    const { position } = styles as Record<string, unknown>;
+    if (position !== undefined && position !== null && position !== 'static' && position !== 'relative' && position !== 'absolute') return 'notice';
   }
   return 'none';
 }

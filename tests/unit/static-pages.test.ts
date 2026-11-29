@@ -409,7 +409,10 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked(defaults(unset, (d) => ((d.properties.notice as { default: unknown }).default = notice)))).toMatchObject({ blocker: 'notice' });
     expect(blocked(defaults(withHeader(noticed, (n) => delete n.props.sticky), (d) => ((d.properties.sticky as { default: unknown }).default = false)))).toBeNull();
     // An empty value takes the default, as the generator writes it; one of another kind sticks by default too.
-    expect(blocked(defaults(withHeader(shown, (n) => (n.props.notice = null)), (d) => ((d.properties.notice as { default: unknown }).default = notice)))).toMatchObject({ blocker: 'notice' });
+    const noticeByDefault = (d: ComponentDefinition) => ((d.properties.notice as { default: unknown }).default = notice);
+    expect(blocked(defaults(withHeader(shown, (n) => (n.props.notice = null)), noticeByDefault))).toMatchObject({ blocker: 'notice' });
+    // A notice of its own of nothing but spaces is a cleared one, whatever the default says.
+    expect(blocked(defaults(withHeader(shown, (n) => (n.props.notice = '  ')), noticeByDefault))).toBeNull();
     expect(blocked(withHeader(noticed, (n) => (n.props.sticky = null)))).toMatchObject({ blocker: 'notice' });
     expect(blocked(withHeader(noticed, (n) => (n.props.sticky = 'no')))).toMatchObject({ blocker: 'notice' });
     // Values it cannot read: bound, damaged.
@@ -423,9 +426,11 @@ describe('what keeps a page’s scripts', () => {
         n.overrides = overrides as InstanceNode['overrides'];
       });
     expect(blocked(unstuck({ root: { phone: { position: 'sticky', inset: '0 auto auto' } } }))).toMatchObject({ blocker: 'notice' });
+    expect(blocked(unstuck({ root: { desktop: { position: 'sticky' } } }))).toMatchObject({ blocker: 'notice' });
+    // A position no control offers may pin it too; one that scrolls with the page, or another part's, does not.
     expect(blocked(unstuck({ root: { base: { position: 'fixed' } } }))).toMatchObject({ blocker: 'notice' });
-    expect(blocked(unstuck({ root: { base: { customCss: 'position: sticky; top: 0' } } }))).toMatchObject({ blocker: 'notice' });
-    expect(blocked(unstuck({ root: { base: { position: 'relative', paddingBlock: '1rem' } }, brand: { base: { position: 'fixed' } } }))).toBeNull();
+    expect(blocked(unstuck({ root: { base: { position: 'absolute', customCss: 'background-position: top' }, phone: { position: 'static' } } }))).toBeNull();
+    expect(blocked(unstuck({ root: { base: { position: 'relative', paddingBlock: '1rem' } }, brand: { base: { position: 'sticky' } } }))).toBeNull();
     expect(blocked(unstuck({ root: 'sticky' }))).toMatchObject({ blocker: 'unknown' });
     // A submenu is found first, as the header lists its links before anything else it checks.
     expect(blocked(withSubmenu(noticed))).toMatchObject({ blocker: 'submenu' });
