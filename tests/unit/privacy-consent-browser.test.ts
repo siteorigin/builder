@@ -168,11 +168,15 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   });
 
   it('never holds the rest up for a script the browser ignores, and runs an inline module after the scripts before it', async () => {
-    const odd = applyOperations(state, [{ type: 'site.update', headCode: `<script type=" " src="${TRACKER}/ignored.js"></script>\n<script src="${TRACKER}/slow.js"></script>\n<script type="module">window.order.push(window.slow ? 'module after slow' : 'module too early');</script>\n<script>window.order.push('after ignored');</script>` }]).state;
+    const odd = applyOperations(state, [
+      { type: 'site.update', headCode: `<script type=" " src="${TRACKER}/ignored.js"></script>\n<script src="${TRACKER}/slow.js" onload="event.stopImmediatePropagation()"></script>\n<script type="module">window.order.push(window.slow ? 'module after slow' : 'module too early');</script>\n<link rel="modulepreload" href="${TRACKER}/m.js">` }
+    ]).state;
     await open({ head: publishedHead(odd) });
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(order).toContain('module after slow');
-    expect((await order()).filter((o) => o !== 'fathom')).toEqual(['slow', 'after ignored', 'module after slow']);
+    expect((await order()).filter((o) => o !== 'fathom')).toEqual(['slow', 'module after slow']);
+    // Nothing after the slow script, whose own handler stops its load event, was held up for good.
+    await expect.poll(() => requests.some((r) => r.endsWith('/m.js'))).toBe(true);
   });
 
   it('follows a choice made in another tab, and asks again when it is cleared there', async () => {

@@ -115,8 +115,10 @@ export function consentScript(key: string, policy: string): string {
 	let choice = read(), started = false, reopened = false;
 	const show = (ui) => root.setAttribute(${scriptString(CONSENT_UI_ATTR)}, ui);
 	show(choice ? 'saved' : 'choose');
-	const copy = (source) => {
+	// A fresh element like the held one; \`listen\` hears its load first, before any handler it carries can stop the event.
+	const copy = (source, listen) => {
 		const el = d.createElement(source.localName);
+		listen?.(el);
 		for (const a of source.attributes) el.setAttribute(a.name, a.value);
 		if (source.localName === 'script') el.textContent = source.textContent;
 		return el;
@@ -125,7 +127,8 @@ export function consentScript(key: string, policy: string): string {
 	// missing one, and one of nothing but spaces is no type it runs.
 	const typeOf = (source) => {
 		const type = source.getAttribute('type'), language = source.getAttribute('language');
-		return (type !== null ? (type === '' ? 'text/javascript' : type.trim() || '-') : language ? 'text/' + language : 'text/javascript').toLowerCase();
+		// One with spaces around it is run by some browsers and not others: it is never waited for.
+		return (type !== null ? (type === '' ? 'text/javascript' : type === type.trim() ? type : '-') : language ? 'text/' + language : 'text/javascript').toLowerCase();
 	};
 	// Adds what waits once the page has been read, and only while the visitor still accepts, as the page would have run
 	// it. External scripts added with async off run in the order they are added, each fetched at once; anything else
@@ -142,16 +145,20 @@ export function consentScript(key: string, policy: string): string {
 		let ordered = [];
 		// Adds an external script to the browser's ordered list, keeping the promise of its having run.
 		const inOrder = (source) => {
-			const el = copy(source);
+			let el;
+			ordered.push(new Promise((done) => (el = copy(source, (e) => (e.addEventListener('load', done, { once: true }), e.addEventListener('error', done, { once: true }))))));
 			el.async = false;
-			ordered.push(new Promise((done) => (el.addEventListener('load', done, { once: true }), el.addEventListener('error', done, { once: true }))));
 			d.head.append(el);
 		};
-		// Adds anything else once the scripts before it have run, and only while the visitor still accepts.
+		// Adds anything else once the scripts before it have run, and only while the visitor still accepts: a module not
+		// marked async joins the ordered list, so what comes after it waits for it.
 		const after = async (source) => {
 			await Promise.all(ordered);
 			ordered = [];
-			if (choice === 'accept') d.head.append(copy(source));
+			if (choice !== 'accept') return;
+			const el = copy(source);
+			if (source.localName === 'script' && !source.hasAttribute('async')) el.async = false;
+			d.head.append(el);
 		};
 		const later = [];
 		for (const source of held ? [...held.content.children] : []) {
@@ -162,10 +169,12 @@ export function consentScript(key: string, policy: string): string {
 			}
 			const type = typeOf(source);
 			const external = source.hasAttribute('src');
-			// An async external script or module runs when it arrives; an inline classic script ignores async.
-			if (!RUNS.test(type) || (type !== 'module' && source.hasAttribute('nomodule')) || ((external || type === 'module') && source.hasAttribute('async'))) d.head.append(copy(source));
-			else if (type === 'module' || (external && source.hasAttribute('defer'))) later.push(source);
-			else if (external) inOrder(source);
+			// Deferred scripts and modules not marked async come after the rest; a blocking external script joins the ordered
+			// list; anything else (data, a script the browser will not run, an async one, an inline one) follows the scripts
+			// before it, as the page reaches it only once they have run.
+			const runs = RUNS.test(type) && (type === 'module' || !source.hasAttribute('nomodule'));
+			if (runs && !source.hasAttribute('async') && (type === 'module' || (external && source.hasAttribute('defer')))) later.push(source);
+			else if (runs && external && !source.hasAttribute('async')) inOrder(source);
 			else await after(source);
 		}
 		for (const source of later) {
