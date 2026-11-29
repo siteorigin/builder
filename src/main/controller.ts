@@ -18,7 +18,7 @@ import { STARTERS, createStarterState, starterProblem, starterTakesSamples } fro
 import { findTheme, installedThemeNote, installedThemeRequirement } from '@catalogue/index';
 import { routeUrl, slugify } from '@shared/routes';
 import { applyOperations, sourceHash } from '@engine/apply';
-import { websiteFormNotes, type Diagnostic } from '@engine/validate';
+import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/validate';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, publishedState, siteEntries } from '@generator/index';
@@ -5693,6 +5693,9 @@ export class Controller {
       if (record) await fs.writeFile(join(folder, PUBLISHED_FILE), toJson(record));
       // The forms the published site shows that visitors cannot send, each leading to its settings.
       notes.push(...websiteFormNotes(snap.state));
+      // A Site search the published site shows that would ask SearchSocket with no address that works (#1903).
+      const searchFails = searchSocketNote(snap.state);
+      if (searchFails) notes.push(searchFails);
       warn(...draftSourceNotes(snap.state), ...sectionLinkWarnings(live), ...blankPageWarnings(live), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live), ...formNameWarnings(live), ...runtimeFontWarnings(live));
       // The library files only drafts use, which a build of the handoff would publish from static/ (#1450): held apart
       // just before it is delivered, once everything said about the copy's files has looked at them where they are.
@@ -6645,7 +6648,9 @@ export class Controller {
     if (unchecked.length) return { ok: false, message: builtPhotosMessage(unchecked), warnings: warnings() };
     if (unrewritten.length) return { ok: false, message: nodeUncleanedMessage(unrewritten), warnings: warnings() };
     // A form visitors cannot send leads the notes: enquiries that fail are what the author most needs to know about.
-    notes.unshift(...websiteFormNotes(state));
+    // So does a Site search whose every search fails: SearchSocket chosen with no address that works (#1903).
+    const searchFails = searchSocketNote(state);
+    notes.unshift(...websiteFormNotes(state), ...(searchFails ? [searchFails] : []));
     const noPublicUrl = publicUrlNote(state);
     if (noPublicUrl) notes.push(noPublicUrl);
     const placeholders = placeholderImageCount(live);

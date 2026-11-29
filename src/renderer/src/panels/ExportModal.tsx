@@ -14,7 +14,7 @@ import { afterEditsSettle } from '../lib/pending';
 import type { SampleContactGroup, SampleIdentityField } from '../lib/find-content';
 import { sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
-import { websiteFormNotes, websiteFormProblems, websiteTrees } from '@engine/validate';
+import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees } from '@engine/validate';
 import { publishedState } from '@generator/index';
 import { destinationLabel, noteState } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
@@ -163,11 +163,11 @@ const IDENTITY_NAMES: Record<SampleIdentityField, string> = { email: 'Email', te
 /**
  * What keeps visitors from reaching the author, in one box: each form on the website that visitors cannot send (in
  * Project health's words, which name its page) with the way to its settings, and the starter's sample contact details
- * still on it, on one line. Neither stops the export: a work in progress can still go out on purpose. Review on the
+ * still on it, on one line, and a Site search visitors can't use (SearchSocket with no address that works). None stops the export: a work in progress can still go out on purpose. Review on the
  * sample details opens each one, to see where it is, replace it everywhere at once, or keep it, which this project
  * remembers.
  */
-function VisitorReview({ forms, groups, kept, disabled, readOnly, onSettle, startOpen = false }: { forms: ExportNote[]; groups: SampleContactGroup[]; kept: SampleContactGroup[]; disabled: boolean; readOnly: boolean; onSettle: () => void; /** Opened with the sample details' choices showing (from an export's result). */ startOpen?: boolean }) {
+function VisitorReview({ forms, search, groups, kept, disabled, readOnly, onSettle, startOpen = false }: { forms: ExportNote[]; /** A Site search whose every search fails (searchSocketNote). */ search: ExportNote | null; groups: SampleContactGroup[]; kept: SampleContactGroup[]; disabled: boolean; readOnly: boolean; onSettle: () => void; /** Opened with the sample details' choices showing (from an export's result). */ startOpen?: boolean }) {
   const baseId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -177,7 +177,7 @@ function VisitorReview({ forms, groups, kept, disabled, readOnly, onSettle, star
   useEffect(() => {
     if (disabled) setSamplesOpen(false);
   }, [disabled]);
-  if (!forms.length && !groups.length && !kept.length) return null;
+  if (!forms.length && !search && !groups.length && !kept.length) return null;
   // The control pressed goes away with its group: focus moves to what took its place, here or in the dialog.
   // Only a control that is shown and usable can take focus.
   const usable = (selector: string) => [...(rootRef.current?.querySelectorAll<HTMLElement>(selector) ?? [])].filter((c) => c.offsetParent !== null && !(c as HTMLButtonElement).disabled);
@@ -210,12 +210,12 @@ function VisitorReview({ forms, groups, kept, disabled, readOnly, onSettle, star
   const samplesLineId = `${samplesId}-line`;
   return (
     <div ref={rootRef} className="export-visitors">
-      {(forms.length > 0 || groups.length > 0) && (
+      {(forms.length > 0 || groups.length > 0 || search) && (
         <section className="export-review" data-testid="export-visitor-review" aria-labelledby={headId}>
           <div className="export-review-head">
             <TriangleAlert aria-hidden />
             <strong className="grow" id={headId}>
-              Visitors can’t reach you yet
+              {!search ? 'Visitors can’t reach you yet' : forms.length || groups.length ? 'Visitors can’t reach you or search yet' : 'Visitors can’t search the site yet'}
             </strong>
           </div>
           <ul className="export-review-list">
@@ -235,6 +235,22 @@ function VisitorReview({ forms, groups, kept, disabled, readOnly, onSettle, star
                 </div>
               </li>
             ))}
+            {search && (
+              <li data-testid="export-search-note">
+                <div className="export-review-row">
+                  <span className="export-review-what" id={`${baseId}-search`}>
+                    {search.message}
+                  </span>
+                  <div className="export-review-actions">
+                    {search.destination && (
+                      <button className="btn btn-sm" disabled={disabled} aria-describedby={`${baseId}-search`} onClick={() => openEditorDestination(search.destination!)}>
+                        {destinationLabel(search.destination)}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </li>
+            )}
             {groups.length > 0 && (
               <li data-testid="export-sample-contacts">
                 <div className="export-review-row">
@@ -363,6 +379,7 @@ function HealthSummary({ notes, disabled }: { notes: HealthNotes; disabled: bool
 
 /** What an export note says once what it describes was put right after the export: the files need exporting again. */
 function fixedSince(note: ExportNote, state: 'fixed' | 'gone'): string {
+  if (note.destination?.kind === 'site' && note.destination.field === 'search') return state === 'gone' ? 'Site search is no longer on the website. Export again to update the files.' : 'Site search set up since this export. Export again so visitors can search.';
   if (note.destination?.kind === 'site') return 'Public URL set since this export. Export again to publish with the new address.';
   return state === 'gone' ? 'This form is no longer on the website. Export again to update the files.' : 'Connected since this export. Export again so visitors can send it.';
 }
@@ -489,6 +506,8 @@ export function ExportModal() {
   const samplesKept = samples.filter((g) => keptValues.includes(g.value));
   // The website's contact forms visitors cannot send, as the website export would name them, and where to fix each.
   const formNotes = useMemo(() => (state ? websiteFormNotes(state) : []), [state]);
+  // A Site search visitors can't use: SearchSocket chosen with no address that works, as the website export names it.
+  const searchNote = useMemo(() => (state ? searchSocketNote(state) : null), [state]);
   // What else Project health lists, counted once each beside the forms named here: what keeps the website from being
   // found or shared (as its Search & AI readiness says it), its suggestions, and the project's other notes.
   const diagnostics = useStore((s) => s.snapshot?.diagnostics);
@@ -972,7 +991,7 @@ export function ExportModal() {
                 </div>
               </div>
             )}
-            {state && <VisitorReview forms={formNotes} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
+            {state && <VisitorReview forms={formNotes} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
             {health && <HealthSummary notes={health} disabled={locked} />}
             {plan && pagesText?.long && <PageLists published={plan.published} drafts={plan.drafts} />}
             {history}

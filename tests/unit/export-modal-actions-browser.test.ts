@@ -8,6 +8,9 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import type { EditOperation } from '@shared/ops';
+import type { ProjectState } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://export-modal.test';
@@ -141,7 +144,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
   const quietProject = JSON.stringify(createStarterState('blank', 'Test Studio', false)).replace(/</g, '\\u003c');
   const history = JSON.stringify(Array.from({ length: 6 }, (_, i) => ({ kind: 'source', format: 'folder', path: `/exports/test-studio-${i}`, exportedAt: '2026-01-01T00:00:00.000Z', revision: 1, notes: [] })));
 
-  const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE } = {}) => {
+  const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE, state }: { quiet?: boolean; bridge?: string; state?: ProjectState } = {}) => {
     page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -150,7 +153,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: (quiet ? quietBuilt : built).script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: (quiet ? quietBuilt : built).styles });
       if (path === '/ui-font.woff2') return route.fulfill({ contentType: 'font/woff2', body: UI_FONT });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${quiet ? quietProject : project}; window.__recent = ${quiet ? history : '[]'};</script><script src="/app.js"></script>` });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${state ? JSON.stringify(state).replace(/</g, '\\u003c') : quiet ? quietProject : project}; window.__recent = ${quiet ? history : '[]'};</script><script src="/app.js"></script>` });
     });
     await page.goto(`${SITE}/`);
     await page.locator('.export-card').first().waitFor();
@@ -272,6 +275,19 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const pages = page.locator('.export-card:not(.secondary) [data-testid="export-pages"]');
     expect(await pages.innerText()).toMatch(/^The website publishes \d+ pages?: /);
     expect(await page.locator('.modal-body [data-testid="export-pages"]').count()).toBe(0);
+    expect(await inReach()).toEqual([true, true]);
+  });
+
+  it('names a Site search that asks SearchSocket with no address before the export, leading to Site search (#1903)', async () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    const state = applyOperations(blank, [{ type: 'node.insert', owner: { kind: 'page', id: blank.site.homePageId }, componentId: 'site.search' }, { type: 'site.update', search: { provider: 'searchsocket' } } as EditOperation]).state;
+    await open(1480, 920, { quiet: true, state });
+    const box = page.getByTestId('export-visitor-review');
+    expect(await box.locator('.export-review-head').innerText()).toBe('Visitors can’t search the site yet');
+    const row = box.getByTestId('export-search-note');
+    expect(await row.locator('.export-review-what').innerText()).toMatch(/^Site search asks SearchSocket, but no Search address is set, so every search on the website fails\./);
+    expect(await row.getByRole('button', { name: 'Go to Site search' }).count()).toBe(1);
+    // Nothing stops the export.
     expect(await inReach()).toEqual([true, true]);
   });
 
