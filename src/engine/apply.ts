@@ -1503,9 +1503,13 @@ function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult 
   delete page.seo.title;
   delete page.seo.canonical;
   if (title !== src.title) delete page.navLabel;
-  // A copied article is a new piece, dated today as a new article is.
+  // A copied article is a new piece, dated today as a new article is. The original's revision date is from before
+  // that, so the copy has none until its author gives it one.
   const article = pageArticle(page);
-  if (article) article.date = todayArticleDate();
+  if (article) {
+    article.date = todayArticleDate();
+    delete page.updatedAt;
+  }
   // The copy keeps the original's publication unless the caller asks for a working draft copy.
   if (op.draft) page.draft = true;
   const groups = new Map<string, string>();

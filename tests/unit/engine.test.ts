@@ -1864,9 +1864,10 @@ describe('duplicating a page', () => {
 describe('a duplicated page says which page it is, not the original (#1942)', () => {
   const calibres = () => {
     const s = structuredClone(fresh());
+    s.site.baseUrl = 'https://sablier.watch';
     const about = Object.values(s.pages).find((p) => p.title === 'About')!;
     about.navLabel = 'Calibres';
-    about.seo = { ...about.seo, title: 'Calibre MS-01 Tourbillon', canonical: 'https://sablier.example/calibres/', description: 'Hand-wound calibres.', noindex: true };
+    about.seo = { ...about.seo, title: 'Calibre MS-01 Tourbillon', canonical: 'https://sablier.watch/calibres/', description: 'Hand-wound calibres.', noindex: true };
     return { s, about };
   };
 
@@ -1883,24 +1884,32 @@ describe('a duplicated page says which page it is, not the original (#1942)', ()
     // The original keeps all of it.
     expect(r.state.pages[about.id]).toEqual(s.pages[about.id]);
     // Its canonical link is its own address, and its browser title its own.
+    expect(pageMetadata(s, about)!.canonical).toBe('https://sablier.watch/calibres/');
     const meta = pageMetadata(r.state, copy)!;
-    expect(meta.canonical).toBe(meta.url);
+    expect(meta.canonical).toBe(`https://sablier.watch${copy.route}`);
     expect(meta.title).not.toBe('Calibre MS-01 Tourbillon');
   });
 
   it('keeps the navigation label of a copy given the same title', () => {
     const { s, about } = calibres();
-    const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id, title: 'About' }]);
-    expect(r.state.pages[r.results[0].pageId as string].navLabel).toBe('Calibres');
+    const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id, title: ' About ' }]);
+    const copy = r.state.pages[r.results[0].pageId as string];
+    expect(copy.navLabel).toBe('Calibres');
+    expect(copy.route).not.toBe(about.route);
+    expect(copy.seo.canonical).toBeUndefined();
   });
 
   it('dates a copy of an article today, keeping its byline and excerpt', () => {
     const { s, about } = calibres();
     about.article = { date: '2020-03-14', byline: 'Ana Ruiz', excerpt: 'A new movement.' };
+    about.updatedAt = '2021-06-01';
     const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id }]);
     const copy = r.state.pages[r.results[0].pageId as string];
     expect(copy.article).toEqual({ date: todayArticleDate(), byline: 'Ana Ruiz', excerpt: 'A new movement.' });
+    // Its revision date was the original's, from before the copy was published.
+    expect(copy.updatedAt).toBeUndefined();
     expect(r.state.pages[about.id].article?.date).toBe('2020-03-14');
+    expect(r.state.pages[about.id].updatedAt).toBe('2021-06-01');
   });
 });
 

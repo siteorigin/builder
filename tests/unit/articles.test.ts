@@ -227,7 +227,8 @@ describe('dated articles', () => {
     const { s, home, nodeId } = market();
     const r = applyOperations(s, [{ type: 'page.duplicate', pageId: 'pg_winter', title: 'Winter opening hours (Saturdays)' }]);
     const copy = r.results[0].pageId as string;
-    expect(r.state.pages[copy].article).toEqual(s.pages.pg_winter.article);
+    // A new piece, dated today, with the original's other details.
+    expect(r.state.pages[copy].article).toEqual({ ...s.pages.pg_winter.article, date: todayArticleDate() });
     expect(cards(r.state, home, nodeId).map((c) => c.id)).toContain(copy);
     // Each keeps its own details: redating the copy leaves the original as it was.
     const redated = applyOperations(r.state, [{ type: 'page.update', pageId: copy, articleDate: '2026-12-01', byline: 'Copy desk' }]).state;
