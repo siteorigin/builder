@@ -17,6 +17,7 @@ import { RecentPreviewIntent } from './lib/recent-preview-intent';
 import starterRoom from './assets/starter-room.webp';
 import './Welcome.css';
 import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
+import { memoryRelease } from './lib/release-memory';
 
 export function BrandMark() {
   return (
@@ -259,6 +260,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     if (openingRef.current) return;
     openingRef.current = true;
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
+    // Nothing a closed project left is given back from here on: this open may need it (lib/release-memory.ts).
+    memoryRelease.forgone();
     // A preview started for the project pointed at is this open's to take (or stop, for any other): nothing more is sent.
     intent.current?.opening();
     // The editor's code loads while the main process opens the project, so it is here when the project is.

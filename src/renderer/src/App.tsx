@@ -30,6 +30,7 @@ import { perfMarkAtCommit, perfOn, perfWork } from './lib/perf';
 import { editorModule, loadEditor } from './lib/editor-module';
 import { askRecentsEarly, takeEarlyRecents } from './lib/early-recents';
 import { followForTrace, reasonOf, traceEditor } from './lib/trace';
+import { memoryRelease } from './lib/release-memory';
 
 /** What Undo and Redo, and keys forwarded from the preview frame, act on right now. */
 function historyContext(): HistoryContext {
@@ -144,6 +145,8 @@ export function App() {
         forgetComponentThumbs();
         opened++;
         projectClosed();
+        // What it left in this renderer is given back once Welcome has stood a while (#1941).
+        memoryRelease.owed();
         // Held edits and the last AI outcome belong to the project that closed.
         // Notices (an error stays until dismissed) belong to the project that closed.
         // A request still ending holds the app until it ends, but is filed in no thread of the project opened next.
@@ -290,6 +293,7 @@ export function App() {
             <>
               <Welcome covered={shown === 'opening'} />
               {shown === 'opening' && <EditorSkeleton name={openingName} />}
+              {shown === 'welcome' && <WelcomeStands />}
             </>
           ) : editor ? (
             <editor.Editor />
@@ -311,6 +315,16 @@ export function App() {
       {perfOn && <PerfProbe screen={shown} />}
     </>
   );
+}
+
+/**
+ * Welcome on show, uncovered and drawn: while it stands, the memory a closed project left in this renderer is counted
+ * down to being given back (lib/release-memory.ts). The outline covering it, the editor or a failure drawn in its place
+ * ends its standing.
+ */
+function WelcomeStands() {
+  useEffect(() => memoryRelease.stands(), []);
+  return null;
 }
 
 /**

@@ -18,6 +18,7 @@ import { readUnsent, sameUnsent, typedBeingSent, type UnsentText } from './pendi
 import { fieldKey } from './held';
 import { keptDraftsIn } from './kept-drafts';
 import type { RemoteApi } from './transport';
+import { memoryRelease } from './release-memory';
 
 /**
  * The editor's side of being a guest in another computer's live session: the remote shell (#766). The main process
@@ -400,6 +401,8 @@ export async function joinLive(inviteLink: string, displayName: string, wanted: 
     if (!closed.ok) return { ok: false, message: 'The open project was kept open, so the live session was not joined.' };
   }
   if (!wanted()) return { ok: false, message: 'Joining was called off.' };
+  // Nothing a closed project left is given back while the host's project opens here (lib/release-memory.ts).
+  memoryRelease.forgone();
   try {
     const result = await api.remote.join({ inviteLink, displayName });
     // Called off while the request went out: the place is given up again rather than kept for a dialog now gone.
