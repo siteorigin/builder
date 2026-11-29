@@ -814,6 +814,7 @@ function Turn({ turn, latest, onContinue }: { turn: LiveAiTurn; latest: boolean;
               <Md text={turn.reply} />
             </div>
           )}
+          {ended && turn.reply && <CopyText text={turn.reply} what="reply" className="result-copy" />}
           {/* Each question it asked stays with it, with its answer: the guest's, or the host's from its own window. */}
           {turn.answers?.map((a, i) => (
             <div key={i} className="answered">

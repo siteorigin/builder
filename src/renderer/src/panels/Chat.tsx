@@ -92,15 +92,18 @@ function Inline({ text }: { text: string }) {
 
 function Block({ block: b }: { block: TextBlock }) {
   switch (b.kind) {
-    case 'code':
+    case 'code': {
+      const code = b.lines.join('\n');
       return (
         <div className="md-code-block">
-          <CopyText text={b.lines.join('\n')} what="code block" className="md-copy" />
+          {/* A fence still opening has nothing to copy yet. */}
+          {code && <CopyText text={code} what="code block" className="md-copy" />}
           <pre className="md-code">
-            <code>{b.lines.join('\n')}</code>
+            <code>{code}</code>
           </pre>
         </div>
       );
+    }
     case 'ul':
     case 'ol': {
       const List = b.kind;
@@ -2599,6 +2602,7 @@ function ResultCard({
   const stepsId = useId();
   /** Project history holds the turn's change as undone now, from chat, the toolbar or History alike (issue 276). */
   const reverted = turn.standing === 'undone';
+  const resultText = summaryOf({ ...r, summary: summaryNow(turn) });
   // Only the conversation's latest turn is ever continued, so only it is told how. Its Undo turn going once later
   // changes came after it is said too, beside the way to review it (issue 164).
   const note = standingNote(m, history, latest) ?? reviewNote(m, history, latest, !!reviewEntry);
@@ -2797,9 +2801,9 @@ function ResultCard({
         {(!reverted || showReport) && (
         <>
         <div className="result-summary">
-          <Md text={summaryOf({ ...r, summary: summaryNow(turn) })} />
+          <Md text={resultText} />
         </div>
-        {summaryOf({ ...r, summary: summaryNow(turn) }).trim() && <CopyText text={summaryOf({ ...r, summary: summaryNow(turn) })} what="summary" className="result-copy" />}
+        {resultText.trim() && <CopyText text={resultText} what="summary" className="result-copy" />}
         {!reverted && note && <p id={reviewId} className="result-standing">{note}</p>}
         {locations.length > 0 && <Locations list={locations} />}
         {issues.length + unverified.length > 0 && (
