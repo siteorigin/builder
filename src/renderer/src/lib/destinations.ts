@@ -118,7 +118,7 @@ export function formDestinationField(state: ProjectState, dest: FormDestination)
   const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   if (!node || node.kind !== 'instance' || !def || !isContactForm(def)) return null;
   if (dest.setting === 'connection') {
-    const prop = formServiceSetup(def, node.props)?.prop ?? 'provider';
+    const prop = formServiceSetup(def, node.props, state.site)?.prop ?? 'provider';
     const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
     return schema ? { prop, label: schema.label } : null;
   }

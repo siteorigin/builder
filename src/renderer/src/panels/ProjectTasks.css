@@ -1,0 +1,41 @@
+@layer components {
+  /* The Project tab's to-do list (#1927), under the brief: a field to add a task, then the tasks to do and the
+     completed ones, each a checkbox, its title (edited where it shows), its note and link, and its actions. */
+  .tasks { padding: 14px; border-top: 1px solid var(--border-strong); display: flex; flex-direction: column; gap: 10px; }
+  .tasks-head { display: flex; align-items: center; gap: 8px; }
+  .tasks-head > svg { width: 16px; height: 16px; color: var(--text-2); flex: none; }
+  .tasks-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+  .tasks-count { margin-left: auto; font-size: 12px; color: var(--text-2); }
+  .tasks-empty { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
+
+  .task-composer { display: flex; flex-direction: column; gap: 6px; }
+  .task-composer-row { display: flex; align-items: center; gap: 4px; }
+  .task-composer-row > .input { flex: 1 1 auto; min-width: 0; }
+  .task-composer-link { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); min-width: 0; }
+  .task-composer-link > svg { width: 13px; height: 13px; flex: none; }
+  .task-composer-link > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+  .task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .task { display: flex; align-items: flex-start; gap: 6px; padding: 3px 0; border-radius: var(--r-sm); }
+  .task-check { flex: none; width: 15px; height: 15px; margin: 6px 2px 0 2px; accent-color: var(--accent); }
+  .task-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  /* A title reads as text until it is pointed at or edited, so a list is not a column of boxes. */
+  .task .task-title { border-color: transparent; background: transparent; box-shadow: none; }
+  .task:hover .task-title:not([readonly]), .task .task-title:focus { border-color: var(--border-control); background: var(--raised); }
+  .task.done .task-title { color: var(--text-2); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); }
+  .task.done .task-title:focus { text-decoration: none; }
+  .task-note .textarea { min-height: 0; font-size: 12px; }
+  .task-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 6px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--accent-text); font: inherit; font-size: 12px; cursor: pointer; }
+  .task-link:hover { background: var(--hover); }
+  .task-link > svg { width: 12px; height: 12px; flex: none; }
+  .task-link > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .task-link.gone { color: var(--text-2); }
+  /* The actions stay out of the way until the row is pointed at or reached by the keyboard. */
+  .task-actions { flex: none; display: flex; gap: 2px; opacity: 0; }
+  .task:is(:hover, :focus-within) .task-actions, .task-actions:has([aria-expanded='true']) { opacity: 1; }
+  @media (hover: none) { .task-actions { opacity: 1; } }
+
+  .tasks-done-head { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .tasks-done-head h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .tasks-done-head .btn { margin-left: auto; }
+}

@@ -673,16 +673,22 @@ export function ExportModal() {
   const buttons = useRef<Record<ExportKind, HTMLButtonElement | null>>({ static: null, source: null });
   // Where focus goes once the job ends: the result when there is one to read, else back on the button used.
   // Going back to the options lands on the first control, never on a card that would start an export.
-  const settle = useRef<ExportKind | 'result' | 'setup' | 'contacts' | null>(null);
+  const settle = useRef<ExportKind | 'result' | 'setup' | 'contacts' | 'later' | null>(null);
+  // A receipt's Export updated website (#1892): where focus goes back to when its folder picker is cancelled.
+  const laterButton = useRef<HTMLButtonElement>(null);
+  // The pages and entries the last website export was started on, as the dialog showed them: the receipt's retry exports
+  // those, so a page published meanwhile (which the receipt does not show) stops it rather than going out unseen.
+  const shownPublication = useRef<string[] | undefined>(undefined);
   useEffect(() => {
     if (busy || !settle.current) return;
     // From a result's sample contact details: their review, open, at its first choice.
     const contacts = settle.current === 'contacts' ? rootRef.current?.querySelector<HTMLElement>('.export-samples-list .btn:not(:disabled)') : null;
-    const target = settle.current === 'result' ? resultRef.current : settle.current === 'contacts' ? (contacts ?? firstControl()) : settle.current === 'setup' ? firstControl() : buttons.current[settle.current];
+    const target = settle.current === 'result' ? resultRef.current : settle.current === 'contacts' ? (contacts ?? firstControl()) : settle.current === 'setup' ? firstControl() : settle.current === 'later' ? (laterButton.current && !laterButton.current.disabled ? laterButton.current : resultRef.current) : buttons.current[settle.current];
     settle.current = null;
     target?.focus();
   }, [busy, result]);
-  const run = async (kind: ExportKind) => {
+  /** `from`: the receipt's Export updated website, which the receipt keeps when its picker is cancelled. */
+  const run = async (kind: ExportKind, from?: 'later') => {
     if (busy || reviewBusy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp))) return;
     setBusy(kind);
     setCancelled('');
@@ -703,7 +709,9 @@ export function ExportModal() {
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           job.asked = true;
           // The website is built only if it still publishes the pages and entries counted here.
-          return await api.project.exportStatic(format, plan ? publicationIds(plan) : undefined, job.id);
+          const listed = from === 'later' ? shownPublication.current : plan ? publicationIds(plan) : undefined;
+          shownPublication.current = listed;
+          return await api.project.exportStatic(format, listed, job.id);
         }
       );
       // Called off while a change that could not be saved held it: said as called off, with what was not saved.
@@ -735,7 +743,7 @@ export function ExportModal() {
       // or the edits were saving (which the export carries) is never contradicted.
       const now = getState();
       if (r.message) setResult({ ...r, report: newReportId(), fixesListed: r.ok && now.snapshot ? listedFixes(now.snapshot.state, now.keptSamples, now.snapshot.diagnostics) : undefined });
-      settle.current = r.message ? 'result' : kind;
+      settle.current = r.message ? 'result' : (from ?? kind);
     } catch (e) {
       settle.current = 'result';
       setResult({ ok: false, message: UNEXPECTED_FAILURE, warnings: [], details: (e as Error).message, report: newReportId() });
@@ -809,6 +817,7 @@ export function ExportModal() {
                 </strong>
                 <span>
                   <time dateTime={e.exportedAt}>{finishedAt(e.exportedAt)}</time> · revision {e.revision}
+                  {e.laterEdits && ' · later edits missing'}
                 </span>
               </div>
               <ExportPath path={e.path} id={`export-history-path-${i}`} compact={!latest} />
@@ -993,6 +1002,18 @@ export function ExportModal() {
               {shown.ok ? <CircleCheck /> : <CircleAlert />}
               <div className="export-note-body">
                 <strong>{shown.message}</strong>
+                {/* The export holds the project as it was when it started: an edit saved since, by the author or a
+                    collaborator, is said here, before anything else, with the way to an export that has it (#1892). */}
+                {shown.ok && shown.laterEdits && (
+                  <span className="export-note-line warn" data-testid="export-later-edits">
+                    <TriangleAlert aria-hidden />
+                    <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t in these files.{' '}
+                    <button ref={laterButton} type="button" className="link-btn export-health-go" disabled={locked || websiteUnavailable} onClick={() => void run('static', 'later')}>
+                      Export updated website
+                      <ChevronRight size={13} aria-hidden />
+                    </button>
+                  </span>
+                )}
                 {/* On success the newest recent export, directly below, already shows this path. */}
                 {shown.path && recent[0]?.path !== shown.path && <ExportPath path={shown.path} />}
                 {/* What is still to check, in Project health's words and weights: the sample contact details keep their

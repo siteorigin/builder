@@ -229,8 +229,9 @@ export function memoryMetric(name: string): { reading: string; field: 'total' | 
   return { reading: m[1], field: 'dom', role: m[7] };
 }
 
-/** A difference of two readings: signed, so never read as a percentage of itself. */
-export const isGrowthMetric = (name: string) => !!memoryMetric(name)?.reading.endsWith('.growth');
+/** A difference of two readings: signed, so never read as a percentage of itself. A memory reading's growth, or a
+ *  scenario's own figure's (`<scenario>.<label>.growth.<figure>`, as `welcomeReopens.step31.growth.editorWorkingSet`). */
+export const isGrowthMetric = (name: string) => !!memoryMetric(name)?.reading.endsWith('.growth') || /^[^.]+\.[^.]+\.growth\.[^.]+$/.test(name);
 
 const isRoleMetric = (name: string) => {
   const m = memoryMetric(name);

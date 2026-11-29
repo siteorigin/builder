@@ -89,7 +89,7 @@ import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
-import { resolveRedirects, type LiveRedirect } from '@shared/redirects';
+import { isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_ROUTE, notFoundCopy, notFoundEnglish } from '@shared/not-found';
@@ -5444,6 +5444,41 @@ export function generateRedirect(state: ProjectState, from: string, page: Pick<P
   );
 }
 
+/**
+ * The page at an old address that sends visitors to another site (an `https://` address): the same fallback as
+ * generateRedirect, without the query and section, which are this site's and not for another's. Read with scripts off, a
+ * meta refresh goes there.
+ */
+export function generateExternalRedirect(state: ProjectState, from: string, url: string): string {
+  return (
+    HEADER_NOTE('siteorigin/site.json') +
+    `<script>
+	// ${from} is an old address, kept working for old links and bookmarks: it sends visitors to another site.
+	import { onMount } from 'svelte';
+
+	const to = ${js(url)};
+	/** @type {HTMLAnchorElement} */
+	let link;
+	// Runs while the HTML is read, just after the link: the link is set, then the visitor goes.
+	const go = '<' + 'script>var u = ' + JSON.stringify(to).replace(/</g, '\\\\u003c') + '; document.currentScript.previousElementSibling.href = u; location.replace(u);</' + 'script>';
+	// Reached by a link inside the running site instead, the script above never runs: go from here.
+	onMount(() => {
+		link.href = to;
+		location.replace(to);
+	});
+</script>
+
+<svelte:head>
+	<meta http-equiv="refresh" content={'0; url=' + to} />
+	<meta name="robots" content="noindex" />
+	${SEARCH_NOINDEX_META}
+</svelte:head>
+
+<p><a bind:this={link} href={to}>{${js(siteVisitorText(state.site).redirect)}}</a>{@html go}</p>
+`
+  );
+}
+
 /** SvelteKit route ID for a page route: "/about/" -> "/about". */
 export function routeId(route: string): string {
   return '/' + routeDir(route);
@@ -5970,16 +6005,16 @@ export function generateProject(state: ProjectState, opts: GenerateOptions = {},
 }
 
 /**
- * The state the website is made from: the project brief (#518) is the author's own, and nothing that makes the
- * website is ever handed it. One object for each state (states never change), so every run over a state, and
+ * The state the website is made from: the project brief (#518) and to-do list (#1927) are the author's own, and
+ * nothing that makes the website is ever handed them. One object for each state (states never change), so every run over a state, and
  * whatever asks a cache what a run worked out for it, sees the same one.
  */
 const withoutBriefs = new WeakMap<ProjectState, ProjectState>();
 function websiteState(state: ProjectState): ProjectState {
-  if (!state.brief) return state;
+  if (!state.brief && !state.tasks) return state;
   let site = withoutBriefs.get(state);
   if (!site) {
-    const { brief: _brief, ...rest } = state;
+    const { brief: _brief, tasks: _tasks, ...rest } = state;
     withoutBriefs.set(state, (site = rest));
   }
   return site;
@@ -6015,7 +6050,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
       files.set(redirectFile(from), file(`redirect:${cid}:${eid}:${from}`, (s) => generateRedirect(s, from, { route: entryRoute(s.collections[cid], s.collections[cid].entries[eid])! })));
     }
     // A page of a collection's archive, at an address that never moves: the address is in the key.
-    else files.set(redirectFile(from), file(`redirect:to:${from}:${to}`, (s) => generateRedirect(s, from, { route: to })));
+    else files.set(redirectFile(from), file(`redirect:to:${from}:${to}`, (s) => (isExternalRedirect(to) ? generateExternalRedirect(s, from, to) : generateRedirect(s, from, { route: to }))));
   }
   // Each collection's index and category archives. A page of one reads its series (which entries it lists, and the
   // pages before and after it) and those entries, so a post published, backdated or turned back into a draft makes

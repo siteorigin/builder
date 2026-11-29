@@ -327,6 +327,8 @@ export interface VersionReview {
   components: number;
   /** The image and font library changes. */
   library: boolean;
+  /** The project's to-do list changes: the version holds other tasks, or none (#1927). */
+  tasks: boolean;
   /** Files put back in the project folder: missing now, or holding something else. */
   files: string[];
   /** Of those, the files there now holding something else: Undo leaves them as the version has them. */
@@ -457,6 +459,8 @@ export interface ProjectSnapshot {
   workspaceKey: string;
   /** What this opening of the project exported, newest first. */
   recentExports: RecentExport[];
+  /** How each external source's last syncs in the editor went (#1859), by source ID: kept on this computer, never in the project. */
+  sourceSyncStatus?: Record<string, SourceSyncStatus>;
   /** What the last website export measured of each page's first visit (#1488), and whether the project changed since. */
   performance?: PerformanceStatus | null;
   /** Named versions of the site saved in this project. */
@@ -728,6 +732,11 @@ export interface ExportResult {
   nodeServer?: boolean;
   /** The author called the website export off before its files were put in place (#1891): nothing was delivered or recorded. */
   cancelled?: boolean;
+  /**
+   * A website export whose project has website content it left out (#1892): an edit committed while it was built, by the
+   * author or a collaborator. The export delivers the snapshot `revision` stands for; exporting again includes the edit.
+   */
+  laterEdits?: true;
 }
 
 /** A collection layout an export failure leads to (ExportResult.layout): an entry's layout on that entry, or the index layout. */
@@ -759,6 +768,8 @@ export interface RecentExport {
   notes?: ExportNote[];
   /** A website that sends forms through Netlify Forms, which its preview cannot deliver (#1875). */
   netlifyForms?: boolean;
+  /** Website content edited while it was built is missing from it (#1892, ExportResult.laterEdits). */
+  laterEdits?: true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1558,6 +1569,15 @@ export type SourceSampleResult =
   | { ok: true; raw: unknown[]; records: unknown[]; total: number; created: number; updated: number; unchanged: number; unpublished: number; removed: number; kept: number; droppedLinks?: SourceDroppedLinks }
   | { ok: false; message: string; code?: string };
 
+/**
+ * How a source's syncs in the editor last went (#1859): when one last brought its records in, and the failure of any
+ * sync since, which a later one that succeeds clears. Times are ISO 8601; `code` is one of SOURCE_SYNC_FAILURES.
+ */
+export interface SourceSyncStatus {
+  lastSuccessAt?: string;
+  lastFailure?: { at: string; code: string };
+}
+
 /** What a sync of a source changed, or why it changed nothing. */
 export type SourceSyncResult =
   | { ok: true; revision: number; created: number; updated: number; unchanged: number; unpublished: number; removed: number; kept: number; images: number; droppedLinks?: SourceDroppedLinks }
@@ -1611,6 +1631,13 @@ export interface BuilderApi {
      * chosen, null when the chooser was closed, or why the application chosen cannot be used.
      */
     chooseExternalEditor(): Promise<{ ok: true; settings: AppSettings } | { ok: false; message: string } | null>;
+    /**
+     * Give back what this window's renderer no longer uses (Electron's webFrame.clearCache: garbage, emptied allocator
+     * pages, the page's memory cache), done in the renderer itself; nothing while a project is being opened, made or
+     * joined through the bridge. Only for a page that has just let go of a lot it will not need again: refilling the
+     * caches costs more than they hold (lib/release-memory.ts, #1941).
+     */
+    releaseMemory(): void;
   };
   /** The focused text field's own history (the browser's Undo and Redo), never the project's. */
   edit: {

@@ -67,6 +67,7 @@ describe('which files a snapshot holds', () => {
       'siteorigin/pages/home.json',
       // A page whose ID happens to be "brief" is a page, not the brief.
       'siteorigin/pages/brief.json',
+      'siteorigin/pages/tasks.json',
       'siteorigin/components/hero/component.json',
       'siteorigin/collections/posts/collection.json',
       'siteorigin/collections/posts/entries/en_hello1.json',
@@ -151,12 +152,15 @@ describe('which files a snapshot holds', () => {
     expect(snapshotPlace('siteorigin/sources/cms/converter.mjs')).toEqual({ kind: 'attachment', sourceId: 'cms', part: 'converter' });
     expect(snapshotPlace('siteorigin/sources/team-api/source.json')).toEqual({ kind: 'attachment', sourceId: 'team-api', part: 'settings' });
     expect(snapshotPlace('siteorigin/sources/team-api/converter.mjs')).toEqual({ kind: 'attachment', sourceId: 'team-api', part: 'converter' });
+    expect(snapshotPlace('siteorigin/tasks.json')).toEqual({ kind: 'attachment', part: 'tasks' });
     for (const p of ['siteorigin/sources/cms/source.json~', 'siteorigin/sources/cms/.source.json.swp', 'siteorigin/sources/cms/notes.txt', 'siteorigin/sources/Bad_Id/source.json', 'siteorigin/Sources/cms/source.json', 'siteorigin/SOURCES/cms/converter.mjs', 'siteorigin/sources/source.json'])
       expect(snapshotPlace(p), p).toEqual({ kind: 'excluded', reason: 'source' });
   });
 
   it('never takes a private file, whatever its case or however deep, nor another repository, the editor’s state or caches', () => {
     const cases: Record<SnapshotExclusion, string[]> = {
+      // The to-do list itself is held beside the tree (below); every other spelling or copy of it is left out.
+      tasks: ['siteorigin/Tasks.json', 'siteorigin/tasks.json~', 'siteorigin/tasks.json.bak', 'siteorigin/tasks (1).json', 'siteorigin/Copy of tasks.json', 'SiteOrigin/TASKS.json', 'SiteOrigin/tasks.json'],
       brief: ['siteorigin/brief.json', 'siteorigin/Brief.JSON', 'siteorigin/brief.json~', 'siteorigin/.brief.json.swp', 'siteorigin/#brief.json#', 'siteorigin/brief.json.bak', 'siteorigin/.#brief.json', 'siteorigin/brief (1).json', 'siteorigin/Copy of brief.json', 'SiteOrigin/BRIEF.json'],
       private: [
         '.env',
@@ -280,6 +284,10 @@ describe('capturing a project', () => {
     const brief = '{"notes":"the owner’s private plans"}';
     write(root, 'siteorigin/brief.json', brief);
     write(root, 'siteorigin/brief.json~', brief);
+    // The to-do list is private too, but a saved version brings it back: beside the tree, never in it (#1927).
+    const tasks = '{"schemaVersion":1,"items":[{"id":"task_abcd1234","title":"Chase the client’s private quote","done":false}]}';
+    write(root, 'siteorigin/tasks.json', tasks);
+    write(root, 'siteorigin/tasks.json~', tasks);
     write(root, 'siteorigin/sources/cms/source.json', '{"adapter":"rest","token":{"$secret":"cms"}}');
     write(root, 'siteorigin/sources/cms/converter.mjs', 'export default (r) => r;');
     write(root, 'siteorigin/sources/cms/source.json.bak', '{"token":"pasted-by-hand"}');
@@ -298,9 +306,10 @@ describe('capturing a project', () => {
     const inventory = await captureSnapshotInventory(root, { settleMs: 0 });
     const tree = inventory.tree.map((f) => f.path);
     expect(tree).toEqual([...new Set(expected)].filter((p) => p !== 'siteorigin/brief.json' && !p.startsWith('siteorigin/sources/')).sort());
-    expect(inventory.attachments.map(({ path, sourceId, part }) => ({ path, sourceId, part }))).toEqual([
+    expect(inventory.attachments.map((a) => ({ path: a.path, ...('sourceId' in a ? { sourceId: a.sourceId } : {}), part: a.part }))).toEqual([
       { path: 'siteorigin/sources/cms/converter.mjs', sourceId: 'cms', part: 'converter' },
-      { path: 'siteorigin/sources/cms/source.json', sourceId: 'cms', part: 'settings' }
+      { path: 'siteorigin/sources/cms/source.json', sourceId: 'cms', part: 'settings' },
+      { path: 'siteorigin/tasks.json', part: 'tasks' }
     ]);
     // Each file read again is exactly what was hashed, and no tree file holds a private file's bytes.
     for (const f of [...inventory.tree, ...inventory.attachments]) {
@@ -678,7 +687,7 @@ describe('the starter’s .gitignore', () => {
     return new Set(r.stdout.split('\n').filter(Boolean));
   };
 
-  it('keeps the brief, external sources’ settings, credentials and local state out of the author’s repository, and the site in', () => {
+  it('keeps the brief, the to-do list, external sources’ settings, credentials and local state out of the author’s repository, and the site in', () => {
     const kept = [
       'siteorigin.project.json',
       'siteorigin/site.json',
@@ -706,6 +715,11 @@ describe('the starter’s .gitignore', () => {
       'siteorigin/brief (1).json',
       'siteorigin/Copy of brief.json',
       'siteorigin/Brief.JSON',
+      'siteorigin/tasks.json',
+      'siteorigin/tasks.json~',
+      'siteorigin/.tasks.json.swp',
+      'siteorigin/tasks (1).json',
+      'siteorigin/Tasks.JSON',
       'siteorigin/sources/cms/source.json',
       'siteorigin/sources/cms/converter.mjs',
       '.siteorigin/versions.git/HEAD',

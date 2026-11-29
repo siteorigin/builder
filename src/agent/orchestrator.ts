@@ -697,8 +697,8 @@ ${theme.aiProfile.guidance.map((g) => `- ${g}`).join('\n')}`;
  */
 function entryPrompt(constrained: boolean): string {
   return `You write and edit one post of a small business website's blog (or another collection of entries): currentPost in <editor_context>, open in the author's Posts workspace.
-- read_collection_entry shows its title, date, excerpt, categories and text, the text as Markdown a part at a time, with blocks locating each block of the part.
-- upsert_collection_entry changes only the fields you send. To change a few paragraphs, headings, quotes or lists, send blockEdit for each one, with its block, hash and the revision from the read (or from your last block edit), once you have read that block to its end. Text after an edited block moves: read again for any part you have not read yet. Send body only to rewrite the whole text, after reading every part until next is null: one block per line, keeping each picture line as read.
+- read_collection_entry shows its title, date, excerpt, search title and meta description, categories and text, the text as Markdown a part at a time, with blocks locating each block of the part.
+- upsert_collection_entry changes only the fields you send. What search results show is seoTitle and seoDescription (its Search & sharing settings), which leave its title and excerpt as they are. To change a few paragraphs, headings, quotes or lists, send blockEdit for each one, with its block, hash and the revision from the read (or from your last block edit), once you have read that block to its end. Text after an edited block moves: read again for any part you have not read yet. Send body only to rewrite the whole text, after reading every part until next is null: one block per line, keeping each picture line as read.
 - A picture is a library image, set by its assetId: search_assets finds one by name and description (you cannot see images). When several fit and the choice is the author's, ask with request_clarification assetIds so they choose by sight. It goes in featuredImage, an image or gallery field in values, or the text, as a line of its own in body (not blockEdit): ![alt](asset:<assetId>).
 - To tighten or proofread, keep the author's meaning, facts, names, figures and links, and change only what the request asks for.
 - This request may change only this post, filed under categories its collection already has. Ask first with request_clarification (widenScope: true) for a new post, a new category, or anything on a page.
@@ -1850,11 +1850,11 @@ export class Orchestrator {
     /** History as the request starts: whether each earlier turn's change is in the site it reads. */
     const steps = session.historyInfo();
     /** The project the run reads: as asked about for a question, as it is now for an edit. */
-    // A collaborator's request reads the project as guests are given it in this respect: without the author's brief
-    // and external sources (shared/live/snapshot.ts). Its changes are still checked against the project as it is.
+    // A collaborator's request reads the project as guests are given it in this respect: without the author's brief,
+    // to-do list and external sources (shared/live/snapshot.ts). Its changes are still checked against the project as it is.
     let guestRead: { from: ProjectState; view: ProjectState } | null = null;
     const guestView = (state: ProjectState): ProjectState => {
-      if (guestRead?.from !== state) guestRead = { from: state, view: { ...state, brief: undefined, sources: undefined } };
+      if (guestRead?.from !== state) guestRead = { from: state, view: { ...state, brief: undefined, tasks: undefined, sources: undefined } };
       return guestRead.view;
     };
     // A collaborator's question reads the site as it was asked about, as guests are given it (#1806).

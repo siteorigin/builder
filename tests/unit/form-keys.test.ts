@@ -80,9 +80,10 @@ describe('the editor computes the keys the exported form sends', () => {
     const files = generateProject(fresh());
     for (const name of ['util.js', 'visitor-text.js']) writeFileSync(join(dir, 'runtime', name), files.get(`${RUNTIME_DIR}/${name}`)!);
     writeFileSync(join(dir, 'app-state.js'), "export const page = { url: new URL('https://site.test/contact/') };\n");
+    writeFileSync(join(dir, 'app-paths.js'), 'export const resolve = (route) => route;\n');
     for (const [name, def] of [['current', contactForm], ['legacy', LEGACY]] as const) {
       const code = compile(def.source!, { filename: `${name}.svelte`, generate: 'server', runes: true }).js.code;
-      writeFileSync(join(dir, 'components', `${name}.js`), code.replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))));
+      writeFileSync(join(dir, 'components', `${name}.js`), code.replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
       forms[name] = (await import(/* @vite-ignore */ join(dir, 'components', `${name}.js`))).default;
     }
   });
