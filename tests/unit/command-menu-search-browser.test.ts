@@ -131,6 +131,35 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
+  it.each([
+    ['Multilingual', 'site-settings'],
+    ['Plausible', 'site-integrations'],
+    ['Head HTML', 'site-code'],
+    ['SearchSocket', 'site-search'],
+    ['llms.txt', 'site-agents'],
+    ['robots.txt', 'site-crawlers'],
+    ['Translations', 'site-visitor-text'],
+    ['404', 'site-not-found']
+  ])('"%s" opens Site styles at its section', async (query, id) => {
+    await page.evaluate('window.__sections.length = 0');
+    const seen = await pick(query);
+    expect(seen.rightTab).toBe('styles');
+    await expect.poll(() => page.evaluate('window.__sections.map((s) => s.id)')).toEqual([id]);
+    expect(errors).toEqual([]);
+  });
+
+  it.each(['Keybindings', 'Dark mode', 'External editor'])('"%s" opens Settings', async (query) => {
+    expect((await pick(query)).modal).toEqual({ kind: 'settings' });
+  });
+
+  it('"OpenAI" opens Settings at the AI tab', async () => {
+    expect((await pick('OpenAI')).modal).toEqual({ kind: 'settings', tab: 'ai' });
+  });
+
+  it('"Broken links" opens Project health', async () => {
+    expect((await pick('Broken links')).modal).toEqual({ kind: 'health' });
+  });
+
   it('"Client review" opens Export with Client review pages unfolded and focused', async () => {
     expect((await pick('Client review')).modal).toEqual({ kind: 'export', section: 'review' });
     const toggle = page.locator('.client-review-toggle');

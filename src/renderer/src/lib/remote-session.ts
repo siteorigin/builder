@@ -121,7 +121,7 @@ export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | nu
  * Paste are the host's project's own history and clipboard; exporting, versions, the brief, components and opening
  * another project are the host's, or this computer's once the guest has left.
  */
-const GUEST_COMMANDS: ReadonlySet<string> = new Set(['find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close']);
+const GUEST_COMMANDS: ReadonlySet<string> = new Set(['find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'settings-ai', 'health', 'close']);
 /**
  * Whether the Command Menu offers the command `id` to a guest holding `role`, which can edit the host's project now
  * when `writable`: the sidebar's and the right panel's views it has, the AI view for a collaborator, and adding a page
@@ -130,7 +130,7 @@ const GUEST_COMMANDS: ReadonlySet<string> = new Set(['find', 'preview', 'edit', 
 export function guestCommand(id: string, role: GuestRole, writable: boolean): boolean {
   if (id.startsWith('page:')) return true;
   if (id.startsWith('panel:')) return remoteLeftTabs(role).has(id.slice('panel:'.length));
-  if (id === 'styles' || id === 'redirects') return remoteRightTabs(role).has('styles');
+  if (id === 'styles' || id === 'redirects' || id.startsWith('site-')) return remoteRightTabs(role).has('styles');
   if (id === 'ai') return remoteRightTabs(role).has('chat');
   if (id === 'newpage' || id.startsWith('ins:')) return writable && remoteLeftTabs(role).has('insert');
   return GUEST_COMMANDS.has(id);
