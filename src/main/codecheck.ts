@@ -1180,6 +1180,26 @@ function constNames(fragment: Node): Set<string> {
 /** Markup that renders its content elsewhere, or as often as it is called: a snippet, or content given to a component. */
 const ELSEWHERE = new Set(['SnippetBlock', 'Component', 'SvelteComponent', 'SvelteSelf']);
 
+/**
+ * The generated runtime's components that give their class to one element and render the content they are given
+ * once, wherever they are shown (a picture, a link, a gallery's full-size viewer, a carousel's track): an item's class
+ * on one, or on an element inside one, still lands on one element per item.
+ */
+const RUNTIME_ONCE = new Set(['Image.svelte', 'Link.svelte', 'Action.svelte', 'Carousel.svelte'].map((f) => `src/lib/siteorigin/runtime/${f}`));
+
+/** The names the code's script imports one of RUNTIME_ONCE under, as its default export. */
+function runtimeOnceNames(ast: Node): Set<string> {
+  const out = new Set<string>();
+  const body = ((ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? []).concat((ast.module as { content?: { body?: Node[] } } | null)?.content?.body ?? []);
+  for (const st of body) {
+    if (st.type !== 'ImportDeclaration') continue;
+    const p = resolveSpec(String((st.source as Node).value));
+    if (p === null || !RUNTIME_ONCE.has(p)) continue;
+    for (const sp of (st.specifiers as Node[]) ?? []) if (sp.type === 'ImportDefaultSpecifier') out.add(String((sp.local as Node).name));
+  }
+  return out;
+}
+
 type ItemHook = { part: string; list: string | null; node: Node; host?: Node; problem?: 'unguarded' | 'unplaced' };
 
 /**
@@ -1195,10 +1215,14 @@ function itemHooks(ast: Node): ItemHook[] {
   const locals = propsLocals(ast);
   const propOf = new Map([...locals].map(([prop, { local }]) => [local, prop]));
   const taken = locals.get('so_oi')?.local === 'so_oi';
+  const runtime = runtimeOnceNames(ast);
   const out: ItemHook[] = [];
   walkAst(ast.fragment, (n, around) => {
     const hook = itemHookOf(n);
     if (!hook) return;
+    // A runtime component's name declared again on the way ({@const}, a list's row, a snippet's parameter) is another.
+    const redeclared = (name: string) =>
+      around.some((a) => (a.type === 'Fragment' && constNames(a).has(name)) || (a.type === 'EachBlock' && boundNames(a.context as Node).has(name)) || (a.type === 'SnippetBlock' && ((a.parameters as Node[]) ?? []).some((p) => boundNames(p).has(name))));
     const attr = around.findLastIndex((a) => a.type === 'Attribute');
     if (attr < 0 || around[attr].name !== 'class') return;
     const host = around[attr - 1];
@@ -1213,7 +1237,7 @@ function itemHooks(ast: Node): ItemHook[] {
     const local = source?.type === 'Identifier' ? String(source.name) : undefined;
     const prop = local !== undefined ? propOf.get(local) : undefined;
     const keyed = !!each && idOf(each.key as Node) === row;
-    const once = at >= 0 && around.every((a, i) => i === at || (a.type !== 'EachBlock' && !ELSEWHERE.has(String(a.type))));
+    const once = at >= 0 && around.every((a, i) => i === at || (a.type !== 'EachBlock' && (!ELSEWHERE.has(String(a.type)) || (a.type === 'Component' && runtime.has(String(a.name)) && !redeclared(String(a.name))))));
     // A name declared again on the way reads something else: the list around the loop, the row or the item classes
     // inside it, and the item classes anywhere.
     const shadowed = around.some((a, i) => a.type === 'Fragment' && [...constNames(a)].some((name) => name === 'so_oi' || (i < at ? name === local : name === row)));
