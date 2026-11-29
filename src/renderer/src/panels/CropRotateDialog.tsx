@@ -34,6 +34,7 @@ export function CropRotateDialog({
   devUrl,
   busy,
   onApply,
+  rebuild = false,
   onLocate,
   onClose
 }: {
@@ -41,6 +42,8 @@ export function CropRotateDialog({
   devUrl: string | null;
   busy: boolean;
   onApply: (edit: ImageEdit | null) => void;
+  /** The image's own file has gone: Apply makes it again, even with the crop it has. */
+  rebuild?: boolean;
   /** Put back an edited image's original that has left the project folder: true once it is back. */
   onLocate?: () => Promise<boolean>;
   onClose: () => void;
@@ -100,6 +103,10 @@ export function CropRotateDialog({
     escape.current = null;
   };
   useEffect(() => stopEscape, []);
+  // The crop's box goes while the picture loads again (a new address): a drag on it ends with it.
+  useEffect(() => {
+    if (shown !== 'ok') finish();
+  }, [shown]);
   const finish = () => {
     const g = gesture.current;
     // Cleared first, so the capture's release that follows finds no drag.
@@ -168,7 +175,7 @@ export function CropRotateDialog({
 
   const draft = settleEdit({ rotate, crop: roundRect(crop, turned) }, source);
   const made = draft?.crop ?? turned;
-  const changed = !sameEdit(draft, was);
+  const changed = !sameEdit(draft, was) || (rebuild && !!draft);
   const handles = cropHandles(ratio);
   const box = { left: crop.x * scale, top: crop.y * scale, width: crop.width * scale, height: crop.height * scale };
 

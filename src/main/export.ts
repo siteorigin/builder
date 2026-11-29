@@ -739,11 +739,12 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
  * back to, never the website's. One the website names (as pruneWebsiteAssets finds it), or another record shows, stays.
  */
 export async function editSourceFiles(project: string, state: ProjectState): Promise<string[]> {
-  const sources = new Set(Object.values(state.assets.assets).flatMap((a) => (typeof a.edit?.source?.file === 'string' ? [a.edit.source.file] : [])));
+  // Without case, as the disk may read paths: a source renamed only in case is still the source.
+  const sources = new Set(Object.values(state.assets.assets).flatMap((a) => (typeof a.edit?.source?.file === 'string' ? [a.edit.source.file.toLowerCase()] : [])));
   if (!sources.size) return [];
-  const shown = libraryAssetFiles(state);
+  const shown = new Set([...libraryAssetFiles(state)].map((f) => f.toLowerCase()));
   const site = await websiteFiles(project, state);
-  const candidates = site.files.filter((rel) => sources.has(rel) && !shown.has(rel));
+  const candidates = site.files.filter((rel) => sources.has(rel.toLowerCase()) && !shown.has(rel.toLowerCase()));
   if (!candidates.length) return [];
   const named = await websiteNames(project, site, candidates.map((rel) => basename(rel)));
   return candidates.filter((rel) => !namesAsset(named, rel));
@@ -752,8 +753,8 @@ export async function editSourceFiles(project: string, state: ProjectState): Pro
 /** The export's note for an editable project whose cropped pictures' sources it kept out of its build (editSourceFiles), or null. */
 export function heldEditSourcesNote(state: ProjectState, files: readonly string[]): string | null {
   if (!files.length) return null;
-  const held = new Set(files);
-  const names = [...new Set(Object.values(state.assets.assets).flatMap((a) => (a.edit && held.has(a.edit.source.file) ? [a.name.trim() || basename(a.file)] : [])))].sort((a, b) => a.localeCompare(b));
+  const held = new Set(files.map((f) => f.toLowerCase()));
+  const names = [...new Set(Object.values(state.assets.assets).flatMap((a) => (a.edit && held.has(a.edit.source.file.toLowerCase()) ? [a.name.trim() || basename(a.file)] : [])))].sort((a, b) => a.localeCompare(b));
   return `The originals of cropped or rotated images are kept in ${DRAFT_ASSETS_DIR}/ rather than static/assets/, so a build of the exported project leaves them out: ${listNames(names)}. Opening the project in SiteOrigin Builder puts them back.`;
 }
 

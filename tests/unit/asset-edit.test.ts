@@ -194,6 +194,7 @@ describe('the asset.edit operation', () => {
     fails(withImage(), editOp({ edit: null, file: 'static/assets/team-1a2b3c4d.jpg', hash: '1'.repeat(64), bytes: 1000, width: 400, height: 300 }), /has not been cropped/);
     const edited = applyOperations(withImage(), [editOp()]).state;
     fails(edited, editOp({ edit: null, file: 'static/assets/other-1a2b3c4d.jpg', hash: '1'.repeat(64), bytes: 1000, width: 400, height: 300 }), /only go back to the picture it was made from/);
+    fails(edited, editOp({ edit: null, file: 'static/assets/team-1a2b3c4d.jpg', hash: '9'.repeat(64), bytes: 1000, width: 400, height: 300 }), /only go back to the picture it was made from/);
     // Only a still picture of a known size, in a format copies are made in.
     fails(withImage({ mime: 'image/gif', file: 'static/assets/team-1a2b3c4d.gif' }), editOp({ mime: 'image/gif', file: 'static/assets/team-5e6f7a8b.gif' }), /can't be cropped or turned/);
     fails(withImage({ width: undefined, height: undefined }), editOp(), /can't be cropped or turned/);
@@ -440,6 +441,14 @@ describe('cropping and turning in Assets', () => {
     expect(second.ok).toBe(true);
     const recropped = s.state.assets.assets.a_hero;
     expect(recropped).toMatchObject({ width: 1024, height: 640, edit: { rotate: 0, crop: { x: 0, y: 0, width: 1024, height: 640 }, source: edited.edit!.source } });
+
+    // Its picture gone from the folder, the same crop makes it again.
+    await until(() => !s.state.assets.assets.a_hero.copiesPending, 'the second crop’s copies');
+    rmSync(join(dir, recropped.file));
+    const rebuilt = await c.editImage('a_hero', { edit: recropped.edit!, expected: { hash: recropped.hash, edit: recropped.edit!, source: hero.hash }, opening });
+    expect(rebuilt).toMatchObject({ ok: true, entryId: expect.any(String) });
+    expect(sha(readFileSync(join(dir, recropped.file)))).toBe(recropped.hash);
+    expect(s.state.assets.assets.a_hero).toMatchObject({ file: recropped.file, hash: recropped.hash, edit: recropped.edit });
 
     // An original that has left the project folder can't be cropped from, until it is located: only its very bytes.
     const kept = join(temp('kept'), 'hero.jpg');

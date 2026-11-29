@@ -73,6 +73,10 @@ describe('image dimensions', () => {
         break;
       }
     expect(imageInfo(cut, 'image/webp')).toEqual({ width: 96, height: 64, orientation: 1 });
+    // One after the end the RIFF header gives is no part of the picture.
+    const short = Buffer.from(await base().withMetadata({ orientation: 6 }).toBuffer());
+    short.writeUInt32LE(30 - 8 + 12, 4);
+    expect(imageInfo(short, 'image/webp')).toEqual({ width: 96, height: 64, orientation: 1 });
   });
 
   it('reads the primary AVIF item’s extent, not a thumbnail’s, and applies its rotation', () => {

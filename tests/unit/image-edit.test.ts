@@ -69,6 +69,7 @@ describe('image edit geometry (#1932)', () => {
     expect(sameEdit({ rotate: 90, crop: { x: 1, y: 2, width: 3, height: 4 } }, { rotate: 90, crop: { x: 1, y: 2, width: 3, height: 5 } })).toBe(false);
     expect(sameEdit({ rotate: 90 }, { rotate: 90, crop: { x: 1, y: 2, width: 3, height: 4 } })).toBe(false);
     expect(sameEdit({ rotate: 90 }, { rotate: 270 })).toBe(false);
+    expect(sameEdit({ rotate: 0, crop: { x: 1, y: 2, width: 3, height: 4 } }, { rotate: 0, crop: { x: 2, y: 2, width: 3, height: 4 } })).toBe(false);
   });
 
   it('fits a shape inside the chosen part, centred on it', () => {
@@ -113,6 +114,7 @@ describe('image edit geometry (#1932)', () => {
       expect(dragRect(start, 'w', -400, 0, bounds, null)).toEqual({ x: 0, y: 100, width: 200, height: 100 });
       expect(dragRect(start, 'n', 0, 500, bounds, null)).toEqual({ x: 100, y: 184, width: 100, height: 16 });
       expect(dragRect(start, 'n', 0, -500, bounds, null)).toEqual({ x: 100, y: 0, width: 100, height: 200 });
+      expect(dragRect(start, 'e', -500, 0, bounds, null)).toEqual({ x: 100, y: 100, width: 16, height: 100 });
       expect(dragRect(start, 'se', 1000, 1000, bounds, null)).toEqual({ x: 100, y: 100, width: 300, height: 200 });
     });
 

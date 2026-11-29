@@ -5221,8 +5221,8 @@ export class Controller {
     const changed = { ok: false, message: `${name} changed while it was being cropped, so it was left as it is. Open Crop and rotate again.` };
     if (!asShown(before)) return changed;
     const settled = opts.edit && settleEdit(opts.edit, editSourceOf(before));
-    // Already the picture asked for: no step, nothing made.
-    if (sameEdit(settled, before.edit)) return { ok: true };
+    // Already the picture asked for, its file there: no step, nothing made. One whose file has gone is made again.
+    if (sameEdit(settled, before.edit) && (!settled || (await Promise.resolve().then(() => fs.lstat(safeJoin(s.dir, before.file))).then((st) => st.isFile(), () => false)))) return { ok: true };
     // The picture is written before the record names it, so the session holds off sweeping assets meanwhile, and waits
     // for imports in progress.
     return this.serialImport(() =>

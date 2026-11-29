@@ -2120,6 +2120,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             devUrl={devUrl}
             busy={editing}
             onApply={(edit) => void applyEdit(cropping, edit)}
+            rebuild={!!missingOf.get(cropping.asset.id)?.original}
             // Only an edited image has an original of its own to locate; any other's file is located in its details.
             onLocate={cropping.asset.edit ? () => locateSource(cropping.asset) : undefined}
             onClose={() => setCropping(null)}

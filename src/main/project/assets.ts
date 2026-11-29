@@ -1229,12 +1229,16 @@ export async function restoreEditSource(projectDir: string, record: AssetRecord,
   const p = await prepareFile(sourcePath, refuse);
   if (p.hash !== source.hash || p.mime !== source.mime) throw refuse(`it is not the original picture of ${name}. Choose the file the image was added from.`);
   const at = safeJoin(projectDir, source.file);
-  const there = (await isFile(at)) ? await fs.readFile(at).catch(() => null) : null;
-  if (there?.equals(p.buf)) return false;
-  if (there) throw new Error(`Another file is where the original of ${name} belongs, ${source.file}. Move it away, then locate the original again.`);
-  let written: string[] = [];
-  if (!(await fence(async () => void (written = await writeFiles(projectDir, [{ rel: source.file, data: p.buf }], true))))) throw new Error(`The original of ${name} was not put back because ${NOT_WRITTEN}.`);
-  return written.length > 0;
+  // Looked at and written while `fence` allows, so what it says is of the image as it is then.
+  let written = false;
+  const ran = await fence(async () => {
+    const there = (await isFile(at)) ? await fs.readFile(at).catch(() => null) : null;
+    if (there?.equals(p.buf)) return;
+    if (there) throw new Error(`Another file is where the original of ${name} belongs, ${source.file}. Move it away, then locate the original again.`);
+    written = (await writeFiles(projectDir, [{ rel: source.file, data: p.buf }], true)).length > 0;
+  });
+  if (!ran) throw new Error(`The original of ${name} was not put back because ${NOT_WRITTEN}.`);
+  return written;
 }
 
 const WEIGHT_NAMES: Record<string, string> = { '100': 'Thin', '200': 'Extra Light', '300': 'Light', '400': 'Regular', '500': 'Medium', '600': 'Semibold', '700': 'Bold', '800': 'Extra Bold', '900': 'Black' };
