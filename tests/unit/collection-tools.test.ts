@@ -615,8 +615,7 @@ describe('the project lets a run reach a collection only through the post tool',
     await refused([{ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' }, { ...update, terms: { categories: ['kilns'] } }], { collectionId: 'posts', entryId: 'en_spring' });
     await refused([{ type: 'site.update', name: 'Other' }, update], { collectionId: 'posts', entryId: 'en_spring' });
     await refused([{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }], { collectionId: 'posts', entryId: 'en_spring' });
-    // Nor a new address, an old one kept working, or an ID chosen for a new post: the tool sends none of them.
-    await refused([{ ...update, slug: 'spring' }], { collectionId: 'posts', entryId: 'en_spring' });
+    // Nor an old address kept working, or an ID chosen for a new post: the tool sends neither. A new slug it may send (#1953).
     await refused([{ type: 'entry.create', collectionId: 'posts', title: 'New', redirectFrom: '/2019/old/' }], { collectionId: 'posts' });
     await refused([{ type: 'entry.create', collectionId: 'posts', title: 'New', entryId: 'en_chosen' }], { collectionId: 'posts' });
     // Inside a run, the run alone says it is the assistant's.
@@ -632,6 +631,11 @@ describe('the project lets a run reach a collection only through the post tool',
     );
     expect(ok.error).toBeUndefined();
     expect(entry(s.state, 'en_spring')).toMatchObject({ title: 'Spring', terms: { categories: ['news', 'events'], tags: ['glaze'] } });
+    // A new address for the published post lands under the same grant, and its old one keeps working (#1953).
+    const moved = await s.apply({ operations: [{ ...update, slug: 'spring-studio' }] as EditOperation[] }, { ...ai, collectionWrite: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' } });
+    expect(moved.error).toBeUndefined();
+    expect(entry(s.state, 'en_spring').slug).toBe('spring-studio');
+    expect(s.state.site.redirects).toContainEqual(expect.objectContaining({ entryId: 'en_spring', from: expect.stringMatching(/^\/blog\/spring-open-studio\/$/) }));
     await s.close();
   });
 });

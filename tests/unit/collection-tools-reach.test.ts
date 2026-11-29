@@ -1,0 +1,350 @@
+/**
+ * What the AI collection tools reach beyond an entry's text (#1953): an entry's address, search settings and featured
+ * image alt text; link fields with every option a link can have; a collection's editorial order; one term renamed or
+ * removed; and a collection's index description, page size, term archives and terms' descriptions. Each write is bound
+ * to its own grant, so a batch the tool did not build is refused.
+ */
+import { describe, expect, it } from 'vitest';
+import type { AssetRecord, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
+import { checkAuthority, type Authority, type AuthorityGrants } from '@agent/scope';
+import { orderedEntries } from '@shared/collections';
+import { collectionsSummary } from '@agent/context';
+import { collectionGrantRefusal } from '@shared/collection-grant';
+import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
+
+const PHOTO: AssetRecord = { id: 'a_kiln', name: 'Kiln', file: 'static/assets/kiln-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, width: 1200, height: 800, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' };
+const SHARE: AssetRecord = { ...PHOTO, id: 'a_share', name: 'Share', file: 'static/assets/share-1a2b3c4d.jpg', hash: 'h2' };
+const PDF: AssetRecord = { id: 'a_menu', name: 'Menu', file: 'static/assets/menu-1a2b3c4d.pdf', mime: 'application/pdf', bytes: 10, hash: 'h3', kind: 'document', createdAt: '2026-01-01T00:00:00.000Z' };
+
+/** A blog with a category and a tag on its first post, and a Team of twelve members (one a draft) with a link field. */
+function site(): ProjectState {
+  const s = structuredClone(createStarterState('business', 'Riverside Studio', false));
+  for (const a of [PHOTO, SHARE, PDF]) s.assets.assets[a.id] = a;
+  return applyOperations(s, [
+    { type: 'collection.create', collectionId: 'posts' },
+    { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News', termId: 'news' },
+    { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Events', termId: 'events' },
+    { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'News', termId: 'news' },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2027-03-02', draft: false, featuredImage: PHOTO.id, terms: { categories: ['news', 'events'], tags: ['news'] }, body: ['Twenty makers.'] },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter hours', publishedAt: '2026-11-14', draft: false, body: ['Closed Mondays.'] },
+    { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', fields: { site: { type: 'link', label: 'Website' }, role: { type: 'string', label: 'Role' } } },
+    ...Array.from({ length: 12 }, (_, i) => ({ type: 'entry.create', collectionId: 'team', entryId: `en_member${String(i + 1).padStart(2, '0')}`, title: `Member ${i + 1}`, publishedAt: `2026-01-${String(i + 1).padStart(2, '0')}`, draft: i === 11 }))
+  ] as EditOperation[]).state;
+}
+
+/** A host over a project in memory that checks each batch as the project does: the run's authority, then the tool's grant. */
+function host(start: ProjectState, authority: Authority = { kind: 'site' }) {
+  const limit = authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId, label: authority.label } : null;
+  let state = start;
+  let revision = 1;
+  const batches: Array<{ ops: EditOperation[]; grant: AuthorityGrants | undefined }> = [];
+  const h: ToolHost = {
+    state: () => state,
+    revision: () => revision,
+    diagnostics: () => [],
+    apply: async (ops, expected, _label, _key, grant) => {
+      batches.push({ ops, grant });
+      if (expected !== revision) return { ok: false, revision, error: { code: 'STALE_REVISION', message: 'stale', recoverable: true } };
+      const denied = checkAuthority(state, ops, authority, grant);
+      if (denied) return { ok: false, revision, error: { code: 'SCOPE_MISMATCH', message: denied, recoverable: true } };
+      const refused = grant?.collectionWrite ? collectionGrantRefusal(ops, grant.collectionWrite, state.collections) : 'no grant';
+      if (refused) return { ok: false, revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+      try {
+        const r = applyOperations(state, ops);
+        state = r.state;
+        revision++;
+        return { ok: true, revision, results: r.results };
+      } catch (e) {
+        return { ok: false, revision, error: { code: 'VALIDATION_FAILED', message: (e as Error).message, recoverable: true } };
+      }
+    },
+    compileAll: async () => [],
+    inspectLayout: async () => ({}),
+    ask: async () => '',
+    entryLimit: () => limit
+  };
+  return { h, batches, now: () => state, bump: () => revision++ };
+}
+
+type Content = Record<string, unknown> & { ok?: boolean; error?: { code: string; message: string } };
+const tool = async (h: ToolHost, name: string, args: unknown) => {
+  const r = await executeTool(name, JSON.stringify(args), h, `call_${name}`);
+  return { ...r, content: r.content as unknown as Content };
+};
+const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 8000 };
+
+describe('upsert_collection_entry writes an entry’s address, search settings and featured image alt text', () => {
+  it('writes each one, reads back the ones it has, and clears each with its empty value', async () => {
+    const { h, now } = host(site());
+    const set = { slug: 'spring-studio', featuredImageAlt: 'The kiln at dusk', seoTitle: 'Spring at Riverside', description: 'Twenty makers open their doors.', socialImage: SHARE.id, canonical: 'https://example.org/spring/', noindex: true, searchHidden: true };
+    const r = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', ...set });
+    expect(r.ok, JSON.stringify(r.content)).toBe(true);
+    expect(r.content).toMatchObject({ slug: 'spring-studio', route: '/blog/spring-studio/' });
+    const e = now().collections.posts.entries.en_spring;
+    expect(e).toMatchObject({ slug: 'spring-studio', featuredImageAlt: 'The kiln at dusk', seo: { title: 'Spring at Riverside', description: 'Twenty makers open their doors.', socialImage: SHARE.id, canonical: 'https://example.org/spring/', noindex: true, searchHidden: true } });
+    // The published post's old address keeps working.
+    expect(now().site.redirects).toContainEqual(expect.objectContaining({ from: '/blog/spring-open-studio/', entryId: 'en_spring' }));
+    // Read back under the names the write takes, with the text's first part; a later part is the text alone.
+    const read = (await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content;
+    expect(read).toMatchObject(set);
+    // Every one cleared: the post falls back to its title, excerpt, featured image, library alt text and own address.
+    const cleared = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', featuredImageAlt: null, seoTitle: '', description: '', socialImage: null, canonical: '', noindex: false, searchHidden: false });
+    expect(cleared.ok, JSON.stringify(cleared.content)).toBe(true);
+    const after = now().collections.posts.entries.en_spring;
+    expect(after.featuredImageAlt).toBeUndefined();
+    expect(after.seo).toBeUndefined();
+    const again = (await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content;
+    for (const k of ['featuredImageAlt', 'seoTitle', 'description', 'socialImage', 'canonical', 'noindex', 'searchHidden']) expect(again, k).not.toHaveProperty(k);
+    expect(again.slug).toBe('spring-studio');
+  });
+
+  it('refuses an address another entry has, and a new post can be given its own', async () => {
+    const { h, now } = host(site());
+    const taken = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', slug: 'winter-hours' });
+    expect(taken.ok).toBe(false);
+    expect(now().collections.posts.entries.en_spring.slug).toBe('spring-open-studio');
+    const made = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', title: 'Autumn kiln opening', slug: 'autumn', seoTitle: 'Autumn kiln opening at Riverside' });
+    expect(made.ok, JSON.stringify(made.content)).toBe(true);
+    expect(now().collections.posts.entries[made.content.entryId as string]).toMatchObject({ slug: 'autumn', seo: { title: 'Autumn kiln opening at Riverside' } });
+  });
+
+  it('gives a request about one post no address to send, and the post’s authority refuses one', async () => {
+    const state = site();
+    const pinned = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, entry: { collectionId: 'posts', entryId: 'en_spring' } });
+    const upsert = pinned.tools.find((t) => t.name === 'upsert_collection_entry')!.parameters as { properties: Record<string, unknown> };
+    expect(upsert.properties).not.toHaveProperty('slug');
+    expect(upsert.properties).toHaveProperty('seoTitle');
+    expect(pinned.tools.map((t) => t.name)).not.toContain('reorder_collection_entries');
+    const { h, now } = host(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', label: 'the post “Spring open studio”' });
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', description: 'Twenty makers.' })).ok).toBe(true);
+    const moved = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', slug: 'elsewhere' });
+    expect(moved.content.error?.code).toBe('SCOPE_MISMATCH');
+    expect(now().collections.posts.entries.en_spring.slug).toBe('spring-open-studio');
+  });
+});
+
+describe('link fields with every option a link has', () => {
+  const linkOf = (s: ProjectState) => s.collections.team.entries.en_member01.values.site;
+  const shownSite = async (h: ToolHost) => ((await tool(h, 'read_collection_entry', { collectionId: 'team', entryId: 'en_member01' })).content.values as Array<{ field: string; value: unknown; editorOnly?: true }>).find((v) => v.field === 'site');
+
+  it('writes and reads back a download, a collection index, a new tab and a rel, each as it can be written again', async () => {
+    const cases: Array<[unknown, unknown, unknown]> = [
+      ['document:a_menu', { type: 'document', target: 'a_menu' }, 'document:a_menu'],
+      ['collection:posts', { type: 'collection', target: 'posts' }, 'collection:posts'],
+      [{ link: 'https://example.org/', newTab: true, rel: ['nofollow', 'ugc'] }, { type: 'url', target: 'https://example.org/', newTab: true, rel: ['nofollow', 'ugc'] }, { link: 'https://example.org/', newTab: true, rel: ['nofollow', 'ugc'] }],
+      [{ link: 'entry:en_spring?mode=briefing', newTab: true }, { type: 'entry', target: 'en_spring', query: '?mode=briefing', newTab: true }, { link: 'entry:en_spring?mode=briefing', newTab: true }],
+      [{ link: 'collection:posts', newTab: true }, { type: 'collection', target: 'posts', newTab: true }, { link: 'collection:posts', newTab: true }],
+      [{ link: 'https://example.org/plain' }, { type: 'url', target: 'https://example.org/plain' }, 'https://example.org/plain']
+    ];
+    for (const [sent, stored, shown] of cases) {
+      const { h, now } = host(site());
+      const r = await tool(h, 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_member01', values: [{ field: 'site', value: sent }] });
+      expect(r.ok, `${JSON.stringify(sent)}: ${JSON.stringify(r.content)}`).toBe(true);
+      expect(linkOf(now()), JSON.stringify(sent)).toEqual(stored);
+      const read = await shownSite(h);
+      expect(read, JSON.stringify(sent)).toEqual({ field: 'site', value: shown });
+      // Read whole with field, it is the same.
+      expect((await tool(h, 'read_collection_entry', { collectionId: 'team', entryId: 'en_member01', field: 'site' })).content.value).toEqual(shown);
+      // Sent back as read, it is stored as it was.
+      expect((await tool(h, 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_member01', values: [{ field: 'site', value: read!.value }, { field: 'role', value: 'Potter' }] })).ok).toBe(true);
+      expect(linkOf(now()), JSON.stringify(sent)).toEqual(stored);
+    }
+  });
+
+  it('reads a collection link stored by the editor as collection:<ID>, never its bare ID', async () => {
+    const s = site();
+    s.collections.team.entries.en_member01.values.site = { type: 'collection', target: 'posts' };
+    const { h } = host(s);
+    expect(await shownSite(h)).toEqual({ field: 'site', value: 'collection:posts' });
+  });
+
+  it('refuses options a link cannot have, and a link’s options on another kind of field', async () => {
+    const { h, now } = host(site());
+    const before = now();
+    const bad = async (value: unknown, message: RegExp) => {
+      const r = await tool(h, 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_member01', values: [{ field: value && typeof value === 'object' && 'role' in value ? 'role' : 'site', value }] });
+      expect(r.ok, JSON.stringify(value)).toBe(false);
+      expect(r.content.error?.message, JSON.stringify(value)).toMatch(message);
+    };
+    await bad({ link: 'document:a_menu', newTab: true }, /opens no tab/);
+    await bad({ link: 'mailto:ana@example.org', rel: ['sponsored'] }, /only a web address/);
+    await bad({ link: 'document:a_nothing' }, /not in the library/);
+    const asRole = await tool(h, 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_member01', values: [{ field: 'role', value: { link: 'https://example.org/' } }] });
+    expect(asRole.content.error?.message).toMatch(/“role” is a string field/);
+    expect(now()).toBe(before);
+  });
+});
+
+describe('reorder_collection_entries', () => {
+  const order = (s: ProjectState) => orderedEntries(s.collections.team).map((e) => e.id);
+
+  it('puts the entries named first and keeps every other one in its order after them, drafts and later pages included', async () => {
+    const { h, now, batches } = host(site());
+    const start = order(now());
+    expect(start).toHaveLength(12);
+    const r = await tool(h, 'reorder_collection_entries', { collectionId: 'team', entryIds: ['en_member03'] });
+    expect(r.ok, JSON.stringify(r.content)).toBe(true);
+    expect(order(now())).toEqual(['en_member03', ...start.filter((id) => id !== 'en_member03')]);
+    expect(batches.at(-1)!.grant).toEqual({ collectionWrite: { kind: 'order', collectionId: 'team' } });
+    expect((r.content.first as Array<{ entryId: string }>)[0].entryId).toBe('en_member03');
+    expect(collectionsSummary(now()).find((c) => c.id === 'team')).toMatchObject({ order: 'manual' });
+    // Two more, first in the order given, ahead of the order it has now.
+    const was = order(now());
+    expect((await tool(h, 'reorder_collection_entries', { collectionId: 'team', entryIds: ['en_member12', 'en_member01'] })).ok).toBe(true);
+    expect(order(now())).toEqual(['en_member12', 'en_member01', ...was.filter((id) => id !== 'en_member12' && id !== 'en_member01')]);
+    // null goes back to newest first, and keeps no order of its own.
+    expect((await tool(h, 'reorder_collection_entries', { collectionId: 'team', entryIds: null })).ok).toBe(true);
+    expect(now().collections.team.settings.entryOrder).toBeUndefined();
+    expect(order(now())).toEqual(start);
+  });
+
+  it('refuses an entry the collection lacks, one named twice, and a synced collection, changing nothing', async () => {
+    const s = applyOperations(site(), [{ type: 'source.upsert', sourceId: 'team-api', name: 'Team API', adapter: 'rest', collectionId: 'team', config: { url: 'https://api.example.test/team' } }] as EditOperation[]).state;
+    // As a sync leaves it: its entries are the source's.
+    s.collections.team.settings.sourceId = 'team-api';
+    const { h, now } = host(site());
+    for (const entryIds of [['en_spring'], ['en_member01', 'en_member01']]) {
+      const r = await tool(h, 'reorder_collection_entries', { collectionId: 'team', entryIds });
+      expect(r.ok, JSON.stringify(entryIds)).toBe(false);
+      expect(r.content.error?.code).toBe('VALIDATION_FAILED');
+    }
+    expect(now().collections.team.settings.entryOrder).toBeUndefined();
+    const synced = host(s);
+    expect((await tool(synced.h, 'reorder_collection_entries', { collectionId: 'team', entryIds: ['en_member01'] })).content.error?.code).toBe('SCOPE_MISMATCH');
+    expect(synced.now().collections.team.settings.entryOrder).toBeUndefined();
+  });
+
+  it('plans from the revision it read, so an entry added meanwhile is never left out', async () => {
+    const t = host(site());
+    // The host's revision moves on between the read and the write, as another edit would: the batch is refused whole.
+    const real = t.h.apply;
+    t.h.apply = async (ops, expected, ...rest) => {
+      t.bump();
+      return real(ops, expected, ...rest);
+    };
+    const r = await tool(t.h, 'reorder_collection_entries', { collectionId: 'team', entryIds: ['en_member03'] });
+    expect(r.content.error?.code).toBe('STALE_REVISION');
+    expect(t.now().collections.team.settings.entryOrder).toBeUndefined();
+  });
+
+  it('its grant lets only that one reorder through', () => {
+    const s = site();
+    const ids = Object.keys(s.collections.team.entries);
+    const grant = { kind: 'order' as const, collectionId: 'team' };
+    const reorder = { type: 'entry.reorder', collectionId: 'team', entryIds: ids } as EditOperation;
+    expect(collectionGrantRefusal([reorder], grant, s.collections)).toBeNull();
+    expect(collectionGrantRefusal([reorder, reorder], grant, s.collections)).toMatch(/only the order/);
+    expect(collectionGrantRefusal([{ type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_spring', 'en_winter'] } as EditOperation], grant, s.collections)).toMatch(/only the order/);
+    expect(collectionGrantRefusal([{ type: 'entry.update', collectionId: 'team', entryId: 'en_member01', title: 'X' } as EditOperation], grant, s.collections)).toMatch(/only the order/);
+  });
+});
+
+describe('update_collection_term', () => {
+  it('renames a term keeping its ID and address, and removes one from every entry filed under it', async () => {
+    const { h, now, batches } = host(site());
+    const r = await tool(h, 'update_collection_term', { collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Studio news' });
+    expect(r.ok, JSON.stringify(r.content)).toBe(true);
+    expect(now().collections.posts.settings.taxonomies.categories.terms.news.label).toBe('Studio news');
+    // The tag with the same ID is another term, and keeps its name.
+    expect(now().collections.posts.settings.taxonomies.tags.terms.news.label).toBe('News');
+    expect(batches.at(-1)!.grant).toEqual({ collectionWrite: { kind: 'term', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename' } });
+    const gone = await tool(h, 'update_collection_term', { collectionId: 'posts', taxonomyId: 'categories', termId: 'events', action: 'remove' });
+    expect(gone.ok, JSON.stringify(gone.content)).toBe(true);
+    expect(now().collections.posts.settings.taxonomies.categories.terms).not.toHaveProperty('events');
+    expect(now().collections.posts.entries.en_spring.terms).toEqual({ categories: ['news'], tags: ['news'] });
+  });
+
+  it('refuses a grouping or term the collection lacks, a rename without a name and a removal with one', async () => {
+    const { h, now } = host(site());
+    const before = now();
+    const bad = async (args: Record<string, unknown>, message: RegExp) => {
+      const r = await tool(h, 'update_collection_term', { collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', ...args });
+      expect(r.ok, JSON.stringify(args)).toBe(false);
+      expect(r.content.error?.message, JSON.stringify(args)).toMatch(message);
+    };
+    await bad({ taxonomyId: 'skills', label: 'X' }, /no grouping "skills"\. Its groupings: categories, tags/);
+    await bad({ termId: 'gone', label: 'X' }, /no term "gone"\. Its terms: news \(News\), events \(Events\)/);
+    await bad({}, /needs the new name/);
+    await bad({ action: 'remove', label: 'X' }, /takes no name/);
+    expect(now()).toBe(before);
+  });
+
+  it('its grant lets only that one term change through, as asked', () => {
+    const s = site();
+    const rename = { kind: 'term' as const, collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename' as const };
+    const op = { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news', newTermId: 'news' } as EditOperation;
+    expect(collectionGrantRefusal([op], rename, s.collections)).toBeNull();
+    // A new ID would move the archive's address; another term, grouping or action is not the one asked about.
+    expect(collectionGrantRefusal([{ ...op, newTermId: 'studio-news' } as EditOperation], rename, s.collections)).toMatch(/only the one term/);
+    expect(collectionGrantRefusal([{ ...op, newTermId: undefined } as EditOperation], rename, s.collections)).toMatch(/only the one term/);
+    expect(collectionGrantRefusal([{ ...op, taxonomyId: 'tags' } as EditOperation], rename, s.collections)).toMatch(/only the one term/);
+    expect(collectionGrantRefusal([{ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' } as EditOperation], rename, s.collections)).toMatch(/only the one term/);
+    expect(collectionGrantRefusal([op, op], rename, s.collections)).toMatch(/only the one term/);
+    expect(collectionGrantRefusal([{ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' } as EditOperation], { ...rename, action: 'remove' }, s.collections)).toBeNull();
+  });
+});
+
+describe('define_collection sets a collection’s index and its terms’ descriptions', () => {
+  it('sets the index description, page size and term archives on create and update', async () => {
+    const { h, now } = host(site());
+    const made = await tool(h, 'define_collection', { action: 'create', collectionId: 'projects', name: 'Projects', description: 'Kilns we have built.', pageSize: 6, termArchives: false });
+    expect(made.ok, JSON.stringify(made.content)).toBe(true);
+    expect(now().collections.projects.settings).toMatchObject({ description: 'Kilns we have built.', pageSize: 6, termArchives: false });
+    // read_project shows them, so a later call knows what the index has.
+    expect(collectionsSummary(now()).find((c) => c.id === 'projects')).toMatchObject({ description: 'Kilns we have built.', pageSize: 6, termArchives: false });
+    expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'projects', description: '', pageSize: 100, termArchives: true })).ok).toBe(true);
+    expect(now().collections.projects.settings).toMatchObject({ pageSize: 100, termArchives: true });
+    expect(now().collections.projects.settings.description ?? '').toBe('');
+    for (const pageSize of [0, 101]) expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'projects', pageSize })).ok, String(pageSize)).toBe(false);
+  });
+
+  it('sets and clears one term’s description, keeping every other term’s and the term with the same ID in another grouping', async () => {
+    const { h, now } = host(site());
+    const set = await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', termDescriptions: [{ taxonomyId: 'categories', termId: 'news', description: 'Studio news.' }, { taxonomyId: 'categories', termId: 'events', description: 'What is on.' }] });
+    expect(set.ok, JSON.stringify(set.content)).toBe(true);
+    const terms = () => now().collections.posts.settings.taxonomies;
+    expect(terms().categories.terms).toEqual({ news: { label: 'News', description: 'Studio news.' }, events: { label: 'Events', description: 'What is on.' } });
+    expect(terms().tags.terms.news).toEqual({ label: 'News' });
+    // One cleared with "", the other kept; a grouping relabelled in the same call keeps its terms.
+    expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', taxonomies: [{ id: 'categories', label: 'Topics' }], termDescriptions: [{ taxonomyId: 'categories', termId: 'news', description: '' }] })).ok).toBe(true);
+    expect(terms().categories).toEqual({ label: 'Topics', terms: { news: { label: 'News' }, events: { label: 'Events', description: 'What is on.' } } });
+    expect(now().collections.posts.entries.en_spring.terms).toEqual({ categories: ['news', 'events'], tags: ['news'] });
+  });
+
+  it('refuses a term or grouping the collection lacks, and one named twice', async () => {
+    const { h, now } = host(site());
+    const before = now();
+    const bad = async (rows: unknown[], message: RegExp) => {
+      const r = await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', termDescriptions: rows });
+      expect(r.ok, JSON.stringify(rows)).toBe(false);
+      expect(r.content.error?.message, JSON.stringify(rows)).toMatch(message);
+    };
+    await bad([{ taxonomyId: 'categories', termId: 'gone', description: 'X' }], /no term "gone"/);
+    await bad([{ taxonomyId: 'skills', termId: 'news', description: 'X' }], /no grouping "skills"/);
+    await bad([{ taxonomyId: 'tags', termId: 'news', description: 'X' }, { taxonomyId: 'tags', termId: 'news', description: 'Y' }], /given twice/);
+    expect(now()).toBe(before);
+  });
+});
+
+describe('where the new tools are offered', () => {
+  it('a whole-site run gets them beside the post tool, with grammar-safe schemas; a page or a question does not', () => {
+    const state = site();
+    const siteRun = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
+    const names = siteRun.tools.map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(['upsert_collection_entry', 'reorder_collection_entries', 'update_collection_term']));
+    for (const t of siteRun.tools.filter((x) => ['upsert_collection_entry', 'reorder_collection_entries', 'update_collection_term', 'define_collection'].includes(x.name))) {
+      expect(findForbiddenShapes(toStrictSchema(t.parameters)), t.name).toEqual([]);
+      expect(t.brief, t.name).toBeTruthy();
+    }
+    const reorder = siteRun.tools.find((t) => t.name === 'reorder_collection_entries')!.parameters as { properties: Record<string, { enum?: string[] }> };
+    expect(reorder.properties.collectionId.enum).toEqual(['posts', 'team']);
+    const page = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, page: { route: '/' } });
+    const ask = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, ask: true });
+    for (const run of [page, ask]) expect(run.tools.map((t) => t.name)).not.toContain('reorder_collection_entries');
+    for (const run of [page, ask]) expect(run.tools.map((t) => t.name)).not.toContain('update_collection_term');
+  });
+});
