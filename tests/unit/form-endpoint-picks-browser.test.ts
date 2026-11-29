@@ -48,7 +48,10 @@ const BRIDGE = `
       window.calls.push({ path, args: JSON.stringify(args) });
       if (path === 'project.listEndpoints') {
         window.listed.push(args[0]);
-        return Promise.resolve({ ok: true, endpoints: window.endpoints ?? [] });
+        const reply = () => ({ ok: true, endpoints: window.endpoints ?? [] });
+        // A held listing waits until the test lets it go.
+        if (window.holdListing) return new Promise((resolve) => (window.release = () => resolve(reply())));
+        return Promise.resolve(reply());
       }
       return any('');
     }
@@ -185,8 +188,12 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     expect(await page.evaluate<string>('document.activeElement?.textContent')).toBe('Close');
     // The contact endpoint was removed in another editor.
     await page.evaluate((list) => ((globalThis as unknown as { endpoints: unknown }).endpoints = list), [ENDPOINTS[1]] as unknown);
-    await page.evaluate("window.dispatchEvent(new Event('focus'))");
+    await page.evaluate("window.holdListing = true; window.dispatchEvent(new Event('focus'))");
+    // Until the fresh list comes, the routes shown may be gone, and none can be picked.
+    await expect.poll(() => page.getByRole('button', { name: '/api/contact' }).isDisabled()).toBe(true);
+    await page.evaluate('window.holdListing = false; window.release()');
     await expect.poll(() => picks().allInnerTexts()).toEqual(['/api/newsletter', 'Close']);
+    expect(await page.getByRole('button', { name: '/api/newsletter' }).isEnabled()).toBe(true);
     expect(await listed()).toEqual(['w', 'w']);
     await page.keyboard.press('Enter');
     await choose().waitFor();

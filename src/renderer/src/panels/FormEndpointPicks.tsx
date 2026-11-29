@@ -28,17 +28,27 @@ function Picks({ opening, value, onPick }: { opening: string; value: unknown; on
   const closeButton = useRef<HTMLButtonElement>(null);
   const chooseButton = useRef<HTMLButtonElement>(null);
   const moveFocus = useRef<'open' | 'closed' | null>(null);
+  // While a fresh list is on its way, the routes shown may be gone: none of them can be picked until it comes.
+  const [refreshing, setRefreshing] = useState(false);
   const load = () => {
     const mine = ++asked.current;
+    const settle = (next: { routes: string[] } | { error: string }) => {
+      if (mine !== asked.current) return;
+      setList(next);
+      setRefreshing(false);
+    };
     api.project.listEndpoints(opening).then(
-      (r) => mine === asked.current && setList(r.ok ? { routes: formEndpointRoutes(r.endpoints) } : { error: r.message }),
-      (e: unknown) => mine === asked.current && setList({ error: e instanceof Error ? e.message : String(e) })
+      (r) => settle(r.ok ? { routes: formEndpointRoutes(r.endpoints) } : { error: r.message }),
+      (e: unknown) => settle({ error: e instanceof Error ? e.message : String(e) })
     );
   };
   const isOpen = list !== null;
   useEffect(() => {
     if (!isOpen) return;
-    const back = () => load();
+    const back = () => {
+      setRefreshing(true);
+      load();
+    };
     window.addEventListener('focus', back);
     return () => window.removeEventListener('focus', back);
   }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -61,6 +71,7 @@ function Picks({ opening, value, onPick }: { opening: string; value: unknown; on
   const close = () => {
     asked.current++;
     moveFocus.current = 'closed';
+    setRefreshing(false);
     setList(null);
   };
   if (list === null)
@@ -86,7 +97,7 @@ function Picks({ opening, value, onPick }: { opening: string; value: unknown; on
           {list.routes.map((route, i) => (
             <span key={route}>
               {i > 0 && ', '}
-              <button type="button" className="link-btn" aria-pressed={route === current} onClick={() => (onPick(route), close())} title={`Send this form to ${route}`}>
+              <button type="button" className="link-btn" aria-pressed={route === current} disabled={refreshing} onClick={() => (onPick(route), close())} title={`Send this form to ${route}`}>
                 {route}
               </button>
             </span>
