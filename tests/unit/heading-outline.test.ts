@@ -759,6 +759,62 @@ describe('page outline rows and fixes', () => {
     expect((fixed.pages[about.id].nodes.n_rich as TextNode).text).toEqual([{ type: 'h3', spans: [{ text: 'Deep' }] }]);
   });
 
+  it('changes a subheading in one list item’s text, in a list the placement shows from its design', () => {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    withHeadings(s, about.id, [{ id: 'n_title', tag: 'h2', text: 'About' }]);
+    const items = [
+      { id: 'i_one', copy: [{ type: 'h4', spans: [{ text: 'Deep' }] }] },
+      { id: 'i_two', copy: [{ type: 'p', spans: [{ text: 'Kept.' }] }] }
+    ];
+    const def = projectDef(s, 'p_list', { items: { type: 'list', label: 'Items', itemLabel: 'Item', fields: { copy: { type: 'richtext', label: 'Copy', default: [] } }, default: items } }, [
+      { id: 'root', kind: 'element', tag: 'section', children: ['each'] } as GraphNode,
+      { id: 'each', kind: 'repeat', list: { $prop: 'items' }, children: ['copy'] } as GraphNode,
+      { id: 'copy', kind: 'text', tag: 'div', rich: true, text: { $item: 'copy' } } as GraphNode
+    ]);
+    const inst = makeInstance(def, {});
+    delete inst.props.items;
+    s.pages[about.id].nodes[inst.id] = inst;
+    s.pages[about.id].rootIds.push(inst.id);
+    const row = pageOutline(s, about.id).rows.find((x) => x.heading.text === 'Deep')!;
+    expect(row.heading.textSource).toMatchObject({ kind: 'prop', prop: 'items', itemId: 'i_one', field: 'copy', block: 0 });
+    expect(row.fix).toBe(3);
+    const fixed = applyOperations(s, headingLevelOps(row.heading, 3)!).state;
+    expect((fixed.pages[about.id].nodes[inst.id] as InstanceNode).props.items).toEqual([{ id: 'i_one', copy: [{ type: 'h3', spans: [{ text: 'Deep' }] }] }, items[1]]);
+  });
+
+  it('offers no one-click fix for text shown twice, or for a design’s own words', () => {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    withHeadings(s, about.id, [{ id: 'n_title', tag: 'h2', text: 'About' }]);
+    const rich = (id: string, text: unknown) => ({ id, kind: 'text', tag: 'div', rich: true, text, styles: {} }) as GraphNode;
+    const def = projectDef(s, 'twice', { body: { type: 'richtext', label: 'Text', default: [{ type: 'h4', spans: [{ text: 'Twice' }] }] } }, [
+      { id: 'root', kind: 'element', tag: 'section', children: ['a', 'b', 'c'], styles: {} } as GraphNode,
+      rich('a', { $prop: 'body' }),
+      rich('b', { $prop: 'body' }),
+      rich('c', [{ type: 'h4', spans: [{ text: 'Own' }] }])
+    ]);
+    const inst = makeInstance(def, {});
+    s.pages[about.id].nodes[inst.id] = inst;
+    s.pages[about.id].rootIds.push(inst.id);
+    const rows = pageOutline(s, about.id).rows;
+    const twice = rows.filter((x) => x.heading.text === 'Twice');
+    expect(twice.map((x) => [x.fix, x.sharedLevel])).toEqual([
+      [undefined, true],
+      [undefined, true]
+    ]);
+    expect(rows.find((x) => x.heading.text === 'Own')!.heading.textSource).toBeUndefined();
+  });
+
+  it('says to add a Heading 2 where text would have to become one', () => {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    withHeadings(s, about.id, [{ id: 'n_a', tag: 'h1', text: 'About' }]);
+    const r = placeOn(s, about.id, TEXT, { heading: '', body: [{ type: 'h4', spans: [{ text: 'Deep' }] }] });
+    const skip = headingWarnings(r).find((d) => d.code === 'HEADING_LEVEL_SKIP' && d.message.includes('Deep'))!;
+    expect(skip.message).toContain('add a Heading 2 above it');
+  });
+
   it('offers no fix where the level is fixed: rich text under a missing Heading 2, the contact form, an older design', () => {
     const s = fresh();
     const about = pageAt(s, '/about/');
