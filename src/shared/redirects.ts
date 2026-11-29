@@ -60,7 +60,7 @@ export function redirectTargetProblem(to: string): string | null {
 }
 
 /** The longest external address a redirect may send visitors to, as kept: short enough for a host's rule (Cloudflare Pages ignores a line over 1000 characters). */
-export const MAX_EXTERNAL_BYTES = 800;
+export const MAX_EXTERNAL_BYTES = 450;
 
 /** Whether `to` names another site (an `https://` address) rather than an address of this one. */
 export const isExternalRedirect = (to: string): boolean => /^https:\/\//i.test(to);
@@ -81,7 +81,15 @@ export function externalRedirectProblem(to: string): string | null {
   }
   if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || /(^|\.)\.|\.\./.test(url.hostname)) return reason;
   if (new TextEncoder().encode(url.href).length > MAX_EXTERNAL_BYTES) return 'That address is too long. Choose a shorter one.';
-  if (/[:*()$]/.test(url.pathname + url.search + url.hash)) return 'That address cannot hold ":", "*", "(", ")" or "$" after the site name, which the website’s host reads as part of a rule. Percent-encode it.';
+  const rest = url.pathname + url.search + url.hash;
+  // Read as typed and as decoded, since a host decodes before it looks for placeholders.
+  let decoded = rest;
+  try {
+    decoded = decodeURIComponent(rest);
+  } catch {
+    // An address that does not decode is left to the host as it is.
+  }
+  if (/[:*()$]/.test(rest + decoded)) return 'That address cannot hold ":", "*", "(", ")" or "$" after the site name, which the website’s host reads as part of a rule. Choose another.';
   return null;
 }
 

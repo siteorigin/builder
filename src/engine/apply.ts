@@ -1052,7 +1052,9 @@ function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redire
     const kept = normalizeExternalRedirect(typed);
     // The site's own published address is an address of the site: a loop could not be told from there.
     const own = publicUrl(state.site);
-    if (own && new URL(own).origin === new URL(kept).origin) fail(`${typed}: That is an address of this site. Type it as an address starting with "/", such as /services/.`);
+    const ownUrl = own ? new URL(own) : null;
+    const under = ownUrl && ownUrl.origin === new URL(kept).origin && (ownUrl.pathname === '/' || new URL(kept).pathname.startsWith(ownUrl.pathname.replace(/\/?$/, '/')));
+    if (under) fail(`${typed}: That is an address of this site. Type it as an address starting with "/", such as /services/.`);
     return { to: kept };
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(typed)) fail(`${typed}: Another site’s address must start with https://, such as https://shop.example.com/.`);

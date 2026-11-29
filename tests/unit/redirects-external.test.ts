@@ -47,11 +47,17 @@ describe('external redirect destinations', () => {
   });
 
   it('refuses what a host would read as a rule, an over-long address and the site itself', () => {
-    for (const to of ['https://shop.example.com/p/:id', 'https://shop.example.com/*', 'https://shop..example.com/', `https://shop.example.com/${'é'.repeat(500)}`, `https://shop.example.com/${'a'.repeat(900)}`]) {
+    for (const to of ['https://shop.example.com/p/:id', 'https://shop.example.com/*', 'https://shop.example.com/book?slot=09%3A30', 'https://shop..example.com/', `https://shop.example.com/${'é'.repeat(500)}`, `https://shop.example.com/${'a'.repeat(900)}`]) {
       expect(() => run(base(), { type: 'redirect.add', from: '/shop/', to }), to).toThrow();
     }
     expect(() => run(base(), { type: 'site.update', baseUrl: 'https://riverside.test/' }, { type: 'redirect.add', from: '/shop/', to: 'https://riverside.test/about/' })).toThrow(/address of this site/);
-    expect(run(base(), { type: 'redirect.add', from: '/shop/', to: 'https://shop.example.com/p/%3Aid?x=1' }).site.redirects).toHaveLength(1);
+    expect(run(base(), { type: 'redirect.add', from: '/shop/', to: 'https://shop.example.com/p/a%20b?x=1' }).site.redirects).toHaveLength(1);
+  });
+
+  it('may be a sibling of a site published under a sub-path, but not inside it', () => {
+    const sub = run(base(), { type: 'site.update', baseUrl: 'https://example.com/studio' });
+    expect(run(sub, { type: 'redirect.add', from: '/shop/', to: 'https://example.com/store/' }).site.redirects).toHaveLength(1);
+    expect(() => run(sub, { type: 'redirect.add', from: '/shop/', to: 'https://example.com/studio/about/' })).toThrow(/address of this site/);
   });
 
   it('is never an old address itself', () => {
