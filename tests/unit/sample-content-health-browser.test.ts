@@ -127,7 +127,7 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     expect(await page.evaluate('window.__saved')).toEqual([[{ keptSampleContent: [keptSampleKey(kept)] }, 'w1']]);
     expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(kept)]);
     // What was kept, and what is left, is said in the footer with a way to take it back.
-    await expect.poll(() => page.locator('.health-receipt-text').textContent()).toBe(`Kept “Calm, considered spaces for everyday l…” as it is. ${found.length - 1} sample items left.`);
+    await expect.poll(() => page.locator('.health-receipt-text').textContent()).toBe(`Kept “Calm, considered spaces for everyday…” as it is. ${found.length - 1} sample items left.`);
     // Main sends the project again without it: its row goes, the others stay.
     await page.evaluate(`window.__send(${json(found.filter((d) => d !== kept))})`);
     await expect.poll(() => items().count()).toBe(found.length - 1);

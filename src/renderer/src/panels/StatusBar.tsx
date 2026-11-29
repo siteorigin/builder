@@ -971,8 +971,8 @@ const AREA_ICONS: Record<SampleArea['kind'], ReactNode> = { page: <FileText aria
 /** Where a place's items are, in a sentence: "on the Home page", "in the shared footer", "in Site settings". */
 const AREA_PHRASE: Record<SampleArea['kind'], (name: string) => string> = { page: (n) => `on the ${n}`, header: () => 'in the shared header', footer: () => 'in the shared footer', other: (n) => `in ${n}`, site: () => 'in Site settings' };
 
-/** Words quoted in a sentence, cut short. */
-const quote = (words: string) => `“${words.length > 40 ? `${words.slice(0, 38).trimEnd()}…` : words}”`;
+/** Words quoted in a sentence, cut short at a word. */
+const quote = (words: string) => `“${words.length > 40 ? `${words.slice(0, 40).replace(/\s+\S*$/, '').replace(/[\s,;:.]+$/, '')}…` : words}”`;
 
 /**
  * The sample content the website still shows (engine/sample-content.ts): words and photos that came with the starter or
