@@ -1,6 +1,6 @@
 import type { ChatCheck } from '@shared/api';
 import { pageArticle } from '@shared/articles';
-import { pageDirection, pageLanguage, siteDirection, siteLanguage, translationPeers } from '@shared/languages';
+import { linkedGroup, pageDirection, pageLanguage, siteDirection, siteLanguage, translationMembers, translationPeers } from '@shared/languages';
 import { pageShowing, showsPart } from '@shared/page-shell';
 import { shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import type { EditOperation, OperationType } from '@shared/ops';
@@ -186,8 +186,8 @@ const PAGE_METADATA = new Set(['type', 'pageId', 'preferStaticHtml', 'seoTitle',
 const PAGE_LISTED = new Set(['description', 'socialImage']);
 /** page.update fields other pages show too: navigation, links to the page and News lists. */
 const PAGE_ELSEWHERE = new Set(['title', 'route', 'navLabel', 'articleDate', 'byline', 'excerpt', 'article', 'newsHidden']);
-/** site.update fields every page shows: the site's name, what the site says itself (a language counts once it turns the text), its own CSS, the header's language switcher and the visitors' language selector. */
-const SITE_SHOWN = new Set(['name', 'visitorText', 'globalCss', 'languageSwitcher', 'languageSelector']);
+/** site.update fields every page shows: the site's name, what the site says itself (a language counts once it turns the text), its own CSS and the header's language switcher. */
+const SITE_SHOWN = new Set(['name', 'visitorText', 'globalCss', 'languageSwitcher']);
 /** site.update fields of the not-found page's ways on (its search box and recovery links), which no page check reaches. */
 const NOT_FOUND = new Set(['notFoundSearch', 'notFoundLinks', 'notFoundLinkText']);
 
@@ -325,9 +325,13 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     const turned = op.language !== undefined && !!page && pageDirection(before.site, page) !== pageDirection(before.site, { language: op.language });
     const fields = [...set(op).filter((k) => !PAGE_METADATA.has(k) && !same(k)), ...(turned ? ['language'] : [])];
     // While the site shows visitors a language selector, a version linked or unlinked, published or not, or put in
-    // another language changes the bar on its other versions too (generator/language-selector.ts).
-    const versions = !!page && (op.linkTranslationTo !== undefined || translationPeers(before, page).length > 0);
-    if (before.site.languageSelector === true && versions && (op.linkTranslationTo !== undefined || (op.language !== undefined && !same('language')) || (op.draft !== undefined && !same('draft')))) reach.shared = true;
+    // another language changes the bar on itself and on its other versions, and on the versions of a page it is
+    // linked to (generator/language-selector.ts): those pages are checked.
+    if (page && before.site.languageSelector === true && (op.linkTranslationTo !== undefined || (op.language !== undefined && !same('language')) || (op.draft !== undefined && !same('draft')))) {
+      const other = typeof op.linkTranslationTo === 'string' && Object.hasOwn(before.pages, op.linkTranslationTo) ? before.pages[op.linkTranslationTo] : undefined;
+      const versions = [page, ...translationPeers(before, page), ...(other ? [other, ...translationPeers(before, other)] : [])];
+      if (versions.length > 1) for (const v of versions) reach.pages.add(v.id);
+    }
     if (fields.some((k) => PAGE_LISTED.has(k))) reach.lists = true;
     const shown = fields.filter((k) => !PAGE_LISTED.has(k));
     if (!shown.length) return;
@@ -356,6 +360,10 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     const wording = op.visitorText ? Object.keys(op.visitorText.text) : [];
     const notFoundOnly = wording.length > 0 && wording.every(isNotFoundTextKey);
     if (turned || set(op).some((k) => SITE_SHOWN.has(k) && !(k === 'visitorText' && notFoundOnly))) reach.shared = true;
+    // The visitors' language selector turned on or off shows or hides its bar on every page with linked versions.
+    if (op.languageSelector !== undefined && op.languageSelector !== (before.site.languageSelector === true)) {
+      for (const page of Object.values(before.pages)) if (page && linkedGroup(before, page)) for (const v of translationMembers(before, linkedGroup(before, page)!)) reach.pages.add(v.id);
+    }
     // A new description shows in the footer while its tagline follows the old one (#1882).
     if (op.description !== undefined && op.description !== before.site.description && taglinePlacements(before).some((p) => followsSiteDescription(before, p.node, TAGLINE_PROP))) reach.shared = true;
     if (wording.some(isNotFoundTextKey)) reach.unreachable.add('not-found');

@@ -2396,7 +2396,7 @@ export function SiteStyles() {
             checked={site.languageSelector === true}
             onChange={(v) => updSite({ languageSelector: v })}
             label="Language selector"
-            hint={site.languageSelector === true && !languageSelectorSets(st).length ? 'No page has a published translation yet. Link versions under Translations in Page settings.' : undefined}
+            hint={site.languageSelector === true && !languageSelectorSets(st).length ? 'No page shows it yet: it shows on pages with the header and a published translation (Translations in Page settings).' : undefined}
             info="A bar above the header on each page with published translations, leading to the page in each of its languages, each named in its own language."
           />
         </div>

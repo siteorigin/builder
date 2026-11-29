@@ -195,20 +195,29 @@ describe('the layout and stylesheet the export writes', () => {
 });
 
 describe('what the AI is told the selector changed', () => {
-  it('re-checks every page when it is turned on or off, or when a version changes while it shows', () => {
-    const { s, about, ar } = sessions();
-    const shared = (state: ProjectState, op: Parameters<typeof applyOperations>[1][number]) => visibleReach([op], state).shared;
-    expect(shared(s, { type: 'site.update', languageSelector: false })).toBe(true);
-    expect(shared(s, { type: 'page.update', pageId: ar, linkTranslationTo: null })).toBe(true);
-    expect(shared(s, { type: 'page.update', pageId: ar, language: 'ar-EG' })).toBe(true);
-    expect(shared(s, { type: 'page.update', pageId: ar, draft: true })).toBe(true);
-    // A search detail, or the same language again, shows on no other page.
-    expect(shared(s, { type: 'page.update', pageId: ar, noindex: true })).toBe(false);
-    expect(shared(s, { type: 'page.update', pageId: ar, language: 'ar' })).toBe(false);
+  it('checks the versions whose bar changes: all of them when it is turned on or off, and a set when a version changes', () => {
+    const { s, about, ar, ur } = sessions();
+    const pages = (state: ProjectState, op: Parameters<typeof applyOperations>[1][number]) => [...visibleReach([op], state).pages].sort();
+    const set = [about, ar, ur].sort();
+    expect(pages(s, { type: 'site.update', languageSelector: false })).toEqual(set);
+    expect(pages(s, { type: 'page.update', pageId: ar, linkTranslationTo: null })).toEqual(set);
+    expect(pages(s, { type: 'page.update', pageId: ar, language: 'ar-EG' })).toEqual(set);
+    expect(pages(s, { type: 'page.update', pageId: ar, draft: true })).toEqual(set);
+    // A page with no versions linked to a version: its new set, and the page itself.
+    const contact = byTitle(s, 'Contact').id;
+    expect(pages(s, { type: 'page.update', pageId: contact, language: 'de', linkTranslationTo: about })).toEqual([...set, contact].sort());
+    // A first link between two pages with none: both.
+    const home = s.site.homePageId;
+    expect(pages(s, { type: 'page.update', pageId: contact, language: 'de', linkTranslationTo: home })).toEqual([contact, home].sort());
+    // A search detail, the same language again, or the setting sent as it is, shows on no other page.
+    expect(pages(s, { type: 'page.update', pageId: ar, noindex: true })).toEqual([]);
+    expect(pages(s, { type: 'page.update', pageId: ar, language: 'ar' })).toEqual([]);
+    expect(pages(s, { type: 'site.update', languageSelector: true })).toEqual([]);
     // Without the selector, a version's language and links are search details alone.
     const off = apply(s, { type: 'site.update', languageSelector: false });
-    expect(shared(off, { type: 'page.update', pageId: ar, linkTranslationTo: null })).toBe(false);
-    expect(shared(off, { type: 'page.update', pageId: about, language: 'en-AU' })).toBe(false);
+    expect(pages(off, { type: 'page.update', pageId: ar, linkTranslationTo: null })).toEqual([]);
+    expect(pages(off, { type: 'page.update', pageId: about, language: 'en-AU' })).toEqual([]);
+    expect(visibleReach([{ type: 'page.update', pageId: about, language: 'en-AU' }], off).shared).toBe(false);
   });
 
   it('links the change to Site details', () => {
