@@ -15,11 +15,11 @@ import type { Collection, EntryDoc, NodeTree, ProjectState } from '@shared/types
 import { isCollectionLoop } from '@shared/types';
 import { archiveTerms } from '@shared/archives';
 import { browseFilterKind, browseSortKind, collectionBrowse, type BrowseFilterKind, type BrowseSortKind } from '@shared/collection-browse';
-import { hasArchivePages } from '@shared/collections';
+import { collectionKind, hasArchivePages } from '@shared/collections';
 import { normalizeConnection } from '@shared/collection-rows';
 import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
 import { entryFieldLabel, entryFieldValue, type EntryReadContext } from '@shared/entry-fields';
-import { entryRow, publishedEntries } from '@shared/entry-feed';
+import { entryRow, publishedEntries, recordFacts, type RecordFact } from '@shared/entry-feed';
 import { allTrees, childLists } from '@engine/tree';
 import { hasArchiveLayout, siteArchives } from './archive';
 import { prepareLoops } from './collection-loops';
@@ -65,6 +65,8 @@ export interface BrowseEntry extends BrowseMatch {
   date: string;
   dateLabel: string;
   byline: string;
+  /** A record's facts, as its card on the index shows them (none for an article). */
+  facts: RecordFact[];
   image: Record<string, unknown> | null;
   categories: Array<{ label: string; route: string | null }>;
 }
@@ -261,6 +263,7 @@ export function buildBrowseIndex(state: ProjectState, collectionId: string): Bro
       .map((p) => [p.term!.id, p.route])
   );
   const terms = new Map(archiveTerms(collection, 'categories').map((t) => [t.id, t.label]));
+  const records = collectionKind(settings) === 'structured';
   return publishedEntries(state, collection).map((entry) => {
     const m = read(entry);
     const { row } = m;
@@ -269,9 +272,9 @@ export function buildBrowseIndex(state: ProjectState, collectionId: string): Bro
       route: `${settings.route}${entry.slug}/`,
       title: row.title,
       excerpt: row.excerpt,
-      date: row.date,
-      dateLabel: row.dateLabel,
-      byline: row.byline,
+      // A record's card shows its facts where an article's shows its date and author (#1857).
+      ...(records ? { date: '', dateLabel: '', byline: '' } : { date: row.date, dateLabel: row.dateLabel, byline: row.byline }),
+      facts: recordFacts(state, collection, entry),
       image: row.image?.assetId ? resolveImage(row.image, { state }) : null,
       categories: m.categories.map((t) => ({ label: terms.get(t)!, route: archives.get(t) ?? null })),
       values: m.values,

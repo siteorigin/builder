@@ -317,6 +317,9 @@ describe('an archive page’s styles', () => {
     ['.so-archive__category a:hover', /<p class="so-archive__category">(?:(?!<\/p>).)*<a /],
     ['.so-archive__count', has('count')],
     ['.so-archive__meta', has('meta')],
+    ['.so-archive__facts', has('facts')],
+    ['.so-archive__facts dt', has('facts')],
+    ['.so-archive__facts dd', has('facts')],
     ['.so-archive__excerpt', has('excerpt')],
     ['.so-archive__empty', has('empty')],
     ['.so-archive__grid', has('grid')],
@@ -355,7 +358,18 @@ describe('an archive page’s styles', () => {
     // The newest post, which leads, has no picture; one in the grid does.
     ['a lead with no picture above a card with one', () => run(sized(blog(), 100), post('en_text', 'Words only', '2026-04-20'))],
     ['nothing published', bare],
-    ['posts with no picture, category, author or excerpt', () => run(bare(), { type: 'entry.create', collectionId: 'posts', entryId: 'en_plain', title: 'Plain', draft: false, body: ['Plain.'] } as EditOperation)]
+    ['posts with no picture, category, author or excerpt', () => run(bare(), { type: 'entry.create', collectionId: 'posts', entryId: 'en_plain', title: 'Plain', draft: false, body: ['Plain.'] } as EditOperation)],
+    // Records list their facts in place of a date line (#1857); one with no facts has neither.
+    [
+      'records, one with facts and one without',
+      () =>
+        run(
+          bare(),
+          { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' } } } as EditOperation,
+          { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana', draft: false, values: { role: 'Potter' } } as EditOperation,
+          { type: 'entry.create', collectionId: 'team', entryId: 'en_ben', title: 'Ben', draft: false } as EditOperation
+        )
+    ]
   ])('has the selectors its markup uses and no other: %s', (_, state) => {
     const pages = archiveSources(state());
     expect(pages.length).toBeGreaterThan(0);
