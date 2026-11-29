@@ -7,7 +7,7 @@ import { mkdir } from 'node:fs/promises';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
-import type { Appearance, ChatContext, ConflictChoice, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, ProviderId, SettingsPatch, SourceManifest, SourceSettingsDraft } from '@shared/api';
+import type { Appearance, ChatContext, ConflictChoice, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, ProviderId, SourceManifest, SourceSettingsDraft } from '@shared/api';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
 import { editorBackground, editorScheme } from '@shared/appearance';
@@ -26,7 +26,7 @@ import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './b
 import { captureMainErrors, createMainLog } from './main-log';
 import { clearTrace, startTrace, stopTrace, trace, traced, tracing } from './trace';
 import { writingMenuTemplate } from './writing-menu';
-import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, removeRecent, setKey, updateSettings, getKey } from './settings';
+import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, removeRecent, setKey, settingsPatch, updateSettings, getKey } from './settings';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { liveHostAi } from './live/host-ai';
 import { INSPECT_COMPONENT_BUDGET_MS } from '@agent/component-inspection';
@@ -751,7 +751,8 @@ function registerIpc() {
   handle('app:getSettings', async () => (await loadSettings()).settings);
   // Asked by Settings only while it shows Git snapshots: the first ask starts the Git worker and looks for the computer's Git.
   handle('app:gitRuntime', () => gitRuntime());
-  handle('app:setSettings', async (patch: SettingsPatch) => {
+  handle('app:setSettings', async (raw: unknown) => {
+    const patch = settingsPatch(raw);
     const before = (await loadSettings()).settings.ai;
     // Withdrawing permission ends work in progress at once, which would otherwise keep sending to that server. The
     // work may have started on a remote server before the address in use changed, so the address is not checked.
@@ -834,7 +835,7 @@ function registerIpc() {
       return { ok: false, field: 'form', message: 'The project could not be copied: no name or folder was given.' };
     return controller.duplicate({ name: o.name, parentDir: o.parentDir, opening: o.opening });
   });
-  handle('projects:reveal', (p?: string) => controller.revealInFinder(p));
+  handle('projects:reveal', (p?: unknown) => controller.revealInFinder(p));
   // Hosting a live session of the open project (#762). Every argument is checked by the manager; each command names
   // the session it is for, so one meant for a session that has ended reaches no other.
   handle('live:start', (opts: unknown) => controller.live.start(opts));
@@ -1100,7 +1101,7 @@ function registerIpc() {
     handle('test:inspectLayout', (pageId: unknown, width: unknown) => inspectLayout(String(pageId), Number.isFinite(width) ? Math.min(4000, Math.max(200, Math.round(width as number))) : 390));
   }
   handle('ai:providers', () => providerStatuses());
-  handle('ai:setKey', async (p: ProviderId, key: string | null) => {
+  handle('ai:setKey', async (p: unknown, key: unknown) => {
     await setKey(p, key);
     return providerStatuses();
   });

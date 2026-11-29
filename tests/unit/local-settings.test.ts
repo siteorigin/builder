@@ -28,4 +28,18 @@ describe('the context size in Settings', () => {
     expect((await updateSettings({ ai: { local: { contextWindow: null } } })).ai.local.contextWindow).toBeNull();
     expect((await localEndpoint()).contextWindow).toBeNull();
   });
+
+  it('ignores a change that is not shaped like one, and still applies the well-formed parts of a mixed change (#1856)', async () => {
+    const { loadSettings, settingsPatch, updateSettings } = await import('../../src/main/settings');
+    const before = structuredClone((await loadSettings()).settings);
+    for (const bad of [null, undefined, 'x', 7, [], { ai: 'bad' }, { ai: { local: 'bad' } }, { ai: { local: ['x'], models: 5 } }, { shortcuts: 'Mod+K' }, { ai: { local: { modelsByServer: 'x' } } }])
+      expect(await updateSettings(bad as never)).toEqual(before);
+    expect(settingsPatch({ ai: { local: 'bad', models: null, provider: 'anthropic' }, shortcuts: 3, appearance: 'dark' })).toEqual({ ai: { provider: 'anthropic' }, appearance: 'dark' });
+    const s = await updateSettings({ ai: { local: { toolMode: 'constrained-json', modelsByServer: 'x' }, models: 'y' }, shortcuts: null, appearance: 'dark' } as never);
+    expect(s.ai.local.toolMode).toBe('constrained-json');
+    expect(s.ai.local.modelsByServer).toEqual(before.ai.local.modelsByServer);
+    expect(s.ai.models).toEqual(before.ai.models);
+    expect(s.shortcuts).toEqual(before.shortcuts);
+    expect(s.appearance).toBe('dark');
+  });
 });

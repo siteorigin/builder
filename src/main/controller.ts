@@ -590,6 +590,32 @@ const editorScript = (js: string) => /siteorigin-bridge|data-so-ctx/.test(js) ||
 const COPIES_FILL_MS = 5000;
 
 /** What a publication says when the versions repository refused it: the repository's own words, which name no secret. */
+/** New project options as the editor window sent them, each of the right kind. */
+function createOptions(opts: unknown): opts is CreateProjectOptions {
+  if (!opts || typeof opts !== 'object') return false;
+  const o = opts as Record<string, unknown>;
+  const optionalText = (v: unknown) => v === undefined || typeof v === 'string';
+  return typeof o.name === 'string' && typeof o.parentDir === 'string' && STARTERS.some((s) => s.id === o.starter) && typeof o.sampleImages === 'boolean' && optionalText(o.themeId) && optionalText(o.attempt);
+}
+
+/** An edit batch as the editor window sent it: anything without a list of operations is refused before it is read. */
+const editBatch = (batch: unknown): batch is EditBatch => !!batch && typeof batch === 'object' && Array.isArray((batch as { operations?: unknown }).operations);
+const badBatch = (session: ProjectSession | null): ApplyResult => ({ ok: false, revision: session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false } });
+
+/**
+ * An edit's options as the editor window sent them: a label or coalescing key that is not text is dropped. The opening
+ * is kept whatever it is, so one that names no opening (not text) is refused as another project's, never dropped
+ * and taken as the open one.
+ */
+function editOptions(opts: unknown): { label?: string; coalesceKey?: string; opening?: string } {
+  const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
+  return { label: text(o.label), coalesceKey: text(o.coalesceKey), ...(o.opening !== undefined ? { opening: o.opening as string } : {}) };
+}
+
+/** The label a batch carries, when it is text. */
+const batchLabel = (batch: EditBatch): string | undefined => (typeof batch.label === 'string' && batch.label ? batch.label : undefined);
+
 function publicationFailed(e: unknown): { ok: false; message: string; warnings: string[] } {
   if (e instanceof GitError && e.code === 'conflict') return { ok: false, message: 'Another publication was prepared while this one was. Prepare the publication again.', warnings: [] };
   return { ok: false, message: e instanceof GitError ? e.message : 'The versions repository could not be used, so the publication was not prepared.', warnings: [] };
@@ -1213,6 +1239,9 @@ export class Controller {
   }
 
   async create(opts: CreateProjectOptions): Promise<{ ok: boolean; message?: string }> {
+    // Sent by the editor window: a request without a name, a folder and a starter this app offers makes nothing, and
+    // changes nothing open.
+    if (!createOptions(opts)) return { ok: false, message: 'The project could not be created: no name, folder or starter was given.' };
     // A project pointed at on Welcome is not the one being made: its preview stops.
     void this.dropWarm();
     // Cancel is offered from the moment Create is pressed, so it works from then on, up to the switch. A later creation
@@ -3788,6 +3817,8 @@ export class Controller {
   // -------------------------------------------------------------------------
 
   apply(batch: EditBatch, opts: { label?: string; coalesceKey?: string; opening?: string } = {}): Promise<ApplyResult> {
+    if (!editBatch(batch)) return Promise.resolve(badBatch(this.session));
+    opts = editOptions(opts);
     // An edit's whole time in the main process, from the editor's request to its answer (src/shared/perf.ts).
     return timed('controller.apply', () => this.applyNow(batch, opts), (r) => ({ operations: Array.isArray(batch?.operations) ? batch.operations.length : 0, ok: r?.ok ?? false, revision: r?.revision ?? null }))();
   }
@@ -3807,7 +3838,7 @@ export class Controller {
       return { ok: false, revision: session.revision, error: { code: 'INVALID_ARGUMENT', message: 'A source’s settings are saved from Connect external source, which tests them first.', recoverable: true } };
     // An edit belongs to the project it was made in: one closing, closed or switched meanwhile never receives it.
     if (this.session !== session || this.closing) return { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } };
-    return written(session, session.apply(batch, { label: opts.label ?? batch.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user', codeAllowed }));
+    return written(session, session.apply(batch, { label: opts.label ?? batchLabel(batch) ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user', codeAllowed }));
   }
 
   /**
@@ -3816,6 +3847,8 @@ export class Controller {
    * save, and the request hears what it changed with the answer; one given before it refuses the save.
    */
   async saveWhileAsking(batch: EditBatch, opts: { runId?: unknown; base?: unknown; label?: string; opening?: string } = {}): Promise<ApplyResult> {
+    if (!editBatch(batch)) return badBatch(this.session);
+    opts = { ...editOptions(opts), runId: (opts as { runId?: unknown } | null)?.runId, base: (opts as { base?: unknown } | null)?.base };
     const session = this.session;
     if (!session) return { ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'No project is open.', recoverable: false } };
     const closed: ApplyResult = { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } };
@@ -3829,7 +3862,7 @@ export class Controller {
     try {
       const codeAllowed = (await loadSettings()).settings.developerMode;
       if (this.session !== session || this.closing) return closed;
-      const label = typeof opts.label === 'string' && opts.label ? opts.label : (batch.label ?? 'Edit');
+      const label = opts.label || (batchLabel(batch) ?? 'Edit');
       const before = session.state;
       const r = await written(session, session.apply({ operations: batch.operations }, { label, source: 'user', codeAllowed, asking: { runId, base } }));
       // Saved, or its documents in place with only the rest of the save left: the request hears of the edit either way.
@@ -6911,7 +6944,8 @@ export class Controller {
   }
 
   /** Only the open project, files inside it, or folders this app exported can be revealed. */
-  revealInFinder(path?: string) {
+  revealInFinder(path?: unknown) {
+    if (path !== undefined && typeof path !== 'string') return;
     const dir = this.session?.dir;
     const p = path ?? dir;
     if (!p) return;
