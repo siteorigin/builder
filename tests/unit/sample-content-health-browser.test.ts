@@ -1,6 +1,7 @@
 /**
- * Sample content in Project health, in a real browser (#1640): each finding leads to its field and can be kept as it
- * is, which this project's workspace state remembers for that finding alone; a read-only project offers no keeping.
+ * Sample content in Project health, in a real browser (#1640, #1782): listed apart from the warnings, by place, each
+ * finding leads to its field and can be kept as it is, which this project's workspace state remembers for that finding
+ * alone, with an Undo; a read-only project offers no keeping.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -97,30 +98,51 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
   };
 
   const warnings = () => page.locator('[data-group="warnings"] .health-row');
-  const row = (text: string) => warnings().filter({ hasText: text });
+  // Sample content is listed apart from the warnings, by place and section (#1782).
+  const panel = () => page.locator('[data-group="samples"]');
+  const items = () => panel().locator('.health-row');
+  const row = (text: string) => items().filter({ hasText: text });
+  const toggle = (place: string) => panel().locator('.sample-area-toggle', { hasText: place });
 
-  it('lists each finding with the way to its field and a way to keep it, and remembers the one kept', async () => {
+  it('lists each finding apart from the warnings, with the way to its field and a way to keep it, and remembers the one kept', async () => {
     await open();
     expect(contacts.map((d) => d.code)).toEqual(['SAMPLE_CONTACT', 'SAMPLE_CONTACT', 'SAMPLE_CONTACT']);
-    expect(await warnings().count()).toBe(found.length + contacts.length);
-    expect(await page.getByRole('button', { name: 'Keep as is' }).count()).toBe(found.length);
+    // The starter's contact details stay warnings; its sample content is counted under its own heading.
+    expect(await warnings().count()).toBe(contacts.length);
+    expect(await items().count()).toBe(found.length);
+    expect(await panel().locator('h3').textContent()).toBe(`Sample content ${found.length}`);
+    // So many places are folded to their names and counts, each item still offering a way to keep it.
+    expect(await panel().locator('.sample-keep').count()).toBe(found.length);
+    expect(await page.getByRole('button', { name: 'Keep as is' }).count()).toBe(0);
+    expect(await toggle('Home page').getAttribute('aria-expanded')).toBe('false');
+    await toggle('Home page').click();
+    await toggle('Site settings').click();
+    expect(await toggle('Home page').getAttribute('aria-expanded')).toBe('true');
     const heading = 'Calm, considered spaces for everyday life';
     const kept = found.find((d) => d.message.includes(heading))!;
     await expect.poll(() => row(heading).getByRole('button').allTextContents()).toEqual(['Go to field', 'Keep as is']);
-    expect(await row('The site description is still sample text').getByRole('button').allTextContents()).toEqual(['Go to Default description', 'Keep as is']);
+    expect(await row(heading).locator('.sample-what').textContent()).toBe('Heading');
+    expect(await row('Site description').getByRole('button').allTextContents()).toEqual(['Go to Default description', 'Keep as is']);
     await row(heading).getByRole('button', { name: 'Keep as is' }).click();
     expect(await page.evaluate('window.__saved')).toEqual([[{ keptSampleContent: [keptSampleKey(kept)] }, 'w1']]);
     expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(kept)]);
-    // Main sends the project again without it: its row goes, the others stay, and what happened is said.
+    // What was kept, and what is left, is said in the footer with a way to take it back.
+    await expect.poll(() => page.locator('.health-receipt-text').textContent()).toBe(`Kept “Calm, considered spaces for everyday l…” as it is. ${found.length - 1} sample items left.`);
+    // Main sends the project again without it: its row goes, the others stay.
     await page.evaluate(`window.__send(${json(found.filter((d) => d !== kept))})`);
-    await expect.poll(() => warnings().count()).toBe(found.length + contacts.length - 1);
+    await expect.poll(() => items().count()).toBe(found.length - 1);
     expect(await row(heading).count()).toBe(0);
-    await expect.poll(() => page.getByText('Kept as it is. Project health no longer lists it.').count()).toBeGreaterThan(0);
+    // Undo takes back exactly what that keep kept.
+    await page.locator('.health-receipt').getByRole('button', { name: 'Undo' }).click();
+    expect(await page.evaluate('window.__kept()')).toEqual([]);
+    expect(await page.evaluate('window.__saved.at(-1)')).toEqual([{ keptSampleContent: [] }, 'w1']);
   });
 
   it('offers no keeping in a project open read-only', async () => {
     await open(true);
-    expect(await warnings().filter({ hasText: 'still' }).count()).toBe(found.length + contacts.length);
-    expect(await page.getByRole('button', { name: 'Keep as is' }).count()).toBe(0);
+    expect(await items().count()).toBe(found.length);
+    expect(await panel().locator('.sample-keep').count()).toBe(0);
+    expect(await panel().getByRole('button', { name: /^Keep/ }).count()).toBe(0);
+    expect(await panel().locator('.health-note').textContent()).toContain('You can replace or keep them once the project is editable.');
   });
 });
