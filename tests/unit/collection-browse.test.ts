@@ -307,7 +307,11 @@ describe('the matching code', () => {
     expect(h.sharedCriteria(controls, written)).toEqual({ query: 'north  coast', choices: { 'terms.region': ['north', 'south'] }, yesno: { 'field.garden': 'no' }, min: { 'field.price': '0' }, max: { 'field.price': '8.5' }, sort: 'field.price:desc' });
     // A view of nothing leaves the address its own, and an address that names nothing is no view.
     expect(h.shareSearch(controls, { ...none, query: '  ' }, '?browse.q=x')).toBe('');
-    expect(h.shareSearch(controls, none, '?ref=mail')).toBe('?ref=mail');
+    // The other parameters stay as they were written.
+    expect(h.shareSearch(controls, { ...none, sort: 'title:asc' }, '?ref=a%20b&flag&mark=~')).toBe('?ref=a%20b&flag&mark=~&browse.sort=title%3Aasc');
+    expect(h.shareSearch(controls, none, '?ref=a%20b&flag&browse.q=x&mark=~')).toBe('?ref=a%20b&flag&mark=~');
+    // Words on several lines are the words on one, as the search box shows them.
+    expect(h.sharedCriteria(controls, '?browse.q=north%0D%0Acoast').query).toBe('north coast');
     expect(h.sharedCriteria(controls, '')).toEqual(none);
     // Whatever the controls do not offer is left out: an option, a filter, a number that is none, a sort.
     expect(
@@ -363,7 +367,9 @@ describe('the index page', () => {
     expect(page).toContain('const so_address = browseAddress();');
     expect(page).toContain(' address={so_address} ');
     expect(files.get(`${RUNTIME_DIR}/${BROWSE_ADDRESS_FILE}`)).toBe(BROWSE_ADDRESS_JS);
-    expect(BROWSE_ADDRESS_JS).toContain('goto(url, { shallow: true, replace: true, state: page.state })');
+    // SvelteKit's replaceState, which runs no navigation hooks (a dialog the visitor has open stays open).
+    expect(BROWSE_ADDRESS_JS).toContain('replaceState(url, page.state)');
+    expect(BROWSE_ADDRESS_JS).not.toContain('goto(');
     const index = files.get(`${RUNTIME_DIR}/${browseIndexFile('homes')}`)!;
     expect(index).toContain('"en_cliff"');
     expect(index).not.toContain('Secret Draft');

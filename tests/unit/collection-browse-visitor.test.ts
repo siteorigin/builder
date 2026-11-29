@@ -61,13 +61,13 @@ function site(language?: string): ProjectState {
 }
 
 /**
- * SvelteKit's navigation as the page's address sees it: a shallow replace changes the address and counts itself, and
- * what hears each navigation is kept for a test to tell of a link or Back that leads to the page while it stays.
+ * SvelteKit's navigation as the page's address sees it: replaceState changes the address and counts itself, and what
+ * hears each navigation is kept for a test to tell of a link or Back that leads to the page while it stays.
  */
 const NAVIGATION = [
   'export const afterNavigate = (fn) => (window.navigated ??= []).push(fn);',
-  'export const goto = async (url, opts) => {',
-  '\tif (!opts?.shallow || !opts.replace) throw new Error("Only a shallow replace is expected.");',
+  'export const replaceState = async (url, state) => {',
+  '\tif (!state || typeof state !== "object") throw new Error("The page state is expected.");',
   '\thistory.replaceState(history.state, "", url);',
   '\twindow.addressWrites = (window.addressWrites ?? 0) + 1;',
   '};'
@@ -85,7 +85,7 @@ async function serverRender(files: Map<string, string>, route = ROUTE): Promise<
   const paths = join(dir, 'app-paths.js');
   writeFileSync(paths, 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";\n');
   const navigation = join(dir, 'app-navigation.js');
-  writeFileSync(navigation, 'export const afterNavigate = () => {}; export const goto = async () => {};\n');
+  writeFileSync(navigation, 'export const afterNavigate = () => {}; export const replaceState = async () => {};\n');
   const appState = join(dir, 'app-state.js');
   writeFileSync(appState, APP_STATE);
   for (const [path, source] of files) {
@@ -574,8 +574,14 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
   });
 
   it('follows a link or Back to the page while it stays, but not its own address (#1895)', async () => {
-    const { page, problems } = await open({ search: '?browse.terms.region=north' });
+    // Written another way than the page would write it: opening it leaves it as it is.
+    const { page, problems } = await open({ search: '?browse.field.garden=yes&browse.terms.region=north' });
     try {
+      await expect.poll(() => status(page).innerText()).toBe('3 matches');
+      await page.waitForTimeout(400);
+      expect(address(page)).toBe('/homes/?browse.field.garden=yes&browse.terms.region=north');
+      expect(await page.evaluate('window.addressWrites ?? 0')).toBe(0);
+      await page.evaluate(`history.replaceState(null, '', '/homes/?browse.terms.region=north'); window.navigated.forEach((fn) => fn({ shallow: false }))`);
       await expect.poll(() => status(page).innerText()).toBe('4 matches');
       // A view's own address changes nothing.
       await page.evaluate(`history.replaceState(null, '', '/homes/?browse.terms.region=south'); window.navigated.forEach((fn) => fn({ shallow: true }))`);
@@ -590,6 +596,27 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await expect.poll(() => titles(page)).toEqual(['Café Corner', 'Quay Flat', 'Harbour Loft']);
       expect(address(page)).toBe('/homes/?browse.field.garden=no');
       expect(await page.evaluate('window.addressWrites ?? 0')).toBe(0);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('reads the address Back brings back from a part of the page, which nothing kept a view for (#1895)', async () => {
+    const { page, problems } = await open({ search: '?browse.terms.region=north' });
+    try {
+      await expect.poll(() => status(page).innerText()).toBe('4 matches');
+      // A skip link to the page's main part makes a history entry of its own.
+      await page.evaluate(`history.pushState(history.state, '', location.href + '#main')`);
+      await page.getByRole('checkbox', { name: 'South Bay' }).check();
+      await expect.poll(() => address(page)).toBe('/homes/?browse.terms.region=north&browse.terms.region=south#main');
+      await expect.poll(() => status(page).innerText()).toBe('7 matches');
+      await page.goBack();
+      await expect.poll(() => status(page).innerText()).toBe('4 matches');
+      expect(await page.getByRole('checkbox', { name: 'South Bay' }).isChecked()).toBe(false);
+      expect(address(page)).toBe('/homes/?browse.terms.region=north');
+      await page.goForward();
+      await expect.poll(() => status(page).innerText()).toBe('7 matches');
       expect(problems).toEqual([]);
     } finally {
       await page.close();

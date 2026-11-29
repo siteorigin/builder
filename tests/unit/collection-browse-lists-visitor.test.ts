@@ -83,7 +83,7 @@ async function serverRender(files: Map<string, string>, route: string): Promise<
   const paths = join(dir, 'app-paths.js');
   writeFileSync(paths, 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";\n');
   const navigation = join(dir, 'app-navigation.js');
-  writeFileSync(navigation, 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const goto = async () => {};\n');
+  writeFileSync(navigation, 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async () => {};\n');
   const appState = join(dir, 'app-state.js');
   writeFileSync(appState, APP_STATE);
   for (const [path, source] of files) {
@@ -109,8 +109,8 @@ async function bundle(files: Map<string, string>, route: string): Promise<Map<st
   const all = new Map([
     ...files,
     ['app/paths.js', 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";'],
-    // A shallow replace changes the address and counts itself (#1895).
-    ['app/navigation.js', 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const goto = async (url) => { history.replaceState(history.state, "", url); window.addressWrites = (window.addressWrites ?? 0) + 1; };'],
+    // Replacing the page's address changes it and counts itself (#1895).
+    ['app/navigation.js', 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async (url) => { history.replaceState(history.state, "", url); window.addressWrites = (window.addressWrites ?? 0) + 1; };'],
     ['app/state.js', APP_STATE]
   ]);
   const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + route)};\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
