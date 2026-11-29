@@ -55,15 +55,15 @@ type GalleryPhoto = z.infer<typeof GALLERY_PHOTO>;
 /** A link field's value with how it opens (#1953): its address as a plain link value is written, a new tab, and what it says of a web address. */
 const LINK_OPTIONS = z
   .object({
-    link: z.string().min(1).max(MAX_ENTRY_CHARS).describe('A plain link value.'),
-    newTab: z.boolean().optional().describe('Not for a document.'),
-    rel: z.array(z.enum(LINK_RELS)).max(LINK_RELS.length).optional().describe('Web addresses only: nofollow, sponsored (paid), ugc (by visitors).')
+    link: z.string().min(1).max(MAX_ENTRY_CHARS),
+    newTab: z.boolean().optional(),
+    rel: z.array(z.enum(LINK_RELS)).max(LINK_RELS.length).optional().describe('Web addresses only.')
   })
   .strict();
 type LinkOptions = z.infer<typeof LINK_OPTIONS>;
 const FIELD_VALUE = z.union([z.string().max(MAX_ENTRY_CHARS), z.number(), z.boolean(), z.array(z.string().max(MAX_ENTRY_CHARS)).max(50), z.array(GALLERY_PHOTO).max(MAX_GALLERY_PHOTOS), LINK_OPTIONS, z.null()]);
 const VALUE_FORMAT =
-  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" or "document:<assetId>", or { link, newTab?, rel? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none). null goes back to the field\'s default.';
+  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" or "document:<assetId>", or { link, newTab? (not for a document), rel? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none). null goes back to the field\'s default.';
 const entryId = z.string().min(1).max(40).describe('en_… from list_collection_entries.');
 const offset = z.number().int().min(0).optional().describe('Go on from the next a previous call returned.');
 
@@ -91,11 +91,11 @@ export const UPSERT_ENTRY_ARGS = z
       .optional()
       .describe('Terms of its other groupings, by name: each grouping given replaces its terms, names: [] removes them; others stay. A name the grouping lacks is added.'),
     featuredImage: z.string().min(1).max(80).nullable().optional().describe('A library image\'s assetId (an image attached to the request, or from search_assets); null removes it.'),
-    featuredImageAlt: z.string().max(TEXT_LIMITS.imageAlt).nullable().optional().describe('Featured image alt text. "" or null: the library\'s.'),
-    slug: z.string().min(1).max(400).optional().describe('Its address\'s last part ("spring-sale"); the old one keeps working.'),
+    featuredImageAlt: z.string().max(TEXT_LIMITS.imageAlt).nullable().optional().describe('Its alt text; "" or null: the library\'s.'),
+    slug: z.string().min(1).max(400).optional().describe('Its address\'s last part; the old one keeps working.'),
     socialImage: z.string().min(1).max(80).nullable().optional().describe('Sharing image assetId; null resets.'),
     canonical: z.string().max(CANONICAL_URL_MAX).optional().describe('https://… of the original. "" resets.'),
-    noindex: z.boolean().optional().describe('Ask search engines not to list it; it stays published.'),
+    noindex: z.boolean().optional().describe('Ask search engines not to list it.'),
     searchHidden: z.boolean().optional().describe('Hide from site search.'),
     values: z
       .array(z.object({ field: z.string().min(1).max(60).describe('A custom field\'s name, from read_project collections fields.'), value: FIELD_VALUE }).strict())
@@ -895,14 +895,14 @@ export const DEFINE_COLLECTION_ARGS = z
       .describe(
         'Search, filters and sorting visitors get on every page of its index (a real estate or directory index), over every published entry, with the ready-made cards or in its own design\'s loops over the page\'s entries; and in each list connect_collection_list gives browse, over that list\'s entries only. read_project shows the current setting as browse. search: its titles, excerpts and categories, and the options of its choice filters. filters: terms.<grouping ID>, or field.<name> of an enum (pick options), boolean (yes or no) or number field (a range). sort: title, publishedAt, or field.<name> of a string, number or date field. Replaces the whole setting; null removes it.'
       ),
-    description: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('Its index\'s search description. "" removes it.'),
-    pageSize: z.number().int().min(1).max(100).optional().describe('Entries per page of its index and its category and tag archives. Default 10.'),
-    termArchives: z.boolean().optional().describe('Categories and tags get archive pages. Default true.'),
+    description: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('Index search description; "" removes it.'),
+    pageSize: z.number().int().min(1).max(100).optional().describe('Entries per page of its index and archives. Default 10.'),
+    termArchives: z.boolean().optional().describe('Category and tag archive pages. Default true.'),
     categoryDescriptions: z
-      .array(z.object({ termId: z.string().min(1).max(60), description: z.string().max(TEXT_LIMITS.pageDescription).describe('"" removes it.') }).strict())
+      .array(z.object({ termId: z.string().min(1).max(60), description: z.string().max(TEXT_LIMITS.pageDescription) }).strict())
       .max(50)
       .optional()
-      .describe('Categories\' archive search descriptions; others keep theirs.'),
+      .describe('Category archive search descriptions ("" removes one); others keep theirs.'),
     structuredData: COLLECTION_STRUCTURED_DATA
   })
   .strict();
