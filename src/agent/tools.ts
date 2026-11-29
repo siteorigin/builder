@@ -42,6 +42,7 @@ import { changedComponents, componentWarnings, introducedReusability } from './r
 import { runValidateProject, VALIDATE_ARGS, VALIDATE_BRIEF, VALIDATE_DESCRIPTION, VALIDATE_FOCUSED_BRIEF } from './validation';
 import { runUpdateBrief, UPDATE_BRIEF_ARGS, UPDATE_BRIEF_BRIEF, UPDATE_BRIEF_DESCRIPTION, type BriefWriteAllowance } from './brief-tools';
 import { readTasks, runUpdateTasks, UPDATE_TASKS_ARGS, UPDATE_TASKS_BRIEF, UPDATE_TASKS_DESCRIPTION, type TaskWriteAllowance } from './task-tools';
+import { executeNoteTool, NOTE_TOOL_ARGS, NOTE_TOOL_BRIEFS, NOTE_TOOL_DESCRIPTIONS, NOTE_TOOLS, type NoteToolHost } from './note-tools';
 import { layoutLabel, OP_REACH, type AuthorityGrants, type RequestedScope } from './scope';
 import { collectionRouteOwner, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { digestComponentInspection, inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from './component-inspection';
@@ -195,6 +196,7 @@ export const TOOL_ARGS = {
   }),
   save_version: z.object({ name: z.string().min(1).max(200).describe('The name the author gave the version, as they wrote it.') }),
   list_review_editions: z.object({}),
+  ...NOTE_TOOL_ARGS,
   capture_review_edition: z.object({
     routes: z.array(z.string().min(1).max(600)).min(1).max(50).describe('The address of each page to capture, such as / or /about/, in the order the client should see them.'),
     widths: z
@@ -332,6 +334,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     "Insert a component from the author's personal library (savedId and digest from search_components) into this project, placed on a page: among its sections, or inside parentId (slot, index). Its design, the components it needs, its site styles and images come with it, as one change of this request's. One with code needs Developer mode and the author's say-so, which the app asks for: when they decline, nothing is inserted. Returns the definitionId and the nodeId placed.",
   save_version:
     'Save the site as it is now as a named version (History, Versions), when the author asks to save a version or snapshot. name is the name they gave; ask for one if they gave none. It changes nothing in the site and adds no Undo step. Call it before any change this request makes: once the request has changed the site it is refused. Say it was saved only after this succeeds.',
+  ...NOTE_TOOL_DESCRIPTIONS,
   list_review_editions:
     "List the project's client review editions, newest first: each one's ID, when it was captured, its pages and widths, and how many of its pictures were taken. Use it when the author asks which review editions there are. It changes nothing.",
   capture_review_edition:
@@ -399,6 +402,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   open_in_editor: 'Open an entry (view "entry", target, collection), a section (view "section", target, page), a page outline (view "outline", page), Find and replace (view "find_replace", query), a component (view "component_studio", target), a collection layout (view "entry_layout" or "archive_layout", collection), a page\'s settings (view "page_settings" or "page_seo", page) or an editor view (site_styles, seo, content, pages, layers, insert, assets, settings, project_health, history, versions, project_brief, export, client_review, share, redirects, code_workspace) when the author asks; changes nothing. Not found or several fit: say so or ask.',
   save_version: 'Save a named version of the site, when the author asks; before any change, and never an Undo step. name: theirs.',
   list_review_editions: "The project's client review editions, newest first: ID, date, pages, widths, pictures taken. Changes nothing.",
+  ...NOTE_TOOL_BRIEFS,
   capture_review_edition: 'Capture a client review edition of routes at widths (default Desktop 1440, Phone 390), when the author asks. Captured after your reply, once your changes are kept; never say it was captured. Once per request.',
   save_component_to_library: "Save a project component to the author's library for every project, when they ask; replaced and notes say what to tell them. No Undo step.",
   insert_saved_component: 'Place a saved component (savedId, digest) on a page, among its sections or inside parentId (slot, index). Code asks the author first.',
@@ -701,7 +705,7 @@ export const asksToFindText = (text: string): boolean =>
 
 /** A file the author asked for to save (#1926): offered by toolsForRun when the request asks for one. */
 const DOWNLOAD_TOOLS: ToolName[] = ['create_download'];
-const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
+const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_review_editions', 'capture_review_edition', ...NOTE_TOOLS, 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
  * health diagnostics and a build of its components in memory (validate_project), measurements of its pages in the
@@ -915,8 +919,14 @@ function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
  * narrowing and paging through long lists would cost a window that small more than they give it (a 12,288-token one
  * has no room left for them).
  */
-export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean; reviewRequest?: boolean; captureRequest?: boolean; attachedFiles?: boolean; downloadRequest?: boolean }): RunTools {
-  const chosen = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
+export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean; reviewRequest?: boolean; captureRequest?: boolean; attachedFiles?: boolean; downloadRequest?: boolean; notesRequest?: { list: boolean; resolve: boolean; pin: boolean } }): RunTools {
+  const notes = opts.notesRequest;
+  const chosen = withEditorTools(
+    withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask, notes: !!notes?.list, resolveNotes: !!notes?.list && !!notes.resolve && !opts.ask, pinNote: !!notes?.list && !!notes.pin && !opts.ask }),
+    opts.editor,
+    !!opts.ask,
+    !!opts.definitionTarget
+  );
   // Text files the user attached are read whatever the task, a question's and a small model's runs included (#1925).
   const read = opts.attachedFiles ? { ...chosen, tools: [...chosen.tools, plainTool('read_attached_file')] } : chosen;
   // So is a file to save, when the request asks for one (#1926): a question's too, as it changes nothing on the site.
@@ -1152,12 +1162,14 @@ function runTools(opts: {
  * (asksToOpenPage, #1357), open_in_editor when it asks to open an entry, a section or a view (asksToOpenInEditor), and
  * save_version, from a request that may change the site, when it asks to save a version (asksToSaveVersion, #1406), and
  * list_review_editions, from the author's own request that may change the site, when it asks about client review
- * editions (asksForReviewEdition, #1984), and capture_review_edition when it asks to capture one (asksToCaptureReviewEdition).
+ * editions (asksForReviewEdition, #1984), and capture_review_edition when it asks to capture one (asksToCaptureReviewEdition),
+ * and list_notes when the author's own request asks about pinned notes (notesAsked, #2000), with resolve_notes and
+ * pin_note when it asks to resolve or pin them.
  * None changes the site, so none widens a run; a request that never asks for them is never offered them, so no edit
  * moves the editor. Create component keeps its own set. Ambiguity is asked about in the same run, which a set without
  * the question tool could not do.
  */
-function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; version: boolean; review: boolean; capture: boolean }): RunTools {
+function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; version: boolean; review: boolean; capture: boolean; notes: boolean; resolveNotes: boolean; pinNote: boolean }): RunTools {
   if (run.task) return run;
   const has = (name: ToolName) => run.tools.some((t) => t.name === name);
   const extra = (
@@ -1166,7 +1178,10 @@ function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; ver
       ['open_in_editor', asked.open],
       ['save_version', asked.version],
       ['list_review_editions', asked.review],
-      ['capture_review_edition', asked.capture]
+      ['capture_review_edition', asked.capture],
+      ['list_notes', asked.notes],
+      ['resolve_notes', asked.resolveNotes],
+      ['pin_note', asked.pinNote]
     ] as const
   )
     .filter(([name, wanted]) => wanted && !has(name))
@@ -1481,6 +1496,8 @@ export interface ToolHost {
   insertSaved?(saved: { id: string; digest: string }, place: SavedInsertPlace, revision: number, key: string): Promise<(SavedInsertResult & { stale?: boolean; rejected?: boolean; ops?: EditOperation[]; results?: unknown[]; revision?: number }) | { ok: false; error: ToolError }>;
   /** The page the editor showed when the request was sent, for a section open_in_editor looks for (#1406). */
   shownPageId?(): string;
+  /** The pinned notes (list_notes, pin_note, resolve_notes, #2000), only for the author's own request that asks about them. */
+  notes?: NoteToolHost;
   /** Whether the request asks for a section on that page alone ("on this page"), never one elsewhere. */
   onlyShownPage?(): boolean;
   /** Whether Developer mode is on for this run, for the code workspace and a code component open_in_editor opens (#1937). */
@@ -2323,6 +2340,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         content: { revision: host.revision(), saved: { name: r.name ?? a.name, id: r.id }, note: `Saved the version "${r.name ?? a.name}". It is listed in History, Versions; nothing in the site changed, and there is nothing to undo.${missing}` }
       };
     }
+    case 'list_notes':
+    case 'pin_note':
+    case 'resolve_notes':
+      return executeNoteTool(name, args, host, findPageToOpen);
     case 'list_review_editions': {
       if (!host.reviewEditions) return toolError('SCOPE_MISMATCH', 'Review editions cannot be listed from this request. The author can see them in Client review.', { recoverable: false });
       const editions = await host.reviewEditions();

@@ -277,8 +277,10 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
           iconOnly
           className="icon-btn notes-ai"
           request={() => {
+            // The note as it is now: one deleted or resolved since this row was drawn asks for nothing.
             const s = getState();
-            const h = s.snapshot ? noteHandoff(s.snapshot.state, s.notes?.notes.find((n) => n.id === note.id) ?? note, isRemoteShell(s)) : null;
+            const now = s.notes?.notes.find((n) => n.id === note.id);
+            const h = s.snapshot && now ? noteHandoff(s.snapshot.state, now, isRemoteShell(s)) : null;
             if (h) onJump();
             return h;
           }}

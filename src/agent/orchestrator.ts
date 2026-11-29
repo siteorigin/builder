@@ -12,6 +12,7 @@ import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceWriteGrant } from '@shared/sources';
 import type { SourceToolHost } from './source-tools';
 import type { AssetRecord, ElementRef, GraphNode, ProjectState } from '@shared/types';
+import { withoutNoteFeedback, type LiveNote, type NoteChange } from '@shared/live/notes';
 import type { PerformanceStatus } from '@shared/performance';
 import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
 import { autoTitle, byRecentActivity, cleanTitle, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
@@ -27,6 +28,7 @@ import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOv
 import { describeOps, InspectionLog, pagesTouched, type Viewport } from './report';
 import { narrowedInspection } from './layout-targets';
 import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, readsBriefNotes, updateBriefTool, withoutBriefAsks } from './brief-tools';
+import { NoteStage, noteChangeLabels, noteGuidance, notesAsked, notesNamed, noteToolHost } from './note-tools';
 import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';
 import { activityLabel } from './activity-label';
@@ -156,7 +158,7 @@ export interface RunSession {
    * `guestName`: the live-session guest the run was for (#769), named on its History step. `stillWanted`: asked last
    * before the run is decided; false throws a cancellation with the run still open, for it to be rolled back.
    */
-  completeRun(label: string, guestName?: string, stillWanted?: () => boolean): Promise<boolean>;
+  completeRun(label: string, guestName?: string, stillWanted?: () => boolean, notes?: NoteChange[]): Promise<boolean>;
   abortRun(): Promise<{ restored: boolean; conflict?: string }>;
   /** Keep a source the run wrote or tried to write in the recovery folder; its project-relative path, or null. */
   keepSourceDraft(runId: string, definitionId: string, source: string, kind: 'rejected' | 'applied'): Promise<string | null>;
@@ -243,6 +245,12 @@ export interface OrchestratorDeps {
    * the app: the export checks apply, except the one that waits for the AI to finish. `signal` (the run's Stop) stops it.
    */
   captureReviewEdition?(runId: string, request: { routes: string[]; widths: ReviewWidth[] }, signal: AbortSignal): Promise<ReviewEditionResult>;
+  /**
+   * The open project's pinned notes (#2000): read as they are now (null when they cannot be), and a note checked
+   * against the project for the host, not kept (a run's notes are kept with its History step). Without it, no note
+   * tool is offered.
+   */
+  notes?: { list(): Promise<LiveNote[] | null>; make(draft: { pageId: string; target: ElementRef | null; text: string }): LiveNote | string };
 }
 
 /** The little of the main process's timing marks a run uses: a span, ended once with what was learned meanwhile. */
@@ -912,7 +920,7 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '');
+  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
 }
 
 /** Finding words across the site (#1948): one search, rather than reading every page and entry. */
@@ -2202,34 +2210,36 @@ export class Orchestrator {
     const definitionRun = authority.kind === 'component' || (authority.kind === 'selection' && authority.owner.kind === 'component');
     /** A new component asked for from the Create component dialog (or a "continue" of one), which the whole site may hold. */
     const componentTask = !ask && authority.kind === 'site' && (userMsg.context?.task === 'component' || (CONTINUE.test(userMsg.text) && requestTask === 'component'));
+    /** The request as its tools are chosen from: a pinned note quoted in it (Fix with AI, #2000) is a participant's words, never the author's. */
+    const gateText = withoutNoteFeedback(userMsg.text);
     /** A request typed into the chat that asks for a component (or a "continue" of one): a small site run is given the tool that builds one whole. */
-    const componentAsked = !ask && (asksForComponent(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksForComponent(request)));
-    const svelteAsked = /\bsvelte\b/i.test(userMsg.text);
+    const componentAsked = !ask && (asksForComponent(gateText) || (CONTINUE.test(gateText) && !!request && asksForComponent(request)));
+    const svelteAsked = /\bsvelte\b/i.test(gateText);
     // So does a request for a collection: a small site run is then offered the tools that make and show one.
-    const collectionAsked = !ask && (asksForCollection(userMsg.text, session.state) || (CONTINUE.test(userMsg.text) && !!request && asksForCollection(request, session.state)));
-    const sourceAsked = asksForSource(userMsg.text, session.state) || (CONTINUE.test(userMsg.text) && !!request && asksForSource(request, session.state));
-    const performanceAsked = asksForPerformance(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksForPerformance(request));
+    const collectionAsked = !ask && (asksForCollection(gateText, session.state) || (CONTINUE.test(gateText) && !!request && asksForCollection(request, session.state)));
+    const sourceAsked = asksForSource(gateText, session.state) || (CONTINUE.test(gateText) && !!request && asksForSource(request, session.state));
+    const performanceAsked = asksForPerformance(gateText) || (CONTINUE.test(gateText) && !!request && asksForPerformance(request));
     /** The author asks to find words, or change them wherever they are (#1948): only then is a run that may change the site offered the site-wide search and replace. */
-    const contentAsked = asksToFindText(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksToFindText(request));
+    const contentAsked = asksToFindText(gateText) || (CONTINUE.test(gateText) && !!request && asksToFindText(request));
     /** The author asks to go to a page (#1357): only then is the run offered open_page. A collaborator's request never moves the host's editor. */
-    const pageAsked = !run.delegation && asksToOpenPage(userMsg.text, session.state);
+    const pageAsked = !run.delegation && asksToOpenPage(gateText, session.state);
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
     // (#1407). Never a guest's, a question, or the request a "Continue" carries on. A layout's run is offered it once the
     // author lets it change more than the layout (withBriefTool).
     // An item the message names with `@` (#1999) is read as its kind alone: its name never asks for anything.
-    const briefAllowance = !ask && !run.delegation ? briefWriteIntent(maskMentions(userMsg.text), session.state) : null;
+    const briefAllowance = !ask && !run.delegation ? briefWriteIntent(maskMentions(gateText), session.state) : null;
     // So is the to-do list (#1928): only the author's own message, asking in so many words, offers its tool, with only the
     // actions it asks for.
-    const taskAllowance = !ask && !run.delegation ? taskWriteIntent(maskMentions(userMsg.text)) : null;
+    const taskAllowance = !ask && !run.delegation ? taskWriteIntent(maskMentions(gateText)) : null;
     /** The author's request is about the to-do list: a run without read_project is given the list's own read. */
-    const tasksAsked = !run.delegation && asksAboutTasks(maskMentions(userMsg.text));
+    const tasksAsked = !run.delegation && asksAboutTasks(maskMentions(gateText));
     /** The author asks to open an entry, a section or an editor view, or to save a version (#1406): the same, for those tools. */
-    const openAsked = !run.delegation && asksToOpenInEditor(userMsg.text, session.state);
-    const versionAsked = !run.delegation && asksToSaveVersion(maskMentions(userMsg.text));
+    const openAsked = !run.delegation && asksToOpenInEditor(gateText, session.state);
+    const versionAsked = !run.delegation && asksToSaveVersion(maskMentions(gateText));
     /** The author asks about client review editions (#1984): only their own request that may change the site lists or captures one. */
-    const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(maskMentions(userMsg.text));
+    const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(maskMentions(gateText));
     /** And to capture one: asking which there are lists them, and captures nothing. */
-    const captureAsked = reviewAsked && asksToCaptureReviewEdition(maskMentions(userMsg.text));
+    const captureAsked = reviewAsked && asksToCaptureReviewEdition(maskMentions(gateText));
     /**
      * The author asks for a file to save (#1926): a question's request too, as making one changes nothing on the site.
      * Never a guest's, whose turn has nowhere to offer it, nor one in a project open read-only, whose conversations are
@@ -2238,13 +2248,19 @@ export class Orchestrator {
     const downloadAsked =
       !run.delegation &&
       !session.readOnly &&
-      (asksForDownload(maskMentions(userMsg.text)) ||
-        (CONTINUE.test(userMsg.text) && !!request && asksForDownload(maskMentions(request))) ||
+      (asksForDownload(maskMentions(gateText)) ||
+        (CONTINUE.test(gateText) && !!request && asksForDownload(maskMentions(request))) ||
         // A conversation that has made one goes on offering it: "make another for the French pages".
         earlier.some((m) => m?.role === 'assistant' && storedGeneratedFiles(m.result?.files).length > 0));
     /** The author asks to save a component to their personal library, or to use one from it (#1970): only then may the run write to it, or insert from it. */
-    const libraryAsked = (asks: (text: string) => boolean) => !run.delegation && (asks(maskMentions(userMsg.text)) || (CONTINUE.test(userMsg.text) && !!request && asks(maskMentions(request))));
+    const libraryAsked = (asks: (text: string) => boolean) => !run.delegation && (asks(maskMentions(gateText)) || (CONTINUE.test(gateText) && !!request && asks(maskMentions(request))));
     const libraryWanted = { save: libraryAsked(asksToSaveToLibrary), use: libraryAsked(asksToUseLibrary) };
+    /**
+     * The author asks about pinned notes (#2000): only their own request reads them, never a guest's, and pins or
+     * resolves them only as it asks. A request that names notes by ID resolves those alone.
+     */
+    const notesWanted = !run.delegation && this.deps.notes ? notesAsked(maskMentions(userMsg.text)) : null;
+    const noteStage = new NoteStage();
     // Stopped while preparing: the run is ending, not running.
     if (!signal.aborted) this.setStatus('running');
     /** The build's errors as an edit starts (a question compiles nothing). */
@@ -2296,9 +2312,11 @@ export class Orchestrator {
       // A run that changed only the brief is named for that, never with the request's (or the reply's) private words.
       const label = briefOnly(executedOps) ? BRIEF_RUN_LABEL : tasksOnly(executedOps) ? TASK_RUN_LABEL : named;
       if (delegation) return session.completeRun(guestRunLabel(label, delegation.guestName), delegation.guestName, () => !run.abort.signal.aborted && !delegation.check());
+      // The pinned notes it pinned or resolved (#2000) are kept with its step, and undone with it.
+      const notes = noteStage.changes();
       // A request with a review edition to capture (#1984) is stopped, and undone, up to the moment its changes are kept.
       // So is one that stepped History (#2012): kept after a Stop, its changes would take away the step's Redo.
-      return reviewQueued || stepped ? session.completeRun(label, undefined, () => !run.abort.signal.aborted) : session.completeRun(label);
+      return reviewQueued || stepped ? session.completeRun(label, undefined, () => !run.abort.signal.aborted, notes) : notes.length ? session.completeRun(label, undefined, undefined, notes) : session.completeRun(label);
     };
     const selected = selectionTarget(userMsg.context?.selection);
     if (selected && partTexts) selected.texts = partTexts;
@@ -2397,6 +2415,7 @@ export class Orchestrator {
         ...(reviewAsked ? { reviewRequest: true } : {}),
         ...(captureAsked ? { captureRequest: true } : {}),
         ...(downloadAsked ? { downloadRequest: true } : {}),
+        ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
         attachedImages: !!userMsg.images?.length,
         attachedFiles: attachedFiles.size > 0,
         ask,
@@ -2910,6 +2929,18 @@ export class Orchestrator {
             reviewEditions: () => this.deps.reviewEditions!()
           }
         : {}),
+      ...(notesWanted?.list && !delegation
+        ? {
+            notes: noteToolHost({
+              read: () => this.deps.notes!.list(),
+              make: (draft) => this.deps.notes!.make(draft),
+              stage: noteStage,
+              pin: notesWanted.pin && !ask,
+              resolve: notesWanted.resolve && !ask,
+              only: notesNamed(userMsg.text)
+            })
+          }
+        : {}),
       ...(captureAsked && !delegation && !ask
         ? {
             queueReviewEdition: (pages: ReviewPage[], widths: ReviewWidth[]) => {
@@ -3301,7 +3332,7 @@ export class Orchestrator {
         return;
       }
       v.status = 'done';
-      const changes = describeOps(executedOps, startState, session.state, opResults);
+      const changes = [...describeOps(executedOps, startState, session.state, opResults), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
       const committed = await completeRun(`AI (partial): ${cutAtWord(plainText(requestText), 60)}`);
       msg.text = '';
       // Connecting links can take the project back to how it was: then nothing is kept, and nothing is partial.
@@ -3811,7 +3842,7 @@ export class Orchestrator {
               continue outer;
             }
             const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
-            const changes = describeOps(executedOps, startState, session.state, opResults);
+            const changes = [...describeOps(executedOps, startState, session.state, opResults), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
             const label = turnName(finalText, userMsg.text);
             // An unfinished request is never labelled with the model's claim that it is done.
             const committed = await completeRun(unfinished.length ? `AI (partial): ${cutAtWord(plainText(requestText), 60)}` : `AI: ${label}`);
@@ -3846,6 +3877,12 @@ export class Orchestrator {
             const dev = needs(finalText, true);
             const review = await captureReview(left.length > 0 || !!dev.needs);
             await finish(left.length || dev.needs ? 'partial' : 'completed', `${finalText || `${said}.`}${reviewSaid(review)}`, { usage, changes: stepChanges(), ...reviewFields(review, left), ...dev });
+          } else if (noteStage.changes().length) {
+            // It changed only pinned notes (#2000): they are its step, which its turn's Undo takes back.
+            const committed = await completeRun(`AI: ${turnName(finalText, userMsg.text)}`);
+            msg.text = finalText;
+            const review = await captureReview(false);
+            await finish('completed', `${finalText || 'Done.'}${reviewSaid(review)}`, { usage, changes: noteChangeLabels(noteStage.changes()).map((label) => ({ label })), ...reviewFields(review, inspections.checks(session.state)), canUndo: committed });
           } else {
             await completeRun('AI (no changes)');
             msg.text = finalText;
