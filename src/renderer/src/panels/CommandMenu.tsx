@@ -1,8 +1,8 @@
 import './CommandMenu.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookmarkPlus, ListChecks, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
-import { useDialogFocus, sendCommand } from '../components/ui';
+import { ArrowRightLeft, BookmarkPlus, FileImage, ListChecks, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
+import { useDialogFocus, sendCommand, openSection } from '../components/ui';
 import { closeProject } from '../lib/leave';
 import { api, projectHistory, setState, setViewport, toast, useStore } from '../store';
 import { showGetStarted } from './FirstSteps';
@@ -211,6 +211,9 @@ export function CommandMenu() {
       // Get started, once hidden, comes back from here (#951): only in a project that has the list.
       ...(getStartedHidden ? [{ id: 'getstarted', label: 'Show Get started', keywords: 'first steps checklist help onboarding start', action: 'Show the Get started list in Pages', group: 'View', icon: <ListChecks />, run: () => showGetStarted() }] : []),
       { id: 'styles', label: 'Site styles', keywords: 'colors colours fonts typography spacing theme', action: 'Open site styles', group: 'View', icon: <Palette />, run: () => openSiteStyles() },
+      // Redirects live in Site styles (#1809): its section opens at a redirect being written, else at Add redirect, which a
+      // site with none still has.
+      { id: 'redirects', label: 'Redirects', keywords: 'redirect old addresses urls moved pages 301', action: 'Open Redirects in Site styles', group: 'View', icon: <ArrowRightLeft />, run: () => (openSiteStyles(), requestAnimationFrame(() => openSection('site-redirects', { focus: '.so-redirect-form input, #site-redirects-add' }))) },
       { id: 'brief', label: 'Project brief', keywords: 'description notes client audience goals private', action: 'Open the Project tab', group: 'Project', icon: <NotebookPen />, run: () => setState({ rightTab: 'project', dockOpen: true }) },
       { id: 'find', kbd: '⇧⌘F', label: 'Find and replace…', keywords: 'search words site content', action: 'Open Find and replace', group: 'Edit', icon: <Replace />, run: () => setState({ modal: { kind: 'find' } }) },
       { id: 'copy', kbd: platformKeys('⌘C'), label: 'Copy the selected section or element', group: 'Edit', icon: <ClipboardCopy />, run: () => void copySelection() },
@@ -230,9 +233,17 @@ export function CommandMenu() {
       { id: 'tablet', label: 'Preview at tablet width', group: 'View', icon: <Tablet />, run: () => setViewport(VIEWPORT_PRESETS.tablet) },
       { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => setViewport(VIEWPORT_PRESETS.phone) },
       { id: 'export', kbd: '⌘E', label: 'Export or publish your website…', action: 'Open Export', group: 'Project', icon: <Upload />, run: () => setState({ modal: { kind: 'export' } }) },
+      // Both are the host's own (#1809): a guest in someone else's live session has neither Export nor Share.
+      ...(remote
+        ? []
+        : [
+            { id: 'client-review', label: 'Client review pages…', keywords: 'pictures screenshots capture edition share client', action: 'Open Client review pages in Export', group: 'Project', icon: <FileImage />, run: () => setState({ modal: { kind: 'export', section: 'review' } }) },
+            // Opened once the menu has closed, so the popover's focus lands in it and not on the dialog going away.
+            { id: 'share', label: 'Share a live session…', keywords: 'invite link collaborate guests', action: 'Open Share', group: 'Project', icon: <Radio />, run: () => void requestAnimationFrame(() => setState({ shareOpen: true })) }
+          ]),
       { id: 'settings', label: 'Settings…', action: 'Open Settings', group: 'Project', icon: <Settings />, run: () => setState({ modal: { kind: 'settings' } }) },
       { id: 'history', label: 'History…', action: 'Open History', group: 'Project', icon: <History />, run: () => setState({ modal: { kind: 'history' } }) },
-      { id: 'save-version', label: 'Save a version of the site…', action: 'Open Versions', group: 'Project', icon: <BookmarkPlus />, run: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
+      { id: 'save-version', label: 'Saved versions…', keywords: 'save a version of the site restore snapshots snapshot git rollback', action: 'Open Saved versions in History', group: 'Project', icon: <BookmarkPlus />, run: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
       { id: 'health', label: 'Project health…', action: 'Open Project health', group: 'Project', icon: <Stethoscope />, run: () => setState({ modal: { kind: 'health' } }) },
       // The project's own code, its checks and its tests (#1483), with Developer mode on, for a project on this computer.
       ...(dev && !remote ? [{ id: 'code-workspace', label: 'Code workspace…', keywords: 'code files editor developer svelte javascript typescript helpers routes endpoints hooks tests vitest checks vscode cursor', action: 'Open the code workspace', group: 'Project', icon: <FileCode2 />, run: () => setState({ modal: { kind: 'code-workspace' } }) }] : []),
