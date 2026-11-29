@@ -309,9 +309,10 @@ describe('the matching code', () => {
     expect(h.shareSearch(controls, { ...none, query: '  ' }, '?browse.q=x')).toBe('');
     // The other parameters stay as they were written.
     expect(h.shareSearch(controls, { ...none, sort: 'title:asc' }, '?ref=a%20b&flag&mark=~')).toBe('?ref=a%20b&flag&mark=~&browse.sort=title%3Aasc');
-    expect(h.shareSearch(controls, none, '?ref=a%20b&flag&browse.q=x&mark=~')).toBe('?ref=a%20b&flag&mark=~');
+    expect(h.shareSearch(controls, none, '?ref=a%20b&flag&browse.q=x&mark=~&?browse.q=keep')).toBe('?ref=a%20b&flag&mark=~&?browse.q=keep');
     // Words on several lines are the words on one, as the search box shows them.
     expect(h.sharedCriteria(controls, '?browse.q=north%0D%0Acoast').query).toBe('north coast');
+    expect(h.sharedCriteria(controls, '?browse.q=north%0Acoast%0Dside').query).toBe('north coast side');
     expect(h.sharedCriteria(controls, '')).toEqual(none);
     // Whatever the controls do not offer is left out: an option, a filter, a number that is none, a sort.
     expect(

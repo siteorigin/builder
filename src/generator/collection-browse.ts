@@ -429,7 +429,8 @@ export function shareSearch(controls, criteria, search) {
 	const kept = String(search ?? '')
 		.replace(/^\\?/, '')
 		.split('&')
-		.filter((part) => part && !String(new URLSearchParams(part).keys().next().value ?? '').startsWith(SHARED));
+		// Read after an ampersand, so a name of its own that starts with a question mark keeps it.
+		.filter((part) => part && !String(new URLSearchParams('&' + part).keys().next().value ?? '').startsWith(SHARED));
 	const params = new URLSearchParams();
 	const put = (name, value) => params.append(SHARED + name, value);
 	const words = String(criteria.query ?? '').trim();
@@ -567,7 +568,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 	// The number filter being typed in whose reversed range is not pointed out yet.
 	let typing = $state(null);
 	let pause;
-	// The address waiting to show the view, and the address Back or Forward brought back, waiting to be read.
+	// The address waiting to show the view, and the address Back or Forward brought back, waiting to follow it.
 	let soon;
 	let back;
 	let sort = $state('');
@@ -616,13 +617,14 @@ export const BROWSE_SVELTE = String.raw`<script>
 	$effect(() => {
 		if (!address) return;
 		untrack(arrive);
-		// Back or Forward between the page's own history entries (to and from a part of it, such as #main) is heard by
-		// nothing else, and may have nothing kept to put back: the address it brings back is read once the router has
-		// put back whatever it kept.
+		// Back or Forward between the page's own history entries (to and from a part of it, such as #main) leaves the
+		// view as it is, as it always has, unless the router puts back one it kept: either way the address it brings
+		// back follows the view once the router is done, so it never names one the page is not showing. It is never
+		// read, so neither words still being typed nor a view put back give way to an address older than them.
 		const here = location.pathname;
 		const traversed = () => {
 			clearTimeout(back);
-			if (location.pathname === here) back = setTimeout(arrive);
+			if (location.pathname === here) back = setTimeout(share);
 		};
 		addEventListener('popstate', traversed);
 		const stop = address.arrived(arrive);

@@ -602,7 +602,7 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     }
   });
 
-  it('reads the address Back brings back from a part of the page, which nothing kept a view for (#1895)', async () => {
+  it('keeps the view on Back and Forward to and from a part of the page, the address following it (#1895)', async () => {
     const { page, problems } = await open({ search: '?browse.terms.region=north' });
     try {
       await expect.poll(() => status(page).innerText()).toBe('4 matches');
@@ -611,12 +611,20 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await page.getByRole('checkbox', { name: 'South Bay' }).check();
       await expect.poll(() => address(page)).toBe('/homes/?browse.terms.region=north&browse.terms.region=south#main');
       await expect.poll(() => status(page).innerText()).toBe('7 matches');
+      // Back to the top of the page scrolls, as it always has; the view stays, and the address it brings back names it.
       await page.goBack();
-      await expect.poll(() => status(page).innerText()).toBe('4 matches');
-      expect(await page.getByRole('checkbox', { name: 'South Bay' }).isChecked()).toBe(false);
-      expect(address(page)).toBe('/homes/?browse.terms.region=north');
-      await page.goForward();
-      await expect.poll(() => status(page).innerText()).toBe('7 matches');
+      await expect.poll(() => address(page)).toBe('/homes/?browse.terms.region=north&browse.terms.region=south');
+      await expect(status(page).innerText()).resolves.toBe('7 matches');
+      expect(await page.getByRole('checkbox', { name: 'South Bay' }).isChecked()).toBe(true);
+      // Words still being typed as the visitor jumps to a part of the page stay, and the address catches up with them.
+      await page.getByRole('searchbox', { name: 'Search' }).pressSequentially('cliff');
+      await page.evaluate(`history.pushState(history.state, '', location.href + '#main'); dispatchEvent(new PopStateEvent('popstate', { state: history.state }))`);
+      await expect.poll(() => status(page).innerText()).toBe('1 match');
+      await expect.poll(() => address(page)).toBe('/homes/?browse.q=cliff&browse.terms.region=north&browse.terms.region=south#main');
+      expect(await page.getByRole('searchbox', { name: 'Search' }).inputValue()).toBe('cliff');
+      await page.goBack();
+      await expect.poll(() => address(page)).toBe('/homes/?browse.q=cliff&browse.terms.region=north&browse.terms.region=south');
+      await expect(status(page).innerText()).resolves.toBe('1 match');
       expect(problems).toEqual([]);
     } finally {
       await page.close();
