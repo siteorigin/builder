@@ -13,6 +13,7 @@ import { pastedImageFiles } from '../lib/chatDrafts';
 import { questionHint } from '../lib/chatQuestions';
 import { registerUnsent } from '../lib/pending';
 import { Spinner, useMenu } from '../components/ui';
+import { CopyText } from '../components/CopyText';
 import { boundaryOf, FOLLOW_PX, GUEST_WIDEN_NOTE, Md, outcome, PHASE, sizeToFit, StripParts } from './Chat';
 import './Chat.css';
 import './RemoteChat.css';
@@ -855,6 +856,7 @@ function Outcome({ turn, result: r, latest, onContinue }: { turn: LiveAiTurn; re
               <Md text={summary} />
             </div>
           )}
+          {summary && <CopyText text={summary} what="summary" className="result-copy" />}
           {r.error && <p className="remote-chat-error">{r.error}</p>}
           {r.changes.length > 0 && (
             <ul className="changes" aria-label="What changed">

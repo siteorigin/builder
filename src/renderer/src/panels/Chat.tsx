@@ -37,6 +37,7 @@ import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
 import { Spinner, useMenu, type MenuItem } from '../components/ui';
 import { ImageChips, ImageChoices } from '../components/ChatImages';
+import { CopyText } from '../components/CopyText';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { ConversationsModal } from './Conversations';
 import { activityHint, runLabel } from '../lib/conversations';
@@ -93,9 +94,12 @@ function Block({ block: b }: { block: TextBlock }) {
   switch (b.kind) {
     case 'code':
       return (
-        <pre className="md-code">
-          <code>{b.lines.join('\n')}</code>
-        </pre>
+        <div className="md-code-block">
+          <CopyText text={b.lines.join('\n')} what="code block" className="md-copy" />
+          <pre className="md-code">
+            <code>{b.lines.join('\n')}</code>
+          </pre>
+        </div>
       );
     case 'ul':
     case 'ol': {
@@ -2307,6 +2311,7 @@ function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; rec
   const locations = storedLocations(r.locations);
   const head = outcome(r);
   const hasDetails = steps.length > 0 || passes.length > 0 || !!recipient;
+  const replyText = summaryOf({ ...r, summary: summaryNow(turn) });
   const label = (
     <>
       <span className="reply-icon" aria-hidden="true">
@@ -2320,7 +2325,7 @@ function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; rec
       {/* What was asked on the way comes first, so the answer it led to reads after it. */}
       {children && <div className="result-answers">{children}</div>}
       <div className="reply-text">
-        <Md text={summaryOf({ ...r, summary: summaryNow(turn) })} />
+        <Md text={replyText} />
       </div>
       {locations.length > 0 && <Locations list={locations} />}
       {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} />}
@@ -2340,6 +2345,7 @@ function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; rec
         ) : (
           <span className="reply-outcome">{label}</span>
         )}
+        {replyText.trim() && <CopyText text={replyText} what="reply" className="reply-copy" />}
         {r.usage && devMode && <TokenCount usage={r.usage} />}
       </div>
       {open && (
@@ -2793,6 +2799,7 @@ function ResultCard({
         <div className="result-summary">
           <Md text={summaryOf({ ...r, summary: summaryNow(turn) })} />
         </div>
+        {summaryOf({ ...r, summary: summaryNow(turn) }).trim() && <CopyText text={summaryOf({ ...r, summary: summaryNow(turn) })} what="summary" className="result-copy" />}
         {!reverted && note && <p id={reviewId} className="result-standing">{note}</p>}
         {locations.length > 0 && <Locations list={locations} />}
         {issues.length + unverified.length > 0 && (
