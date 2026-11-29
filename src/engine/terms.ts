@@ -376,7 +376,8 @@ export function termCreate(state: ProjectState, op: Op<'collection.createTerm'>)
     // A records layout nobody has edited lists the new grouping among its facts, as one made with it would.
     const follows = collectionKind(c.settings) === 'structured' && isDefaultLayout(state, c.settings);
     t = c.settings.taxonomies[op.taxonomyId] = { label: name, terms: {} };
-    if (follows) {
+    // Only when it shows the grouping somewhere new: a layout that stays the same keeps its node IDs, which later edits in the same batch name.
+    if (follows && !isDefaultLayout(state, c.settings)) {
       c.settings.template = defaultLayout(state, c.settings);
       installLayoutComponents(state, c.settings.template);
     }

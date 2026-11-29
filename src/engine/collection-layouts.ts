@@ -86,6 +86,11 @@ function reads(n: GraphNode, fields: ReadonlySet<string>): boolean {
   });
 }
 
+/** Whether a node shows one of `fields` of the entry, as its words, picture or link: a condition that tests one is not showing it. */
+function shows(n: GraphNode, fields: ReadonlySet<string>): boolean {
+  return bindingSlots(n).some((slot) => slot.field !== 'when' && slot.field !== 'unless' && isEntryBinding(slot.value) && fields.has(slot.value.$entry));
+}
+
 const childrenOf = (n: GraphNode | undefined): string[] | undefined => {
   const c = (n as { children?: unknown } | undefined)?.children;
   return Array.isArray(c) ? (c as string[]) : undefined;
@@ -268,7 +273,7 @@ const groupingBindings = (id: string): ReadonlySet<string> => new Set([`terms.${
  */
 function groupingsToShow(tree: NodeTree, taxonomies: CollectionDoc['taxonomies'] | undefined): Array<[string, string]> {
   return Object.entries(taxonomies ?? {})
-    .filter(([id, t]) => t && typeof t === 'object' && !Object.values(tree.nodes).some((n) => reads(n, groupingBindings(id))))
+    .filter(([id, t]) => t && typeof t === 'object' && !Object.values(tree.nodes).some((n) => shows(n, groupingBindings(id))))
     .map(([id, t]) => [id, typeof t.label === 'string' && t.label.trim() ? t.label.trim() : id]);
 }
 

@@ -186,12 +186,40 @@ describe('a records layout', () => {
     t = s.collections.properties.settings.template;
     expect(isDefaultLayout(s, s.collections.properties.settings)).toBe(true);
     expect((named(t, 'Details') as ElementNode).children.map((id) => t.nodes[id].name)).toEqual(['Guide price', 'Bedrooms', 'Availability', 'Cruising regions', 'Tags']);
-    expect([...JSON.stringify(t.nodes).matchAll(/"\$entry":"(categories|terms\.categories)"/g)].length).toBeGreaterThan(0);
     expect(named(t, 'Categories')).toBeUndefined();
-    // A grouping renamed or removed follows too.
+    const provence = Object.keys(s.collections.properties.settings.taxonomies.categories.terms)[0];
+    s = run(s, { type: 'entry.update', collectionId: 'properties', entryId: 'en_bastide', terms: { region: ['nordic'], categories: [provence] } });
+    const page = generateProject(publishedState(s)).get('src/routes/properties/bastide-de-lourmarin/+page.svelte')!;
+    // Shown once on the page (the head's article section names it too), over the title.
+    expect(page.match(/>\{"Provence"\}</g)).toHaveLength(1);
+    expect(page.indexOf('>{"Provence"}<')).toBeLessThan(page.indexOf('<h1'));
+    // A grouping renamed follows, and one removed goes with its row, with no "unbind it first".
     s = run(s, { type: 'collection.update', collectionId: 'properties', taxonomies: { ...structuredClone(s.collections.properties.settings.taxonomies), region: { ...structuredClone(s.collections.properties.settings.taxonomies.region), label: 'Waters' } } });
     expect(named(s.collections.properties.settings.template, 'Waters')).toBeDefined();
     expect(named(s.collections.properties.settings.template, 'Cruising regions')).toBeUndefined();
+    const { region: _region, ...rest } = structuredClone(s.collections.properties.settings.taxonomies);
+    s = run(s, { type: 'collection.update', collectionId: 'properties', taxonomies: rest });
+    t = s.collections.properties.settings.template;
+    expect(reads(t).has('terms.region')).toBe(false);
+    expect((named(t, 'Details') as ElementNode).children.map((id) => t.nodes[id].name)).toEqual(['Guide price', 'Bedrooms', 'Availability', 'Tags']);
+    expect(isDefaultLayout(s, s.collections.properties.settings)).toBe(true);
+  });
+
+  it('keeps its node IDs when a first category changes nothing it shows, so later edits in the batch still find them', () => {
+    const s = properties();
+    const title = nodes(s.collections.properties.settings.template).find((n) => (n as TextNode).text && JSON.stringify((n as TextNode).text) === '{"$entry":"title"}')!;
+    const after = run(s, { type: 'collection.createTerm', collectionId: 'properties', taxonomyId: 'categories', label: 'Provence' }, { type: 'node.rename', owner: { kind: 'template', id: 'properties' }, nodeId: title.id, name: 'Name' } as EditOperation);
+    expect(after.collections.properties.settings.template.nodes[title.id].name).toBe('Name');
+  });
+
+  it('leaves an edited layout alone when a first tag adds the grouping, and refuses to remove a grouping it shows', () => {
+    let s = run(properties(), { type: 'collection.update', collectionId: 'properties', taxonomies: { region: { label: 'Cruising regions' } } });
+    s = run(s, { type: 'node.remove', owner: { kind: 'template', id: 'properties' }, nodeId: named(s.collections.properties.settings.template, 'Swimming pool')!.id });
+    const edited = structuredClone(s.collections.properties.settings.template);
+    s = run(s, { type: 'collection.createTerm', collectionId: 'properties', taxonomyId: 'tags', label: 'Vineyard' });
+    expect(Object.keys(s.collections.properties.settings.taxonomies)).toContain('tags');
+    expect(s.collections.properties.settings.template).toEqual(edited);
+    expect(() => run(s, { type: 'collection.update', collectionId: 'properties', taxonomies: { tags: structuredClone(s.collections.properties.settings.taxonomies.tags) } })).toThrow(/shows Cruising regions\. Unbind it in the layout before removing it/);
   });
 
   it('lists the groupings of a collection with no other facts, collapsing for a record in none of them', () => {
@@ -200,6 +228,20 @@ describe('a records layout', () => {
     const details = named(t, 'Details') as ElementNode;
     expect(details).toMatchObject({ tag: 'dl', collapseEmpty: true });
     expect(details.children.map((id) => t.nodes[id].name)).toEqual(['Cruising regions']);
+    // A vessel in no region shows no list; one filed under a region shows it, named.
+    const filed = run(
+      s,
+      { type: 'collection.createTerm', collectionId: 'vessels', taxonomyId: 'region', label: 'Nordic', termId: 'nordic' },
+      { type: 'entry.create', collectionId: 'vessels', entryId: 'en_a', title: 'Borealis', draft: false, publishedAt: '2026-10-20' },
+      { type: 'entry.create', collectionId: 'vessels', entryId: 'en_b', title: 'Aurora', draft: false, publishedAt: '2026-10-19', terms: { region: ['nordic'] } }
+    );
+    const files = generateProject(publishedState(filed));
+    const bare = files.get('src/routes/vessels/borealis/+page.svelte')!;
+    const shown = files.get('src/routes/vessels/aurora/+page.svelte')!;
+    // The page is compiled per record, so what a record has nothing for is left off it, or shown only under a test.
+    expect(shown).toContain('Cruising regions');
+    expect(shown).toContain('Nordic');
+    expect(bare.includes('Nordic')).toBe(false);
   });
 
   it('follows a change of theme while nobody has edited it', () => {

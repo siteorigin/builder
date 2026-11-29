@@ -670,12 +670,17 @@ describe('records in site search', () => {
       { type: 'collection.create', collectionId: 'journal', name: 'Journal', pages: { detail: true, archive: true }, route: '/journal/' } as EditOperation,
       { type: 'collection.createTerm', collectionId: 'journal', taxonomyId: 'categories', label: 'Joinery', termId: 'joinery' },
       { type: 'collection.createTerm', collectionId: 'journal', taxonomyId: 'tags', label: 'Walnut', termId: 'walnut' },
-      { type: 'entry.create', collectionId: 'journal', entryId: 'en_table', title: 'A dining table', draft: false, publishedAt: '2026-10-20', excerpt: 'Ten seats.', body: ['Made over a winter.'], terms: { categories: ['joinery'], tags: ['walnut'] } } as EditOperation
+      { type: 'collection.createTerm', collectionId: 'journal', taxonomyId: 'tags', label: 'Oak', termId: 'oak' },
+      { type: 'entry.create', collectionId: 'journal', entryId: 'en_table', title: 'A dining table', draft: false, publishedAt: '2026-10-20', excerpt: 'Ten seats.', body: ['Made over a winter.'], terms: { categories: ['joinery'], tags: ['walnut', 'oak'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'journal', entryId: 'en_stool', title: 'A stool', draft: false, publishedAt: '2026-10-19', excerpt: 'Three legs.', body: ['Turned on a lathe.'] } as EditOperation
     ]);
     const { loadPages, searchPages } = await runtime(generateProject(s).get(INDEX)!);
     const pages = await loadPages();
-    for (const q of ['Joinery', 'Walnut']) expect(routes(searchPages(pages, q)), q).toContain('/journal/a-dining-table/');
-    expect(buildSearchIndex(s).find((e) => e.route === '/journal/a-dining-table/')!.text.split('\n')).toEqual(['Ten seats.', 'Made over a winter.', 'Joinery', 'Walnut']);
+    for (const q of ['Joinery', 'Walnut', 'Oak']) expect(routes(searchPages(pages, q)).filter((r) => r.startsWith('/journal/')), q).toEqual(['/journal/a-dining-table/']);
+    const index = buildSearchIndex(s);
+    expect(index.find((e) => e.route === '/journal/a-dining-table/')!.text.split('\n')).toEqual(['Ten seats.', 'Made over a winter.', 'Joinery', 'Walnut, Oak']);
+    // An article in no category or tag is found by its own words alone.
+    expect(index.find((e) => e.route === '/journal/a-stool/')!.text.split('\n')).toEqual(['Three legs.', 'Turned on a lathe.']);
   });
 
   it('finds a record by a grouping once its layout places it', async () => {
