@@ -820,6 +820,8 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
           })
         ),
         max: s.max,
+        // A menu with submenus: the most links at its top level; the rest go under a link above (sub: true).
+        ...(s.maxTopLevel !== undefined ? { maxTopLevel: s.maxTopLevel } : {}),
         // A page list: these fields, left empty, show the linked page's own values and follow its later edits.
         ...(s.pageTeaser ? { fromLinkedPage: { link: s.pageTeaser.link, ...Object.fromEntries(teaserFields(s.pageTeaser).map(([f, what]) => [f, `page ${what} when empty`])) } } : {})
       };
@@ -1003,7 +1005,7 @@ function propType(s: PropSchema): string {
   if (s.type === 'enum') return `enum(${s.options.map((o) => o.value).join('|')})`;
   if (s.type === 'table') return TABLE_SIGNATURE;
   if (s.type === 'list' && s.feed) return `computed from ${s.feed === 'articles' ? "the site's dated articles" : s.feed === 'entries' ? "a collection's published entries, chosen by collection, category, tag and count" : "the site's page"}: never send`;
-  if (s.type === 'list') return `list<${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}>${s.max ? ` max ${s.max}` : ''}`;
+  if (s.type === 'list') return `list<${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}>${s.max ? ` max ${s.max}` : ''}${s.maxTopLevel !== undefined ? ` (top level max ${s.maxTopLevel})` : ''}`;
   if (s.type === 'object') return `object{${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}}`;
   if (s.type === 'token') return `token(${s.tokenGroup})`;
   return s.type;

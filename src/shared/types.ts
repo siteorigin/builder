@@ -385,6 +385,11 @@ export interface ListProp extends PropBase {
   default: ListItem[];
   min?: number;
   max?: number;
+  /**
+   * For a menu whose items can show under the link above (a `sub` switch, see menuGroups in engine/tree.ts): the most
+   * items shown at its top level, its bar. `max` still counts every item, submenu links included.
+   */
+  maxTopLevel?: number;
   /** Items are cards for pages of the site: fields left empty show the linked page's own values (see shared/page-teasers.ts). */
   pageTeaser?: PageTeaser;
   /**

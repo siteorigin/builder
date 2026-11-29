@@ -213,7 +213,7 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   const language = useStore((s) => s.snapshot?.state.site.language);
   // A blog the import makes is offered its link in the header menu and the footer's links, as the blog's starter card
-  // is: ticked, while the header has a menu or the footer's links have room (#1882).
+  // is: ticked, while either has room at its top level, where the link goes (#1882, #1931).
   const toHeader = useStore((s) => !!s.snapshot && blogMenuOffer(s.snapshot.state).header);
   const toFooter = useStore((s) => !!s.snapshot && blogMenuOffer(s.snapshot.state).footer);
   const offer = { header: toHeader, footer: toFooter };

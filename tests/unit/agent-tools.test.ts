@@ -243,6 +243,31 @@ describe('upsert_page_with_sections', () => {
     expect(((footer.nodes[footer.rootIds[0]] as InstanceNode).props.links as Array<{ sub?: boolean }>)[3]).not.toHaveProperty('sub');
   });
 
+  it('puts a child page’s header link in a submenu of a full top level, and leaves a top-level page out (#1931)', async () => {
+    // Ten links at the top level: About and Contact, and eight more.
+    const fill = (s: ProjectState) => {
+      const node = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
+      const links = node.props.links as Array<Record<string, unknown>>;
+      node.props.links = [...links, ...Array.from({ length: 7 }, (_, i) => ({ id: `x${i}`, label: `X${i}`, link: { type: 'url', target: 'https://example.com' } }))];
+    };
+    const { session, run } = await setup(
+      [
+        () => [call('c1', 'upsert_page_with_sections', { slug: '/about/team/', title: 'Team', addToHeaderNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Our team' } }] })],
+        () => [call('c2', 'upsert_page_with_sections', { slug: '/careers/', title: 'Careers', addToHeaderNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Careers' } }] })],
+        () => finish()
+      ],
+      {},
+      'business',
+      fill
+    );
+    await run('Add a Team page under About and a Careers page, in the header menu');
+    const header = session.state.site.shell.header;
+    const rows = ((header.nodes[header.rootIds[0]] as InstanceNode).props.links as Array<{ label: string; sub?: boolean }>).map((i) => `${i.sub ? '  ' : ''}${i.label}`);
+    expect(rows.slice(0, 4)).toEqual(['Home', 'About', '  Team', 'Contact']);
+    expect(rows).not.toContain('Careers');
+    expect(pageAt(session.state, '/careers/')).toBeDefined();
+  });
+
   it('writes a page in another language as a translation of an existing one, and unlinks it when asked', async () => {
     const sections = [
       { componentId: 'intro.page', props: { heading: 'À propos du studio' } },
