@@ -7,13 +7,14 @@
  * One file is open at a time. A code component opens in its own editor (ComponentSourceEditor: its source and its
  * properties, saved through the project as ever); a project file in a plain one, saved straight to its file as an
  * outside editor would (see @shared/code-workspace). Opening another file, or closing, asks about unsaved work first.
+ * New files of the project's own are made from the file list, and the open one renamed or moved to the Trash (#1873).
  */
 import './CodeWorkspace.css';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MutableRefObject, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleAlert, Code, ExternalLink, FolderOpen, PanelBottom, PanelLeft, PanelRight, RefreshCw } from 'lucide-react';
-import type { CodeFileEntry, CodeFileList, CodeFileRead, EditorOpenResult, EditorTarget } from '@shared/code-workspace';
-import { codeLanguage } from '@shared/code-workspace';
+import { CircleAlert, Code, ExternalLink, FilePlus, FolderOpen, PanelBottom, PanelLeft, PanelRight, RefreshCw } from 'lucide-react';
+import type { CodeFileChange, CodeFileEntry, CodeFileList, CodeFileRead, EditorOpenResult, EditorTarget } from '@shared/code-workspace';
+import { codeLanguage, codePathProblem } from '@shared/code-workspace';
 import { api, confirmDialog, markDraft, setState, toast, useStore } from '../store';
 import { CODE_DRAFT } from '../lib/pending';
 import { Modal, Spinner } from '../components/ui';
@@ -33,6 +34,15 @@ const listing = (r: unknown): CodeFileList | null => {
   const l = r as CodeFileList | null;
   return l && l.ok === true && Array.isArray(l.files) ? l : l && l.ok === false && typeof l.message === 'string' ? l : null;
 };
+
+/** A file change the main process gave, or a refusal saying `fallback` for anything else. */
+const changeResult = (r: unknown, fallback: string): CodeFileChange => {
+  const v = r as CodeFileChange | null;
+  return v && (v.ok === true || (v.ok === false && typeof v.message === 'string')) ? v : { ok: false, reason: 'refused', message: fallback };
+};
+
+/** Where a deleted file goes, as the system names it. */
+const trashName = () => (api.platform === 'win32' ? 'Recycle Bin' : 'Trash');
 
 export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
@@ -96,6 +106,25 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
     return () => window.removeEventListener('focus', again);
   }, [refresh, dev]);
 
+  // The form for a new file, open in the file list.
+  const [creating, setCreating] = useState(false);
+  /** Make a new file of the project's own at `path` and open it: null once made, or why not. */
+  const create = async (path: string): Promise<string | null> => {
+    if (!opening) return 'The project was closed, so nothing was made.';
+    let r: CodeFileChange;
+    try {
+      r = changeResult(await api.project.createCodeFile(opening, path), 'The file could not be made.');
+    } catch {
+      r = { ok: false, reason: 'refused', message: 'The file could not be made.' };
+    }
+    if (!r.ok) return r.message;
+    setCreating(false);
+    void refresh();
+    if (r.warning) toast(r.warning, 'error');
+    choose({ kind: 'file', path: r.path ?? path });
+    return null;
+  };
+
   /** Open `next`, once the open editor has let go of its file (asking about unsaved work first). */
   const choose = (next: WorkspaceFile) => {
     if (sameFile(open, next)) return;
@@ -156,9 +185,16 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
     // A save may make or end a file the app writes (a page's route): the list is read again.
     if (dev) void refresh();
   };
+  /** The open file now goes by `path` (renamed), or by none (moved to the Trash): the editor has nothing unsaved. */
+  const moved = (path: string | null, warning?: string) => {
+    setOpen(path ? { kind: 'file', path } : null);
+    setIssues([]);
+    saved();
+    if (warning) toast(warning, 'error');
+  };
   let editor: ReactElement;
   if (open?.kind === 'component') editor = <ComponentSourceEditor key={open.definitionId} definitionId={open.definitionId} frame={frame} leave={leave} onSaved={saved} />;
-  else if (open?.kind === 'file' && opening && dev) editor = <ProjectFileEditor key={open.path} opening={opening} path={open.path} frame={frame} leave={leave} onSaved={saved} />;
+  else if (open?.kind === 'file' && opening && dev) editor = <ProjectFileEditor key={open.path} opening={opening} path={open.path} frame={frame} leave={leave} onSaved={saved} onMoved={moved} />;
   else {
     leave.current = null;
     editor = frame({
@@ -188,7 +224,16 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
       <div className={`code-workspace${dev && panes.files ? ' with-files' : ''}${dev && panes.preview ? ' with-preview' : ''}`}>
         <div className="cw-main" ref={main}>
           {dev && panes.files && (
-            <FileList code={code} files={files} loading={loadingFiles} open={open} onOpen={choose} onRefresh={() => void refresh()} onOpenProject={projectReadOnly ? null : () => void hand({ kind: 'project' })} />
+            <FileList
+              code={code}
+              files={files}
+              loading={loadingFiles}
+              open={open}
+              onOpen={choose}
+              onRefresh={() => void refresh()}
+              onNew={projectReadOnly || !files?.ok || files.readOnly ? null : () => setCreating(true)}
+              newForm={creating && !projectReadOnly ? <NewFileForm own={own} onCreate={create} onCancel={() => setCreating(false)} /> : null}
+            />
           )}
           <div className="cw-editor">{editor}</div>
           {dev && panes.preview && <WorkspacePreview file={open} saves={saves} onIssues={setIssues} />}
@@ -244,14 +289,16 @@ const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
  * The files the workspace can open: the project's code components, then its own code files grouped by folder. Up and
  * Down move between them, Home and End go to the ends; each opens with Enter or a click.
  */
-function FileList({ code, files, loading, open, onOpen, onRefresh, onOpenProject }: {
+function FileList({ code, files, loading, open, onOpen, onRefresh, onNew, newForm }: {
   code: Array<{ id: string; name: string }>;
   files: CodeFileList | null;
   loading: boolean;
   open: WorkspaceFile | null;
   onOpen: (f: WorkspaceFile) => void;
   onRefresh: () => void;
-  onOpenProject: (() => void) | null;
+  /** Open the form for a new file, or null when none can be made (a read-only project). */
+  onNew: (() => void) | null;
+  newForm: ReactElement | null;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => {
@@ -272,10 +319,16 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onOpenProject
     <nav className="cw-files" aria-label="Project code">
       <div className="cw-files-head">
         <span className="grow">Files</span>
+        {onNew && (
+          <button type="button" className="icon-btn" onClick={onNew} aria-label="New file" title="New file">
+            <FilePlus aria-hidden="true" />
+          </button>
+        )}
         <button type="button" className="icon-btn" onClick={onRefresh} disabled={loading} aria-label="Refresh the file list" title="Refresh the file list">
           {loading ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />}
         </button>
       </div>
+      {newForm}
       <div className="cw-files-list" ref={list} onKeyDown={move}>
         <div className="cw-group" role="group" aria-label="Code components">
           <div className="cw-group-head">Code components</div>
@@ -300,9 +353,9 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onOpenProject
             <p className="cw-files-note cw-files-empty">
               No code of the project’s own yet. Helpers go in <code>src/lib/</code>, endpoints and pages of your own in <code>src/routes/</code>.
             </p>
-            {onOpenProject && (
-              <button type="button" className="btn btn-sm" onClick={onOpenProject}>
-                <FolderOpen aria-hidden="true" /> Add one in your editor
+            {onNew && !newForm && (
+              <button type="button" className="btn btn-sm" onClick={onNew}>
+                <FilePlus aria-hidden="true" /> New file
               </button>
             )}
           </div>
@@ -325,6 +378,99 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onOpenProject
   );
 }
 
+/**
+ * A project-relative path to type, for a new file or a rename: Enter makes it, Escape lets go. What the main process
+ * refuses (a name already taken, the app's) is said under it, and the path stays to fix.
+ */
+function PathForm({ label, initial, submit, onSubmit, onCancel, suggestions }: { label: string; initial: string; submit: string; onSubmit: (path: string) => Promise<string | null>; onCancel: () => void; suggestions?: string[] }) {
+  const [path, setPath] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    input.current?.focus();
+    // The caret after a folder, ready for a name; anything longer chosen whole, to type over.
+    if (input.current && initial.endsWith('/')) input.current.setSelectionRange(initial.length, initial.length);
+    else input.current?.select();
+    return () => void (alive.current = false);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const go = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const p = path.trim();
+    const problem = codePathProblem(p);
+    if (problem) return setError(problem);
+    setBusy(true);
+    setError(null);
+    const why = await onSubmit(p).catch(() => 'That did not finish. Try again.');
+    if (!alive.current) return;
+    setBusy(false);
+    if (why) {
+      setError(why);
+      input.current?.focus();
+    }
+  };
+  const id = useMemo(() => `cw-path-${Math.random().toString(36).slice(2)}`, []);
+  return (
+    <form className="cw-path-form" onSubmit={(e) => void go(e)} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), e.preventDefault(), onCancel())}>
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        ref={input}
+        className="input sm mono"
+        value={path}
+        spellCheck={false}
+        autoComplete="off"
+        aria-invalid={!!error || undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        onChange={(e) => {
+          setPath(e.target.value);
+          setError(null);
+        }}
+      />
+      {suggestions && suggestions.length > 0 && (
+        <div className="cw-path-suggestions" aria-label="Suggestions" role="group">
+          {suggestions.map((s) => (
+            <button
+              key={s}
+              type="button"
+              className="cw-path-suggestion mono"
+              onClick={() => {
+                setPath(s);
+                setError(null);
+                input.current?.focus();
+              }}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && (
+        <p className="cw-path-error" id={`${id}-error`} role="alert">
+          {error}
+        </p>
+      )}
+      <div className="cw-path-buttons">
+        <button type="button" className="btn btn-sm" onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
+          {busy ? <Spinner decorative /> : null} {submit}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** The form for a new file, with the files a project most often starts: a helper, its own server hook, a test. */
+function NewFileForm({ own, onCreate, onCancel }: { own: ReadonlySet<string>; onCreate: (path: string) => Promise<string | null>; onCancel: () => void }) {
+  const hasHook = [...own].some((p) => /^src\/hooks\.server(\.|\/|$)/.test(p));
+  const suggestions = ['src/lib/helpers.ts', ...(hasHook ? [] : ['src/hooks.server.ts']), 'src/lib/helpers.test.ts'].filter((p) => !own.has(p));
+  return <PathForm label="New file" initial="src/lib/" submit="Create" onSubmit={onCreate} onCancel={onCancel} suggestions={suggestions} />;
+}
+
 const CHANGED_ON_DISK = 'This file changed on disk since you started editing it.';
 
 /** A file as read from the project, or why it could not be. */
@@ -338,7 +484,7 @@ const readResult = (r: unknown): CodeFileRead => {
  * back over it, and only over what was read. A file changed on disk meanwhile is a choice to make (its version, or the
  * edits); one changed while there are no edits is simply shown as it is now.
  */
-function ProjectFileEditor({ opening, path, frame, leave, onSaved }: { opening: string; path: string; frame: (f: EditorFrame) => ReactElement; leave: LeaveGuard; onSaved: () => void }) {
+function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved }: { opening: string; path: string; frame: (f: EditorFrame) => ReactElement; leave: LeaveGuard; onSaved: () => void; onMoved: (path: string | null, warning?: string) => void }) {
   const [file, setFile] = useState<Extract<CodeFileRead, { ok: true }> | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -349,6 +495,9 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved }: { opening: 
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // A rename or delete under way, and the rename form while it is open.
+  const [changing, setChanging] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const editor = useRef<CodeEditorHandle | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const none = useRef<HTMLElement | null>(null);
@@ -403,7 +552,7 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved }: { opening: 
   }, [dirty, readOnly]);
 
   const leaveNow = (then: () => void, closing: boolean) => {
-    if (saving) return;
+    if (saving || changing) return;
     if (!dirty || readOnly) return then();
     void confirmDialog({
       title: 'Discard your changes?',
@@ -423,7 +572,7 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved }: { opening: 
   leave.current = (then) => leaveNow(then, false);
 
   const save = async () => {
-    if (!file || !dirty || saving || readOnly || newer) return;
+    if (!file || !dirty || saving || changing || readOnly || newer) return;
     setSaving(true);
     setProblem(null);
     const wrote = text;
@@ -480,19 +629,89 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved }: { opening: 
     if (ok === true) setEdit(null);
   };
 
+  // A rename or delete acts on the file as last read, so only without unsaved edits or a newer version to choose.
+  const canChange = !!file && !readOnly && !dirty && !newer && !saving && !changing;
+  const changeTitle = (what: string) => (dirty ? `Save or revert your changes before you ${what} this file` : newer ? `Choose which version to keep before you ${what} this file` : undefined);
+  /** After a rename or delete was refused: a file changed on disk is shown as it is now, then why. */
+  const refused = async (r: Extract<CodeFileChange, { ok: false }>) => {
+    if (r.reason === 'changed') await read(false);
+    if (alive.current) setProblem(r.message);
+  };
+  const rename = async (to: string): Promise<string | null> => {
+    if (!file || !canChange) return 'Save or revert your changes first.';
+    if (to === path) return 'That is the file’s name already.';
+    setChanging(true);
+    setProblem(null);
+    try {
+      const r = changeResult(await api.project.renameCodeFile(opening, path, to, file.hash), 'The file could not be renamed.');
+      if (!alive.current) return null;
+      if (r.ok) {
+        onMoved(r.path ?? to, r.warning);
+        return null;
+      }
+      // Refused for its new name (taken, the app's): said in the form, to fix. Anything else is about the file itself.
+      if (r.reason === 'exists' || r.reason === 'claimed' || r.reason === 'refused') return r.message;
+      setRenaming(false);
+      void refused(r);
+      return null;
+    } catch {
+      return 'The file could not be renamed.';
+    } finally {
+      if (alive.current) setChanging(false);
+    }
+  };
+  const remove = async () => {
+    if (!file || !canChange) return;
+    const hash = file.hash;
+    const trash = trashName();
+    const ok = await confirmDialog({
+      title: 'Delete this file?',
+      body: `The file moves to the ${trash}. Code that imports it stops working until it is back.`,
+      subject: path,
+      details: [{ kind: 'undo', text: `You can put it back from the ${trash}.` }],
+      confirmLabel: `Move to ${trash}`,
+      cancelLabel: 'Keep the file',
+      tone: 'caution',
+      icon: 'delete'
+    });
+    if (ok !== true || !alive.current) return;
+    setChanging(true);
+    setProblem(null);
+    try {
+      const r = changeResult(await api.project.deleteCodeFile(opening, path, hash), 'The file could not be deleted.');
+      if (!alive.current) return;
+      if (r.ok) return onMoved(null, r.warning);
+      void refused(r);
+    } catch {
+      if (alive.current) setProblem('The file could not be deleted.');
+    } finally {
+      if (alive.current) setChanging(false);
+    }
+  };
+
   const justSaved = saved && !dirty;
-  const note = saving ? 'Saving…' : readOnly ? readOnly : newer ? 'Choose which version of the file to keep before saving.' : problem ? problem : justSaved ? 'Saved to the file. The preview shows it.' : dirty ? 'Saves straight to the file, as your own code editor would.' : 'No unsaved changes';
+  const note = saving ? 'Saving…' : changing ? 'Working…' : readOnly ? readOnly : newer ? 'Choose which version of the file to keep before saving.' : problem ? problem : justSaved ? 'Saved to the file. The preview shows it.' : dirty ? 'Saves straight to the file, as your own code editor would.' : 'No unsaved changes';
   const language = codeLanguage(path) ?? 'javascript';
   const name = nameOf(path);
   return frame({
-    busy: saving,
+    busy: saving || changing,
     title: <CodeTitle name={name} file={path} state={!file ? null : readOnly ? 'readonly' : dirty ? 'unsaved' : null} />,
     icon: <CodeBadge kind="file" />,
     onClose: close,
     footer: (
       <>
+        {file && !readOnly && (
+          <>
+            <button className="btn btn-ghost" disabled={!canChange} onClick={() => setRenaming(true)} title={changeTitle('rename')}>
+              Rename
+            </button>
+            <button className="btn btn-ghost" disabled={!canChange} onClick={() => void remove()} title={changeTitle('delete')}>
+              Delete
+            </button>
+          </>
+        )}
         <span className={`code-foot-note grow${justSaved ? ' saved' : ''}`} role="status">
-          {saving && <Spinner decorative />}
+          {(saving || changing) && <Spinner decorative />}
           <span>{note}</span>
         </span>
         {dirty && !readOnly && (
@@ -500,11 +719,11 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved }: { opening: 
             Revert
           </button>
         )}
-        <button className="btn" disabled={saving} onClick={close}>
+        <button className="btn" disabled={saving || changing} onClick={close}>
           Close
         </button>
         {!readOnly && (
-          <button className="btn btn-primary code-save" disabled={!dirty || !!newer} aria-disabled={saving || undefined} onClick={() => void save()} title={saveTitle('Save')} aria-keyshortcuts={SAVE_KEYS}>
+          <button className="btn btn-primary code-save" disabled={!dirty || !!newer || changing} aria-disabled={saving || undefined} onClick={() => void save()} title={saveTitle('Save')} aria-keyshortcuts={SAVE_KEYS}>
             {saving ? 'Saving…' : 'Save'}
           </button>
         )}
@@ -512,6 +731,7 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved }: { opening: 
     ),
     body: (
       <div className="code-dialog" ref={body}>
+        {renaming && file && !readOnly && <PathForm label="Rename to" initial={path} submit="Rename" onSubmit={rename} onCancel={() => setRenaming(false)} />}
         {file ? (
           <CodeEditor
             value={text}

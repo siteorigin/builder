@@ -60,6 +60,25 @@ const BRIDGE = `
       f.hash = 'saved-' + ++saves;
       return { ok: true, hash: f.hash };
     },
+    createCodeFile: async (opening, path) => {
+      window.__calls.push(['create', path]);
+      if (window.__files[path]) return { ok: false, reason: 'exists', message: path + ' is already in the project. Choose another name.' };
+      window.__files[path] = { text: path.endsWith('.test.ts') ? "import { it } from 'vitest';\\n" : '', hash: 'new-' + path };
+      return { ok: true, path };
+    },
+    renameCodeFile: async (opening, from, to, hash) => {
+      window.__calls.push(['rename', from, to, hash]);
+      if (window.__files[to]) return { ok: false, reason: 'exists', message: to + ' is already in the project. Choose another name.' };
+      if (window.__files[from].hash !== hash) return { ok: false, reason: 'changed', message: from + ' changed on disk since it was opened, so it was not saved.' };
+      window.__files[to] = window.__files[from];
+      delete window.__files[from];
+      return { ok: true, path: to };
+    },
+    deleteCodeFile: async (opening, path, hash) => {
+      window.__calls.push(['delete', path, hash]);
+      delete window.__files[path];
+      return { ok: true };
+    },
     readSource: async () => window.__source,
     validateSource: async () => (window.__calls.push(['validate']), { ok: true, errors: [], diagnostics: [], props: null }),
     prepareComponentPreview: async (spec) => (window.__calls.push(['prepare', spec.definitionId]), { ok: true, key: 'k-' + spec.definitionId, path: '/__preview/' + spec.definitionId, definitionId: spec.definitionId }),
@@ -159,6 +178,62 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.getByText('Saved to the file. The preview shows it.').waitFor();
     expect((await calls()).filter((c) => c[0] === 'save')).toEqual([['save', 'src/lib/util.js', 'export const a = 1;\nexport const b = 2;', 'h-util']]);
     expect((await calls()).some((c) => c[0] === 'validate')).toBe(false);
+  });
+
+  it('makes a new file from the list, renames it and moves it to the Trash, without leaving the app (#1873)', async () => {
+    await open({ files: {} });
+    const list = page.getByRole('navigation', { name: 'Project code' });
+    await list.getByRole('button', { name: 'New file' }).first().click();
+    const form = page.locator('.cw-path-form');
+    const path = form.getByLabel('New file');
+    expect(await path.inputValue()).toBe('src/lib/');
+    // The starters a project needs most, the server hook among them while it has none.
+    expect(await form.getByRole('group', { name: 'Suggestions' }).textContent()).toContain('src/hooks.server.ts');
+    // A path the workspace can never make is said at once, and nothing is asked of the project.
+    await path.fill('src/lib/siteorigin/mine.ts');
+    await path.press('Enter');
+    await form.getByRole('alert').filter({ hasText: 'SiteOrigin Builder makes the files in src/lib/siteorigin/' }).waitFor();
+    expect((await calls()).some((c) => c[0] === 'create')).toBe(false);
+    await form.getByRole('button', { name: 'src/lib/helpers.test.ts' }).click();
+    await path.press('Enter');
+    // Made, listed and open.
+    await page.locator('.code-title-name', { hasText: 'helpers.test.ts' }).waitFor();
+    await list.getByRole('group', { name: 'src/lib/' }).getByText('helpers.test.ts').waitFor();
+    expect(await form.count()).toBe(0);
+    expect(await page.locator('.cm-content').textContent()).toContain("from 'vitest'");
+    // A name already taken is said in the form, which stays to fix it.
+    await list.getByRole('button', { name: 'New file' }).first().click();
+    await path.fill('src/lib/helpers.test.ts');
+    await path.press('Enter');
+    await form.getByRole('alert').filter({ hasText: 'is already in the project' }).waitFor();
+    await path.press('Escape');
+    expect(await form.count()).toBe(0);
+    expect(await page.locator('.modal').count()).toBe(1);
+    // Rename and Delete wait for unsaved edits to be saved or reverted.
+    await page.locator('.cm-content').click();
+    await page.keyboard.type('// mine ');
+    expect(await page.getByRole('button', { name: 'Rename', exact: true }).isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: 'Delete', exact: true }).isDisabled()).toBe(true);
+    await save(page);
+    await page.getByText('Saved to the file. The preview shows it.').waitFor();
+    await page.getByRole('button', { name: 'Rename', exact: true }).click();
+    const to = page.getByLabel('Rename to');
+    expect(await to.inputValue()).toBe('src/lib/helpers.test.ts');
+    await to.fill('src/lib/format/date.test.ts');
+    await to.press('Enter');
+    await page.locator('.code-title-name', { hasText: 'date.test.ts' }).waitFor();
+    await list.getByRole('group', { name: 'src/lib/format/' }).getByText('date.test.ts').waitFor();
+    expect((await calls()).filter((c) => c[0] === 'rename')).toEqual([['rename', 'src/lib/helpers.test.ts', 'src/lib/format/date.test.ts', 'saved-1']]);
+    // Deleted only once confirmed, with the hash it was read with.
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog', { name: 'Delete this file?' }));
+    await ask.getByRole('button', { name: 'Keep the file' }).click();
+    expect((await calls()).some((c) => c[0] === 'delete')).toBe(false);
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await ask.getByRole('button', { name: 'Move to Trash' }).click();
+    await page.getByText('Nothing is open yet.').waitFor();
+    expect((await calls()).filter((c) => c[0] === 'delete')).toEqual([['delete', 'src/lib/format/date.test.ts', 'saved-1']]);
+    await list.locator('.cw-files-empty').waitFor();
   });
 
   it('reads the note on a project with no code of its own as one paragraph, not columns', async () => {
