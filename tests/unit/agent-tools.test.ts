@@ -1624,7 +1624,7 @@ describe('selection tools', () => {
         },
         (req) => {
           const found = lastResult(req).assets;
-          expect(found).toEqual([{ kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF' }]);
+          expect(found).toEqual([{ kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF', uses: 0 }]);
           return [call('p1', 'update_selected_props', { props: { link: `document:${found[0].assetId}` } })];
         },
         () => finish()
