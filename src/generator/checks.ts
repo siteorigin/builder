@@ -1236,10 +1236,10 @@ const LIST_SECTIONS: ReadonlySet<string> = new Set([
 const PICTURE_SECTIONS: ReadonlySet<string> = new Set(['media.gallery', 'media.carousel']);
 
 /**
- * A row an outline shows nothing of in words that still shows visitors something, by component ID: the row's node.
- * A logo strip's logo is a picture, which its outline leaves out.
+ * A row an outline shows nothing of in words that still shows visitors something, by component ID: the row's node and
+ * the picture it shows. A logo strip's logo is a picture, which its outline leaves out.
  */
-const PICTURE_ROWS: Readonly<Record<string, string>> = { 'logos.strip': 'md-logo' };
+const PICTURE_ROWS: Readonly<Record<string, { node: string; field: string }>> = { 'logos.strip': { node: 'md-logo', field: 'logo' } };
 
 /** What fills a design's content list, for a finding about it being empty. */
 function listFix(n: GraphNode & { kind: 'instance' }, prop: string, schema: Extract<PropSchema, { type: 'list' }>, pictures = true): { what: string; fix: string } {
@@ -1311,13 +1311,17 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
       const code = n.kind === 'instance' && state.components[n.definitionId]?.kind !== 'managed';
       // What is shown through a slot of the placement (from the page, or the design around it), a list's row whatever it
       // holds, and pictures and links wherever they are, are content. Text outside a list is the heading and introduction.
-      const slotted = !!last && (scope.slots?.length ?? 0) > last.slots;
       // A section's markup read through its outline shows a link only with words and somewhere to go, and pictures the
       // outline leaves out.
       const outlined = !!def && outlines.has(def);
       const link = n.kind === 'link' && (!outlined || (!!plainText(evaluate(n.label, scope)) && shown(evaluate(n.link, scope), state)));
-      const picture = outlined && !!scope.item && Object.hasOwn(PICTURE_ROWS, def.componentId) && PICTURE_ROWS[def.componentId] === n.id;
-      if (!code && (((slotted || scope.item) && n.kind !== 'element' && n.kind !== 'repeat' && n.kind !== 'slot') || n.kind === 'image' || link || picture)) filled();
+      const row = outlined && scope.item && Object.hasOwn(PICTURE_ROWS, def.componentId) ? PICTURE_ROWS[def.componentId] : undefined;
+      const picture = !!row && row.node === n.id && shown(scope.item?.[row.field], state);
+      const content = n.kind !== 'element' && n.kind !== 'repeat' && n.kind !== 'slot';
+      if (!code && ((scope.item && content) || n.kind === 'image' || link || picture)) filled();
+      // Shown through a slot of a placement, it is content of that placement and of every one around it, though not of a
+      // section placed in that slot (whose own heading this may be).
+      else if (!code && content) for (const o of open) if ((scope.slots?.length ?? 0) > o.slots) o.filled = true;
       if (n.kind !== 'instance') return;
       const placed = state.components[n.definitionId];
       const list = placed ? listOf(placed) : null;

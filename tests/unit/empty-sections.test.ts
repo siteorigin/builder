@@ -6,6 +6,8 @@ import { validateState } from '@engine/validate';
 import { emptySections } from '@generator/checks';
 import { emptySectionWarnings } from '../../src/main/export';
 import { withManagedLists } from './fixtures/empty-sections-designs';
+import { projectDesign } from './fixtures/packs';
+import { P, item, prop } from '@catalogue/dsl';
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 
@@ -166,6 +168,7 @@ describe('shipped Foundation sections with an empty list (#1780)', () => {
     ['logos.strip', 'logos', 'Home: the Logo strip “Cafés, clinics and homes we have designed for” has no logos to show visitors. Add its logos, or remove the section.'],
     ['content.news', 'items', 'Home: the News list “Latest news” has no articles to show visitors. Publish a dated article that news lists show, or remove the section.'],
     ['content.pages', 'items', 'Home: the Page list “Selected work” has no pages to show visitors. Choose the pages it links to, or remove the section.'],
+    ['blog.featured', 'items', 'Home: the Featured post has no featured entry to show visitors. It fills itself from the site’s featured entry: add some, or remove the section.'],
     ['blog.grid', 'items', 'Home: the Post grid “Latest articles” has no entries to show visitors. It fills itself from the site’s entries: add some, or remove the section.'],
     ['blog.list', 'items', 'Home: the Post list “Recent posts” has no entries to show visitors. It fills itself from the site’s entries: add some, or remove the section.'],
     ['features.grid', 'items', 'Home: the Services grid “Services shaped around your project” has no cards to show visitors. Add its cards, or remove the section.'],
@@ -180,7 +183,10 @@ describe('shipped Foundation sections with an empty list (#1780)', () => {
   ])('reports %s with no %s in Project health and the export notes', (componentId, list, message) => {
     const { s, placed } = emptied(componentId, list);
     expect(health(s).map((d) => [d.nodeId, d.message])).toEqual([[placed[0].id, message]]);
-    expect(emptySectionWarnings(s)).toHaveLength(2);
+    const name = s.components[placed[0].definitionId].name;
+    const heading = typeof placed[0].props.heading === 'string' && placed[0].props.heading ? `“${placed[0].props.heading}” has` : 'has';
+    const what = emptySections(s, home(s))[0].what;
+    expect(emptySectionWarnings(s)).toEqual(['A section has nothing to show visitors. Give it content, or remove it (Project health leads to it):', `Home · ${name}: ${heading} no ${what}`]);
   });
 
   it('says nothing of a shipped list section inserted with its items', () => {
@@ -191,9 +197,53 @@ describe('shipped Foundation sections with an empty list (#1780)', () => {
   it('counts a photo with no caption, and a logo with no name', () => {
     const { s, placed } = blankWith('media.gallery', 'logos.strip');
     const [gallery, logos] = placed;
-    gallery.props.images = [{ id: 'i1', image: { src: 'https://example.com/a.jpg', alt: 'A' }, caption: '', action: 'none', link: { type: 'none', target: '' } }];
-    logos.props.logos = [{ id: 'l1', name: '', logo: { src: 'https://example.com/logo.svg', alt: 'Acme' } }];
+    for (const id of ['as_photo', 'as_logo']) s.assets.assets[id] = { id, name: id, file: `static/assets/${id}.png`, mime: 'image/png', bytes: 1, width: 10, height: 10, hash: 'x', kind: 'image', createdAt: '' };
+    gallery.props.images = [{ id: 'i1', image: { assetId: 'as_photo', alt: 'A' }, caption: '', action: 'none', link: { type: 'none', target: '' } }];
+    logos.props.logos = [{ id: 'l1', name: '', logo: { assetId: 'as_logo', alt: 'Acme' } }];
     expect(health(s)).toEqual([]);
+  });
+
+  it('reports an empty shipped section placed inside a design, and in the slot of a section with an empty list, without the section around it', () => {
+    const s = createStarterState('blank', 'Test Studio', false);
+    const gallery = s.components[installComponent(s, 'media.gallery')];
+    const holder = projectDesign(s, {
+      componentId: 'project.holder',
+      name: 'Holder',
+      properties: { heading: P.str('Heading', 'Our work'), notes: P.list('Notes', 'Note', { text: P.str('Text', '') }, []) },
+      parts: {},
+      slots: { content: { label: 'Content' } },
+      build: (b) =>
+        b.el('root', 'section', {}, [
+          b.text('heading', 'h2', prop('heading')),
+          b.el('list', 'ul', { collapseEmpty: true }, [b.repeat('rows', 'notes', [b.el('row', 'li', {}, [b.text('rowText', 'span', item('text'))])])]),
+          b.slot('slot', 'content')
+        ])
+    });
+    const holderNode = makeInstance(holder, {}) as InstanceNode;
+    const inner = makeInstance(gallery, {}) as InstanceNode;
+    holderNode.slots = { content: [inner.id] };
+    Object.assign(home(s).nodes, { [holderNode.id]: holderNode, [inner.id]: inner });
+    home(s).rootIds.push(holderNode.id);
+    // The Gallery's own heading, shown through the Holder's slot, is the Holder's content.
+    expect(emptySections(s, home(s)).map((e) => [e.nodeId, e.placementId, e.name])).toEqual([[inner.id, inner.id, 'Gallery']]);
+    // A Gallery inside the design itself is reported at the Holder's placement, as Project health leads to it.
+    const nested = projectDesign(s, {
+      componentId: 'project.nested',
+      name: 'Nested',
+      properties: {},
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [])
+    });
+    const placedInside = { ...(makeInstance(gallery, {}) as InstanceNode), id: 'gallery' };
+    nested.tree!.nodes.gallery = placedInside;
+    (nested.tree!.nodes.root as { children: string[] }).children.push('gallery');
+    const nestedNode = makeInstance(nested, {}) as InstanceNode;
+    home(s).nodes[nestedNode.id] = nestedNode;
+    home(s).rootIds.push(nestedNode.id);
+    expect(emptySections(s, home(s)).map((e) => [e.nodeId, e.name])).toEqual([
+      [inner.id, 'Gallery'],
+      [nestedNode.id, 'Gallery']
+    ]);
   });
 
   it('counts a call to action beside an empty list once it has words and somewhere to go', () => {
