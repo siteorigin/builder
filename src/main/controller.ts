@@ -4299,7 +4299,9 @@ export class Controller {
           if (library) {
             if (restored.length) await this.checkAssetFiles(s);
             // Its new files and what the files it already had learn of their origin are one change, to undo as one.
-            const changes = [...backfills, ...ops];
+            // A file matching another of this same family (the same bytes under two names) is the record being added.
+            const adding = new Set(ops.map((o) => o.asset.id));
+            const changes = [...ops, ...backfills.filter((b) => !adding.has(b.assetId))];
             const r = changes.length ? await s.apply({ operations: changes }, { label: library.label, source: 'user' }) : null;
             if (r && !r.ok) return { answer: { ok: false, assetIds: [], ...(restored.length ? { restoredAssetIds: restored } : {}), message: r.error?.message ?? 'The font could not be added.' } };
             return { answer: { ok: true, assetIds: ids, ...(restored.length ? { restoredAssetIds: restored } : {}), ...(notes.length ? { note: notes.join(' ') } : {}) } };

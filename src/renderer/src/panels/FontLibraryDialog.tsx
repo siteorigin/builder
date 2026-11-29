@@ -25,8 +25,12 @@ const categoryLabel = (c: string) => CATEGORY[c] ?? c;
 const PAGE = 120;
 
 const bundledRows: Row[] = FONT_LIBRARY.map((f) => ({ ref: { source: 'bundled', id: f.id }, name: f.name, detail: `${categoryLabel(f.category)} · ${f.description}` }));
-/** A Fontsource family the app ships is the app's own: its files are the ones the library checked, scripts and all. */
-const fontsourceRow = (f: FontsourceListing): Row => ({ ref: { source: libraryFamily(f.id) ? 'bundled' : 'fontsource', id: f.id }, name: f.family, detail: `${categoryLabel(f.category)}${f.italic ? ' · with italics' : ''}` });
+/**
+ * A Fontsource family the app ships from another package than its variable one (Noto Sans JP, whose variable package
+ * splits Japanese into pieces the library leaves out) is the app's own; any other comes from Fontsource, every subset.
+ */
+const shippedInstead = (id: string) => !!libraryFamily(id) && !libraryFamily(id)!.package.startsWith('@fontsource-variable/');
+const fontsourceRow = (f: FontsourceListing): Row => ({ ref: { source: shippedInstead(f.id) ? 'bundled' : 'fontsource', id: f.id }, name: f.family, detail: `${categoryLabel(f.category)}${f.italic ? ' · with italics' : ''}` });
 
 /** Search text: case and runs of spaces ignored. */
 const searchText = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();

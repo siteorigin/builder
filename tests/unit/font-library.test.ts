@@ -353,6 +353,7 @@ describe('adding a family from the font library to a project', () => {
     expect(faces.map((a) => a.font!.family)).toEqual(['Fira Code Light', 'Fira Code Light']);
     // The file the project had learns where it came from, in the same change as the file added beside it.
     expect(faces.every((a) => a.fontSource?.package === '@fontsource-variable/fira-code@5.3.0')).toBe(true);
+    for (const a of faces) expect(a.fontSource!.unicodeRange, a.originalName).toBe(library['fira-code'].faces.find((f) => f.file === a.originalName)!.unicodeRange);
     expect(s.historyInfo().entries.slice(entries).map((e) => e.label)).toEqual(['Add Fira Code']);
   });
 
@@ -427,7 +428,7 @@ describe('a library font in the project record', () => {
     expect(validateOperation(op('U+0000-00FF, U+0131')).ok).toBe(true);
     expect(validateOperation(op('U+0000; } body {')).ok).toBe(false);
     // Ranges a browser's FontFace refuses, which would hide the font in the editor.
-    for (const bad of ['U+?A', 'U+00FF-0000', 'U+110000', 'U+', 'U+0000-00FF,']) expect(validateOperation(op(bad)).ok, bad).toBe(false);
+    for (const bad of ['U+?A', 'U+00FF-0000', 'U+110000', 'U+0000-110000', 'U+??????', 'U+', 'U+0000-00FF,', 'U+0041\u00a0,U+0042']) expect(validateOperation(op(bad)).ok, bad).toBe(false);
     expect(validateOperation(op('U+4??')).ok).toBe(true);
   });
 

@@ -54,7 +54,9 @@ const BRIDGE = `
     fontLibraryPreview: async () => ({ ok: false, message: 'No preview here.' }),
     fontsourceFamilies: async () => ({ ok: true, families: [
       { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: true },
-      { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: false }
+      { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: false },
+      { id: 'noto-sans-jp', family: 'Noto Sans JP', category: 'sans-serif', subsets: ['japanese', 'latin'], italic: false },
+      { id: 'source-code-pro', family: 'Source Code Pro', category: 'monospace', subsets: ['latin', 'greek'], italic: true }
     ] })
   };
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? new Proxy(project, { get: (t, k) => (k in t ? t[k] : any('project.' + String(k))) }) : any(String(key))) });
@@ -165,9 +167,19 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await expect.poll(() => dialog.locator('[data-font-library]').allTextContents()).toEqual([expect.stringContaining('Zeta Sans')]);
     await dialog.getByRole('button', { name: 'Add and use for Display font' }).click();
     await expect.poll(chosen).toEqual(["'Fira Code', system-ui, sans-serif", "'Zeta Sans', system-ui, sans-serif"]);
+    // Noto Sans JP from the app's own files, Japanese and all; Source Code Pro from Fontsource, with every subset it has.
+    for (const name of ['noto', 'source code']) {
+      await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
+      await dialog.getByRole('radio', { name: 'All of Fontsource' }).click();
+      await dialog.getByRole('searchbox', { name: 'Search fonts' }).fill(name);
+      await dialog.getByRole('button', { name: 'Add and use for Display font' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+    }
     expect((await calls()).map(([ref]) => ref)).toEqual([
       { source: 'bundled', id: 'fira-code' },
-      { source: 'fontsource', id: 'zeta-sans' }
+      { source: 'fontsource', id: 'zeta-sans' },
+      { source: 'bundled', id: 'noto-sans-jp' },
+      { source: 'fontsource', id: 'source-code-pro' }
     ]);
   });
 });

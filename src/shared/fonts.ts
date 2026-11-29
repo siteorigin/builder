@@ -15,9 +15,11 @@ export function isUnicodeRange(range: string): boolean {
   if (typeof range !== 'string' || !range || range.length > 4000) return false;
   const MAX = 0x10ffff;
   return range.split(',').every((part) => {
-    const m = part.trim().match(/^U\+([0-9A-Fa-f]{1,6})(?:-([0-9A-Fa-f]{1,6}))?$|^U\+([0-9A-Fa-f]{0,5}\?{1,6})$/);
+    // CSS whitespace only: a no-break space is not.
+    const m = part.replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, '').match(/^U\+([0-9A-Fa-f]{1,6})(?:-([0-9A-Fa-f]{1,6}))?$|^U\+([0-9A-Fa-f]{0,5}\?{1,6})$/);
     if (!m) return false;
-    if (m[3]) return m[3].length <= 6 && parseInt(m[3].replace(/\?/g, '0') || '0', 16) <= MAX;
+    // A wildcard covers up to its digits with every ? as F, which must stay within Unicode.
+    if (m[3]) return m[3].length <= 6 && parseInt(m[3].replace(/\?/g, 'F'), 16) <= MAX;
     const start = parseInt(m[1], 16);
     const end = m[2] ? parseInt(m[2], 16) : start;
     return start <= end && end <= MAX;
