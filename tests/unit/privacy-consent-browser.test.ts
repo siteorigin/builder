@@ -2,8 +2,9 @@
  * The consent banner (#1946) in a real headless Chromium: a page with the published head of a site that asks
  * (generator/privacy-consent.ts), its banner and Privacy settings button as the layout writes them, in English, and
  * its trackers answered locally. Nothing reaches a tracker before the visitor accepts; Accept loads what waits in
- * order and is remembered; Reject loads nothing; withdrawing reloads the page without them; a choice made for other
- * services, or storage the browser refuses, asks again.
+ * order (each blocking script, then the deferred ones) and is remembered; Reject loads nothing; withdrawing, in this
+ * tab or another, reloads the page without them, even where the browser will not store the withdrawal; a choice made
+ * for other services, or storage the browser refuses, asks again.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
@@ -64,17 +65,23 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(options.head ?? publishedHead(state)) }));
     await context.route(`${TRACKER}/**`, async (route) => {
-      requests.push(route.request().url());
-      // Slow, so a script after it that needs it would run first if it were not waited for.
+      const url = route.request().url();
+      requests.push(url);
+      // A deferred initialiser arrives at once; everything else is slow, so a script after it that needs it would run
+      // first if it were not waited for.
+      if (url.endsWith('/init.js')) return route.fulfill({ contentType: 'text/javascript', body: `window.order.push(window.lib ? 'init after lib' : 'init too early');` });
       await new Promise((done) => setTimeout(done, 300));
-      await route.fulfill({ contentType: 'text/javascript', body: `window.slow = () => {}; window.order.push('slow');` });
+      await route.fulfill({ contentType: 'text/javascript', body: url.endsWith('/lib.js') ? `window.lib = true; window.order.push('lib');` : `window.slow = () => {}; window.order.push('slow');` });
     });
     await context.route('https://cdn.usefathom.com/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: `window.order.push('fathom');` })));
     await tab.goto(`${SITE}/`, { waitUntil: 'load' });
   };
-  const ui = () => tab.evaluate(() => document.documentElement.getAttribute('data-so-consent-ui'));
-  const order = () => tab.evaluate(() => (window as unknown as { order: string[] }).order);
-  const focused = () => tab.evaluate(() => document.activeElement?.id || document.activeElement?.getAttribute('data-so-consent') || document.activeElement?.tagName);
+  // expect.poll calls with arguments of its own: these read the tab given, or the first.
+  const uiIn = (on: Page) => on.evaluate<string | null>(`document.documentElement.getAttribute('data-so-consent-ui')`);
+  const orderIn = (on: Page) => on.evaluate<string[]>('window.order');
+  const ui = () => uiIn(tab);
+  const order = () => orderIn(tab);
+  const focused = () => tab.evaluate<string | undefined>(`document.activeElement?.id || document.activeElement?.getAttribute('data-so-consent') || document.activeElement?.tagName`);
   const settle = () => tab.waitForTimeout(400);
 
   beforeEach(() => {
@@ -100,7 +107,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect([accept?.width, accept?.height]).toEqual([reject?.width, reject?.height]);
     // The skip link stays the first thing a keyboard reaches; the banner's controls come next.
     await tab.keyboard.press('Tab');
-    expect(await tab.evaluate(() => document.activeElement?.className)).toBe('so-skip-link');
+    expect(await tab.evaluate<string | undefined>('document.activeElement?.className')).toBe('so-skip-link');
     await tab.keyboard.press('Tab');
     expect(await focused()).toBe('accept');
   });
@@ -129,6 +136,10 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await settle();
     expect(requests).toEqual([]);
     expect(await ui()).toBe('saved');
+    // The next page remembers the answer.
+    await tab.reload({ waitUntil: 'load' });
+    await settle();
+    expect([await ui(), await order(), requests]).toEqual(['saved', [], []]);
     // Opened again from its button, the banner takes focus; a choice made there gives it back.
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     expect(await ui()).toBe('choose');
@@ -144,6 +155,46 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect(await order()).toEqual([]);
     expect(requests).toEqual([]);
     expect(await ui()).toBe('saved');
+    // Back on the button it was withdrawn from.
+    await expect.poll(focused).toBe('settings');
+  });
+
+  it('runs deferred scripts after the page’s blocking ones, in their order, as the page itself would', async () => {
+    const deferred = applyOperations(state, [{ type: 'site.update', headCode: `<script defer src="${TRACKER}/lib.js"></script>\n<script defer src="${TRACKER}/init.js"></script>` }]).state;
+    await open({ head: publishedHead(deferred) });
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('init after lib');
+    expect((await order()).filter((o) => o !== 'fathom')).toEqual(['lib', 'init after lib']);
+  });
+
+  it('stops trackers in every tab when consent is withdrawn in one', async () => {
+    await open();
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('inline after slow');
+    const other = await context.newPage();
+    other.on('pageerror', (e) => errors.push(e.message));
+    await other.goto(`${SITE}/`, { waitUntil: 'load' });
+    await expect.poll(() => orderIn(other)).toContain('inline after slow');
+    await other.getByRole('button', { name: 'Privacy settings' }).click();
+    await Promise.all([tab.waitForEvent('load'), other.waitForEvent('load'), other.getByRole('button', { name: 'Reject' }).click()]);
+    await settle();
+    expect([await ui(), await order(), await uiIn(other), await orderIn(other)]).toEqual(['saved', [], 'saved', []]);
+  });
+
+  it('never takes an earlier yes back after a withdrawal the browser would not store', async () => {
+    const record = JSON.stringify({ choice: 'accept', policy: /POLICY = "([0-9a-f]+)"/.exec(publishedHead(state))![1], expires: Date.now() + 864e5 });
+    // The yes is stored; from then on the browser reads storage but changes nothing in it.
+    await open({ init: `localStorage.setItem(${JSON.stringify(consentStorageKey(state))}, ${JSON.stringify(record)}); Storage.prototype.setItem = Storage.prototype.removeItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };` });
+    await expect.poll(order).toContain('inline after slow');
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    requests = [];
+    await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
+    await settle();
+    expect([await ui(), await order(), requests]).toEqual(['saved', [], []]);
+    // Reloaded again, the page still keeps the visitor's no.
+    await tab.reload({ waitUntil: 'load' });
+    await settle();
+    expect([await order(), requests]).toEqual([[], []]);
   });
 
   it('asks again when what waits has changed since the choice, or the choice has run out', async () => {

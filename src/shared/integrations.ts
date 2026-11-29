@@ -69,13 +69,19 @@ export interface Integration {
 /** Text typed for a setting, without the space around it. */
 const trimmed = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
-/** A host name as a service matches it: lower case, without a scheme, path or trailing dot the author pasted with it. */
-const hostText = (v: unknown): string =>
-  trimmed(v)
-    .toLowerCase()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
-    .replace(/[/?#].*$/, '')
-    .replace(/\.$/, '');
+/**
+ * A host name as a service matches it: lower case (an international one in its ASCII form), without a scheme, port,
+ * path or trailing dot the author pasted with it. What cannot be read as one is kept as typed, for its check to say why.
+ */
+function hostText(v: unknown): string {
+  const t = trimmed(v);
+  if (!t) return '';
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`).hostname.replace(/\.$/, '');
+  } catch {
+    return t.toLowerCase();
+  }
+}
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** The longest own address kept. */
@@ -89,7 +95,7 @@ function addressText(v: unknown): string {
   const t = trimmed(v);
   if (!t) return '';
   try {
-    const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(t) ? t : `https://${t}`);
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`);
     return url.username || url.password || url.search || url.hash || url.pathname !== '/' ? t : url.origin;
   } catch {
     return t;
@@ -130,8 +136,16 @@ const PLAUSIBLE_ID = /^pa-[A-Za-z0-9_-]{6,64}$/;
  */
 function plausibleSiteText(v: unknown): string {
   const t = trimmed(v);
-  const id = /(?:^|\/js\/)(pa-[A-Za-z0-9_-]+)(?:\.js)?(?:[?#].*)?$/.exec(t)?.[1];
-  return id && (t === id || /^https?:\/\//i.test(t)) ? id : hostText(t);
+  if (PLAUSIBLE_ID.test(t)) return t;
+  if (/^https?:\/\//i.test(t)) {
+    try {
+      const id = /^\/js\/(pa-[A-Za-z0-9_-]+)\.js$/.exec(new URL(t).pathname)?.[1];
+      if (id) return id;
+    } catch {
+      // Not an address: read as a domain below.
+    }
+  }
+  return hostText(t);
 }
 
 /** The integrations Builder offers, in the order Site settings lists them. */
@@ -284,6 +298,18 @@ function ownIntegrations(site: Pick<SiteDoc, 'integrations'>): Record<string, un
   return own && typeof own === 'object' && !Array.isArray(own) ? (own as Record<string, unknown>) : {};
 }
 
+/** The first key of stored settings that is none of the integration's own, or null. */
+const unknownSetting = (id: IntegrationId, settings: object): string | null => Object.keys(settings).find((k) => !integration(id).fields.some((f) => f.key === k)) ?? null;
+
+/** The keys under `site.integrations` (a hand edit) that are no integration Builder has. */
+export const unknownIntegrations = (site: Pick<SiteDoc, 'integrations'>): string[] => Object.keys(ownIntegrations(site)).filter((k) => !isIntegrationId(k));
+
+/**
+ * Whether the website asks each visitor before analytics and marketing load (SiteDoc.privacyConsent): on, or anything a
+ * hand edit left there but off, so a typo never loads trackers unasked.
+ */
+export const asksConsent = (site: Pick<SiteDoc, 'privacyConsent'>): boolean => site.privacyConsent !== undefined && (site.privacyConsent as unknown) !== false;
+
 /** Why a setting's value (as typed) cannot be used, or null when it can, empty included for an optional one. */
 export function integrationFieldProblem(field: IntegrationField, value: unknown): string | null {
   const v = field.text(value);
@@ -298,7 +324,7 @@ export function integrationFieldProblem(field: IntegrationField, value: unknown)
  */
 export function integrationSettings(site: Pick<SiteDoc, 'integrations'>, id: IntegrationId): Record<string, string> | null {
   const own = ownIntegrations(site)[id];
-  if (!own || typeof own !== 'object' || Array.isArray(own)) return null;
+  if (!own || typeof own !== 'object' || Array.isArray(own) || unknownSetting(id, own)) return null;
   const out: Record<string, string> = {};
   for (const field of integration(id).fields) {
     const value = (own as Record<string, unknown>)[field.key];
@@ -319,6 +345,9 @@ export function integrationProblem(site: Pick<SiteDoc, 'integrations'>, id: Inte
   if (!Object.hasOwn(own, id)) return null;
   const settings = own[id];
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return 'Its settings are not a set of settings.';
+  // A setting it does not have (a misspelt "hots") may have been meant for one it does: none is guessed at.
+  const unknown = unknownSetting(id, settings);
+  if (unknown) return `“${unknown}” is not one of its settings (${integration(id).fields.map((f) => f.key).join(', ')}).`;
   for (const field of integration(id).fields) {
     const value = (settings as Record<string, unknown>)[field.key];
     if (value !== undefined && typeof value !== 'string') return `${field.label}: it is not text.`;
@@ -345,17 +374,22 @@ export function usableIntegrations(site: Pick<SiteDoc, 'integrations'>): Array<{
 /** Where the services' own code is served from and reports to, whatever a site's settings. */
 export const INTEGRATION_ORIGINS: readonly string[] = [...new Set(INTEGRATIONS.flatMap((i) => i.origins))];
 
-/** The script and report addresses (origin and path) of the self-hosted integrations of every site built in this run. */
+/** The script and report addresses (origin and path) of the self-hosted integrations of the open project's builds. */
 const ownRequests = new Set<string>();
 
 /**
  * Remembers the addresses of a site's self-hosted integrations (a Plausible or Umami at the author's own address),
  * so Builder's hidden windows send nothing to them either: called as a website is built to be opened there (an export
- * checking its pages, a review edition). Kept for the run, so rechecking an earlier build of the site, made before its
- * address changed, is quiet too. Only those exact addresses: anything else served from the same host still loads.
+ * checking its pages, a review edition). Kept while the project is open, so rechecking an earlier build of the site,
+ * made before its address changed, is quiet too. Only those exact addresses: anything else served from the same host still loads.
  */
 export function rememberOwnIntegrations(site: Pick<SiteDoc, 'integrations'>): void {
   for (const { integration: i, settings } of usableIntegrations(site)) for (const url of i.ownRequests?.(settings) ?? []) ownRequests.add(url);
+}
+
+/** Forgets the remembered addresses: their project closed, and the next one's builds remember their own. */
+export function forgetOwnIntegrations(): void {
+  ownRequests.clear();
 }
 
 /** Whether a request is for an integration's code or reports to one: none goes out from Builder's own hidden windows. */
@@ -373,6 +407,18 @@ export function integrationRequest(url: string): boolean {
  * which analytics in the author's own head code report visits with), so checking a page is never a visit.
  */
 export const quietRequest = (url: string, resourceType: string): boolean => resourceType === 'ping' || integrationRequest(url);
+
+/**
+ * The tags of the integrations served from the author's own address (a self-hosted Plausible or Umami): code from an
+ * origin Builder does not know, which the assistant changes only with the author's say, as it does the head code
+ * (engine/head-code-review.ts).
+ */
+export function ownAddressTags(site: Pick<SiteDoc, 'integrations'>): string {
+  return usableIntegrations(site)
+    .filter(({ integration: i, settings }) => (i.ownRequests?.(settings) ?? []).length > 0)
+    .map(({ integration: i, settings }) => i.tags(settings))
+    .join('\n');
+}
 
 /** What the integrations add to the published website's <head>, one tag per line. */
 export function integrationHead(site: Pick<SiteDoc, 'integrations'>): string {

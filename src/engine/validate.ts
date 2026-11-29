@@ -44,7 +44,7 @@ import { sampleContentDiagnostics } from './sample-content';
 import { freshKeeper, type CheckedTree, type Keeper, type ValidationCache } from './validation-cache';
 import { emptyHeadingDiagnostics, pageAccessibilityDiagnostics, paletteContrastDiagnostics } from './accessibility';
 import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } from '@shared/site-code';
-import { INTEGRATIONS, integrationProblem } from '@shared/integrations';
+import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
 
 export interface Diagnostic {
@@ -330,11 +330,14 @@ function siteCodeDiagnostics(site: ProjectState['site']): Diagnostic[] {
   const integrations: unknown = site.integrations;
   if (integrations !== undefined && (!integrations || typeof integrations !== 'object' || Array.isArray(integrations)))
     out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: 'The site’s integrations are not a set of settings, so the website is built without them.', site: 'integrations' });
-  else if (integrations)
+  else if (integrations) {
+    for (const key of unknownIntegrations(site))
+      out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: `“${key}” is not an integration Builder has (${INTEGRATIONS.map((i) => i.id).join(', ')}), so the website is built without it. Remove it, or add the integration in Site settings.`, site: `integrations.${key}` });
     for (const { id, name } of INTEGRATIONS) {
       const problem = integrationProblem(site, id);
       if (problem) out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: `${name} has settings it cannot use, so the website is built without it. ${problem} Correct it in Site settings.`, site: `integrations.${id}` });
     }
+  }
   // A consent setting a hand edit left as something other than on or off still asks: a typo never loads trackers unasked.
   if (site.privacyConsent !== undefined && typeof site.privacyConsent !== 'boolean')
     out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: 'The site’s consent setting is not on or off, so the website asks visitors for consent until it is set again in Site settings.', site: 'privacyConsent' });

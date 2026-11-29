@@ -3921,19 +3921,22 @@ function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site
       continue;
     }
     const { name, fields } = integration(id);
-    const before = next[id] && typeof next[id] === 'object' && !Array.isArray(next[id]) ? (next[id] as Record<string, unknown>) : {};
-    const settings: Record<string, unknown> = {};
+    const existing = !!next[id] && typeof next[id] === 'object' && !Array.isArray(next[id]);
+    const before = existing ? (next[id] as Record<string, unknown>) : {};
+    // Settings a hand edit added that it does not have stay, for the diagnostics to name, until it is removed.
+    const settings: Record<string, unknown> = { ...before };
     for (const field of fields) {
       if (given[field.key] === undefined) {
-        // Not given: kept as stored, or, for a new one, needed when it cannot work without it.
-        if (before[field.key] !== undefined) settings[field.key] = before[field.key];
-        else if (!field.optional) fail(`${name}: ${integrationFieldProblem(field, '')}`);
+        // Not given: kept as stored. A new one needs every setting it cannot work without; one already added (a hand
+        // edit left without one) is corrected a setting at a time, in any order.
+        if (before[field.key] === undefined && !field.optional && !existing) fail(`${name}: ${integrationFieldProblem(field, '')}`);
         continue;
       }
       const problem = integrationFieldProblem(field, given[field.key]);
       if (problem) fail(`${name}: ${problem}`);
       const kept = field.text(given[field.key]);
       if (kept) settings[field.key] = kept;
+      else delete settings[field.key];
     }
     next[id] = settings;
   }

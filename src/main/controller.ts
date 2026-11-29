@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, nativeTheme, shell, type OpenDialogOptions, type WebContents } from 'electron';
 import { markdownMirrorRoute } from '@shared/llms';
-import { rememberOwnIntegrations } from '@shared/integrations';
+import { forgetOwnIntegrations, rememberOwnIntegrations } from '@shared/integrations';
 import { PREVIEW_PROJECT_STYLES } from '@shared/component-preview';
 import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@engine/sample-content';
@@ -7728,6 +7728,8 @@ export class Controller {
     this.cancelSiteExports();
     for (const job of this.pageChecks) job.abort();
     this.previews.stopAll();
+    // The closed project's self-hosted analytics addresses are its own: the next project's builds remember theirs.
+    forgetOwnIntegrations();
     this.recentExports = [];
     // A test request to the project's endpoints is the project's too.
     this.endpointRequest?.abort();

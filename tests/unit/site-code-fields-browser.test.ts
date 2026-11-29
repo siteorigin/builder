@@ -177,6 +177,8 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await mount('integrations', site({ privacyConsent: true, headCode: '<script>1</script>', integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
     expect(await page.getByText('Waits until a visitor accepts: Google Analytics and the scripts in your head code.').count()).toBe(1);
     expect(await page.getByText('It sets cookies').count()).toBe(0);
+    await page.getByRole('switch', { name: 'Ask visitors for consent' }).click();
+    expect((await patches()).at(-1)).toEqual({ privacyConsent: false });
     await mount('integrations', site({ privacyConsent: true }));
     expect(await page.getByText('Nothing here waits for consent yet, so visitors are not asked.').count()).toBe(1);
   });

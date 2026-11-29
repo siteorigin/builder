@@ -178,7 +178,7 @@ const REACHES = new Set(['preconnect', 'dns-prefetch', 'prefetch', 'prerender', 
 /**
  * Whether an element of head markup waits for the visitor's consent while the site asks for it: scripts that run
  * (classic and module scripts, and speculation rules, which fetch pages), links that connect to or fetch from another
- * server early (preconnect, dns-prefetch, prefetch, a script's preload, modulepreload), and any element with an event
+ * server early (preconnect, dns-prefetch, prefetch, any preload but a stylesheet's or a font's, modulepreload), and any element with an event
  * handler, so a visitor who says no sends nothing to a tracker. Verification <meta> tags, stylesheets, <style>,
  * structured data (JSON, JSON-LD) and import maps (which must stay where they are, before any module) load at once.
  */
@@ -190,11 +190,14 @@ function waitsForConsent({ name, attrs }: HeadElement): boolean {
   if (handlers.length && !(name === 'link' && handlers.length === 1 && handlers[0] === 'onload' && STYLESHEET_SWAP.test(attr('onload').replace(/\s+/g, '')))) return true;
   if (name === 'script') {
     const type = attr('type');
-    return !attrs.has('type') || type === '' || RUNS.test(type) || type === 'speculationrules';
+    // A type spelt with a character reference (text&sol;javascript) is read by the browser, not here: it waits.
+    return !attrs.has('type') || type === '' || type.includes('&') || RUNS.test(type) || type === 'speculationrules';
   }
   if (name === 'link') {
     const rel = attr('rel').split(/[\t\n\f\r ]+/);
-    return rel.some((r) => REACHES.has(r)) || (rel.includes('preload') && attr('as') === 'script');
+    // A preload fetches at once whatever it names (an image's srcset, a fetch to an endpoint): only a stylesheet's
+    // or a font's loads before the choice.
+    return rel.some((r) => REACHES.has(r)) || (rel.includes('preload') && !['style', 'font'].includes(attr('as')));
   }
   return false;
 }

@@ -13,11 +13,12 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
-import { CONSENT_CSS, CONSENT_TEMPLATE_ID, publishedHeadParts } from '@generator/privacy-consent';
-import { addedIntegrations, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
+import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts } from '@generator/privacy-consent';
+import { addedIntegrations, forgetOwnIntegrations, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
+import { headCodeChange } from '@engine/head-code-review';
 import { headCodeByConsent } from '@shared/site-code';
 import { projectSummary } from '../../src/agent/context';
-import { fieldKey, readField, shownField, typedText } from '../../src/renderer/src/lib/held';
+import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
 
 const LAYOUT = 'src/routes/+layout.svelte';
 const SITE_CSS = `${STYLES_DIR}/site.css`;
@@ -51,11 +52,17 @@ describe('the analytics services', () => {
     );
     expect(s.site.integrations).toEqual({ plausible: { site: 'example.com', host: 'https://stats.example.com' }, umami: { websiteId: UUID }, cloudflare: { token: TOKEN }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } });
     expect(addedIntegrations(s.site)).toEqual(['plausible', 'umami', 'cloudflare', 'googleAnalytics']);
+    // An address with a port and no scheme is still an address.
+    expect(run(fresh(), integrations({ umami: { websiteId: UUID, host: 'stats.example.com:8443' } })).site.integrations?.umami?.host).toBe('https://stats.example.com:8443');
     // A Plausible script ID keeps its case, pasted alone or as its script's address; a domain that starts pa- is a domain.
     for (const [typed, kept] of [
       ['pa-AbC123xyz_9', 'pa-AbC123xyz_9'],
       ['https://plausible.io/js/pa-AbC123xyz_9.js', 'pa-AbC123xyz_9'],
-      ['pa-shop.example.com', 'pa-shop.example.com']
+      ['pa-shop.example.com', 'pa-shop.example.com'],
+      // An ID in an address's query is not its script's.
+      ['https://example.com/?next=/js/pa-AbC123xyz.js', 'example.com'],
+      ['https://Example.com./landing?q=1', 'example.com'],
+      ['bücher.example', 'xn--bcher-kva.example']
     ])
       expect(run(fresh(), integrations({ plausible: { site: typed } })).site.integrations?.plausible?.site, typed).toBe(kept);
   });
@@ -92,6 +99,9 @@ describe('the analytics services', () => {
       [{ plausible: { site: 'example.com', host: 'https://stats.example.com/plausible' } }, /without a path/],
       [{ plausible: { site: 'example.com', host: 'https://user:secret@stats.example.com' } }, /without a path/],
       [{ plausible: { site: 'example.com', host: 'https://stats.example.com:99999' } }, /Enter the https:\/\/ address/],
+      [{ plausible: { site: 'example.com', host: 'https://stats.example.com/?x=1' } }, /without a path/],
+      [{ plausible: { site: 'example.com', host: 'https://stats.example.com#x' } }, /without a path/],
+      [{ fathom: { siteId: 'ABC' } }, /^Fathom Analytics: A Fathom site ID is a short code/],
       [{ umami: { websiteId: 'abc' } }, /^Umami: An Umami website ID looks like/],
       [{ cloudflare: { token: 'abc' } }, /^Cloudflare Web Analytics: A Cloudflare Web Analytics token is 32/],
       [{ googleAnalytics: { measurementId: 'GTM-ABC123' } }, /^Google Analytics: A Google Analytics measurement ID starts G-/],
@@ -113,7 +123,10 @@ describe('the analytics services', () => {
     expect(s.site.integrations?.plausible).toEqual({ site: 'pa-AbC123xyz', host: 'https://stats.example.com' });
     s = run(s, integrations({ plausible: { host: '' } }));
     expect(s.site.integrations?.plausible).toEqual({ site: 'pa-AbC123xyz' });
-    s = run(s, integrations({ plausible: null }));
+    // Removing one leaves the others.
+    s = run(s, integrations({ fathom: { siteId: 'ABCD' } }), integrations({ plausible: null }));
+    expect(s.site.integrations).toEqual({ fathom: { siteId: 'ABCD' } });
+    s = run(s, integrations({ fathom: null }));
     expect(s.site.integrations).toBeUndefined();
     // Both settings of a hand-edited Umami are wrong: each is corrected on its own, and it runs once both are.
     s = fresh();
@@ -124,6 +137,13 @@ describe('the analytics services', () => {
     expect(integrationProblem(s.site, 'umami')).toMatch(/^Custom domain: /);
     s = run(s, integrations({ umami: { host: 'https://umami.example.com' } }));
     expect(integrationSettings(s.site, 'umami')).toEqual({ websiteId: UUID, host: 'https://umami.example.com' });
+    // In any order: one left without its website ID takes its address first.
+    s = fresh();
+    s.site.integrations = { umami: { host: 'http://umami.example.com' } } as never;
+    s = run(s, integrations({ umami: { host: 'https://umami.example.com' } }));
+    expect(integrationProblem(s.site, 'umami')).toMatch(/^Website ID: Enter the website ID/);
+    s = run(s, integrations({ umami: { websiteId: UUID } }));
+    expect(integrationSettings(s.site, 'umami')).toEqual({ websiteId: UUID, host: 'https://umami.example.com' });
   });
 
   it('reports each service a hand edit left unusable, and builds the website without it', () => {
@@ -133,6 +153,15 @@ describe('the analytics services', () => {
     expect(found.map((d) => d.site)).toEqual(['integrations.plausible', 'integrations.googleAnalytics']);
     expect(found[1].message).toBe('Google Analytics has settings it cannot use, so the website is built without it. Measurement ID: it is not text. Correct it in Site settings.');
     expect(integrationHead(s.site)).toBe(`<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "${TOKEN}"}'></script>`);
+    expect(found.map((d) => d.severity)).toEqual(['warning', 'warning']);
+    // A misspelt setting is never guessed at, nor an integration Builder does not have.
+    const typo = fresh();
+    typo.site.integrations = { umami: { websiteId: UUID, hots: 'https://umami.example.com' }, ummami: { websiteId: UUID } } as never;
+    expect(integrationSettings(typo.site, 'umami')).toBeNull();
+    expect(validateState(typo).filter((d) => d.code === 'INTEGRATION_INVALID').map((d) => [d.site, d.message])).toEqual([
+      ['integrations.ummami', expect.stringMatching(/^“ummami” is not an integration Builder has/)],
+      ['integrations.umami', expect.stringMatching(/“hots” is not one of its settings \(websiteId, host\)/)]
+    ]);
   });
 
   it('holds a setting typed while the AI changes the same service, showing the one setting typed', () => {
@@ -146,11 +175,30 @@ describe('the analytics services', () => {
     const key = (patch: Record<string, unknown>) => fieldKey([integrations(patch)]);
     expect(key({ plausible: { host: 'https://a.example.net' } })).toBe(key({ plausible: { host: 'https://b.example.net' } }));
     expect(new Set([key({ plausible: { host: 'x' } }), key({ plausible: { site: 'x' } }), key({ fathom: { siteId: 'x' } }), key({ plausible: null })]).size).toBe(4);
+    // A setting typed waits only on that setting: another service's change, or another setting of its own, is not one.
+    const both = run(s, integrations({ umami: { websiteId: UUID } }));
+    const base = readFields(both, [host])!.map((r) => (r.found ? r.value : undefined));
+    expect(checkHeld(run(both, integrations({ umami: null })), [host], base).kind).toBe('apply');
+    expect(checkHeld(run(both, integrations({ plausible: { site: 'pa-AbC123xyz' } })), [host], base).kind).toBe('apply');
+    expect(checkHeld(run(both, integrations({ plausible: { host: 'https://a.example.net' } })), [host], base).kind).toBe('changed');
+    expect(checkHeld(run(both, integrations({ plausible: null })), [host], base).kind).toBe('changed');
   });
 
   it('tells the AI each service’s settings and whether visitors are asked first', () => {
     const s = run(fresh(), integrations({ umami: { websiteId: UUID }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }), { type: 'site.update', privacyConsent: true });
     expect(projectSummary(s, 1).site.siteCode).toEqual({ integrations: { umami: { websiteId: UUID }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }, privacyConsent: true });
+    // Off by a hand edit is off, as the website builds it.
+    (s.site as { privacyConsent?: unknown }).privacyConsent = false;
+    expect(projectSummary(s, 1).site.siteCode).not.toHaveProperty('privacyConsent');
+  });
+
+  it('asks the author before the AI loads code from an address of its own choosing, as it does for head code', () => {
+    const s = run(fresh(), integrations({ plausible: { site: 'example.com', host: 'https://stats.example.com' } }));
+    const moved = run(s, integrations({ plausible: { host: 'https://elsewhere.example.net' } }));
+    expect(headCodeChange(s, moved)).toMatchObject({ before: '<script defer data-domain="example.com" src="https://stats.example.com/js/script.js"></script>', after: '<script defer data-domain="example.com" src="https://elsewhere.example.net/js/script.js"></script>' });
+    // A service's own address is no such change, nor a removal.
+    expect(headCodeChange(s, run(s, integrations({ googleAnalytics: { measurementId: 'G-AB12CD34EF' } })))).toBeNull();
+    expect(headCodeChange(s, run(s, integrations({ plausible: { host: '' } })))).toBeNull();
   });
 });
 
@@ -179,6 +227,12 @@ describe('Builder’s hidden windows', () => {
     expect(quietRequest('https://umami.quiet-test.example/script.js', 'script')).toBe(true);
     expect(quietRequest('https://umami.quiet-test.example/api/send', 'fetch')).toBe(true);
     expect(quietRequest('https://stats.quiet-test.example/logo.png', 'image')).toBe(false);
+    // A script ID's own script, and none of it once the project closes.
+    rememberOwnIntegrations(run(fresh(), integrations({ plausible: { site: 'pa-AbC123xyz', host: 'https://stats.quiet-test.example' } })).site);
+    expect(quietRequest('https://stats.quiet-test.example/js/pa-AbC123xyz.js', 'script')).toBe(true);
+    forgetOwnIntegrations();
+    expect(quietRequest('https://stats.quiet-test.example/js/script.js', 'script')).toBe(false);
+    expect(quietRequest('https://cdn.usefathom.com/script.js', 'script')).toBe(true);
   });
 });
 
@@ -202,10 +256,23 @@ describe('asking visitors for consent', () => {
       '<link rel="dns-prefetch" href="//connect.facebook.net">',
       '<link rel="preload" as="script" href="https://www.googletagmanager.com/gtm.js">',
       `<link rel="stylesheet" href="/b.css" onload="navigator.sendBeacon('/hit')">`,
+      '<link rel="preload" as="image" href="/hero.png" imagesrcset="https://px.example.net/i.gif 1x">',
+      '<script type="text&sol;javascript">track()</script>',
+      `<link rel="stylesheet" href="/c.css" media="print" onload="this.onload=null; this.media='all'">`,
+      '<link rel="preload" as="font" href="/f.woff2" crossorigin>',
       '<!-- a note -->'
     ].join('\n');
     const { now, waits } = headCodeByConsent(code);
-    expect(now.split('\n')).toEqual([VERIFY, LD, '<script type="importmap">{"imports":{}}</script>', '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">', `<link rel="preload" as="style" href="/a.css" onload="this.rel='stylesheet'">`, '<style>body{margin:0}</style>']);
+    expect(now.split('\n')).toEqual([
+      VERIFY,
+      LD,
+      '<script type="importmap">{"imports":{}}</script>',
+      '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">',
+      `<link rel="preload" as="style" href="/a.css" onload="this.rel='stylesheet'">`,
+      '<style>body{margin:0}</style>',
+      `<link rel="stylesheet" href="/c.css" media="print" onload="this.onload=null; this.media='all'">`,
+      '<link rel="preload" as="font" href="/f.woff2" crossorigin>'
+    ]);
     expect(waits.split('\n')).toEqual([
       GTM,
       '<script type="module" src="/m.js"></script>',
@@ -213,7 +280,9 @@ describe('asking visitors for consent', () => {
       '<link rel="preconnect" href="https://www.googletagmanager.com">',
       '<link rel="dns-prefetch" href="//connect.facebook.net">',
       '<link rel="preload" as="script" href="https://www.googletagmanager.com/gtm.js">',
-      `<link rel="stylesheet" href="/b.css" onload="navigator.sendBeacon('/hit')">`
+      `<link rel="stylesheet" href="/b.css" onload="navigator.sendBeacon('/hit')">`,
+      '<link rel="preload" as="image" href="/hero.png" imagesrcset="https://px.example.net/i.gif 1x">',
+      '<script type="text&sol;javascript">track()</script>'
     ]);
     expect(headCodeByConsent('<div>')).toEqual({ now: '', waits: '' });
   });
@@ -223,13 +292,17 @@ describe('asking visitors for consent', () => {
     const head = publishedHead(s);
     expect(head.startsWith(`${VERIFY}\n<template id="${CONSENT_TEMPLATE_ID}">\n<script src="https://cdn.usefathom.com/script.js"`)).toBe(true);
     expect(head).toContain(`${GTM}\n</template>\n<script>(() => {`);
-    expect(head).toContain(`KEY = "so-consent:${s.manifest.projectId}"`);
+    expect(head).toContain(`KEY = "so-consent:${s.manifest.projectId}:"`);
     // Nothing outside the template loads a tracker before the choice.
     expect(head.slice(0, head.indexOf('<template')).match(/<script/g)).toBeNull();
     // What waits is fingerprinted: a new service asks again, a verification tag does not.
     const policy = (state: ProjectState) => /POLICY = "([0-9a-f]+)"/.exec(publishedHead(state))![1];
     expect(policy(run(s, { type: 'site.update', headCode: GTM }))).toBe(policy(s));
     expect(policy(run(s, integrations({ umami: { websiteId: UUID } })))).not.toBe(policy(s));
+    expect(policy(run(s, integrations({ googleAnalytics: { measurementId: 'G-AB12CD34EG' } })))).not.toBe(policy(s));
+    // Remembered per project and the path it is published under.
+    expect(consentStorageKey(s)).toBe(`so-consent:${s.manifest.projectId}:`);
+    expect(consentStorageKey(run(s, { type: 'site.update', baseUrl: 'https://example.com/studio/' }))).toBe(`so-consent:${s.manifest.projectId}:/studio`);
     // Without the setting, everything loads at once as before.
     expect(publishedHead(run(s, { type: 'site.update', privacyConsent: false }))).not.toContain('<template');
   });
@@ -261,7 +334,7 @@ describe('asking visitors for consent', () => {
       const files = generateProject(s);
       expect(files.get(LAYOUT)).not.toContain('so-consent');
       expect(files.get(SITE_CSS)).not.toContain('.so-consent');
-      expect(files.get(VISITOR_TEXT)).not.toContain('consentAccept');
+      for (const key of CONSENT_KEYS) expect(files.get(VISITOR_TEXT)).not.toContain(key);
     }
   });
 

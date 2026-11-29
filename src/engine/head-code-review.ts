@@ -11,6 +11,7 @@
  */
 import type { ProjectState } from '@shared/types';
 import { hasCode } from '@shared/site-code';
+import { ownAddressTags } from '@shared/integrations';
 
 /** A change to the site's head code: the markup exactly as it is stored before the batch and after it. */
 export interface HeadCodeChange {
@@ -21,7 +22,12 @@ export interface HeadCodeChange {
   key: string;
 }
 
-const stored = (state: ProjectState): string => (typeof state.site.headCode === 'string' ? state.site.headCode : '');
+/**
+ * The head code as the review shows it: the author's markup, then the tags of any integration served from an address
+ * of the author's own (a self-hosted Plausible or Umami, shared/integrations.ts), which load a script from an origin
+ * Builder does not know just as head code would. A service's own address (plausible.io, Google's) is no such change.
+ */
+const stored = (state: ProjectState): string => [typeof state.site.headCode === 'string' ? state.site.headCode : '', ownAddressTags(state.site)].filter(Boolean).join('\n');
 
 /** The change a batch makes to the site's head code, or null when it leaves it as it was or clears it. */
 export function headCodeChange(before: ProjectState, after: ProjectState): HeadCodeChange | null {

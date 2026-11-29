@@ -1,5 +1,6 @@
 import type { ProjectState, SiteDoc } from '@shared/types';
-import { integrationHead } from '@shared/integrations';
+import { asksConsent, integrationHead } from '@shared/integrations';
+import { siteMount } from '@shared/crawler-policy';
 import { headCodeByConsent, headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { sha256Hex } from '@shared/sha256';
 
@@ -15,7 +16,7 @@ import { sha256Hex } from '@shared/sha256';
  *
  * The banner and the button are the layout's own markup, prerendered on every page in that page's language (visitor
  * text), so a page served as plain HTML has them too; the script answers their clicks wherever they are. A choice is
- * remembered for 180 days under the project's own key, with a fingerprint of what waits: adding an analytics service,
+ * remembered for 180 days under the project's own key (and its published path), with a fingerprint of what waits: adding an analytics service,
  * or changing one, asks again. Withdrawing consent reloads the page, so what loaded stops. The editor's preview has
  * none of it, as it has no integrations or head code.
  */
@@ -27,8 +28,6 @@ export const CONSENT_UI_ATTR = 'data-so-consent-ui';
 /** How long a choice is remembered, in days, from when it was made. */
 export const CONSENT_DAYS = 180;
 
-/** Whether the site asks visitors before analytics and marketing load: anything a hand edit left there but off asks too. */
-export const asksConsent = (site: Pick<SiteDoc, 'privacyConsent'>): boolean => site.privacyConsent !== undefined && (site.privacyConsent as unknown) !== false;
 
 /** Whether the published website shows the banner: the site asks, and something waits for the visitor's consent. */
 export const showsConsent = (site: SiteDoc): boolean => asksConsent(site) && publishedHeadParts(site).waits !== '';
@@ -36,8 +35,11 @@ export const showsConsent = (site: SiteDoc): boolean => asksConsent(site) && pub
 /** The visitor text only the banner and its button say. */
 export const CONSENT_KEYS = ['consentTitle', 'consentMessage', 'consentAccept', 'consentReject', 'consentSettings'];
 
-/** Where the browser remembers a visitor's choice: one key per project, as the Light/Dark switch's (themeStorageKey). */
-export const consentStorageKey = (state: ProjectState): string => `so-consent:${state.manifest.projectId}`;
+/**
+ * Where the browser remembers a visitor's choice: one key per project and the path it is published under, so a
+ * choice made on a staging copy of the site at another path of the same origin never answers for the live one.
+ */
+export const consentStorageKey = (state: ProjectState): string => `so-consent:${state.manifest.projectId}:${siteMount(state.site)}`;
 
 /**
  * What the published website adds to every page's <head>: what loads at once, and what waits for the visitor's consent
@@ -61,6 +63,8 @@ const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g
  * The classic script that runs the choice, placed right after the <template> (see the file's comment). It listens
  * for the page's whole life: clicks on the banner's and the button's controls, another tab changing the choice
  * (storage), and a page coming back from the back-forward cache (pageshow), which a withdrawal made meanwhile reloads.
+ * What waits is added as the page would have run it: each script that blocks the page in turn, then the deferred ones
+ * and modules in their order, with async ones left to run when they arrive.
  */
 export function consentScript(key: string, policy: string): string {
   return `<script>(() => {
@@ -68,6 +72,10 @@ export function consentScript(key: string, policy: string): string {
 	const mark = Symbol.for('so-consent');
 	if (d[mark]) return;
 	d[mark] = true;
+	// The scripts a browser runs (HTML's JavaScript types, and modules); anything else is data, with nothing to wait for.
+	const RUNS = /^(?:|module|(?:text|application)\\/(?:x-)?(?:javascript|ecmascript)|text\\/javascript1\\.[0-5]|text\\/(?:jscript|livescript))$/;
+	// Kept with this page in its history while a withdrawal the browser would not store reloads it.
+	const REFUSED = 'so-consent-refused';
 	// The choice remembered for what waits now, or null: none, another's, past its time, or storage the browser refuses.
 	const read = () => {
 		try {
@@ -78,48 +86,67 @@ export function consentScript(key: string, policy: string): string {
 	};
 	let storable = true;
 	try { localStorage.getItem(KEY); } catch { storable = false; }
-	let choice = read(), started = false, reopened = false;
+	// A choice this page holds that storage does not (the browser would not write it): another tab's never replaces it.
+	let memory = false;
+	const save = (value) => {
+		try {
+			localStorage.setItem(KEY, JSON.stringify({ choice: value, policy: POLICY, expires: Date.now() + DAYS * 864e5 }));
+			return !(memory = false);
+		} catch {
+			memory = true;
+			// One that cannot be written is never left saying yes.
+			try { localStorage.removeItem(KEY); } catch {}
+			return read() !== 'accept';
+		}
+	};
+	const refused = !!(history.state && history.state[REFUSED]);
+	let choice = refused ? 'reject' : read(), started = false, reopened = false;
+	if (refused) save('reject');
 	const show = (ui) => root.setAttribute(${scriptString(CONSENT_UI_ATTR)}, ui);
 	show(choice ? 'saved' : 'choose');
-	// Adds what waits, in order, once the page has been read and while the visitor still accepts.
+	const copy = (source) => {
+		const el = d.createElement(source.localName);
+		for (const a of source.attributes) el.setAttribute(a.name, a.value);
+		if (source.localName === 'script') el.textContent = source.textContent;
+		return el;
+	};
+	// Adds an external script and waits until it has run, or failed.
+	const run = (el) => new Promise((done) => {
+		el.async = false;
+		el.addEventListener('load', done, { once: true });
+		el.addEventListener('error', done, { once: true });
+		d.head.append(el);
+	});
+	// Adds what waits once the page has been read, and only while the visitor still accepts.
 	const start = async () => {
 		if (started || choice !== 'accept') return;
 		started = true;
 		const held = d.getElementById(${scriptString(CONSENT_TEMPLATE_ID)});
+		const later = [];
 		for (const source of held ? [...held.content.children] : []) {
 			if (choice !== 'accept') return;
-			const el = d.createElement(source.localName);
-			for (const a of source.attributes) el.setAttribute(a.name, a.value);
-			if (source.localName !== 'script') {
-				d.head.append(el);
-				continue;
-			}
-			el.textContent = source.textContent;
-			// A script that blocks the page where it is written runs before the next; one marked async or defer, or
-			// written in the script itself, does not hold the others up.
-			const blocks = source.hasAttribute('src') && !source.hasAttribute('async') && !source.hasAttribute('defer') && !source.hasAttribute('nomodule');
-			if (!blocks) {
-				d.head.append(el);
-				continue;
-			}
-			el.async = false;
-			await new Promise((done) => {
-				el.addEventListener('load', done, { once: true });
-				el.addEventListener('error', done, { once: true });
-				d.head.append(el);
-			});
+			const type = (source.getAttribute('type') || '').trim().toLowerCase();
+			const external = source.hasAttribute('src');
+			if (source.localName !== 'script' || !RUNS.test(type) || (type !== 'module' && source.hasAttribute('nomodule')) || (external && source.hasAttribute('async'))) d.head.append(copy(source));
+			else if (type === 'module' ? !source.hasAttribute('async') : external && source.hasAttribute('defer')) later.push(source);
+			else if (external) await run(copy(source));
+			else d.head.append(copy(source));
+		}
+		for (const source of later) {
+			if (choice !== 'accept') return;
+			if (source.hasAttribute('src')) await run(copy(source));
+			else d.head.append(copy(source));
 		}
 	};
 	const begin = () => (d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', start, { once: true }) : start());
-	const save = (value) => {
-		try {
-			localStorage.setItem(KEY, JSON.stringify({ choice: value, policy: POLICY, expires: Date.now() + DAYS * 864e5 }));
-		} catch {
-			// One that cannot be written is never left saying yes.
-			try { localStorage.removeItem(KEY); } catch {}
-		}
-	};
 	begin();
+	// Back from a withdrawal: the Privacy settings button it was made from has focus again.
+	if (history.state && history.state[REFUSED] === 'settings') {
+		const { [REFUSED]: _, ...rest } = history.state;
+		history.replaceState(rest, '');
+		const focus = () => d.querySelector('[data-so-consent="settings"]')?.focus();
+		d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', focus, { once: true }) : focus();
+	}
 	d.addEventListener('click', (e) => {
 		const control = e.target instanceof Element ? e.target.closest('[data-so-consent]') : null;
 		if (!control) return;
@@ -132,9 +159,13 @@ export function consentScript(key: string, policy: string): string {
 		}
 		if (value !== 'accept' && value !== 'reject') return;
 		choice = value;
-		save(value);
-		// What has loaded keeps running until the page goes: reloading it stops it.
-		if (value === 'reject' && started) return location.reload();
+		const kept = save(value);
+		// What has loaded keeps running until the page goes: reloading it stops it. A withdrawal the browser would not
+		// store goes with the page into its history, so the reload never takes an earlier yes for an answer.
+		if (value === 'reject' && started) {
+			if (!kept || reopened) history.replaceState({ ...history.state, [REFUSED]: kept ? 'settings' : true }, '');
+			return location.reload();
+		}
 		show('saved');
 		begin();
 		// Focus goes on from where the banner was: back to the button that opened it, or to the page's content.
@@ -143,14 +174,15 @@ export function consentScript(key: string, policy: string): string {
 		next?.focus();
 		reopened = false;
 	});
-	// A choice made in another tab, or while this page waited in the back-forward cache, holds here too.
+	// A choice made in another tab, or while this page waited in the back-forward cache, holds here too: a withdrawal
+	// reloads a page whose trackers run, and a choice cleared or run out asks again.
 	const follow = () => {
-		if (!storable) return;
+		if (!storable || memory) return;
 		const now = read();
 		if (started && now !== 'accept') return location.reload();
-		if (!now || now === choice) return;
+		if (now === choice) return;
 		choice = now;
-		show('saved');
+		show(now ? 'saved' : 'choose');
 		begin();
 	};
 	addEventListener('storage', (e) => (e.key === KEY || e.key === null) && follow());

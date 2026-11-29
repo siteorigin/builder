@@ -828,27 +828,19 @@ export const OPERATION_SCHEMAS = {
       .describe('Developer mode only. The site\'s own stylesheet, loaded after every other on every page (preview too): rules, @media and the like, no @import; url() must be https:, data: or a path from the site root. Replaces it whole, kept as written; "" removes it.'),
     integrations: z
       .object({
-        fathom: integrationOp('fathom', { siteId: 'The site ID from Fathom\'s site settings, e.g. "ABCDEFGH".' }).describe('Fathom Analytics: counts visits to the published website, without cookies. null removes it.'),
-        plausible: integrationOp('plausible', {
-          site: 'The site\'s domain as added in Plausible, e.g. "example.com" (a data-domain snippet), or the script ID of its Site installation snippet, e.g. "pa-AbC123xyz" (from …/js/pa-AbC123xyz.js). Needed to add it.',
-          host: 'Only for Plausible the author hosts (Community Edition) or serves from their own domain: the https:// address it is served from, e.g. "https://plausible.example.com". "" uses plausible.io.'
-        }).describe('Plausible Analytics: counts visits, without cookies. Only the fields given change; null removes it.'),
-        umami: integrationOp('umami', {
-          websiteId: 'The website ID from Umami\'s website settings, a UUID (its tracking code\'s data-website-id). Needed to add it.',
-          host: 'Only for an Umami the author hosts: the https:// address it is served from, e.g. "https://umami.example.com". "" uses Umami Cloud.'
-        }).describe('Umami: counts visits and events, without cookies. Only the fields given change; null removes it.'),
-        cloudflare: integrationOp('cloudflare', { token: 'The 32-character token in the site\'s JS snippet in Cloudflare Web Analytics.' }).describe('Cloudflare Web Analytics: counts visits and page speed, without cookies. null removes it.'),
-        googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'The measurement ID of the site\'s web data stream, e.g. "G-XXXXXXXXXX".' }).describe(
-          'Google Analytics 4 (gtag.js): sets cookies, so while the site has a consent banner it waits for the visitor to accept. null removes it.'
-        )
+        fathom: integrationOp('fathom', { siteId: 'Fathom site ID, e.g. "ABCDEFGH".' }).describe('Fathom Analytics (no cookies).'),
+        plausible: integrationOp('plausible', { site: 'Domain as added in Plausible ("example.com") or its snippet\'s script ID ("pa-…").', host: 'https:// origin of a self-hosted or proxied Plausible; "" for plausible.io.' }).describe('Plausible Analytics (no cookies).'),
+        umami: integrationOp('umami', { websiteId: 'Umami website ID (a UUID).', host: 'https:// origin of a self-hosted Umami; "" for Umami Cloud.' }).describe('Umami (no cookies).'),
+        cloudflare: integrationOp('cloudflare', { token: 'Token from its JS snippet (32 hex digits).' }).describe('Cloudflare Web Analytics (no cookies).'),
+        googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'e.g. "G-XXXXXXXXXX".' }).describe('Google Analytics 4 (sets cookies).')
       })
       .strict()
       .optional()
-      .describe('Services the website works with, each added with its own settings. Only the integrations given change.'),
+      .describe('Analytics services. Only those given change, and of one only the fields given; adding one needs its required field; null removes it.'),
     privacyConsent: z
       .boolean()
       .optional()
-      .describe('Ask visitors before loading analytics and marketing: true shows a consent banner (Accept / Reject) on the published website, and every integration and every script in the head code waits until the visitor accepts; a "Privacy settings" button after the footer changes the choice. Its wording is visitor text (consentTitle, consentMessage, consentAccept, consentReject, consentSettings). Default false.'),
+      .describe('Ask visitors before analytics load: every integration and head-code script waits until they Accept a banner on the published website (shown only while something waits). Its words are visitor text consent*. Default false.'),
     redirectHost: z
       .enum(['cloudflare', 'netlify', 'vercel'])
       .optional()

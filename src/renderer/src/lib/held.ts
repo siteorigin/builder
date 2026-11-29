@@ -271,10 +271,20 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       }
       // The crawler policy part by part: paths typed during an AI turn never wait on, or replace, crawlers named meanwhile.
       if (op.crawlerPolicy !== undefined) fields.crawlerPolicy = crawlerPolicyRead(state, op.crawlerPolicy);
-      // Each integration on its own: a site ID typed for one never waits on, or replaces, a change to another.
+      // Each integration on its own, setting by setting: a site ID typed for one never waits on, or replaces, a change
+      // to another, nor its address a change to its own site ID. Removing one reads it whole; one removed meanwhile
+      // reads as nothing, a conflict with any setting typed for it.
       if (op.integrations) {
         const own: unknown = state.site.integrations;
-        fields.integrations = Object.fromEntries(Object.keys(op.integrations).map((k) => [k, own && typeof own === 'object' ? has(own as Record<string, unknown>, k) : undefined]));
+        const given = op.integrations as Record<string, Record<string, unknown> | null | undefined>;
+        fields.integrations = Object.fromEntries(
+          identityKeys(given).map((k) => {
+            const stored = own && typeof own === 'object' ? has(own as Record<string, unknown>, k) : undefined;
+            const patch = given[k];
+            if (!patch || !stored || typeof stored !== 'object') return [k, stored];
+            return [k, Object.fromEntries(identityKeys(patch).map((f) => [f, (stored as Record<string, unknown>)[f]]))];
+          })
+        );
       }
       return found(fields);
     }
