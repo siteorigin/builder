@@ -501,6 +501,29 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     );
   }, 30_000);
 
+  it('practises a Netlify form with a page after sending, whose answers are only a file and ticked boxes (issue #1914)', async () => {
+    // The action names the page Netlify shows after a send without JavaScript; the form still posts to its own page,
+    // and nothing in what it sends is text the practice could recognise it by.
+    const fields = [
+      { id: 'f1', label: 'Floor plan', name: 'plan', type: 'file', required: true, placeholder: '' },
+      { id: 'f2', label: 'Rooms', name: 'rooms', type: 'checkboxes', required: true, placeholder: '', options: [{ id: 'r1', label: 'Kitchen', value: 'Kitchen' }] }
+    ];
+    await withPreview(
+      async ({ frame, field, service, results, preview, button }) => {
+        expect(await frame.locator('form.so-form__form').getAttribute('action')).toBe('/thanks/');
+        await preview();
+        await field('Floor plan').setInputFiles({ name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') });
+        await frame.getByRole('checkbox', { name: 'Kitchen' }).check();
+        await button.click();
+        await expect.poll(async () => (await results()).map((r) => r.result), { timeout: 5000 }).toEqual(['sending', 'success']);
+        // Then the preview goes where a visitor would.
+        await expect.poll(() => new URL(frame.url()).pathname, { timeout: 5000 }).toBe('/thanks/');
+        expect(service.requests).toHaveLength(0);
+      },
+      { provider: 'netlify', formName: 'brief', fields, redirect: { href: '/thanks/' } }
+    );
+  }, 30_000);
+
   it('practises a form whose own code waits, then sends somewhere other than its action', async () => {
     await withPreview(async ({ service, preview, addCustomForm, submitCustom, customResult }) => {
       await preview();

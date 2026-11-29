@@ -212,6 +212,23 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     await page.getByText(/None of your site’s endpoints answers a POST yet/).waitFor();
   });
 
+  it('offers no new tab for the page a form goes to after sending, which always opens in the same tab (#1914)', async () => {
+    const { s, node } = project();
+    (s.pages[s.site.homePageId].nodes[node.id] as InstanceNode).props.redirect = { type: 'page', target: s.site.pageOrder[1] };
+    await show(s, node.id);
+    const redirect = page.getByRole('group', { name: 'After sending, go to' });
+    await redirect.waitFor();
+    expect(await redirect.locator('select').count()).toBeGreaterThan(0);
+    expect(await redirect.getByText('Open in a new tab').count()).toBe(0);
+    // The same field of a design that is not a form keeps it.
+    const other = structuredClone(s);
+    const def = other.components[(other.pages[other.site.homePageId].nodes[node.id] as InstanceNode).definitionId];
+    def.componentId = 'test.redirecting';
+    def.provenance = undefined;
+    await show(other, node.id);
+    await page.getByRole('group', { name: 'After sending, go to' }).getByText('Open in a new tab').waitFor();
+  });
+
   it('offers none on a static website, with Developer mode off, or when the project cannot be changed', async () => {
     const node = project('static');
     await show(node.s, node.node.id);

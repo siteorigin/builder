@@ -259,6 +259,19 @@ describe('Markdown copies', () => {
     for (const words of footerWords) expect(md).not.toContain(words);
   });
 
+  it('writes a Foundation form’s privacy notice with its links, and not the page it goes to after sending (issue #1914)', () => {
+    const site = designedSite();
+    const notice: RichText = [{ type: 'p', spans: [{ text: 'We reply within a day and keep nothing else. See ' }, { text: 'how we work', link: { type: 'page', target: site.services } }, { text: '.' }] }];
+    const thanks = run(discovery(site.state), { type: 'page.create', pageId: 'pg_thanks', title: 'Thank you', route: '/thank-you/' });
+    const s = insert(thanks, site.home, 'contact.form', { heading: 'Book a class', lead: '', eyebrow: '', privacyNotice: notice, redirect: { type: 'page', target: 'pg_thanks' } }).state;
+    const md = files(s).get('static/index.html.md')!;
+    const at = md.indexOf('## Book a class');
+    expect(at).toBeGreaterThan(-1);
+    const form = md.slice(at).split('\n## ')[0];
+    expect(form).toMatch(/^## Book a class\n\nWe reply within a day and keep nothing else\. See \[how we work\]\([^)]+\)\.$/m);
+    expect(form).not.toMatch(/thank-you/);
+  });
+
   it('keeps the headings, paragraphs, lists, links and questions with their answers of Foundation’s text and FAQ sections', () => {
     const { s } = richHome({ release: true });
     const md = files(s).get('static/index.html.md')!;

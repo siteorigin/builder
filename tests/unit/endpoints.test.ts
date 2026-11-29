@@ -78,6 +78,12 @@ describe('endpoint files', () => {
     answers.set('email', 'ada@example.com');
     expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', body: answers }))).toEqual([201, { received: { name: 'Ada', email: 'ada@example.com' } }]);
     expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', body: new URLSearchParams({ name: 'Ada' }) }))).toEqual([201, { received: { name: 'Ada' } }]);
+    // Every ticked answer of a group of checkboxes, and a file by its name, size and type (issue #1914).
+    const brief = new FormData();
+    brief.append('rooms', 'Kitchen');
+    brief.append('rooms', 'Garden, terrace');
+    brief.set('plan', new File(['%PDF-'], 'plan.pdf', { type: 'application/pdf' }));
+    expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', body: brief }))).toEqual([201, { received: { rooms: ['Kitchen', 'Garden, terrace'], plan: { name: 'plan.pdf', size: 5, type: 'application/pdf' } } }]);
     expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"a":1}' }))).toEqual([201, { received: { a: 1 } }]);
     expect((await sent(new Request('http://site.test/api/contact', { method: 'POST', body: 'not json' })))[0]).toBe(400);
   });

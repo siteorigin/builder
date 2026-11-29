@@ -149,6 +149,8 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"></head><body><div
 
 interface Post {
   path: string;
+  /** The request's content type: a form's encoding, or its parts with their boundary. */
+  contentType: string;
   body: Record<string, string>;
   /** Every submitted entry in order, so a key sent twice is seen twice. */
   entries: Array<[string, string]>;
@@ -201,13 +203,15 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       let entries: Array<[string, string]>;
       try {
         const data = await new Response(request.postDataBuffer(), { headers: { 'content-type': request.headers()['content-type'] ?? '' } }).formData();
-        entries = [...data].map(([k, v]) => [k, String(v)]);
+        // A file by its name and size, as the service would list it.
+        entries = [...data].map(([k, v]) => [k, typeof v === 'string' ? v : `[file ${v.name} ${v.size}]`]);
       } catch {
         entries = [['unparsed', request.postData() ?? '']];
       }
       const body = Object.fromEntries(entries);
       const post: Post = {
         path: url.pathname,
+        contentType: request.headers()['content-type'] ?? '',
         body,
         entries,
         respond: async (status) => {
@@ -1107,6 +1111,292 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         signup
       );
     }, 30_000);
+  });
+
+  describe('privacy notices, pages after sending, numbers, web addresses, files and groups of checkboxes (issue #1914)', () => {
+    const ENDPOINT = `${ORIGIN}/f/abc`;
+    const ROOMS = [
+      { id: 'r1', label: 'Kitchen', value: 'Kitchen' },
+      { id: 'r2', label: 'Bathroom', value: 'Bathroom' },
+      { id: 'r3', label: 'Garden room', value: 'Garden' }
+    ];
+    /** A renovation enquiry: a number, a web address, a required group of checkboxes and a file with a hint. */
+    const BRIEF = [
+      { id: 'f1', label: 'Name', name: 'name', type: 'text', required: true, placeholder: '' },
+      { id: 'f2', label: 'Budget', name: 'budget', type: 'number', required: false, placeholder: '' },
+      { id: 'f3', label: 'Website', name: 'website', type: 'url', required: false, placeholder: '' },
+      { id: 'f4', label: 'Rooms', name: 'rooms', type: 'checkboxes', required: true, placeholder: '', options: ROOMS },
+      { id: 'f5', label: 'Floor plan', name: 'plan', type: 'file', required: false, placeholder: '', accept: ' .pdf,image/* ', hint: 'PDF or a photo, up to 5 MB' }
+    ];
+    const NOTICE = [{ type: 'p', spans: [{ text: 'We only use your answers to reply. Read our ' }, { text: 'privacy policy', link: { href: '/privacy/' } }, { text: '.' }] }];
+    const PLAN = { name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') };
+    const box = (page: Page, label: string) => page.locator('form').getByRole('checkbox', { name: label });
+    let serverForm: Component<Record<string, unknown>>;
+    let dir: string;
+
+    beforeAll(async () => {
+      // The exported component rendered on the server, as a page reaches a visitor whose JavaScript is off.
+      mkdirSync(resolve('.tmp'), { recursive: true });
+      dir = mkdtempSync(join(resolve('.tmp'), 'contact-form-1914-ssr-'));
+      mkdirSync(join(dir, 'components'));
+      mkdirSync(join(dir, 'runtime'));
+      for (const file of ['visitor-text.js', 'util.js']) writeFileSync(join(dir, 'runtime', file), exportedSite().files.get(`${RUNTIME_DIR}/${file}`)!);
+      writeFileSync(join(dir, 'app-state.js'), "export const page = { get url() { return new URL('/contact/', 'https://site.test/'); } };\n");
+      const code = compile(exportedFormSource(), { filename: 'ContactForm.svelte', generate: 'server', runes: true }).js.code;
+      writeFileSync(join(dir, 'app-paths.js'), `export const resolve = (route) => (globalThis.soTestBase ?? '') + route; ${ASSET_STUB}\n`);
+      const richText = writeServerRichRuntime(dir, exportedSite().files, join(dir, 'app-paths.js'));
+      writeFileSync(join(dir, 'components', 'form.js'), richText(code).replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
+      serverForm = (await import(/* @vite-ignore */ join(dir, 'components', 'form.js'))).default;
+    });
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    /** The form as the server renders it, below `base` when the site is published under a sub-path. */
+    const rendered = (props: Record<string, unknown>, base = '') => {
+      (globalThis as { soTestBase?: string }).soTestBase = base;
+      try {
+        return render(serverForm, { props }).body;
+      } finally {
+        delete (globalThis as { soTestBase?: string }).soTestBase;
+      }
+    };
+
+    it('asks for a number, a web address, any of a group’s answers and a file, and sends them all as parts', async () => {
+      await withForm({ provider: 'endpoint', endpoint: ENDPOINT, fields: BRIEF }, async ({ page, field, button, status, nextPost, fetches }) => {
+        expect(await field('Budget').getAttribute('type')).toBe('number');
+        // Any amount, pennies included, typed on a keypad that has a decimal point.
+        expect(await field('Budget').getAttribute('step')).toBe('any');
+        expect(await field('Budget').getAttribute('inputmode')).toBe('decimal');
+        expect(await field('Website').getAttribute('type')).toBe('url');
+        expect(await field('Website').getAttribute('autocomplete')).toBe('url');
+        expect(await field('Floor plan').getAttribute('type')).toBe('file');
+        expect(await field('Floor plan').getAttribute('accept')).toBe('.pdf,image/*');
+        // The hint is read with the chooser.
+        const hintId = await field('Floor plan').getAttribute('aria-describedby');
+        expect(await page.locator(`[id="${hintId}"]`).innerText()).toBe('PDF or a photo, up to 5 MB');
+        // A group by its legend, not a radio group, and no box is required by itself.
+        const group = page.locator('fieldset.so-form__choices');
+        expect(await group.getAttribute('role')).toBeNull();
+        expect(await page.locator('form').getByRole('group', { name: 'Rooms' }).count()).toBe(1);
+        expect(await page.locator('fieldset.so-form__choices input[required]').count()).toBe(0);
+
+        // Nothing ticked: the form says so in the page's words, under the group, and moves to its first box.
+        await field('Name').fill('Ada');
+        await button.click();
+        await page.waitForTimeout(250);
+        expect(await fetches()).toBe(0);
+        expect(await group.getAttribute('aria-invalid')).toBe('true');
+        expect(await group.locator('.so-form__error').innerText()).toBe('Choose at least one answer.');
+        expect(await group.locator('.so-form__error bdi').count()).toBe(0);
+        expect(await page.evaluate<string | null>(`document.activeElement?.value ?? null`)).toBe('Kitchen');
+        await box(page, 'Kitchen').check();
+        expect(await group.getAttribute('aria-invalid')).toBeNull();
+        await box(page, 'Garden room').check();
+        await field('Budget').fill('2500.50');
+        // A web address loses the spaces pasted around it.
+        await field('Website').fill('  https://ada.example/  ');
+        await field('Website').blur();
+        expect(await field('Website').inputValue()).toBe('https://ada.example/');
+        await field('Floor plan').setInputFiles(PLAN);
+        await button.click();
+        const post = await nextPost();
+        expect(post.contentType).toMatch(/^multipart\/form-data; boundary=/);
+        // Each ticked answer under the question's name, in order, and the file with its name.
+        expect(post.entries).toEqual([
+          ['name', 'Ada'],
+          ['budget', '2500.50'],
+          ['website', 'https://ada.example/'],
+          ['rooms', 'Kitchen'],
+          ['rooms', 'Garden'],
+          ['plan', '[file plan.pdf 5]'],
+          ['_gotcha', '']
+        ]);
+        // The chooser is locked while its file sends, as the group is.
+        await expect.poll(() => field('Floor plan').isDisabled()).toBe(true);
+        expect(await box(page, 'Bathroom').isDisabled()).toBe(true);
+        await post.respond(200);
+        await expect.poll(status).toBe(SENT);
+        expect(await page.locator('fieldset.so-form__choices input:checked').count()).toBe(0);
+        expect(await field('Floor plan').evaluate((el: HTMLInputElement) => el.files?.length)).toBe(0);
+      });
+    }, 20_000);
+
+    it('sends a Netlify group under a list name, and a file as parts, to the page itself', async () => {
+      await withForm({ provider: 'netlify', formName: 'brief', fields: BRIEF }, async ({ page, field, button, nextPost }) => {
+        await field('Name').fill('Ada');
+        await box(page, 'Kitchen').check();
+        await box(page, 'Bathroom').check();
+        await field('Floor plan').setInputFiles(PLAN);
+        await button.click();
+        const post = await nextPost();
+        expect(post.path).toBe('/contact/');
+        expect(post.contentType).toMatch(/^multipart\/form-data; boundary=/);
+        expect(post.entries).toEqual([
+          ['form-name', 'brief'],
+          ['name', 'Ada'],
+          ['budget', ''],
+          ['website', ''],
+          ['rooms[]', 'Kitchen'],
+          ['rooms[]', 'Bathroom'],
+          ['plan', '[file plan.pdf 5]'],
+          ['bot-field', '']
+        ]);
+        await post.respond(200);
+      });
+      // Without a file it is the form encoding Netlify reads, the list name and all.
+      const fields = BRIEF.filter((f) => f.type !== 'file');
+      await withForm({ provider: 'netlify', formName: 'brief', fields }, async ({ page, field, button, nextPost }) => {
+        await field('Name').fill('Ada');
+        await box(page, 'Garden room').check();
+        await button.click();
+        const post = await nextPost();
+        expect(post.contentType).toBe('application/x-www-form-urlencoded');
+        expect(post.entries).toContainEqual(['rooms[]', 'Garden']);
+        await post.respond(200);
+      });
+    }, 30_000);
+
+    it('goes to the page after sending only once the message is sent, from the page it was sent on, below the site’s path', async () => {
+      const props = { provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS, redirect: { href: '/thanks/' } };
+      await withForm({}, async ({ page, field, button, alert, nextPost, leave, arrive }) => {
+        await leave();
+        await page.evaluate(`window.siteBase = '/studio'`);
+        await arrive([props]);
+        await field('Name').fill('Ada');
+        await field('Email').fill('ada@example.com');
+        await field('Message').fill('Hello');
+        await button.click();
+        // A failed send stays, with what was typed, to send again.
+        await (await nextPost()).respond(503);
+        await expect.poll(alert).toBe(FAILED);
+        expect(new URL(page.url()).pathname).toBe('/contact/');
+        expect(await field('Name').inputValue()).toBe('Ada');
+        await button.click();
+        const post = await nextPost();
+        await Promise.all([page.waitForURL(`${ORIGIN}/studio/thanks/`), post.respond(200)]);
+      });
+      // A visitor who has moved on while it sent stays where they are.
+      await withForm(props, async ({ page, field, button, status, nextPost }) => {
+        await field('Name').fill('Ada');
+        await field('Email').fill('ada@example.com');
+        await field('Message').fill('Hello');
+        await button.click();
+        const post = await nextPost();
+        await page.evaluate(`history.pushState({}, '', '/about/')`);
+        await post.respond(200);
+        await expect.poll(status).toBe(SENT);
+        await page.waitForTimeout(250);
+        expect(new URL(page.url()).pathname).toBe('/about/');
+      });
+      // An email address is nowhere to go: the visitor reads the sent message.
+      await withForm({ ...props, redirect: { href: 'mailto:hello@example.com' } }, async ({ page, field, button, status, nextPost }) => {
+        await field('Name').fill('Ada');
+        await field('Email').fill('ada@example.com');
+        await field('Message').fill('Hello');
+        await button.click();
+        await (await nextPost()).respond(200);
+        await expect.poll(status).toBe(SENT);
+        expect(new URL(page.url()).pathname).toBe('/contact/');
+      });
+    }, 30_000);
+
+    it('sends Web3Forms a group on one line, never its no-script redirect, then goes to the web address', async () => {
+      const props = { provider: 'web3forms', accessKey: 'key-123', fields: BRIEF.slice(0, 4), redirect: { href: 'https://studio.example/thanks/' } };
+      await withForm(props, async ({ page, field, button }) => {
+        const sent: Array<Array<[string, string]>> = [];
+        await page.route('https://api.web3forms.com/**', async (route) => {
+          const request = route.request();
+          const data = await new Response(request.postDataBuffer(), { headers: { 'content-type': request.headers()['content-type'] ?? '' } }).formData();
+          sent.push([...data].map(([k, v]) => [k, String(v)]));
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' });
+        });
+        await page.route('https://studio.example/**', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>Thanks</p>' }));
+        // Without JavaScript Web3Forms would send the visitor there itself.
+        expect(await page.locator('form input[type="hidden"][name="redirect"]').getAttribute('value')).toBe('https://studio.example/thanks/');
+        await field('Name').fill('Ada');
+        await box(page, 'Kitchen').check();
+        await box(page, 'Garden room').check();
+        await Promise.all([page.waitForURL('https://studio.example/thanks/'), button.click()]);
+        expect(sent).toEqual([
+          [
+            ['access_key', 'key-123'],
+            ['name', 'Ada'],
+            ['budget', ''],
+            ['website', ''],
+            ['rooms', 'Kitchen, Garden']
+          ]
+        ]);
+      });
+    }, 20_000);
+
+    it('keeps every ticked answer of a group in the tab history, and no file', async () => {
+      const props = { provider: 'netlify', formName: 'brief', fields: BRIEF };
+      await withForm(props, async ({ page, field, leave, arrive, restore }) => {
+        await field('Name').fill('Ada');
+        await box(page, 'Kitchen').check();
+        await box(page, 'Garden room').check();
+        await field('Floor plan').setInputFiles(PLAN);
+        const kept = await leave();
+        // The file is no part of what the tab keeps: neither its name nor its contents.
+        expect(JSON.stringify(kept)).not.toContain('plan.pdf');
+        await arrive([props], kept);
+        expect(await field('Name').inputValue()).toBe('Ada');
+        expect(await page.evaluate<string[]>(`[...document.querySelectorAll('fieldset.so-form__choices input:checked')].map((el) => el.value)`)).toEqual(['Kitchen', 'Garden']);
+        expect(await field('Floor plan').evaluate((el: HTMLInputElement) => el.files?.length)).toBe(0);
+        // A group the visitor has already answered on the page keeps their answer over the kept one.
+        await leave();
+        await arrive([props]);
+        await box(page, 'Bathroom').check();
+        await restore(kept);
+        expect(await page.evaluate<string[]>(`[...document.querySelectorAll('fieldset.so-form__choices input:checked')].map((el) => el.value)`)).toEqual(['Bathroom']);
+      });
+    }, 20_000);
+
+    it('renders the privacy notice above the button, and the post’s page, encoding and redirect for a visitor without JavaScript', async () => {
+      // Without the markers Svelte leaves for hydration.
+      const html = rendered({ provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS, privacyNotice: NOTICE }, '/studio').replace(/<!--[\s\S]*?-->/g, '');
+      // Its link below the site's path, before the button.
+      const notice = /<div class="[^"]*so-form__privacy[^"]*"[^>]*>([\s\S]*?)<\/div>/.exec(html);
+      expect(notice?.[1]).toMatch(/<a href="\/studio\/privacy\/"[^>]*>privacy policy<\/a>/);
+      expect(html.indexOf('so-form__privacy')).toBeLessThan(html.indexOf('so-form__actions'));
+      expect(rendered({ provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS })).not.toContain('so-form__privacy');
+      // A form with a file posts its parts; others the plain encoding.
+      expect(rendered({ provider: 'endpoint', endpoint: ENDPOINT, fields: BRIEF })).toContain('enctype="multipart/form-data"');
+      expect(rendered({ provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS })).not.toContain('enctype');
+      // Netlify shows the page of the site its action names; an address elsewhere is never posted to.
+      const form = (props: Record<string, unknown>) => /<form\b[^>]*>/.exec(rendered(props))![0];
+      expect(form({ provider: 'netlify', formName: 'contact', fields: FIELDS, redirect: { href: '/thanks/' } })).toContain('action="/thanks/"');
+      expect(form({ provider: 'netlify', formName: 'contact', fields: FIELDS, redirect: { href: 'https://studio.example/thanks/' } })).not.toContain('action=');
+      expect(form({ provider: 'endpoint', endpoint: ENDPOINT, fields: FIELDS, redirect: { href: '/thanks/' } })).toContain(`action="${ENDPOINT}"`);
+      // Web3Forms is given a full HTTPS address only.
+      const web3 = (href: string) => rendered({ provider: 'web3forms', accessKey: 'k', fields: FIELDS, redirect: { href } });
+      expect(web3('https://studio.example/thanks/')).toContain('<input type="hidden" name="redirect" value="https://studio.example/thanks/"');
+      expect(web3('/thanks/')).not.toContain('name="redirect"');
+      expect(web3('http://studio.example/thanks/')).not.toContain('name="redirect"');
+
+      // Sent without JavaScript, a Netlify form posts to the page after sending, which Netlify then shows.
+      const context = await browser.newContext({ javaScriptEnabled: false });
+      try {
+        const page = await context.newPage();
+        const posts: Array<{ path: string; entries: Array<[string, string]> }> = [];
+        const body = rendered({ provider: 'netlify', formName: 'contact', fields: FIELDS, redirect: { href: '/thanks/' } });
+        await page.route(`${ORIGIN}/**`, async (route) => {
+          const request = route.request();
+          if (request.method() === 'GET') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"></head><body><main>${body}</main></body></html>` });
+          const data = await new Response(request.postDataBuffer(), { headers: { 'content-type': request.headers()['content-type'] ?? '' } }).formData();
+          posts.push({ path: new URL(request.url()).pathname, entries: [...data].map(([k, v]) => [k, String(v)]) });
+          return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>Thanks</p>' });
+        });
+        await page.goto(`${ORIGIN}/contact/`);
+        const field = (label: string) => page.locator('form').getByLabel(label);
+        await field('Name').fill('Ada');
+        await field('Email').fill('ada@example.com');
+        await field('Message').fill('Hello');
+        await Promise.all([page.waitForURL(`${ORIGIN}/thanks/`), page.getByRole('button', { name: 'Send message' }).click()]);
+        expect(posts).toEqual([{ path: '/thanks/', entries: [['form-name', 'contact'], ['name', 'Ada'], ['email', 'ada@example.com'], ['message', 'Hello'], ['bot-field', '']] }]);
+      } finally {
+        await context.close();
+      }
+    }, 20_000);
   });
 
   describe('in the tab history (issue #274)', () => {
