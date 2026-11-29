@@ -48,7 +48,9 @@ const COMPONENTS = [
   'block.testimonial',
   'block.callout',
   'block.signup',
-  'block.video'
+  'block.video',
+  'contact.form',
+  'site.search'
 ] as const;
 type ComponentId = (typeof COMPONENTS)[number];
 
@@ -380,8 +382,12 @@ describe('optional headings', () => {
     ['hero.split', 'h1'],
     ['intro.page', 'h1'],
     ['content.media', 'h2'],
-    ['cta.banner', 'h2']
+    ['cta.banner', 'h2'],
+    ['data.table', 'h2'],
+    ['media.video', 'h2']
   ];
+  /** Sections whose heading level is their placement's choice: the ones above, and the forms and search (#1898). */
+  const levelled: Array<[ComponentId, string]> = [...sections, ['contact.form', 'h2'], ['site.search', 'h2'], ['block.signup', 'h3']];
 
   it.each(sections)('%s renders its heading when set and no empty heading when cleared', (componentId, tag) => {
     const text = `Heading of ${componentId}`;
@@ -393,7 +399,7 @@ describe('optional headings', () => {
     }
   });
 
-  it.each(sections)('%s renders the heading level its placement chooses, with the same look', (componentId, tag) => {
+  it.each(levelled)('%s renders the heading level its placement chooses, with the same look', (componentId, tag) => {
     const text = `Heading of ${componentId}`;
     const classOf = (markup: string, level: string) => markup.match(new RegExp(`<${level}\\b[^>]*class="([^"]*)"`))?.[1];
     const usual = html(componentId, { heading: text });
@@ -403,6 +409,9 @@ describe('optional headings', () => {
     expect(chosen).not.toMatch(new RegExp(`<${tag}\\b`));
     expect(classOf(chosen, other)).toBe(classOf(usual, tag));
     expect(classOf(chosen, other)?.split(/\s+/)).toContain(partClass(componentId, 'heading'));
+    // A form or search named by its heading is still named by it at the chosen level.
+    const named = usual.match(/aria-labelledby="([^"]*-heading)"/)?.[1];
+    if (named) expect(chosen).toMatch(new RegExp(`<${other}\\b[^>]*id="${named}"`));
   });
 });
 

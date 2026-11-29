@@ -219,6 +219,16 @@ describe('Markdown copies', () => {
     for (const words of footerWords) expect(md).not.toContain(words);
   });
 
+  it('writes the table’s heading at the level its placement chooses', () => {
+    const { s, home } = richHome({ release: true });
+    const table = Object.entries(s.pages[home].nodes).find(([, n]) => n.kind === 'instance' && (n.props as Record<string, unknown>)?.heading === 'Timetable')![0];
+    const r = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: table, prop: 'headingLevel', value: 'h1' }]).state;
+    const md = files(r).get('static/index.html.md')!;
+    // One level under the page's own title, as every heading of the page is.
+    expect(md).toContain('\n## Timetable\n');
+    expect(md).not.toContain('### Timetable');
+  });
+
   it('keeps the table of Foundation’s sections, without the header and footer', () => {
     // What a Foundation site's own sections say, as the app ships them.
     const { s } = richHome({ release: true });

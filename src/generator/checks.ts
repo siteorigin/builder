@@ -3910,7 +3910,14 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         }
         // Packed Foundation introductions and content sections expose their heading level as a property.
         const packedHeading = which === 'intro.page' || which === 'content.text' || which === 'content.media';
-        heading(props.heading, packedHeading ? levelOf(props.headingLevel) : which === 'block.signup' ? 3 : which === 'contact.form' || which === 'data.table' || which === 'media.video' ? 2 : 0);
+        if (packedHeading) return heading(props.heading, levelOf(props.headingLevel));
+        const fixed = which === 'block.signup' ? 3 : which === 'contact.form' || which === 'data.table' || which === 'media.video' ? 2 : 0;
+        // The release's forms, table and video take their heading's level from their placement, set from the outline
+        // where the placement is the page's own. Another theme's form keeps the level its code gives it.
+        if (fixed && rendersAsShipped(def)) {
+          return heading(props.heading, levelOf(props.headingLevel) || fixed, inDef ? {} : { levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] });
+        }
+        heading(props.heading, fixed);
       }
     });
   }

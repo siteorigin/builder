@@ -317,8 +317,8 @@ describe('heading outline', () => {
     expect(tail.map((h) => [h.level, h.text, !!h.rich, !!h.levelSource])).toEqual([
       [2, 'How we work', false, true],
       [3, 'Listening first', true, false],
-      [2, 'Write to us', false, false],
-      [2, 'Opening hours', false, false]
+      [2, 'Write to us', false, true],
+      [2, 'Opening hours', false, true]
     ]);
     // Shipped code whose markup is known leaves the review able to judge the page.
     expect(pageOutline(r.state, about.id).uninspected).toBe(false);
@@ -578,6 +578,32 @@ describe('heading review in Project health', () => {
 });
 
 describe('page outline rows and fixes', () => {
+  // #1898: a page led by the release's contact form, search, table, video or signup can make its heading the page title.
+  for (const [componentId, heading, level] of [
+    ['contact.form', 'Book a demonstration', 2],
+    ['site.search', 'Search this site', 2],
+    ['data.table', 'Room rates', 2],
+    ['media.video', 'Watch the tour', 2],
+    ['block.signup', 'Get our newsletter', 3]
+  ] as const) {
+    it(`fixes a page led by the release's ${componentId} with Heading 1 in one edit`, () => {
+      const s = fresh();
+      const contact = pageAt(s, '/contact/');
+      const owner = { kind: 'page' as const, id: contact.id };
+      withHeadings(s, contact.id, []);
+      const r = applyOperations(s, [{ type: 'node.insert', owner, componentId, props: { heading } }]).state;
+      const nodeId = r.pages[contact.id].rootIds[0];
+      expect(own(r, contact.id)).toEqual([expect.objectContaining({ level, text: heading, nodeId, levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] })]);
+      expect(headingWarnings(r).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
+      const { titleFix } = pageOutline(r, contact.id);
+      const ops = headingLevelOps(titleFix!.heading, 1)!;
+      expect(ops).toEqual([{ type: 'instance.setProp', owner, nodeId, prop: 'headingLevel', value: 'h1' }]);
+      const fixed = applyOperations(r, ops).state;
+      expect(rows(fixed, contact.id)).toEqual([[1, heading]]);
+      expect(headingWarnings(fixed)).toEqual([]);
+    });
+  }
+
   it('names the page title, flags the second Heading 1, and fixes it in one edit that selects nothing new', () => {
     const { s, pageId, heroId } = contactWithHero();
     const { rows, review, titleFix } = pageOutline(s, pageId);
