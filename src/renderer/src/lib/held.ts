@@ -3,7 +3,7 @@ import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import type { GraphNode, NodeTree, OwnerRef, PageDoc, ProjectState, RichSpan, TableValue } from '@shared/types';
 import { conditionRef, isBinding, isComparison, styleScopeKey } from '@shared/types';
 import { cellSpans, cellWords } from '@shared/table-cells';
-import { spansToText, type RichPages } from '@shared/richtext';
+import { tableCell } from '@engine/values';
 import { keptPublishedAddresses } from '@shared/collections';
 import { getTheme } from '@catalogue/index';
 import { displayName, enclosingRepeatProp } from '@engine/tree';
@@ -480,13 +480,16 @@ export function tableRowNameEdit(operations: EditOperation[], base: unknown[], c
 
 /**
  * Whether the author's own save of a row's first cell (`saved`, the text they typed) is what `rowName` (tableRowNameEdit)
- * found there: the cell's spans in their text form, spaced as a cell keeps them.
+ * found there: the text read as the project reads a cell (`/about` is the page at /about/), compared as spans.
  */
-export function savedRowName(saved: string | null | undefined, rowName: EditOperation, pages: RichPages): boolean {
+export function savedRowName(saved: string | null | undefined, rowName: EditOperation, state: ProjectState): boolean {
   if (rowName.type !== 'instance.editTable' || typeof saved !== 'string') return false;
   if (!Array.isArray(rowName.value)) return saved === typedText(rowName);
-  const spaced = (t: string) => t.replace(/\s+/g, ' ').trim();
-  return spaced(saved) === spaced(spansToText(cellSpans(rowName.value), pages));
+  try {
+    return JSON.stringify(tableCell(state)(saved, '')) === JSON.stringify(cellSpans(rowName.value));
+  } catch {
+    return false;
+  }
 }
 
 /** Keys that say which field an operation writes; every other key is the value written. */

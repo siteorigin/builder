@@ -473,14 +473,16 @@ describe('typed table edits held while the AI works', () => {
     expect(tableRowNameEdit([time], base, [(readField(edited, time) as { value: unknown }).value])).toBeNull();
     // The author's own save of that first cell is what is there now: typed as text, read back as its spans (issue #1901).
     const rowName = tableRowNameEdit([time], base, [(readField(renamed, time) as { value: unknown }).value])!;
-    expect(savedRowName('Tuesday', rowName, s.pages)).toBe(true);
-    expect(savedRowName('  Tuesday ', rowName, s.pages)).toBe(true);
-    expect(savedRowName('Thursday', rowName, s.pages)).toBe(false);
-    expect(savedRowName(null, rowName, s.pages)).toBe(false);
+    expect(savedRowName('Tuesday', rowName, renamed)).toBe(true);
+    expect(savedRowName('  Tuesday ', rowName, renamed)).toBe(true);
+    expect(savedRowName('Thursday', rowName, renamed)).toBe(false);
+    expect(savedRowName(null, rowName, renamed)).toBe(false);
     const linked = applyOperations(s, [{ ...day, value: '[**Tue**](/about/)' } as EditOperation]).state;
     const linkedName = tableRowNameEdit([time], base, [(readField(linked, time) as { value: unknown }).value])!;
-    expect(savedRowName('[**Tue**](/about/)', linkedName, linked.pages)).toBe(true);
-    expect(savedRowName('Tue', linkedName, linked.pages)).toBe(false);
+    expect(savedRowName('[**Tue**](/about/)', linkedName, linked)).toBe(true);
+    // Typed as the author wrote it, which the project reads to the same page.
+    expect(savedRowName('[**Tue**](/about)', linkedName, linked)).toBe(true);
+    expect(savedRowName('Tue', linkedName, linked)).toBe(false);
   });
 
   it('reports a removed row or column as gone', () => {
