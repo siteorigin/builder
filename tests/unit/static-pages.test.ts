@@ -18,7 +18,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { GenerationCache } from '@generator/cache';
 import { SCRIPTS_CLASS, defFile, generateProject, pageFile } from '@generator/index';
-import { HYDRATED_PAGE_JS, STATIC_CODE, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHtmlReason, staticHtmlVerdict, staticPageIds, staticPageModule } from '@generator/static-pages';
+import { HEADER_CODE, HYDRATED_PAGE_JS, STATIC_CODE, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHtmlReason, staticHtmlVerdict, staticPageIds, staticPageModule } from '@generator/static-pages';
 import { sha256Hex } from '@shared/sha256';
 import { withoutCodeMarkers } from '../../src/main/codecheck';
 import { ownRouteFiles } from '../../src/main/project/page-module';
@@ -40,6 +40,19 @@ function landing(): ProjectState {
   s = run(s, { type: 'node.insert', owner: page(LANDING), componentId: 'hero.centered', index: 0 } as EditOperation);
   return run(s, { type: 'page.update', pageId: LANDING, showHeader: false, preferStaticHtml: true });
 }
+
+/** The shared header's placement in a state. */
+const headerNode = (s: ProjectState) => Object.values(s.site.shell!.header!.nodes).find((n) => n.kind === 'instance') as InstanceNode;
+
+/** The state with the shared header's placement changed. */
+function withHeader(s: ProjectState, change: (n: InstanceNode) => void): ProjectState {
+  const header = structuredClone(s.site.shell!.header!);
+  change(Object.values(header.nodes).find((n) => n.kind === 'instance') as InstanceNode);
+  return { ...s, site: { ...s.site, shell: { ...s.site.shell, header } } };
+}
+
+/** The state with one more link in the shared header, shown under the link above it. */
+const withSubmenu = (s: ProjectState) => withHeader(s, (n) => (n.props.links = [...(n.props.links as unknown[]), { id: 'i9', label: 'Team', link: { type: 'none', target: '' }, sub: true }]));
 
 const blocked = (s: ProjectState, pageId = LANDING) => {
   const v = staticHtmlVerdict(s, pageId);
@@ -163,23 +176,47 @@ describe('a page that asks for plain HTML', () => {
     expect(await renderedHead(clean, '/', pageFile(s.pages[home]))).not.toMatch(EXECUTABLE);
   }, 60_000);
 
-  it('keeps its scripts, and the preference, while the page shows the header, and is plain again once it does not', () => {
+  it('is served without scripts with the site’s pages as the starters build them, the shared header and footer shown', async () => {
+    const s0 = createStarterState('business', 'Plain Studio', false);
+    const [home, about, contact] = s0.site.pageOrder;
+    const s = run(s0, ...[home, about, contact].map((pageId): EditOperation => ({ type: 'page.update', pageId, preferStaticHtml: true })));
+    expect(s.pages[about].showHeader).not.toBe(false);
+    expect(blocked(s, about)).toBeNull();
+    expect(blocked(s, contact)).toBeNull();
+    // Home's gallery opens its images in the viewer.
+    expect(blocked(s, home)).toMatchObject({ blocker: 'code', name: 'Gallery' });
+    expect(staticPageIds(s)).toEqual([about, contact]);
+    const clean = generateProject(s);
+    expect(clean.get(staticPageModule(s.pages[about]))).toBe(STATIC_PAGE_JS);
+    expect(clean.get(staticPageModule(s.pages[contact]))).toBe(STATIC_PAGE_JS);
+    expect(clean.has(staticPageModule(s.pages[home]))).toBe(false);
+    expect(generateProject(s, { instrument: true }).get(staticPageModule(s.pages[about]))).toBe(HYDRATED_PAGE_JS);
+    expect(await renderedHead(clean, '/about', pageFile(s.pages[about]))).not.toMatch(EXECUTABLE);
+  }, 60_000);
+
+  it('keeps its scripts, and the preference, while the header shows a submenu, and is plain again once it does not', () => {
     const cache = new GenerationCache();
-    let s = landing();
+    let s = run(landing(), { type: 'page.update', pageId: LANDING, showHeader: true });
+    const flat = s;
     const module = staticPageModule(s.pages[LANDING]);
     let files = generated(s, cache);
     expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
 
-    s = run(s, { type: 'page.update', pageId: LANDING, showHeader: true });
+    s = withSubmenu(s);
     expect(s.pages[LANDING].preferStaticHtml).toBe(true);
     const v = blocked(s)!;
-    expect(v).toMatchObject({ blocker: 'code', part: 'header' });
-    expect(staticHtmlReason(v)).toContain('in the shared header');
+    expect(v).toMatchObject({ blocker: 'submenu', part: 'header', name: 'Header' });
+    expect(staticHtmlReason(v)).toBe('‘Header’ in the shared header needs JavaScript to open its submenus.');
     files = generated(s, cache);
     expect(files.clean.has(module)).toBe(false);
     expect(files.dev.has(module)).toBe(false);
 
+    // Hidden on the page, its submenu is not the page's.
     s = run(s, { type: 'page.update', pageId: LANDING, showHeader: false });
+    files = generated(s, cache);
+    expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
+
+    s = flat;
     files = generated(s, cache);
     expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
 
@@ -218,13 +255,100 @@ describe('what keeps a page’s scripts', () => {
   /** The landing page with one more section of the theme's. */
   const withSection = (componentId: string, props: Record<string, unknown> = {}) => run(landing(), { type: 'node.insert', owner: page(LANDING), componentId, index: 1, props } as EditOperation);
 
-  it('passes the theme’s own heroes and footer, by their code as it ships, and nothing else of the theme’s', () => {
-    for (const hero of ['hero.split', 'hero.screenshot']) expect(blocked(withSection(hero))).toBeNull();
+  it('passes the theme’s sections that show the same without scripts, by their code as it ships, and none that do not', () => {
+    const sections = ['hero.split', 'hero.screenshot', 'intro.page', 'content.text', 'content.media', 'content.article', 'content.steps', 'content.news', 'features.grid', 'features.bento', 'features.alternating', 'stats.row', 'testimonials.grid', 'team.grid', 'logos.strip', 'cta.banner', 'contact.details', 'pricing.plans', 'pricing.compare', 'data.table', 'faq.list', 'blog.featured', 'blog.grid', 'blog.list', 'layout.section', 'layout.split'];
+    for (const id of sections) expect(blocked(withSection(id)), id).toBeNull();
     expect(blocked(withSection('contact.form'))).toMatchObject({ blocker: 'form' });
     expect(blocked(withSection('site.search'))).toMatchObject({ blocker: 'search' });
     expect(blocked(withSection('media.video'))).toMatchObject({ blocker: 'video' });
-    expect(blocked(withSection('tabs.showcase'))).toMatchObject({ blocker: 'code' });
-    expect(blocked(withSection('pricing.toggle'))).toMatchObject({ blocker: 'code' });
+    for (const id of ['tabs.showcase', 'pricing.toggle', 'content.steps-media', 'content.pages', 'media.gallery', 'media.carousel']) expect(blocked(withSection(id)), id).toMatchObject({ blocker: 'code' });
+    // With the centred hero, the footer and the six blocks below, every checked component is listed here; the header is
+    // checked by its placement alone.
+    expect(Object.keys(STATIC_CODE)).toHaveLength(sections.length + 8);
+    expect(Object.keys(HEADER_CODE)).toEqual(['foundation.shell.header']);
+  });
+
+  it('passes the theme’s blocks in a layout’s slot, and finds one that needs scripts there', () => {
+    for (const block of ['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.video']) {
+      let s = landing();
+      const result = applyOperations(s, [{ type: 'node.insert', owner: page(LANDING), parentId: null, componentId: 'layout.section', index: 1 } as EditOperation]);
+      const section = result.results[0].nodeId as string;
+      s = run(result.state, { type: 'node.insert', owner: page(LANDING), parentId: section, slot: 'content', componentId: block } as EditOperation);
+      expect(Object.values(s.pages[LANDING].nodes).filter((n) => n.kind === 'instance')).toHaveLength(3);
+      if (block === 'block.video') expect(blocked(s), block).toMatchObject({ blocker: 'video' });
+      else expect(blocked(s), block).toBeNull();
+    }
+  });
+
+  it('passes the shared header by what its placement’s links show: a submenu, or links it cannot read, keep the scripts', async () => {
+    const shown = run(landing(), { type: 'page.update', pageId: LANDING, showHeader: true });
+    expect(blocked(shown)).toBeNull();
+    const links = headerNode(shown).props.links as Array<Record<string, unknown>>;
+    expect(links.length).toBeGreaterThan(1);
+    expect(blocked(withSubmenu(shown))).toMatchObject({ blocker: 'submenu', part: 'header' });
+    // The header shows a first link at the top, whatever it says.
+    expect(blocked(withHeader(shown, (n) => (n.props.links = links.map((l, i) => (i === 0 ? { ...l, sub: true } : { ...l, sub: false })))))).toBeNull();
+    // No links of its own: the property's default, a link with no `sub` taking the field's.
+    const def = shown.components[headerNode(shown).definitionId];
+    expect(blocked(withHeader(shown, (n) => delete n.props.links))).toBeNull();
+    const defaults = (change: (d: ComponentDefinition) => void) => {
+      const d = structuredClone(def);
+      change(d);
+      return { ...shown, components: { ...shown.components, [d.id]: d } };
+    };
+    // The starter's links say nothing of `sub`, so they take the field's default.
+    expect(links.some((l) => Object.hasOwn(l, 'sub'))).toBe(false);
+    const subByDefault = (d: ComponentDefinition) => ((d.properties.links as { fields: Record<string, { default: unknown }> }).fields.sub.default = true);
+    expect(blocked(defaults(subByDefault))).toMatchObject({ blocker: 'submenu' });
+    const said = withHeader(shown, (n) => (n.props.links = links.map((l) => ({ ...l, sub: false }))));
+    expect(blocked(said)).toBeNull();
+    expect(blocked({ ...said, components: defaults(subByDefault).components })).toBeNull();
+    expect(blocked({ ...withHeader(shown, (n) => delete n.props.links), components: defaults((d) => ((d.properties.links as { default: unknown }).default = [...links, { id: 'x', label: 'X', link: { type: 'none', target: '' }, sub: true }])).components })).toMatchObject({ blocker: 'submenu' });
+    // Links it cannot read as stored rows: bound, connected to a collection, damaged.
+    expect(blocked(withHeader(shown, (n) => (n.props.links = { $prop: 'links' })))).toMatchObject({ blocker: 'unknown', part: 'header' });
+    expect(blocked(withHeader(shown, (n) => (n.listSources = { links: { query: { collectionId: 'c_news' }, fields: { label: 'title' } } } as unknown as InstanceNode['listSources'])))).toMatchObject({ blocker: 'unknown' });
+    expect(blocked(withHeader(shown, (n) => (n.props.links = [...links, 'Team'])))).toMatchObject({ blocker: 'unknown' });
+    expect(blocked(withHeader(shown, (n) => (n.props.links = [...links, { id: 'x', label: 'X', sub: 'yes' }])))).toMatchObject({ blocker: 'unknown' });
+    // A row reads what it takes from the page it links to as the website shows it, whatever it stores.
+    const about = shown.site.pageOrder[1];
+    const teased = defaults((d) => ((d.properties.links as { pageTeaser?: unknown }).pageTeaser = { link: 'link', title: 'sub' }));
+    const fromPage = { ...teased, pages: { ...teased.pages, [about]: { ...teased.pages[about], title: true as unknown as string } } };
+    expect(blocked(withHeader(fromPage, (n) => (n.props.links = [...links, { id: 'x', label: 'X', link: { type: 'page', target: about }, sub: null }])))).toMatchObject({ blocker: 'submenu' });
+    // Edited, it is code it cannot vouch for; as both exports read it, without the editor's markers, it is the theme's.
+    const withSource = (source: string) => ({ ...shown, components: { ...shown.components, [def.id]: { ...def, source } } });
+    expect(blocked(withSource(def.source!.replace('</script>', '\n\t$effect(() => {});\n</script>')))).toMatchObject({ blocker: 'code', part: 'header' });
+    const unmarked = await withoutCodeMarkers(def.source!);
+    expect(unmarked).not.toBe(def.source);
+    expect(blocked(withSource(unmarked))).toBeNull();
+    expect(blocked(withSubmenu(withSource(unmarked)))).toMatchObject({ blocker: 'submenu' });
+  });
+
+  it('judges each placement of the header by its own links, whichever page is looked at first', () => {
+    const s0 = run(landing(), { type: 'page.update', pageId: LANDING, showHeader: true });
+    const def = headerNode(s0).definitionId;
+    const s = run(s0, { type: 'page.create', pageId: 'pg_menu', title: 'Menu', route: '/menu/' }, { type: 'page.update', pageId: 'pg_menu', showHeader: false, preferStaticHtml: true });
+    // The header placed in the page's own content (the editor never inserts one, but a document can hold it).
+    const placed = structuredClone(headerNode(s));
+    placed.id = 'n_menu';
+    placed.props.links = [...(placed.props.links as unknown[]), { id: 'i9', label: 'Team', link: { type: 'none', target: '' }, sub: true }];
+    s.pages.pg_menu = { ...s.pages.pg_menu, rootIds: ['n_menu'], nodes: { n_menu: placed } };
+    expect(placed.definitionId).toBe(def);
+    expect(blocked(s, 'pg_menu')).toMatchObject({ blocker: 'submenu', name: 'Header' });
+    expect(staticPageIds(s)).toEqual([LANDING]);
+    const reversed = { ...s, site: { ...s.site, pageOrder: ['pg_menu', ...s.site.pageOrder.filter((id) => id !== 'pg_menu')] } };
+    expect(staticPageIds(reversed)).toEqual([LANDING]);
+  });
+
+  it('keeps the scripts of a list visitors search, filter and sort, but not of one only connected to a collection', () => {
+    const s = withSection('team.grid');
+    const team = Object.values(s.pages[LANDING].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId].id === 'foundation.team.grid') as InstanceNode;
+    const connect = (browse: boolean) => {
+      const copy = structuredClone(s);
+      (copy.pages[LANDING].nodes[team.id] as InstanceNode).listSources = { people: { query: { collectionId: 'c_team' }, fields: { name: 'title' }, ...(browse ? { browse: true } : {}) } } as unknown as InstanceNode['listSources'];
+      return copy;
+    };
+    expect(blocked(connect(false))).toBeNull();
+    expect(blocked(connect(true))).toMatchObject({ blocker: 'filter', name: 'Team' });
   });
 
   it('holds each checked component to the code the theme ships, with and without the editor’s markers', async () => {
@@ -291,6 +415,10 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked(design((d) => Object.assign(el(d, 'list'), { unless: { $prop: 'always' }, carousel: true })))).toMatchObject({ blocker: 'carousel' });
     expect(blocked(design((d) => (d.state = { open: { type: 'boolean', label: 'Open', initial: false } })))).toMatchObject({ blocker: 'state' });
     expect(blocked(design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'repeat', list: { $prop: 'items' }, children: [], filter: { field: 'kind' } })))).toMatchObject({ blocker: 'filter' });
+    // A collection's entries visitors search, filter and sort; the same entries only shown are plain.
+    const query = (browse: boolean) => design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'repeat', list: { $query: { collectionId: 'c_news' }, ...(browse ? { browse: true } : {}) }, children: [] } as unknown as ElementNode));
+    expect(blocked(query(true))).toMatchObject({ blocker: 'filter', name: 'Note' });
+    expect(blocked(query(false))).toBeNull();
     // A slot's fallback, shown while a placement gives it nothing.
     expect(
       blocked(

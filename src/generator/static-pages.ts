@@ -11,17 +11,19 @@
  * The check fails closed: anything it cannot show needs no scripts keeps them. A wrong "static" breaks the page only on
  * the website (a tab that never opens, a form that never sends), never in the editor, so it is never guessed at.
  */
-import type { ComponentDefinition, NodeTree, PageDoc, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { isAppearPreset, slotFallback } from '@shared/types';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
+import { effectiveItem } from '@shared/page-teasers';
 import { usesThemeToggle } from './color-scheme';
 import { searchesSite } from './search';
 import { playsVideo } from './video';
 import { archiveFile } from './archive';
+import { loopBrowses } from './collection-loops';
 // index imports this module too: only its functions are used here, at generation time, never while loading.
 import { entryFile, isDraftPage, liveRedirects, offersSearchTool, pageFile, redirectFile } from './index';
 
@@ -56,19 +58,89 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.hero.centered': ['70272e075d0147ecabc0a98b70ba27079332c7768342be295124aab0cc627351', 'f3e5d220cde3840661e54825b6358e356fb2b902286902aa60b0faf9eef34ecd'],
   'foundation.hero.split': ['4efd5607fd30230793ef0f5381bb9fb90cbbee38d55cae51d5fec2077088b9cb', '0f3f4fb1f8a0d9500fa5d1bf0b1c7581cbf4510d58aa87f67880ae120ad50917'],
   'foundation.hero.screenshot': ['5d3e2409d690279db5721bad192a8e0cddf14f1891f0718d7deafcc03557890b', '0a4b1afed71b0dea7cf84bab445fc96a5534ab38cf1c6a6d7403d99aefbdb491'],
+  'foundation.intro.page': ['4b89d650cbe4b7e48dd7fa3c515eaf0004c05f572ff242a51d965436e4aee1d3', '910a266b2248de0a4b67a534be7a0cdf987f3365938321803b44c3e09d3288bd'],
+  'foundation.content.text': ['ab7b51d59845f6716f10915a0eae72beb952cf7e7b8df21160ed61ecbeea0737', '8eee118c3952ea41f4cb2411993f8035fca16872b6c0a42a5a0688e8a893a879'],
+  'foundation.content.media': ['97fb2a8d59aba44d7ea676e553a4a065c01e9216938549f91a2b203db5c7a10f', '2494940a5d3149f4f3e1a4876b0deb18d830cf9d7610e7b3b06b1d0b06e3629e'],
+  'foundation.content.article': ['e327741fd38583e94d8d2f4affc1fb678334b6237ba66803239782849f348719', 'd08e54f2e53ea47a8cd013e2b1ca2bd1b9949c5de8f7295c6cf70f6bd1e0d34c'],
+  'foundation.content.steps': ['a17351bdaba2e149216d97e76d445270a61a702281402f4d899a5bfc5181c93a', 'd9bca4d43889257383f788123482e79a672d34467edbaec07a2351ec250c4f81'],
+  'foundation.content.news': ['d1a480a001be346dc01a0bcd21b19b2a59d6c11aced9216907d82a0eeb6adfba', 'da3f70e57647c767975039f560b8335bc07c57ee067297a2036086464e5d598f'],
+  'foundation.features.grid': ['235862e8be9522f8cf5fa7b28b66b0f1a8b42ab406af3c03c35c74861dc16435', 'af7f1bf6c37d8889f9c26e2bbdd3f80037e6eb863efdcc6e371f81f099b96021'],
+  'foundation.features.bento': ['76bd1ea236ddaf2fcf794be7cb74df0e63f31eb75d7f84e757062abb1d101b91', 'e960b61290c77e15462b3f1d955094c9877549a6ac53c22a46e1d93130555ff1'],
+  'foundation.features.alternating': ['6b2193196dad56f94a1e68e67e69fe72648d5b45564413f4dfeceb302ea25ea6', 'de6c77daca086b9c9b82f1e8df18ba7d0826987efca9e2f7fbcc4f51862ef069'],
+  'foundation.stats.row': ['49257d2c6a19e93b83e80ce3377b90d35350a0c5a5fa31a3d07123783e510c72', '9ab418b054fd893d1a09734b4a7c2a989cfdbdbcbfc4ac7bcf86cda26d6516cf'],
+  'foundation.testimonials.grid': ['5075feee06751421dfd5c0a7f7d7f3b4ba9a1942308e1aac1a10553316e20fd9', 'e71e9d8f1042fe8e209f6ca658ec5b66cbac238d46460232268417a32fed3f82'],
+  'foundation.team.grid': ['d3edbee43d46d53c7341f2c8214631783ffe3dfbe9ced24322e37e57a4777ebe', '124576ab943f3a62fac62d81234255f7ab3dd98ea1500bc98b07008991faf282'],
+  'foundation.logos.strip': ['c47add024651cda7f998f5fae6cf3e8e2eee95469f6a5ce35e0a756076380372', '1a59363a612f1ab344027704199e4a8f0f5e20ef0edd42745ac128c0f7e10c99'],
+  'foundation.cta.banner': ['e6932c30b01b1aab79536192a7aa8bf2812dec98951ab94936fb7e420f525e76', 'b1291edebe6527d792178ec3bd1e81b002e4a02c4c1351f7bc64c7cf63630923'],
+  'foundation.contact.details': ['b69e3e529e294a31ef36b9555373e4215123a5e5200e345be9a29e83fc71f6e8', 'c3e25120fe3890dca1eea988df0c58cbc3d44bcdfd43f11b97a08628f162774b'],
+  'foundation.pricing.plans': ['b20016cdf5fe494dd6afc0f8be356b3d82facd0660a2d75731aac0f7e8fdd08d', '3c24c9090f6e532bb6891d4110335d8203a3813e0708fbf5991312ec756ae112'],
+  'foundation.pricing.compare': ['894eb53c2bcb25a9138b84ced0f82d003f428268329a3f57baed7f8f93ec1538', '4f10d54dd644aa1fd3ec2ef980c40dec18808f5c979a43ec21827309d29dd43b'],
+  'foundation.data.table': ['1558e635cef2eda8ac4f2b5885730baefb902856a973b6d07a441fcd4ce0665e', 'e4246cc5f74c71908ccf0ecb15f1d3a31ccf31ec5231acd07dfbcff08d213779'],
+  'foundation.faq.list': ['4e710ad0626d14bd08866c60549e8fbf3ed7ffeb316b8e0e0f629b682521f3db', 'd976dd9337642d26aa9a81f4cfe004a05fd60e0d52cae7134f85f77e0658b705'],
+  'foundation.blog.featured': ['e0630539ea2e50598f80d6529de1d4f988c9f635a83c3d8c2d149f39b0dbc7d8', '9d174184dd52c516e2ee2c5dd299d827bc00309305909ff935f610b68669a799'],
+  'foundation.blog.grid': ['0daa4c4f6a92d1677b4c164bf4b7160de66250d79dd2c0fb365a903593a871b7', '980a84861cf2493e89150fddedea9ea5f0907285fc3b3540eda6cef88f127a86'],
+  'foundation.blog.list': ['af2c7a9d76a243040c2304ca40797bcba374405e3415fce53856c1add7c6fdc6', '2fb865a8dc028cfe68ce04ebe8de2d46e61597d3e7cc3ebcaea263716f01fe1e'],
+  'foundation.layout.section': ['a4786e9471ba1ea9106143a871b4cdc517d8de8ad994032a5607c55405f30c7a', 'a4786e9471ba1ea9106143a871b4cdc517d8de8ad994032a5607c55405f30c7a'],
+  'foundation.layout.split': ['e5ea2ef0d35c496f3cbc26f653b9db2151ed01562b0481269ee189d63c98c4c1', 'e5ea2ef0d35c496f3cbc26f653b9db2151ed01562b0481269ee189d63c98c4c1'],
+  'foundation.block.feature': ['06269132b89debf88d1b10f516c69fc1a9bebab621f8b2b6ee3febc8550e66d3', '40cf6ec0b57234f14f17aa1030cacb63bffde1742a7d5c7cba748149639fbc9f'],
+  'foundation.block.stat': ['b63b532414cc2cac62f4f4e8fabcf5d510a00c9919d001cf06fa473ff0e7fa78', '23374a14f10b92b08fcfb8585a5feacd95cdc48a67b483005244e6a4d7fce28d'],
+  'foundation.block.testimonial': ['b32aec1aa2434e228ef453aef3a74a4730c707f44bea4f274aea321960ad8214', '6a11a68d74ea1c3fc74f02cf419381fdb683379b950be4474eb8bf7e580e1859'],
+  'foundation.block.callout': ['605cb67bfca9596e69cf30fff0e4e141f3d1a028e2fcf8b99fe0df0d64bf0f6d', '425a4dbe66f2ad6cb7005d43248b32fb865d3a3d385217ea9da55d5aa046f071'],
+  'foundation.block.download': ['a606387c90e3b18acb7a7893c466201fe394e10c40065799adc613aa664a537c', '0bafe98dbd1e3acac4ca6d2201e59e3637a66de9ce333e5570c17d146c2ae1da'],
+  'foundation.block.facts': ['958d8c7c07ac112b7f96dcad754a28773d5c093c7f127229c99d349f73682a3e', '58ed8d271691ea2a4c22f62ae64789de3663be48b715adfbcc2d1848eb40bae3'],
   'foundation.shell.footer': ['d70661c2a533ffc71d162dab1bb75707aead2ad1b78d26236e3b7bfac345a19e', 'dd60fd0df240fc2a81c4835043bed2282fcef336556ef06397b63bcc05d10d3c']
 };
+
+/**
+ * The theme's site header, checked like STATIC_CODE: plain HTML everywhere but its submenus. Its phone menu is the
+ * browser's own disclosure, and wherever its script never runs, an estimate from its words decides when the row folds
+ * into that menu; but a submenu opens only from its script, so a placement passes only while none of its links shows
+ * under another (headerMenu).
+ */
+export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
+  'foundation.shell.header': ['67d133aff50baa4757e8fc6a909d1d61615a1456471d579ad44aae7fbb131781', 'a671b2701b1d03096f41dcc190885398863f37a5da65c03580415d1a87b63ac5']
+};
 const STATIC_DIGESTS: ReadonlySet<string> = new Set(Object.values(STATIC_CODE).flat());
+const HEADER_DIGESTS: ReadonlySet<string> = new Set(Object.values(HEADER_CODE).flat());
 
 /** Digests of code already read, by source (a few dozen components; cleared rather than grown without end). */
 const digests = new Map<string, string>();
-function checkedCode(source: string): boolean {
+function digestOf(source: string): string {
   let digest = digests.get(source);
   if (digest === undefined) {
     if (digests.size > 256) digests.clear();
     digests.set(source, (digest = sha256Hex(source)));
   }
-  return STATIC_DIGESTS.has(digest);
+  return digest;
+}
+const checkedCode = (source: string): boolean => STATIC_DIGESTS.has(digestOf(source));
+/** Whether a component is the checked header (HEADER_CODE), under whatever ID and name. */
+const checkedHeader = (def: ComponentDefinition): boolean => def.kind === 'code' && typeof def.source === 'string' && HEADER_DIGESTS.has(digestOf(def.source));
+
+/**
+ * Whether a placement of the checked header shows a submenu: what its `links` hold as the generator writes them (the
+ * placement's own rows, or the property's default, each with what it takes from the page it links to), any row but the
+ * first marked to show under the link above (the header shows a first row at the top whatever it says). A list it
+ * cannot read as stored rows (bound, connected to a collection, worked out, damaged) is one it cannot vouch for.
+ */
+function headerMenu(state: ProjectState, def: ComponentDefinition, node: InstanceNode): 'flat' | 'submenu' | 'unknown' {
+  const schema = Object.hasOwn(def.properties ?? {}, 'links') ? def.properties.links : undefined;
+  if (!schema || schema.type !== 'list' || schema.feed) return 'unknown';
+  const sources: unknown = node.listSources;
+  if (sources !== undefined && sources !== null && (typeof sources !== 'object' || Object.hasOwn(sources, 'links'))) return 'unknown';
+  const props: unknown = node.props;
+  const rows: unknown = props && typeof props === 'object' && Object.hasOwn(props, 'links') ? (props as Record<string, unknown>).links : schema.default;
+  if (!Array.isArray(rows)) return 'unknown';
+  const field = Object.hasOwn(schema.fields ?? {}, 'sub') ? schema.fields.sub : undefined;
+  if (field?.type !== 'boolean') return 'unknown';
+  for (const [i, stored] of rows.entries()) {
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return 'unknown';
+    const row = effectiveItem(state, schema, stored as Record<string, unknown>);
+    const raw: unknown = Object.hasOwn(row, 'sub') ? row.sub : undefined;
+    if (raw !== undefined && raw !== null && typeof raw !== 'boolean') return 'unknown';
+    if (i > 0 && (raw ?? field.default) === true) return 'submenu';
+  }
+  return 'flat';
 }
 
 /** What keeps a page's scripts, the first found in the order the page shows things. */
@@ -88,6 +160,9 @@ export type StaticHtmlBlocker =
   | 'code'
   /** A component's UI state: tabs, toggles, disclosures it opens, dialogs, a choice of prices. */
   | 'state'
+  /** The checked header with a link shown under another: its submenus open from its script. */
+  | 'submenu'
+  /** A list visitors filter, or search, filter and sort (a collection's browse controls). */
   | 'filter'
   | 'carousel'
   | 'image-viewer'
@@ -208,6 +283,8 @@ class Checker {
           return n.stateAction !== undefined && n.stateAction !== null ? no('state') : null;
         case 'repeat':
           if (n.filter !== undefined && n.filter !== null) return no('filter');
+          // A collection's entries that visitors search, filter and sort get the browse controls, which run in its script.
+          if (n.list && typeof n.list === 'object' && loopBrowses(n)) return no('filter');
           return all(n.children, at);
         case 'slot':
           // The design's fallback, shown while a placement gives the slot nothing (what it gives is the placement's).
@@ -218,6 +295,12 @@ class Checker {
           // A placement goes by its component's name, inside another component by that one's.
           const placed = at ?? defName(def) ?? here;
           if (isAppearPreset(n.appear)) return { blocker: 'appear', name: placed };
+          // A list connected to a collection that visitors browse gets the browse controls, which run in its script.
+          const sources: unknown = n.listSources;
+          if (sources !== undefined && sources !== null) {
+            if (typeof sources !== 'object' || Array.isArray(sources)) return { blocker: 'unknown', name: placed };
+            for (const source of Object.values(sources)) if (source && typeof source === 'object' && (source as { browse?: unknown }).browse === true) return { blocker: 'filter', name: placed };
+          }
           // What the placement puts in each slot is its own tree's content.
           const slots: unknown = n.slots;
           if (slots !== undefined && slots !== null) {
@@ -226,6 +309,11 @@ class Checker {
               const found = all(ids, at);
               if (found) return found;
             }
+          }
+          // The checked header goes by what this placement's links show, so it is never kept as the component's verdict.
+          if (checkedHeader(def)) {
+            const menu = headerMenu(this.state, def, n);
+            return menu === 'flat' ? null : { blocker: menu, name: placed };
           }
           return this.definition(def);
         }
@@ -304,6 +392,8 @@ export function staticHtmlReason(v: Blocked): string {
       return `${who} may need JavaScript.`;
     case 'state':
       return `${who} needs JavaScript to switch what it shows.`;
+    case 'submenu':
+      return `${who} needs JavaScript to open its submenus.`;
     case 'filter':
       return `${who} needs JavaScript to filter its list.`;
     case 'carousel':
