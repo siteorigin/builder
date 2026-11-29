@@ -5637,11 +5637,13 @@ export class Controller {
     const tools = await this.toolsUnready(s!);
     if (tools) return { ok: false, message: tools, warnings: [] };
     if (this.session !== s) return { ok: false, message: 'The project was closed before the export started.', warnings: [] };
-    const dest = await this.chooseExportTarget('site', format);
-    if (!dest) return { ok: false, message: '', warnings: [] };
-    if (this.session !== s) return { ok: false, message: 'The project was closed before the export started.', warnings: [] };
-    // Called off while the folder was being chosen: nothing is built, wherever was chosen.
+    // Called off before the folder is chosen (#1891): no chooser opens.
     if (job.signal.aborted) return this.calledOff(job.signal);
+    const dest = await this.chooseExportTarget('site', format);
+    if (this.session !== s) return { ok: false, message: 'The project was closed before the export started.', warnings: [] };
+    // Called off while the folder was being chosen: nothing is built, whatever the chooser answered.
+    if (job.signal.aborted) return this.calledOff(job.signal);
+    if (!dest) return { ok: false, message: '', warnings: [] };
     return this.buildStaticNow(dest, format, published, job);
   }
 
@@ -5758,18 +5760,27 @@ export class Controller {
       if (this.session !== s) throw closed();
       if (!(await s.stillOwner())) throw new ExportStopped(s.readOnly?.reason ?? READ_ONLY);
       if (this.session !== s) throw closed();
-      // The last moment a website export can be called off (#1891), with nothing awaited between it and the move that
-      // puts the files in place: what was there before stays as it was. From here on, a stop is too late.
+      // A ZIP file is renamed into place straight after (its retries on Windows are the same delivery); a folder is
+      // looked at again just before its move (gate), after Windows has let go of the folder it claimed.
+      if (format === 'zip') gate();
+      else stop();
+    };
+    // Called off (#1891), the export stops where it is: what was there before stays as it was.
+    const stop = () => {
       if (job?.signal.aborted) throw new ExportStopped(this.calledOff(job.signal).message);
+    };
+    // The last moment a website export can be called off, with nothing awaited between it and the move that puts the
+    // files in place. From here on, a stop is too late.
+    const gate = () => {
+      stop();
       job?.commit();
     };
     try {
       // A ZIP file of a large site takes a while to write: called off meanwhile, it stops at the next file (#1891).
-      if (format === 'zip') await zipDirectory(from, dest, zipFolder, stillOwned, () => {
-        if (job?.signal.aborted) throw new ExportStopped(this.calledOff(job.signal).message);
-      });
-      // The staged export is thrown away once it is in place: it is moved there rather than copied when it can be.
-      else await publishFolder(from, dest, stillOwned, { move: true });
+      if (format === 'zip') await zipDirectory(from, dest, zipFolder, stillOwned, stop);
+      // The staged export is thrown away once it is in place: it is moved there rather than copied when it can be. A
+      // copy to another disk called off meanwhile copies nothing more.
+      else await publishFolder(from, dest, stillOwned, { move: true, ...(job ? { stopped: () => job.signal.aborted, beforeMove: gate } : {}) });
       return null;
     } catch (e) {
       if (e instanceof ExportStopped) return e.message;

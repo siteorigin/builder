@@ -12,8 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const env = vi.hoisted(() => ({
   userData: '',
-  /** The folder the folder chooser answers with, once `chooser` lets it (null: it is dismissed). */
+  /** The folder the folder chooser answers with, once `chooser` lets it (null: it is dismissed); how often it opened. */
   chosen: null as string | null,
+  choosers: 0,
   chooser: null as null | (() => Promise<void>),
   /** Each build's signal, as the controller gave it. */
   signals: [] as Array<AbortSignal | undefined>,
@@ -27,6 +28,7 @@ vi.mock('electron', () => ({
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
   dialog: {
     showOpenDialog: async () => {
+      env.choosers++;
       await env.chooser?.();
       return env.chosen ? { canceled: false, filePaths: [env.chosen] } : { canceled: true, filePaths: [] };
     },
@@ -66,7 +68,7 @@ const { applyOperations } = await import('@engine/apply');
 const { reviewPages } = await import('@shared/review-edition');
 const { publishedState } = await import('@generator/index');
 const { zipDirectory } = await import('../../src/main/zip');
-const { cleanBuiltSite } = await import('../../src/main/export');
+const { cleanBuiltSite, publishFolder } = await import('../../src/main/export');
 type PageCheck = import('../../src/main/page-check').PageCheck;
 type ExportProgress = import('@shared/api').ExportProgress;
 
@@ -82,6 +84,7 @@ const temp = (name: string) => {
 beforeEach(() => {
   env.userData = temp('userdata');
   env.chosen = null;
+  env.choosers = 0;
   env.chooser = null;
   env.signals = [];
   env.duringBuild = null;
@@ -275,15 +278,20 @@ describe('calling a website export off (#1891)', () => {
     // Asked the moment it says it is saving, before its files have moved.
     const said = c.send.bind(c);
     let movedWhenAsked: boolean | null = null;
+    let calledOffWhenSaving: boolean | null = null;
     c.send = (channel: string, payload?: unknown) => {
       said(channel, payload);
       if (channel === 'export:progress' && (payload as ExportProgress).phase === 'save') {
         movedWhenAsked = existsSync(dest) && readdirSync(dest).length > 0;
         c.stopExport('late');
+        // Nor does its project closing call it off from here on.
+        c.cancelSiteExports();
+        calledOffWhenSaving = [...(c as unknown as { siteExports: Set<{ abort: AbortController }> }).siteExports].some((e) => e.abort.signal.aborted);
       }
     };
     const r = await c.buildStaticTo(dest, 'folder', undefined, 'late');
     expect(movedWhenAsked).toBe(false);
+    expect(calledOffWhenSaving).toBe(false);
     expect(stages.at(-1)).toEqual({ id: 'late', phase: 'save' });
     expect(r).toMatchObject({ ok: true, path: dest });
     expect(r.cancelled).toBeUndefined();
@@ -299,10 +307,24 @@ describe('calling a website export off (#1891)', () => {
     // Called off while the chooser is open, then a folder is chosen all the same.
     env.chooser = async () => c.stopExport('chooser');
     expect(await c.exportStatic('folder', undefined, 'chooser')).toEqual(CANCELLED);
+    // Or the chooser is dismissed: still said as called off.
+    env.chosen = null;
+    env.chooser = async () => c.stopExport('dismissed');
+    expect(await c.exportStatic('folder', undefined, 'dismissed')).toEqual(CANCELLED);
     expect(env.signals).toEqual([]);
     expect(stages).toEqual([]);
     expect(readdirSync(parent)).toEqual([]);
     expect(delivered(c, dir)).toEqual(before);
+  });
+
+  it('opens no chooser when called off before the folder is chosen', async () => {
+    const { c } = await site();
+    env.chosen = temp('out');
+    const ready = (c as unknown as { toolsUnready: (s: unknown) => Promise<string | null> }).toolsUnready.bind(c);
+    (c as unknown as { toolsUnready: (s: unknown) => Promise<string | null> }).toolsUnready = async (s) => (c.stopExport('early'), ready(s));
+    expect(await c.exportStatic('folder', undefined, 'early')).toEqual(CANCELLED);
+    expect(env.choosers).toBe(0);
+    expect(env.signals).toEqual([]);
   });
 
   it('says it was closed, not canceled, when its project closes while it builds, and stops the build', async () => {
@@ -351,6 +373,30 @@ describe('the long steps a website export can be called off in (#1891)', () => {
     expect(committed).not.toHaveBeenCalled();
     expect(readdirSync(out)).toEqual(['site.zip']);
     expect(readFileSync(zip, 'utf8')).toBe('the export delivered before');
+  });
+
+  it('copies nothing more to another disk once called off, and leaves no part of the folder', async () => {
+    const src = temp('site');
+    for (let i = 0; i < 5; i++) writeFileSync(join(src, `page-${i}.html`), `<p>${i}</p>`);
+    const out = temp('out');
+    const dest = join(out, 'site');
+    let copied: string[] | null = null;
+    // Copied rather than moved, as to another disk; called off before it began.
+    await expect(
+      publishFolder(
+        src,
+        dest,
+        async () => {
+          const tmp = readdirSync(out).find((n) => n.endsWith('.tmp'));
+          copied = tmp ? filesIn(join(out, tmp)) : [];
+          throw new Error('called off');
+        },
+        { stopped: () => true }
+      )
+    ).rejects.toThrow('called off');
+    expect(copied).toEqual([]);
+    expect(readdirSync(out)).toEqual([]);
+    expect(filesIn(src)).toHaveLength(5);
   });
 
   it('looks at no more built files once called off', async () => {

@@ -1471,8 +1471,9 @@ async function createWindow() {
   self.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason !== 'clean-exit') console.error(`The editor stopped working (${details.reason}, exit code ${details.exitCode}).`);
     recordingShortcut = false;
-    // Nobody is left to see or stop the code workspace's checks.
+    // Nobody is left to see or stop the code workspace's checks, nor a website export (#1891).
     void controller.stopProjectChecks();
+    controller.cancelSiteExports();
     if (!self.webContents.isDestroyed()) self.webContents.setIgnoreMenuShortcuts(false);
     desktop?.windows.gone(selfId, { closed: false });
     committed = false;
@@ -1528,6 +1529,8 @@ async function createWindow() {
     recovery.settle();
     menuCommands.unready(self);
     controller.cancelOpen();
+    // A website export the replaced editor started is called off: nobody can see it or stop it now (#1891).
+    controller.cancelSiteExports();
     // The Welcome that pointed at a project is gone with the old page: its preview stops.
     void controller.dropWarm();
     pastedImages.releaseAll();

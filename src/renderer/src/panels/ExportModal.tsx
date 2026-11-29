@@ -45,7 +45,8 @@ const newRunId = () => `${Date.now().toString(36)}-${Math.random().toString(36).
 /**
  * What the dialog says a website export is doing (#1891): the stage the main process last said it reached (before it
  * says any, its edits are saved and the folder chosen), and once Cancel export was used, that it is being called off.
- * Saving wins over that: a word to stop that crossed it on the way comes too late. `count` is the pages opened so far.
+ * Saving wins over that: a word to stop that crossed it on the way comes too late. `count` is the pages whose check has
+ * ended so far, whatever it found (a page that could not be opened is named once the export ends).
  */
 export function exportStageText(stage: ExportStage | null, zip: boolean, stopping: boolean): { title: string; hint: string; count?: string } {
   if (stage?.phase === 'save') return { title: 'Saving the export…', hint: 'Almost done. It can no longer be canceled.' };
@@ -56,7 +57,7 @@ export function exportStageText(stage: ExportStage | null, zip: boolean, stoppin
     case 'verify':
       return { title: 'Checking the built files…', hint: 'Every page must be there, with nothing of the editor left in.' };
     case 'browser':
-      return { title: 'Checking each page in a browser…', hint: 'Each page is opened as a visitor’s browser opens it.', count: `${stage.done} of ${stage.total} ${stage.total === 1 ? 'page' : 'pages'} checked` };
+      return { title: 'Checking each page in a browser…', hint: 'Each page is opened as a visitor’s browser opens it.', count: `${stage.done} of ${stage.total} ${stage.total === 1 ? 'page' : 'pages'} done` };
     case 'package':
       return { title: zip ? 'Putting the ZIP file together…' : 'Putting the export folder together…', hint: 'Almost done.' };
     default:
@@ -554,7 +555,8 @@ export function ExportModal() {
   const [busy, setBusy] = useState<ExportKind | null>(null);
   // The website export under way (#1891): its ID, whether the main process has been asked for it yet (its edits are
   // saved first), and whether the author called it off. The stage it last said it reached, and that it is being called off.
-  const siteRun = useRef<{ id: string; asked: boolean; stopAsked: boolean } | null>(null);
+  // `early` ends the wait for the edits once it is called off before it was asked for: they go on being saved.
+  const siteRun = useRef<{ id: string; asked: boolean; stopAsked: boolean; early: () => void } | null>(null);
   const [stage, setStage] = useState<ExportStage | null>(null);
   const [stopping, setStopping] = useState(false);
   // What a website export the author called off said, until the next export or the options are shown again.
@@ -685,26 +687,32 @@ export function ExportModal() {
     if (busy || reviewBusy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp))) return;
     setBusy(kind);
     setCancelled('');
-    const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false } : null;
+    const calledOff: ExportResult = { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
+    let early: Promise<{ ok: true; value: ExportResult }> | null = null;
+    const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false, early: () => undefined } : null;
+    if (job) early = new Promise((resolve) => (job.early = () => resolve({ ok: true, value: calledOff })));
     siteRun.current = job;
     setStage(null);
     setStopping(false);
     const opening = getState().snapshot?.workspaceKey;
     try {
       // What is still being typed (an edit on the canvas, a field) is saved first, so the export holds what is on
-      // screen. Something that can't be saved stops it before anything is asked or written, and is said here.
-      const started = await afterEditsSettle(
+      // screen. Something that can't be saved stops it before anything is asked or written, and is said here. Called off
+      // meanwhile, the export no longer waits for them (`early`), and the main process is never asked for it.
+      const settling = afterEditsSettle(
         () => settleEdits(),
         async (): Promise<ExportResult | null> => {
           if (getState().snapshot?.workspaceKey !== opening) return null;
           if (!job) return await api.project.exportSource(format);
-          // Called off while its edits were being saved: the main process is never asked for it.
-          if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
+          if (job.stopAsked) return calledOff;
           job.asked = true;
           // The website is built only if it still publishes the pages and entries counted here.
           return await api.project.exportStatic(format, plan ? publicationIds(plan) : undefined, job.id);
         }
       );
+      // An export no longer waited for still settles on its own, and fails, if it does, with nobody to tell.
+      if (early) void settling.catch(() => undefined);
+      const started = await (early ? Promise.race([settling, early]) : settling);
       if (!started.ok) {
         settle.current = 'result';
         setResult({ ok: false, message: NOT_STARTED, warnings: started.problems, report: newReportId() });
@@ -713,9 +721,11 @@ export function ExportModal() {
       const r = started.value;
       // The project closed while its edits were being saved: nothing was exported.
       if (!r) return;
-      // Called off: said beside the options, which are as they were, with the last report kept and the website card
-      // focused to export again.
+      // Called off: said beside the options, which are as they were, with the website card focused to export again. An
+      // earlier report goes: shown again, it would be announced as if it were this attempt's.
       if (r.cancelled) {
+        setResult(null);
+        setNotesOpen(false);
         setCancelled(r.message || EXPORT_CANCELLED);
         settle.current = kind;
         return;
@@ -743,11 +753,13 @@ export function ExportModal() {
     if (busy !== 'static' || !job || job.stopAsked || stage?.phase === 'save') return;
     job.stopAsked = true;
     setStopping(true);
-    if (job.asked)
-      void api.project.stopExport(job.id).catch(() => {
-        job.stopAsked = false;
-        setStopping(false);
-      });
+    if (!job.asked) return job.early();
+    void api.project.stopExport(job.id).catch(() => {
+      // Not heard: Cancel export can be used again, while this is still the export under way.
+      if (siteRun.current !== job) return;
+      job.stopAsked = false;
+      setStopping(false);
+    });
   };
   const said = busy === 'static' ? exportStageText(stage, format === 'zip', stopping) : null;
   // Back to the options from a result's sample contact details: their review opens there, with its choices.
@@ -949,22 +961,21 @@ export function ExportModal() {
           {announced}
         </div>
         {/* The report kept, by its id, while it is hidden by a running export: what a test compares a new report with. */}
-        <div className="export-progress" role="status" data-kept-report={result?.report}>
-          {busy && (
-            <>
-              <Spinner decorative />
-              <span>
-                <strong>{said ? said.title : 'Copying the editable project…'}</strong>
-                <span>{said ? said.hint : 'The dialog stays open until it finishes.'}</span>
-                {/* Seen, not announced page by page: the stage itself is announced as it starts. */}
-                {said?.count && (
-                  <span className="export-progress-count" aria-hidden>
-                    {said.count}
-                  </span>
-                )}
-              </span>
-            </>
-          )}
+        <div className={`export-progress${busy ? '' : ' is-idle'}`} data-kept-report={result?.report}>
+          {busy && <Spinner decorative />}
+          <span className="export-progress-text">
+            {/* Always mounted, so each stage is announced as it starts. */}
+            <span role="status">
+              {busy && (
+                <>
+                  <strong>{said ? said.title : 'Copying the editable project…'}</strong>
+                  <span>{said ? said.hint : 'The dialog stays open until it finishes.'}</span>
+                </>
+              )}
+            </span>
+            {/* Outside the announcements, which would otherwise come page by page: read when the banner is read. */}
+            {busy && said?.count && <span className="export-progress-count">{said.count}</span>}
+          </span>
         </div>
         {/* Always mounted, so a canceled export is announced (#1891); the options below are as they were, to export again. */}
         <p className="export-cancelled" role="status" data-testid="export-cancelled">

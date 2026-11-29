@@ -232,6 +232,24 @@ describe('production build worker', () => {
     expect(workers).toHaveLength(1);
   });
 
+  it('ends a worker outright that is still there a few seconds after it was called off', async () => {
+    vi.useFakeTimers();
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    try {
+      const abort = new AbortController();
+      const p = buildProject('/project', abort.signal);
+      workers[0].pid = 4545;
+      workers[0].stubborn = true;
+      abort.abort();
+      expect(kill).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(BUILD_LIMITS.exitWaitMs);
+      expect(kill).toHaveBeenCalledWith(4545, 'SIGKILL');
+      expect(await p).toMatchObject({ ok: false, cancelled: true, exited: false });
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
   it('lets a build that finished keep its result when its signal is called off after', async () => {
     const abort = new AbortController();
     const p = buildProject('/project', abort.signal);

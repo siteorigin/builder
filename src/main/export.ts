@@ -1175,17 +1175,19 @@ export function locationKeptNote(located: string[]): string | undefined {
  * into a folder that appears meanwhile; the files go to a private folder beside it, which replaces the empty claimed
  * folder only once `beforeCommit` allows. Anything someone else puts in `dest` is never removed. With `move`, `from`
  * is the caller's to give up (a staging folder): it is moved there when it is on the same disk, and copied otherwise.
+ * Once `stopped` says so, a copy under way copies nothing more (#1891); `beforeMove` runs at the very last moment, just
+ * before the move into `dest` (replaceEmptyFolder), and may still call it off.
  */
-export async function publishFolder(from: string, dest: string, beforeCommit?: () => Promise<void>, opts: { move?: boolean } = {}) {
+export async function publishFolder(from: string, dest: string, beforeCommit?: () => Promise<void>, opts: { move?: boolean; stopped?: () => boolean; beforeMove?: () => void } = {}) {
   await fs.mkdir(dest);
   const tmp = `${dest}.${randomUUID()}.tmp`;
   try {
     // Only a folder that holds nothing but folders and files no other name shares is moved: then the result is the copy's.
     const moved = !!opts.move && (await plainTree(from).catch(() => false)) && (await fs.rename(from, tmp).then(() => true, () => false));
-    if (!moved) await fs.cp(from, tmp, { recursive: true });
+    if (!moved) await fs.cp(from, tmp, { recursive: true, ...(opts.stopped ? { filter: () => !opts.stopped!() } : {}) });
     // The last chance to call the export off.
     await beforeCommit?.();
-    await replaceEmptyFolder(tmp, dest);
+    await replaceEmptyFolder(tmp, dest, opts.beforeMove);
   } catch (e) {
     await fs.rm(tmp, { recursive: true, force: true }).catch(() => undefined);
     // Removed only while it is still the empty folder claimed above.

@@ -1124,7 +1124,15 @@ export function buildProject(dir: string, signal?: AbortSignal): Promise<BuildOu
         });
       };
       if (exited) return settle(true);
-      const stuck = setTimeout(() => settle(false), BUILD_LIMITS.exitWaitMs);
+      // One that has not gone a few seconds after it was asked to (a build called off mid-way, #1891) is ended outright.
+      const stuck = setTimeout(() => {
+        try {
+          if (!exited && proc.pid) process.kill(proc.pid, 'SIGKILL');
+        } catch {
+          /* already gone */
+        }
+        settle(false);
+      }, BUILD_LIMITS.exitWaitMs);
       onExit.push(() => {
         clearTimeout(stuck);
         settle(true);
