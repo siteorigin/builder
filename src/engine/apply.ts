@@ -4001,6 +4001,11 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.webmcp) s.webmcp = true;
     else delete s.webmcp;
   }
+  // The visitor's language selector (generator/language-selector.ts) is stored only while it is on.
+  if (op.languageSelector !== undefined) {
+    if (op.languageSelector) s.languageSelector = true;
+    else delete s.languageSelector;
+  }
   if (op.search !== undefined) setSiteSearch(s, op.search);
   // The site's own code (shared/site-code.ts), kept exactly as typed once it passes its check; nothing but space is none.
   if (op.headCode !== undefined) {

@@ -468,6 +468,8 @@ export function projectSummary(state: ProjectState, revision: number) {
       language: state.site.language,
       // Which way its text runs, and whether that is the author's choice or follows the language.
       direction: { runs: siteDirection(state.site), automatic: state.site.direction !== 'ltr' && state.site.direction !== 'rtl' },
+      // Whether pages with linked translations show visitors a language selector (site.update languageSelector).
+      ...(state.site.languageSelector === true ? { languageSelector: true } : {}),
       baseUrl: state.site.baseUrl ?? null,
       seo: siteSeoSummary(state),
       // Who publishes the site, as its pages tell search engines (site.update identity changes it).

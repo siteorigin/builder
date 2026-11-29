@@ -1276,6 +1276,12 @@ export interface SiteDoc {
    */
   webmcp?: boolean;
   /**
+   * Whether pages with linked translations show visitors a language selector (src/generator/language-selector.ts): a
+   * bar above the shared header listing the published versions of the page they are reading, each named in its own
+   * language. Off unless this is true.
+   */
+  languageSelector?: boolean;
+  /**
    * Which search the website's Site search runs (src/shared/site-search.ts): its own index while this is absent, or the
    * SearchSocket service it names.
    */

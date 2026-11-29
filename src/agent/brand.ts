@@ -1,6 +1,6 @@
 /**
  * The site's brand in one call: its theme, name, tagline, contact details, colors and dark palette, fonts, type scale,
- * favicon, text direction, header menu order and not-found page wording. It compiles to one validated batch that keeps
+ * favicon, text direction, header menu order, language selector and not-found page wording. It compiles to one validated batch that keeps
  * site settings, the shared header and footer, and the derived color tokens in step.
  */
 import { z } from 'zod';
@@ -51,6 +51,7 @@ export const BRAND_ARGS = z.object({
   favicon: z.string().max(200).optional(),
   direction: z.enum(['auto', 'ltr', 'rtl']).optional(),
   headerMenuOrder: z.enum(['own', 'follow']).optional(),
+  languageSelector: z.boolean().optional(),
   notFoundHeading: z.string().max(NOT_FOUND_LIMITS.notFoundHeading).optional(),
   notFoundMessage: z.string().max(NOT_FOUND_LIMITS.notFoundMessage).optional(),
   notFoundLinkLabel: z.string().max(NOT_FOUND_LIMITS.notFoundLinkLabel).optional()
@@ -67,7 +68,7 @@ export const BRAND_DESCRIPTION =
 
 /** A focused run's description, with the site settings its tool also sets (#1950). */
 export const BRAND_FOCUSED_DESCRIPTION =
-  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order and the not-found page\'s wording. Send only what changes. Fonts must be installed; an error lists the choices.';
+  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order, the visitors\' language selector on pages with linked translations (languageSelector) and the not-found page\'s wording. Send only what changes. Fonts must be installed; an error lists the choices.';
 
 export const BRAND_BRIEF = 'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
 
@@ -120,6 +121,7 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
             favicon: { type: 'string', maxLength: 200, description: 'Browser tab icon assetId. "" removes it.' },
             direction: { type: 'string', enum: ['auto', 'ltr', 'rtl'], description: 'auto follows the language.' },
             headerMenuOrder: { type: 'string', enum: ['own', 'follow'], description: 'follow: page links keep the page order.' },
+            languageSelector: { type: 'boolean', description: 'A bar above the header on pages with linked translations, leading to each published version.' },
             notFoundHeading: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundHeading, description: 'Not-found page wording, in the site language; "" restores a default.' },
             notFoundMessage: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundMessage },
             notFoundLinkLabel: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundLinkLabel }
@@ -354,7 +356,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   }
   // How the site is found and shared, set with the brand so a rebrand ships complete.
   // A value the site already has is left out, so a call that changes nothing says so.
-  const seo: { baseUrl?: string; language?: string; socialImage?: string | null; favicon?: string | null; direction?: 'auto' | 'ltr' | 'rtl'; headerMenuOrder?: 'own' | 'follow'; visitorText?: { language: string; text: Record<string, string> } } = {};
+  const seo: { baseUrl?: string; language?: string; socialImage?: string | null; favicon?: string | null; direction?: 'auto' | 'ltr' | 'rtl'; headerMenuOrder?: 'own' | 'follow'; languageSelector?: boolean; visitorText?: { language: string; text: Record<string, string> } } = {};
   if (args.baseUrl !== undefined) {
     // Checked first and compared as the site keeps it, so a spelling of the same address changes nothing, and an
     // address that cannot be used is refused even when the site already has it.
@@ -379,6 +381,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   // The site keeps only what differs from the default: "auto" and "own" are what an absent value means.
   if (args.direction !== undefined && args.direction !== (state.site.direction ?? 'auto')) seo.direction = args.direction;
   if (args.headerMenuOrder !== undefined && args.headerMenuOrder !== (state.site.headerMenuOrder ?? 'own')) seo.headerMenuOrder = args.headerMenuOrder;
+  if (args.languageSelector !== undefined && args.languageSelector !== (state.site.languageSelector === true)) seo.languageSelector = args.languageSelector;
   // The not-found page's wording is the site language's visitor text (shared/visitor-text.ts): the language this call
   // leaves the site in, compared as the site reads it, so wording it already shows (or "" where it has none) changes nothing.
   const wordingLanguage = seo.language ?? siteLanguage(state.site);
