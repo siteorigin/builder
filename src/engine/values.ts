@@ -25,6 +25,8 @@ export interface LinkScope {
    * article's length. Absent: it is wherever entry links are kept. An entry's rich text field is not.
    */
   article?: boolean;
+  /** Whether a link may download a library document: a table cell's can, where text elsewhere cannot yet. */
+  documents?: boolean;
 }
 
 /** The collection whose index is at `path` (as written, or escaped as a browser copies it), while the website has it. */
@@ -176,7 +178,7 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   const link = (target: string, newTab: boolean, rel: LinkRel[] = []): LinkValue | null => {
     const t = target.trim();
     // A download as a link field writes it (#1924): text cannot keep one, and it never stays behind as plain text.
-    if (t.startsWith(DOCUMENT_LINK_PREFIX)) fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
+    if (t.startsWith(DOCUMENT_LINK_PREFIX)) return scope.documents ? normalizeLink(t, state, label) : fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
     // An entry by its ID, refused where entry links are not kept, so it never stays behind as plain text.
     if (t.startsWith(ENTRY_LINK_PREFIX)) return normalizeLink({ type: 'entry', ...entryTarget(t.slice(ENTRY_LINK_PREFIX.length)), newTab }, state, label, scope);
     // Or by its address (a path of this site, never a //host one), while no page has it.
@@ -206,7 +208,7 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     if (s.link) {
       const l = normalizeLink(s.link, state, label, scope);
       // Text is edited on the page, where a link is only its address: a download could not survive that edit.
-      if (l.type === 'document') fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
+      if (l.type === 'document' && !scope.documents) fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
       if (l.type !== 'none') out.link = l;
     }
     return out;
@@ -257,14 +259,17 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
 /**
  * A table cell in its stored form, its words as spans: from the text form (one line with **bold**, *italic* and
  * [label](/route/) links; a line marker such as "- " is its words), a number, or spans. Links are checked as rich
- * text's are, a page's stored by its ID. A cell is one line: a line break becomes a space.
+ * text's are, a page's stored by its ID, and may also download a library document. A cell is one line: a line break
+ * becomes a space.
  */
 export function tableCell(state: ProjectState): CellReader {
   return (raw, what) => {
     if (raw === undefined || raw === null || raw === '') return [];
     let blocks: RichText;
-    if (typeof raw === 'string' || typeof raw === 'number') blocks = normalizeRichText(asPlainLine(String(raw).replace(/\s*\n\s*/g, ' ')), state, what);
-    else if (Array.isArray(raw)) blocks = normalizeRichText([{ type: 'p', spans: raw }], state, what);
+    // A cell's link may download a library document ([Menu](document:<asset ID>)).
+    const scope: LinkScope = { documents: true };
+    if (typeof raw === 'string' || typeof raw === 'number') blocks = normalizeRichText(asPlainLine(String(raw).replace(/\s*\n\s*/g, ' ')), state, what, undefined, scope);
+    else if (Array.isArray(raw)) blocks = normalizeRichText([{ type: 'p', spans: raw }], state, what, undefined, scope);
     else return fail(`${what}: expected text, or spans such as [{ text: "Book", link: "/visit/" }].`);
     const spans = cleanSpans(blocks.flatMap((b) => spanRuns(b).flat()).map((sp) => ({ ...sp, text: sp.text.replace(/\n/g, ' ') })));
     const chars = spans.reduce((n, sp) => n + sp.text.length, 0);

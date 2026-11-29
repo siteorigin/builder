@@ -227,6 +227,9 @@ export function linkToTarget(link: LinkValue, pages: RichPages): string {
       return `${ENTRY_LINK_PREFIX}${link.target}${link.query ?? ''}`;
     case 'collection':
       return `${COLLECTION_LINK_PREFIX}${link.target}`;
+    // Only a table cell's text keeps one (see engine/values.ts tableCell).
+    case 'document':
+      return `${DOCUMENT_LINK_PREFIX}${link.target}`;
     default:
       return link.target;
   }

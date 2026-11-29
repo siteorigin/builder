@@ -138,7 +138,7 @@ export interface TableEdit {
    * The cell (setCell: its text form, with **bold**, *italic* and [label](/route/) links, or its spans), the column's
    * name (renameColumn, insertColumn) or its alignment (alignColumn: start, center or end).
    */
-  value?: string | RichSpan[];
+  value?: string | RichSpan[] | unknown[];
   /** insertRow: the new row's cells in column order, in the text form. */
   cells?: string[];
 }
@@ -160,17 +160,26 @@ function readStored(v: unknown, read: CellReader): unknown {
   // An alignment that is not one is dropped here, as a damaged cell is: the column shows at the start until set again.
   const kept = v.columns.flatMap((c, i) => (isRecord(c) ? [{ id: c.id, label: c.label, align: typeof c.align === 'string' && (TABLE_ALIGNS as readonly string[]).includes(c.align) ? c.align : undefined, at: i }] : []));
   const ids = new Set(kept.map((c) => c.id));
-  // A cell that cannot be read keeps what it can: its words without a link that no longer checks out (a hand edit),
-  // else nothing, rather than blocking every step.
+  // A cell that cannot be read keeps what it can, span by span: a span whose link no longer checks out (a hand edit)
+  // keeps its words and marks, and one that is no span at all is left out, rather than blocking every step.
+  const readable = (t: unknown) => {
+    try {
+      read(t, '');
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const cell = (x: unknown): unknown => {
-    const tries = [x, ...(Array.isArray(x) ? [x.map((sp) => (sp && typeof sp === 'object' ? { text: (sp as RichSpan).text, strong: (sp as RichSpan).strong, em: (sp as RichSpan).em } : sp))] : [])];
-    for (const t of tries)
-      try {
-        return read(t, '');
-      } catch {
-        // Try the next, plainer reading.
-      }
-    return '';
+    if (readable(x)) return x;
+    if (!Array.isArray(x)) return '';
+    const spans = x.flatMap((sp): unknown[] => {
+      if (readable([sp])) return [sp];
+      const s = sp && typeof sp === 'object' ? (sp as RichSpan) : null;
+      const plain = s && typeof s.text === 'string' ? { text: s.text, ...(s.strong === true ? { strong: true } : {}), ...(s.em === true ? { em: true } : {}) } : null;
+      return plain && readable([plain]) ? [plain] : [];
+    });
+    return readable(spans) ? spans : '';
   };
   const inOrder = (cells: unknown[]) => kept.map((c) => cell(cells[c.at]));
   const rows = Array.isArray(v.rows)

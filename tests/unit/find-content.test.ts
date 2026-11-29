@@ -174,7 +174,9 @@ describe('finding content', () => {
     it('opens a match on the table field of its section', () => {
       const { s, nodeId, contact } = withTable();
       const [m] = findContent(s, 'Glazing').filter((x) => x.field.nodeId === nodeId);
-      expect(contentTarget(s, m.field, contact.id)).toMatchObject({ pageId: contact.id, section: 'content', focus: 'table' });
+      expect(contentTarget(s, m.field, contact.id)).toMatchObject({ pageId: contact.id, section: 'content', focus: 'table', table: { prop: 'table', rowId: 'row_3', columnId: 'col_workshop' } });
+      const [name] = findContent(s, 'Start time').filter((x) => x.field.nodeId === nodeId);
+      expect(contentTarget(s, name.field, contact.id)?.table).toEqual({ prop: 'table', columnId: 'col_time' });
     });
 
     it('is in the words site search reads, once, in the table’s order', () => {

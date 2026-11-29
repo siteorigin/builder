@@ -1181,6 +1181,9 @@ describe('data.table', () => {
     // Words in a cell are text, whatever they hold; a link that goes nowhere now leaves its words.
     const odd = authoredHtml('data.table', { table: { columns: [{ id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: { col_a: [{ text: '<b>x</b> ', strong: true }, { text: 'gone', link: { type: 'page', target: 'pg_gone' } }] } }] } });
     expect(odd).toMatch(/<strong>&lt;b>x&lt;\/b><\/strong> gone<\/td>/);
+    // A saved column whose ID is not text is left out, so the page still renders.
+    const broken = authoredHtml('data.table', { table: { columns: [{ id: { toString: null }, label: 'Odd' }, { id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: { col_a: [{ text: 'kept' }] } }] } });
+    expect(tags(tags(broken, 'thead')[0], 'th')).toEqual(['A']);
   });
 });
 

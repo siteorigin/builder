@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ComponentDefinition, InstanceNode, ProjectState, TableValue } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, ProjectState, RichSpan, TableValue } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -25,7 +25,7 @@ import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { selectionTools } from '@agent/selection';
 import { agentProps, compactNode, catalogueIndex } from '@agent/context';
 import { OP_REACH } from '@agent/scope';
-import { checkHeld, fieldKey, readField, shownField, tableRowNameEdit, typedText } from '../../src/renderer/src/lib/held';
+import { checkHeld, fieldKey, readField, savedRowName, shownField, tableRowNameEdit, typedText } from '../../src/renderer/src/lib/held';
 import { ALIGN_OPTIONS, addColumnNote, addRowNote, cellSource, cellText, columnAlignment, focusAfterRemove, readTable, removeColumnNote, rowTitle, tableCount, tableMoveAnnouncement, tableMoveFocus } from '../../src/renderer/src/lib/table-editor';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { ProjectSession } from '../../src/main/project/session';
@@ -33,7 +33,7 @@ import { ProjectSession } from '../../src/main/project/session';
 /** A cell as stored: its words as one plain span, nothing at all when it has none. */
 const cell = (text: string) => (text ? [{ text }] : []);
 /** A row's cells as stored, from their words (a cell already stored is kept). */
-const spanned = (cells: Record<string, unknown>) => Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, typeof v === 'string' ? cell(v) : v]));
+const spanned = (cells: Record<string, string | RichSpan[]>): Record<string, RichSpan[]> => Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, typeof v === 'string' ? cell(v) : v]));
 /** Each cell's words, keyed as stored. */
 const words = (cells: Record<string, unknown>) => Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, cellWords(v)]));
 const PROJECT = createStarterState('business', 'Cells', false);
@@ -398,7 +398,7 @@ describe('the AI’s view of a table', () => {
 
   it('keeps every row ID within a tool result, with escaped text and two large tables in one placement', () => {
     const big = { columns: Array.from({ length: TABLE_LIMITS.columns }, (_, i) => ({ id: `col_${'c'.repeat(28)}${String(i).padStart(2, '0')}`, label: `"Column" \\ ${i}` })), rows: [] as TableValue['rows'] };
-    big.rows = Array.from({ length: TABLE_LIMITS.rows }, (_, r) => ({ id: `row_${'r'.repeat(28)}${String(r).padStart(2, '0')}`, cells: Object.fromEntries(big.columns.map((c) => [c.id, '\\'.repeat(15) + '"'.repeat(200)])) }));
+    big.rows = Array.from({ length: TABLE_LIMITS.rows }, (_, r) => ({ id: `row_${'r'.repeat(28)}${String(r).padStart(2, '0')}`, cells: Object.fromEntries(big.columns.map((c) => [c.id, cell('\\'.repeat(15) + '"'.repeat(200))])) }));
     const schema = { type: 'table', label: 'T', default: TIMETABLE } as const;
     const def = { properties: { first: schema, second: schema } } as unknown as ComponentDefinition;
     const { s } = withTable();
@@ -471,6 +471,16 @@ describe('typed table edits held while the AI works', () => {
     const edited = applyOperations(renamed, [time]).state;
     expect(tableRowNameEdit([time], base, [(readField(renamed, time) as { value: unknown }).value])).toEqual({ ...day, value: [{ text: 'Tuesday' }] });
     expect(tableRowNameEdit([time], base, [(readField(edited, time) as { value: unknown }).value])).toBeNull();
+    // The author's own save of that first cell is what is there now: typed as text, read back as its spans (issue #1901).
+    const rowName = tableRowNameEdit([time], base, [(readField(renamed, time) as { value: unknown }).value])!;
+    expect(savedRowName('Tuesday', rowName, s.pages)).toBe(true);
+    expect(savedRowName('  Tuesday ', rowName, s.pages)).toBe(true);
+    expect(savedRowName('Thursday', rowName, s.pages)).toBe(false);
+    expect(savedRowName(null, rowName, s.pages)).toBe(false);
+    const linked = applyOperations(s, [{ ...day, value: '[**Tue**](/about/)' } as EditOperation]).state;
+    const linkedName = tableRowNameEdit([time], base, [(readField(linked, time) as { value: unknown }).value])!;
+    expect(savedRowName('[**Tue**](/about/)', linkedName, linked.pages)).toBe(true);
+    expect(savedRowName('Tue', linkedName, linked.pages)).toBe(false);
   });
 
   it('reports a removed row or column as gone', () => {
@@ -612,7 +622,7 @@ describe('column alignment and rich cells (issue #1901)', () => {
     expect(set(`[${'x'.repeat(TABLE_LIMITS.cell - 5)}](https://example.com/${'p'.repeat(400)})`)[0].text).toHaveLength(TABLE_LIMITS.cell - 5);
     expect(refused(() => set('x'.repeat(TABLE_LIMITS.cell + 1)))).toContain(`longer than ${TABLE_LIMITS.cell}`);
     expect(refused(() => set('[Visit](/no-such-page/)'))).toContain('no page has the route');
-    expect(refused(() => set('[Guide](document:a_guide)'))).toContain('cannot go to a document');
+    expect(refused(() => set('[Guide](document:a_guide)'))).toContain('document "a_guide" is not in the library');
     // Spans are taken as they are, their links checked.
     const spans = [{ text: 'Book', strong: true, link: { type: 'page', target: about } }];
     expect(tableOf(applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_day', value: spans })]).state, owner, nodeId).rows[0].cells.col_day).toEqual(spans);
@@ -631,12 +641,17 @@ describe('column alignment and rich cells (issue #1901)', () => {
   it('keeps every other cell when a saved cell’s link no longer checks out, keeping that cell’s words', () => {
     const { s: s0, owner, nodeId } = withTable();
     const node = s0.pages[owner.id].nodes[nodeId] as InstanceNode;
-    node.props.table = { ...TIMETABLE, rows: [{ ...TIMETABLE.rows[0], cells: { ...TIMETABLE.rows[0].cells, col_workshop: [{ text: 'Raku', link: { type: 'url', target: 'javascript:alert(1)' } }] } }, ...TIMETABLE.rows.slice(1)] };
+    const good = { type: 'page' as const, target: owner.id };
+    node.props.table = {
+      ...TIMETABLE,
+      rows: [{ ...TIMETABLE.rows[0], cells: { ...TIMETABLE.rows[0].cells, col_workshop: [{ text: 'Raku', strong: true, link: { type: 'url', target: 'javascript:alert(1)' } }, { text: ' or ' }, { text: 'about us', link: good }, { words: 'not a span' } as never] } }, ...TIMETABLE.rows.slice(1)]
+    };
     expect(validateState(s0).filter((d) => d.code === 'TABLE_DAMAGED')).toHaveLength(1);
     const s = applyOperations(s0, [edit(nodeId, owner, { action: 'moveRow', rowId: 'row_3', index: 0 })]).state;
     const t = tableOf(s, owner, nodeId);
     expect(t.rows.map((r) => r.id)).toEqual(['row_3', 'row_1', 'row_2']);
-    expect(t.rows[1].cells.col_workshop).toEqual([{ text: 'Raku' }]);
+    // Only the link that no longer checks out goes: its words and marks stay, and so does the cell's other link.
+    expect(t.rows[1].cells.col_workshop).toEqual([{ text: 'Raku', strong: true }, { text: ' or ' }, { text: 'about us', link: good }]);
     expect(t.rows[2].cells).toEqual(TIMETABLE.rows[1].cells);
   });
 
@@ -652,5 +667,21 @@ describe('column alignment and rich cells (issue #1901)', () => {
     // Written back whole, it is the same table.
     expect(normalizeWith(shown.table, 'Table', tableCell(s))).toEqual(tableOf(s, owner, nodeId));
     expect(catalogueIndex('foundation').find((e) => e.componentId === 'data.table')!.props.table).toContain('[label](/route/)');
+  });
+});
+
+describe('a cell that downloads a library document (issue #1901)', () => {
+  it('links a cell to a library PDF, keeps it through its text form, and downloads it from the site', () => {
+    const { s: s0, owner, nodeId } = withTable();
+    s0.assets.assets.as_menu = { id: 'as_menu', kind: 'document', name: 'Lunch menu', originalName: 'Lunch menu.pdf', file: 'static/documents/lunch-menu-1a2b3c4d.pdf', mime: 'application/pdf', bytes: 1, hash: 'h', createdAt: '' } as never;
+    const s = applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: '[Menu (PDF)](document:as_menu)' })]).state;
+    const row = tableOf(s, owner, nodeId).rows[0];
+    expect(row.cells.col_workshop).toEqual([{ text: 'Menu (PDF)', link: { type: 'document', target: 'as_menu' } }]);
+    // Its field shows the same text form, which saves back unchanged.
+    expect(cellSource(row, 'col_workshop', s.pages)).toBe('[Menu (PDF)](document:as_menu)');
+    const again = applyOperations(s, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: cellSource(row, 'col_workshop', s.pages) })]).state;
+    expect(tableOf(again, owner, nodeId).rows[0].cells.col_workshop).toEqual(row.cells.col_workshop);
+    expect(generateProject(s).get('src/routes/about/+page.svelte')).toContain('"link":{"href":"/documents/lunch-menu-1a2b3c4d.pdf","download":"Lunch menu.pdf"}');
+    expect(refused(() => applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_day', value: '[Menu](document:as_gone)' })]))).toContain('is not in the library');
   });
 });

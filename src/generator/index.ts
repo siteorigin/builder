@@ -516,7 +516,9 @@ export function resolveTable(value: unknown, ctx: ResolveContext) {
   const t = value && typeof value === 'object' && !Array.isArray(value) ? (value as { columns?: unknown; rows?: unknown }) : {};
   const entry = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
   // A column at the start says nothing: a table without links reaches code as it is stored.
-  const columns = (Array.isArray(t.columns) ? t.columns : []).filter(entry).map((c) => {
+  const columns = (Array.isArray(t.columns) ? t.columns : [])
+    .filter((c): c is Record<string, unknown> & { id: string } => entry(c) && typeof c.id === 'string')
+    .map((c) => {
     const align = columnAlign(c);
     return { id: c.id, label: typeof c.label === 'string' ? c.label : '', ...(align === 'start' ? {} : { align }) };
   });
@@ -525,7 +527,7 @@ export function resolveTable(value: unknown, ctx: ResolveContext) {
     cells: Object.fromEntries(
       columns.map((c) => [
         c.id,
-        cellSpans(entry(r.cells) && typeof c.id === 'string' && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []).map(({ link, ...s }) => {
+        cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []).map(({ link, ...s }) => {
           const resolved = link ? resolveLink(link, ctx) : null;
           return resolved ? { ...s, link: resolved } : s;
         })

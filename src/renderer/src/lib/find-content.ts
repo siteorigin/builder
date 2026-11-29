@@ -1194,6 +1194,8 @@ export interface ContentTarget {
   focus?: string;
   /** A field of the selected placement's list to open in the inspector (the selection alone does not show it). */
   reveal?: { prop: string; itemId?: string; field?: string };
+  /** A table's cell to open (its row, then its field) or, without a row, a column's name to focus. */
+  table?: { prop: string; rowId?: string; columnId: string };
 }
 
 /**
@@ -1222,8 +1224,8 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
     return { pageId, selection: part, section: 'part-content', ...(focus ? { focus } : {}) };
   }
   if (!s) return { pageId, selection, section: 'content' };
-  // A table's cells and column names are in its table field.
-  if (s.kind === 'tableColumn' || s.kind === 'tableCell') return { pageId, selection, section: 'content', focus: s.prop };
+  // A table's cells and column names are in its table field: the cell's row opens at the cell, a column's name is focused.
+  if (s.kind === 'tableColumn' || s.kind === 'tableCell') return { pageId, selection, section: 'content', focus: s.prop, table: { prop: s.prop, columnId: s.columnId, ...(s.kind === 'tableCell' ? { rowId: s.rowId } : {}) } };
   if (!s.itemId) return { pageId, selection, section: 'content', focus: s.prop };
   return { pageId, selection, section: 'content', reveal: { prop: s.prop, itemId: s.itemId, ...(s.field ? { field: s.field } : {}) } };
 }

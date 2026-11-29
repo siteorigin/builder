@@ -17,7 +17,7 @@ import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, sendTyped, setDraft, trackApply, type ApplyOutcome } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
-import { checkHeld, fieldKey, placeOf, readFields, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
+import { checkHeld, fieldKey, placeOf, readFields, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
 import type { RevealedItem } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -1522,7 +1522,7 @@ async function writeTyped(
       const rowNameSave = rowName ? ownSaves.get(fieldOf(base.workspaceKey, [rowName])) : undefined;
       const ownRowName =
         rowName && rowNameSave && rowNameSave.revision > base.revision && rowNameSave.revision <= snap.revision &&
-        rowNameSave.text === typedText(rowName);
+        savedRowName(rowNameSave.text, rowName, snap.state.pages);
       // Typed over text the page showed before it caught up: written only while the field holds just that text.
       const words = (t: string) => t.replace(/\s+/g, ' ').trim();
       const now = operations.length === 1 ? shownField(operations[0], current[0]) : null;

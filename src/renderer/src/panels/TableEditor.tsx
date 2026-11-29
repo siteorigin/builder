@@ -289,7 +289,7 @@ export function TableEditor({
                           // A row with nothing in its first column still has a name there: its position.
                           const unnamed = ci === 0 && !text.trim();
                           return (
-                            <td key={c.id} className={alignClass(columnAlignment(c)).trim() || undefined} title={text || undefined} onClick={() => editCell(r.id, c.id)}>
+                            <td key={c.id} className={alignClass(columnAlignment(c)).trim() || undefined} data-cell={`${r.id} ${c.id}`} title={text || undefined} onClick={() => editCell(r.id, c.id)}>
                               <span className={`table-grid-text${unnamed ? ' table-grid-blank' : ''}`}>{unnamed ? `Row ${i + 1}` : text}</span>
                             </td>
                           );
@@ -381,7 +381,7 @@ export function TableEditor({
           {columns.map((c, i) => {
             const title = columnTitle(c, i);
             return (
-              <li key={c.id} className="table-col">
+              <li key={c.id} className="table-col" data-column={c.id}>
                 <span className="table-col-num" aria-hidden="true">
                   {i + 1}
                 </span>

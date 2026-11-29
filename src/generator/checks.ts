@@ -1542,6 +1542,8 @@ export interface RenderedContent {
   itemPath?: string[];
   /** Shown by a component placed directly at `nodeId` (not one inside its design or a code component). */
   direct?: boolean;
+  /** A column name or cell of the theme's table, shown as part of the table rather than as a field of its own. */
+  inTable?: boolean;
   /** Stored as rich text (blocks of spans), and whether the links inside it render as links. */
   rich?: boolean;
   richLinks?: boolean;
@@ -1857,7 +1859,7 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
         const columns = (Array.isArray(t.columns) ? t.columns : []).filter((c): c is Record<string, unknown> & { id: string } => entry(c) && typeof c.id === 'string');
         const whole = !fromRows(key) && field && field.itemId === undefined && field.field === undefined ? field.prop : undefined;
         const at = (...parts: string[]) => [placement, key, ...parts].join('|');
-        const common = { nodeId: reportId, kind: 'text' as const, ...(inDef ? { direct: false } : {}) };
+        const common = { nodeId: reportId, kind: 'text' as const, inTable: true, ...(inDef ? { direct: false } : {}) };
         for (const c of columns) push({ ...common, value: typeof c.label === 'string' ? c.label : '', ...(whole ? { source: { kind: 'tableColumn', prop: whole, columnId: c.id } } : { at: at('column', c.id) }) });
         for (const r of Array.isArray(t.rows) ? t.rows : []) {
           if (!entry(r) || typeof r.id !== 'string') continue;
@@ -1870,7 +1872,7 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
       };
       for (const [key, schema] of Object.entries(def.properties)) {
         const field = fieldOf(key);
-        if (schema.type === 'table' && which === 'data.table') {
+        if (schema.type === 'table' && which === 'data.table' && key === 'table') {
           table(key, field);
           continue;
         }
@@ -2953,7 +2955,7 @@ function codeLinks(def: ComponentDefinition, props: Record<string, unknown>, rep
     const v = Object.hasOwn(values, key) ? values[key] : (schema as { default?: unknown } | undefined)?.default;
     if (codeTakesBlocks(schema)) richLinks(v).forEach((sp, i) => out.push({ link: sp.link!, label: sp.text.trim(), reportId, key: `${at}:${i}`, inText: true }));
     // The theme's Table shows its cells' links, each named by its words and changed in the cell's text.
-    if (schema?.type === 'table' && which === 'data.table') tableLinks(v).forEach(({ span, rowId, columnId }, i) => out.push({ link: span.link!, label: span.text.trim(), reportId, key: `${at}:${rowId}:${columnId}:${i}`, inText: true }));
+    if (schema?.type === 'table' && which === 'data.table' && key === 'table') tableLinks(v).forEach(({ span, rowId, columnId }, i) => out.push({ link: span.link!, label: span.text.trim(), reportId, key: `${at}:${rowId}:${columnId}:${i}`, inText: true }));
     if (schema?.type !== 'link' || !isLinkValue(v)) return;
     const labelKey = labelKeyFor(key);
     const paired = schemas[labelKey]?.type === 'string';
