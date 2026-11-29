@@ -1,28 +1,46 @@
 /**
- * Fix with AI and Optimize with AI (#599): the request the AI chat opens with for a Search & AI readiness finding
- * (Project health, the export dialog) or for a page's or a post's Search & sharing previews, and how far it reaches.
- * The request goes into the message box, never straight to the AI: the author reads it, changes it if they like, and
- * sends it. It names its page as the chat's own starters do (lib/chatSuggestions), so it keeps its target once edited.
+ * Fix with AI and Optimize with AI (#599): the request the AI chat opens with for a Search & AI readiness finding or a
+ * Project health warning (Project health, the SEO view), or for a page's or an entry's Search & sharing previews, and
+ * how far it reaches. The request goes into the message box, never straight to the AI: the author reads it, changes it
+ * if they like, and sends it. It names its page or entry as the chat's own starters do (lib/chatSuggestions), so it
+ * keeps its target once edited.
  *
- * A finding gets one only when the AI has an edit that fixes it (`aiFixable`) and this knows how to ask for it: a
- * page's search title, meta description or listing goes to that page alone, and the site's llms.txt, robots.txt and
- * shared header or footer to the whole site. Collections and their entries are changed only in the editor for now, so
- * a post's Search & sharing gets a question instead: suggestions to paste in, from what the post holds as typed.
+ * One is offered only when the AI has an edit that settles it and this knows how to ask for it: a page's search
+ * settings and headings go to that page, an element's words to that element, an entry's to that entry alone, and the
+ * site's settings, shared header and footer, and archives to the whole site. What only the author knows or chooses (a
+ * public address, a form's endpoint, a photo, a link's destination) is never one.
  */
-import type { ProjectState } from '@shared/types';
+import type { ElementRef, ProjectState } from '@shared/types';
+import type { Diagnostic } from '@shared/api';
+import type { ArchiveTerm } from '@shared/archives';
 import type { SeoFinding, SeoSubject } from '@shared/seo';
 import { seoText } from '@shared/seo';
+import { hasArchivePages } from '@shared/collections';
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@engine/seo-rules';
+import { samplePlace } from '@engine/sample-content';
 import { pageName, quoted } from './chatSuggestions';
+import { entryNounLower, isReadOnlyCollection } from './content';
+import { pageOutline, type OutlineRow } from './outline';
+import { refLabel } from './model';
 
 export type SeoHandoff =
   /** An edit of one page: its own sections and settings, on the canvas when the chat opens. */
   | { mode: 'edit'; scope: 'page'; pageId: string; text: string }
+  /** An edit of one element of a page, selected on the canvas when the chat opens. */
+  | { mode: 'edit'; scope: 'selection'; pageId: string; ref: ElementRef; text: string }
+  /** An edit of one collection entry, which is open when the chat opens. */
+  | { mode: 'edit'; scope: 'entry'; collectionId: string; entryId: string; text: string }
   /** An edit that may change the whole site; the page on screen stays. */
   | { mode: 'edit'; scope: 'site'; text: string }
   /** A question, which changes nothing. */
   | { mode: 'ask'; text: string };
+
+/**
+ * Whether a live session's guest can send it (#1854): the host's AI takes a guest's requests about a page or the whole
+ * site. A guest is offered no request about one element, and none that changes an entry.
+ */
+export const guestCanSend = (h: SeoHandoff): boolean => h.mode === 'ask' || h.scope === 'page' || h.scope === 'site';
 
 const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined => (map && Object.hasOwn(map, key) ? map[key] : undefined);
 
@@ -48,9 +66,66 @@ export function findingHandoff(state: ProjectState, f: SeoFinding): SeoHandoff |
   }
 }
 
+const site = (text: string): SeoHandoff => ({ mode: 'edit', scope: 'site', text });
+
+/** A collection of the project's own that the AI may change: never one synced from an external source. */
+function writable(state: ProjectState, collectionId: string) {
+  const collection = own(state.collections, collectionId);
+  return collection && !isReadOnlyCollection(collection) ? collection : undefined;
+}
+
+/** An entry the AI may change, and how a request names it: “post “Spring classes””. */
+function entryTarget(state: ProjectState, collectionId: string, entryId: string) {
+  const collection = writable(state, collectionId);
+  const entry = own(collection?.entries, entryId);
+  if (!collection || !entry) return null;
+  const title = clip(typeof entry.title === 'string' ? entry.title : '', POST_LINE);
+  const noun = entryNounLower(collection);
+  return {
+    entry,
+    name: title ? `the ${noun} ${quoted(title)}` : `this ${noun}`,
+    edit: (text: string): SeoHandoff => ({ mode: 'edit', scope: 'entry', collectionId, entryId, text })
+  };
+}
+
+/** The request about an entry's search title, meta description, heading levels or link words. */
+function forEntryFinding(state: ProjectState, f: SeoFinding, collectionId: string, entryId: string, field: string): SeoHandoff | null {
+  const at = entryTarget(state, collectionId, entryId);
+  if (!at) return null;
+  if (f.code === 'SEO_ENTRY_HEADING_SKIP') {
+    const m = /the heading(?: “([\s\S]*)”)? is a Heading (\d) after a Heading (\d)/.exec(f.message);
+    if (!m) return null;
+    const words = m[1] ? `the heading ${quoted(clip(m[1], POST_LINE))}` : `the Heading ${m[2]}`;
+    return at.edit(`Make ${words} in the text of ${at.name} a Heading ${Number(m[3]) + 1}, so its headings skip no level`);
+  }
+  if (f.code === 'SEO_LINK_TEXT_GENERIC') {
+    const words = linkWords(f.message);
+    const link = words ? `the ${quoted(words)} link` : 'the link that says only “read more” or the like';
+    return at.edit(`Reword ${link} in ${at.name} so its words say where it leads`);
+  }
+  // The finding's field is where the author would change it (the title or excerpt that shows, without an override of its
+  // own): the request is for the entry's own search setting, which leaves those words as they are.
+  const what = f.code.startsWith('SEO_TITLE_') && (field === 'title' || field === 'seoTitle') ? 'title' : f.code.startsWith('SEO_DESCRIPTION_') && (field === 'excerpt' || field === 'seoDescription') ? 'description' : null;
+  if (!what) return null;
+  const words = FIELD_WORDS[what];
+  const { min, max } = RANGE[what];
+  if (f.code.endsWith('_MISSING')) return at.edit(`Write a ${words} for ${at.name}`);
+  if (f.code.endsWith('_DUPLICATE')) return at.edit(`Give ${at.name} a ${words} of its own that no other page shares`);
+  if (f.code.endsWith('_LENGTH')) return at.edit(`Write a ${words} of ${min} to ${max} characters for ${at.name}, in its Search & sharing settings`);
+  return null;
+}
+
 function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
-  if (!f.aiFixable || !f.destination) return null;
+  if (!f.aiFixable) return null;
+  // Nothing links to a collection: no one place fixes that, but a link anywhere else on the site does.
+  if (f.code === 'SEO_ARCHIVE_UNLINKED') {
+    const collection = f.owner?.kind === 'collection' ? own(state.collections, f.owner.id) : undefined;
+    if (!collection || !hasArchivePages(collection.settings)) return null;
+    return site(`Add a link to the ${quoted(seoText(collection.settings.name) || collection.settings.id)} index in the site’s menu or on a page, so visitors and search engines can find it`);
+  }
+  if (!f.destination) return null;
   const d = f.destination;
+  if (d.kind === 'entry') return forEntryFinding(state, f, d.collectionId, d.entryId, d.field);
   if (d.kind === 'pageSeo') {
     const page = own(state.pages, d.pageId);
     if (!page) return null;
@@ -66,7 +141,7 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
     return null;
   }
   if (d.kind === 'site') {
-    const site = (text: string): SeoHandoff => ({ mode: 'edit', scope: 'site', text });
+    if (f.code === 'SEO_WEBMCP_OFF') return site('Turn on WebMCP so AI agents in visitors’ browsers can use the site’s forms and search');
     if (f.code === 'SEO_LLMS_TXT_OFF') return site('Turn on llms.txt so AI agents get an index of the site’s pages');
     if (f.code === 'SEO_SEARCH_CRAWLERS_BLOCKED') return site('Let search engines crawl the whole website again in robots.txt, keeping the other crawler rules');
     // Only the AI search engines the audit names: whether AI training crawlers are let in is the author's choice, kept as it is.
@@ -88,6 +163,98 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
     }
   }
   return null;
+}
+
+/** The page-wide warnings about elements, by code: what the request asks of the element named. */
+const ELEMENT_REQUESTS: Record<string, (where: string) => string> = {
+  ALT_MISSING: (where) => `Add alternative text to each image without it in ${where}, saying what the picture shows. Ask me about any picture you can’t tell from its name and description`,
+  EMPTY_HEADING: (where) => `Give the empty heading in ${where} words that describe what follows it`,
+  LINK_NAME_MISSING: (where) => `Give the link with no name in ${where} words, or an accessible name, that say where it goes`,
+  BUTTON_NAME_MISSING: (where) => `Give the button with no name in ${where} a label, or an accessible name, that says what it does`,
+  VIDEO_TITLE_MISSING: (where) => `Give the video in ${where} a title that says what it shows`
+};
+
+const SAMPLE_TEXT_CODES: ReadonlySet<string> = new Set(['SAMPLE_STARTER_COPY', 'SAMPLE_DEFAULT', 'SAMPLE_ELEMENT_STUB']);
+
+const NO_FACTS = 'without inventing names, prices or other facts';
+
+/**
+ * The request for one Project health warning, or null when it isn't the AI's to settle: only words it can write (a
+ * description of a picture, a name for a control, a heading's words or level, copy in place of the sample's). `places`
+ * is how many elements of its page the same warning is about, when they are listed as one.
+ */
+export function diagnosticHandoff(state: ProjectState, d: Diagnostic, places = 1): SeoHandoff | null {
+  try {
+    return forDiagnostic(state, d, places);
+  } catch {
+    return null;
+  }
+}
+
+function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoHandoff | null {
+  const sample = SAMPLE_TEXT_CODES.has(d.code);
+  const at = sample ? samplePlace(d) : null;
+  if (at?.kind === 'site') return at.field === 'description' ? site(`Write a site description to replace the sample one, from what the site says about itself, ${NO_FACTS}`) : null;
+  if (at?.kind === 'pageSeo') {
+    const page = own(state.pages, at.pageId);
+    return page && at.field === 'description' ? { mode: 'edit', scope: 'page', pageId: page.id, text: `Write a meta description for the ${pageName(state, page)} page to replace the sample one` } : null;
+  }
+  if (d.code.startsWith('HEADING_')) return forHeading(state, d);
+  const request = own(ELEMENT_REQUESTS, d.code);
+  if ((!request && !sample) || !d.owner || !d.nodeId) return null;
+  const { kind, id } = d.owner;
+  // Pages and the shared header and footer: a component's design and a collection's layouts are opened to be changed.
+  const page = kind === 'page' ? own(state.pages, id) : undefined;
+  const shell = kind === 'shell' && (id === 'header' || id === 'footer') ? state.site.shell[id] : undefined;
+  const tree = page ?? shell;
+  if (!tree || !own(tree.nodes, d.nodeId)) return null;
+  const ref: ElementRef = { owner: d.owner as ElementRef['owner'], instancePath: [], nodeId: d.nodeId };
+  const place = page ? `on the ${pageName(state, page)} page` : `in the site ${id}`;
+  const where = places > 1 ? `${places} places ${place}` : `the ${refLabel(state, ref)} ${place}`;
+  const words = d.sample?.words ? ` ${quoted(d.sample.words)}` : '';
+  const text = request ? request(where) : `Replace the sample text${words} in ${where} with wording that fits this site, ${NO_FACTS}`;
+  if (!page) return site(text);
+  return places > 1 ? { mode: 'edit', scope: 'page', pageId: page.id, text } : { mode: 'edit', scope: 'selection', pageId: page.id, ref, text };
+}
+
+/**
+ * A page's heading levels, asked for only where the outline itself could set them: a level a section's design fixes, or
+ * one several headings share, is not the AI's to change on the page either. One heading's level is asked of the element
+ * that holds it, selected, whose run has the tool for it on every model; several are asked of the page.
+ */
+function forHeading(state: ProjectState, d: Diagnostic): SeoHandoff | null {
+  const page = d.owner?.kind === 'page' ? own(state.pages, d.owner.id) : undefined;
+  if (!page) return null;
+  const outline = pageOutline(state, page.id);
+  const edit = (text: string, ...headings: OutlineRow[]): SeoHandoff => {
+    const h = headings.length === 1 ? headings[0].heading : null;
+    return h?.owner.kind === 'page' && own(page.nodes, h.nodeId)
+      ? { mode: 'edit', scope: 'selection', pageId: page.id, ref: { owner: h.owner, instancePath: [], nodeId: h.nodeId }, text }
+      : { mode: 'edit', scope: 'page', pageId: page.id, text };
+  };
+  const on = `on the ${pageName(state, page)} page`;
+  const named = (text: string) => (text ? `the heading ${quoted(clip(text, POST_LINE))}` : 'the empty heading');
+  if (d.code === 'HEADING_MISSING_H1') return outline.titleFix ? edit(`Make ${named(outline.titleFix.heading.text)} ${on} its Heading 1`, outline.titleFix) : null;
+  if (d.code === 'HEADING_MULTIPLE_H1') {
+    const extra = outline.rows.filter((r) => r.extraTitle);
+    return extra.length && extra.every((r) => r.fix) ? edit(`Keep one Heading 1 ${on} and make ${extra.map((r) => named(r.heading.text)).join(' and ')} Heading 2`, ...extra) : null;
+  }
+  if (d.code !== 'HEADING_LEVEL_SKIP') return null;
+  // One warning per skip: the skip it is about is the flagged row of its element whose words it quotes.
+  const skips = outline.rows.filter((r) => r.skip && r.heading.nodeId === d.nodeId);
+  const row = skips.find((r) => d.message.includes(`“${r.heading.text}”`)) ?? skips[0];
+  return row?.fix ? edit(`Make ${named(row.heading.text)} ${on} a Heading ${row.fix}, so its headings skip no level`, row) : null;
+}
+
+/** An index's or a category's description, which the AI writes with its archive tool; a tag has none of its own. */
+export function archiveHandoff(state: ProjectState, collectionId: string, term: ArchiveTerm | { taxonomy: 'categories' | 'tags'; id: string } | undefined): SeoHandoff | null {
+  const collection = writable(state, collectionId);
+  if (!collection || term?.taxonomy === 'tags') return null;
+  const name = quoted(seoText(collection.settings.name) || collection.settings.id);
+  const category = term ? own(collection.settings.taxonomies?.categories?.terms, term.id) : undefined;
+  if (term && !category) return null;
+  const what = category ? `the ${quoted(category.label)} category of ${name}` : `the ${name} index`;
+  return site(`Write a meta description of ${SEO_DESCRIPTION_RANGE.min} to ${SEO_DESCRIPTION_RANGE.max} characters for ${what}`);
 }
 
 /** How much of a post the question quotes, in characters: enough to write from, short enough to read before sending. */
@@ -113,16 +280,17 @@ function plainBody(body: unknown): string {
  * The request for a document's Search & sharing previews, from `state`. A post's search title and description are read
  * from `typed` when given: the project with the text typed into those fields laid over it (lib/seo-preview's
  * `withTypedSeo`), so a description changed a moment ago, or one refused for being too long, is the one asked about.
+ * `ask`: a question about the post instead of an edit, for a live session's guest, whose host takes no edit of one.
  */
-export function previewHandoff(state: ProjectState, subject: SeoSubject, typed: ProjectState = state): SeoHandoff | null {
+export function previewHandoff(state: ProjectState, subject: SeoSubject, typed: ProjectState = state, ask = false): SeoHandoff | null {
   try {
-    return forPreview(state, subject, typed);
+    return forPreview(state, subject, typed, ask);
   } catch {
     return null;
   }
 }
 
-function forPreview(state: ProjectState, subject: SeoSubject, typed: ProjectState): SeoHandoff | null {
+function forPreview(state: ProjectState, subject: SeoSubject, typed: ProjectState, ask: boolean): SeoHandoff | null {
   if (subject.kind === 'page') {
     const page = own(state.pages, subject.pageId);
     if (!page) return null;
@@ -134,6 +302,17 @@ function forPreview(state: ProjectState, subject: SeoSubject, typed: ProjectStat
   const title = clip(typeof entry.title === 'string' ? entry.title : '', POST_LINE);
   const typedSeo = own(own(typed.collections, subject.collectionId)?.entries, subject.entryId)?.seo ?? entry.seo;
   const seo = typedSeo && typeof typedSeo === 'object' ? typedSeo : {};
+  if (!ask) {
+    const at = entryTarget(state, subject.collectionId, subject.entryId);
+    if (!at) return null;
+    // What is typed and not saved (a value refused for being too long) is what the author means to have improved.
+    const unsaved = (['title', 'description'] as const).flatMap((k) => {
+      const now = clip(typeof seo[k] === 'string' ? seo[k] : '', POST_LINE);
+      return now && now !== clip(typeof entry.seo?.[k] === 'string' ? entry.seo[k] : '', POST_LINE) ? [`${k === 'title' ? 'Search title' : 'Meta description'} typed but not saved: ${now}`] : [];
+    });
+    const request = `Read ${at.name} and improve its search title and meta description for search results, link previews and AI answers, in its Search & sharing settings`;
+    return at.edit([request, ...unsaved].join('\n'));
+  }
   const lines = [
     `Suggest a search title (${SEO_TITLE_RANGE.min} to ${SEO_TITLE_RANGE.max} characters) and a meta description (${SEO_DESCRIPTION_RANGE.min} to ${SEO_DESCRIPTION_RANGE.max} characters) for my post ${title ? quoted(title) : 'below'}, for me to paste into its Search & sharing settings.`,
     ['Post title', title],

@@ -2366,7 +2366,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Have the assistant fix problems the checks found',
     start: 'A page with readability defects, or SEO findings in Project health or the Export dialog',
     routes: ['dialog:Project health › Fix with AI', 'dialog:Export › Fix with AI', 'chat:Message'],
-    outcome: 'The layout inspection the assistant runs reports each defect on the element to change, an operation given that reference fixes it, and the page then reports nothing; a finding the AI can fix becomes a request about that page or the whole site, and none is offered for what it cannot reach',
+    outcome: 'The layout inspection the assistant runs reports each defect on the element to change, an operation given that reference fixes it, and the page then reports nothing; a finding or warning the AI can fix becomes a request about that element, page, entry or the whole site, and none is offered for what it cannot reach',
     scenario: 'Blank starter · none; unit fixtures',
     proof: [
       { test: 'tests/unit/seo-handoff.test.ts', kind: 'unit', step: 'offers none for what the AI can’t fix, what it can’t reach, or what has gone' },

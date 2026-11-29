@@ -41,7 +41,8 @@ import { listEditLabel } from './list-editor';
 import { heldContent, removalKey, type HeldContent } from './delete-content';
 import { dropRefusal, savingProblems } from './insert-drop';
 import { draftFor, imagesFor, withDraft } from './chatDrafts';
-import { previewHandoff, type SeoHandoff } from './seoHandoff';
+import { compactSidePanels } from './layout';
+import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
 import { admittedRemote, aiHandoffOffered, guestAiWaits, isRemoteShell } from './remote-session';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
@@ -1336,8 +1337,9 @@ let seoOpening = false;
 /**
  * Open the AI chat with an SEO request in the message box (#599: Fix with AI in Project health and the export dialog,
  * Optimize with AI in Search & sharing; see lib/seoHandoff), closing the dialog it came from. An edit of one page opens
- * that page, as Write with AI does; an edit of the whole site leaves the page on screen, out of a component edited
- * everywhere or a layout; a question leaves everything where it is. Nothing is sent: the author reads the request,
+ * that page, as Write with AI does, and an edit of one element selects it there; an edit of an entry keeps it on screen,
+ * or opens it in the writer; an edit of the whole site leaves the page on screen, out of a component edited everywhere
+ * or a layout; a question leaves everything where it is. Nothing is sent: the author reads the request,
  * changes it if they like, and sends it. A message already being written is never replaced: the request goes to a new
  * conversation, and the message stays with its own (offered under Not sent yet). True once the chat shows the request.
  */
@@ -1351,8 +1353,13 @@ export async function openSeoChat(h: SeoHandoff): Promise<boolean> {
   // The run's status says so: its ID stays on the last run once that has ended.
   if (s.runStatus) return (toast(aiRunning(s.runStatus, 'try again'), 'info'), false);
   if (!s.conversation) return (toast('The AI conversation is still loading. Try again in a moment.', 'info'), false);
-  const pageGone = (st: ProjectState) => h.mode === 'edit' && h.scope === 'page' && !Object.hasOwn(st.pages, h.pageId);
+  const pageGone = (st: ProjectState) => h.mode === 'edit' && (h.scope === 'page' || h.scope === 'selection') && !Object.hasOwn(st.pages, h.pageId);
   if (pageGone(snap.state)) return (toast('That page is no longer on the site.', 'info'), false);
+  if (h.mode === 'edit' && h.scope === 'entry') {
+    if (!postAt(snap.state, h)) return (toast('That entry is no longer on the site.', 'info'), false);
+    // The chat is about the entry on screen, and a window with room for one panel would put it away to show the chat.
+    if (typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) return (toast('There isn’t room to show the entry beside the AI panel. Zoom out or widen the window, then try again.', 'info'), false);
+  }
   const opening = snap.workspaceKey;
   let conversation = s.conversation;
   if (draftFor(s.chatDrafts, conversation.id).trim() || imagesFor(s.chatImages, conversation.id).length) {
@@ -1373,22 +1380,38 @@ export async function openSeoChat(h: SeoHandoff): Promise<boolean> {
     // A dialog opened meanwhile is the author's latest choice: the request doesn't close it to open the chat.
     if (getState().modal !== s.modal) return false;
   }
+  if (h.mode === 'edit' && h.scope === 'entry' && !showsEntry(getState(), h)) {
+    seoOpening = true;
+    try {
+      // Refused, with its own toast, while the entry open now holds text it could not save.
+      if (!(await openPost(h.collectionId, h.entryId))) return false;
+    } finally {
+      seoOpening = false;
+    }
+    if (getState().snapshot?.workspaceKey !== opening) return false;
+  }
   const now = getState();
   const st = now.snapshot!.state;
-  if (h.mode === 'edit' && h.scope === 'page') {
+  if (h.mode === 'edit' && h.scope === 'entry') {
+    // Removed while the conversation, or the entry open before it, saved.
+    if (!postAt(st, h)) return (toast('That entry is no longer on the site.', 'info'), false);
+  } else if (h.mode === 'edit' && (h.scope === 'page' || h.scope === 'selection')) {
     // Removed while the conversation opened.
     if (pageGone(st)) return (toast('That page is no longer on the site.', 'info'), false);
+    if (h.scope === 'selection' && !refExists(st, h.ref)) return (toast('That element is no longer on the page.', 'info'), false);
     if (now.mode !== 'edit') setMode('edit');
-    // The page itself, so the request is about the whole page; also out of a component edited everywhere or a layout,
-    // and out of the SEO view that chose it (#701), so the request stays with that page whatever the view shows next.
-    selectPage(h.pageId, null);
+    // The page itself, so the request is about the whole page (or the one element); also out of a component edited
+    // everywhere or a layout, and out of the SEO view that chose it (#701), so the request stays with that page whatever
+    // the view shows next.
+    selectPage(h.pageId, h.scope === 'selection' ? h.ref : null);
   } else if (h.mode === 'edit' && (now.definitionMode || now.templateMode || activeWorkspace(now))) {
     // A component edited everywhere or a layout would make the request about that design, and the Posts workspace or the
     // SEO view about the post or document it shows (#700): the page goes back on screen.
     selectPage(keepPagesValid(st, now.definitionMode?.returnPageId ?? now.pageId, null).pageId ?? st.site.homePageId, null);
   }
   const after = getState();
-  const scope = h.mode === 'edit' ? { chatContextEnabled: { page: true, scope: h.scope } } : {};
+  // An entry is the one thing its request is about: no reach to choose.
+  const scope = h.mode === 'edit' && h.scope !== 'entry' ? { chatContextEnabled: { page: true, scope: h.scope } } : {};
   setState({
     modal: null,
     rightTab: 'chat',
@@ -1402,8 +1425,16 @@ export async function openSeoChat(h: SeoHandoff): Promise<boolean> {
   return true;
 }
 
+/** Whether the editor shows this entry, as the chat's target reads it: chosen in the SEO view, or in the writer. */
+function showsEntry(s: State, h: { collectionId: string; entryId: string }): boolean {
+  const here = activeWorkspace(s);
+  if (here === 'seo') return sameSubject(s.seoSubject, { kind: 'entry', collectionId: h.collectionId, entryId: h.entryId });
+  return here === 'write' && s.post?.collectionId === h.collectionId && s.post.entryId === h.entryId;
+}
+
 /**
- * Optimize with AI on a post's Search & sharing previews (#599, #701): the question about the post, from `from`, the
+ * Optimize with AI on a post's Search & sharing previews (#599, #701): the request about the post (a question, from a
+ * live session's guest), from `from`, the
  * previews in the post writer or in the SEO view (on the post chosen there). The writer holding this post saves what it
  * holds first, so the question quotes it as typed, whether it is in front or out of sight under the SEO view; a writer
  * holding another post is never saved. `typed` is the text typed into the previews' own fields, laid over the project
@@ -1432,7 +1463,7 @@ export async function postPreviewHandoff(subject: Extract<SeoSubject, { kind: 'e
   const now = getState();
   if (left || !now.snapshot || now.snapshot.workspaceKey !== opening || now.modal || !here(now)) return null;
   const st = now.snapshot.state;
-  return previewHandoff(st, subject, withTypedSeo(st, subject, typed));
+  return previewHandoff(st, subject, withTypedSeo(st, subject, typed), isRemoteShell(now));
 }
 
 /**
@@ -1608,6 +1639,7 @@ function openRemoteSeoChat(h: SeoHandoff): boolean {
   if (waits) return (toast(waits, 'info'), false);
   const draft = s.remoteAiDraft?.joinId === remote.joinId ? s.remoteAiDraft : null;
   if (draft?.sending || draft?.text.trim()) return (toast('Send or clear the request you are writing to the host’s AI first.', 'info'), false);
+  if (!guestCanSend(h)) return (toast('Only the host can ask the AI for that change.', 'info'), false);
   const st = s.snapshot!.state;
   if (h.mode === 'edit' && h.scope === 'page') {
     if (!Object.hasOwn(st.pages, h.pageId)) return (toast('That page is no longer on the site.', 'info'), false);

@@ -194,6 +194,20 @@ describe('collection tools for every model', () => {
     expect(grants.at(-1)).toEqual({ collectionWrite: { kind: 'entry', collectionId: 'posts' } });
   });
 
+  it('reads and writes a post’s search title and meta description under a run limited to it, leaving its words', async () => {
+    const before = blog();
+    const { h, now } = host(before, { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', label: 'the post' });
+    expect((await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content).toMatchObject({ seoTitle: 'Spring open studio at Riverside' });
+    const description = 'Meet twenty makers at the spring open studio, with kiln tours and clay to try.';
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoDescription: description })).ok).toBe(true);
+    const was = entry(before, 'en_spring');
+    expect(entry(now(), 'en_spring')).toEqual({ ...was, seo: { title: 'Spring open studio at Riverside', description } });
+    expect((await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content).toMatchObject({ seoDescription: description, excerpt: was.excerpt });
+    // "" clears an override, so its title and excerpt show again.
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoTitle: '', seoDescription: '' })).ok).toBe(true);
+    expect(entry(now(), 'en_spring').seo).toBeUndefined();
+  });
+
   it('edits only the fields it is sent, keeping every other detail, and keeps the pictures a rewrite reads back', async () => {
     const before = blog();
     const { h, now } = host(before);
