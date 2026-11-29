@@ -1453,6 +1453,25 @@ export function Chat() {
     );
   };
 
+  // The Command Menu's New AI conversation and Find, rename or delete (#2057), once the chat shows in this project.
+  const chatCommand = useStore((s) => s.chatCommand);
+  useEffect(() => {
+    if (!chatCommand) return;
+    if (chatCommand.workspaceKey !== snap.workspaceKey) return void setState({ chatCommand: null });
+    if (!(dockOpen && rightTab === 'chat') || !conversation) return;
+    setState({ chatCommand: null });
+    if (clearingHistory || sending) return void toast('Try again when the AI finishes.', 'info');
+    if (chatCommand.kind === 'new') return startFresh();
+    void api.ai.conversations().then(
+      ({ list }) => {
+        if (!stillOpen()) return;
+        if (!list.length) return toast('No earlier conversations yet.', 'info');
+        setManaging({ opening, list });
+      },
+      (e: Error) => stillOpen() && toast(e.message || 'Could not list the earlier conversations.', 'error')
+    );
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
   /**
    * Every conversation goes, with the unsent drafts that belong to them; nothing is opened meanwhile, and what it leaves
    * open is shown over any switch still under way.

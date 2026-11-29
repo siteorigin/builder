@@ -1332,6 +1332,22 @@ export function writePageWithAi(pageId: string) {
   saveLocal({ chatMode: 'edit' });
 }
 
+/** Command Menu: open the AI chat on a new conversation, or on Find, rename or delete for the earlier ones (Chat carries them out). */
+export function aiConversationCommand(kind: 'new' | 'manage') {
+  const s = getState();
+  if (!s.snapshot) return;
+  setState({ rightTab: 'chat', dockOpen: true, chatCommand: { kind, workspaceKey: s.snapshot.workspaceKey, at: Date.now() } });
+}
+
+/** Command Menu: open the AI chat with the next message a question (`ask`), or a change to the whole site. The box takes focus. */
+export function aiChatMode(mode: 'ask' | 'site') {
+  const s = getState();
+  if (mode === 'ask') setState({ chatMode: 'ask' });
+  else setState({ chatMode: 'edit', selection: null, chatContextEnabled: { page: true, scope: 'site' } });
+  saveLocal({ chatMode: mode === 'ask' ? 'ask' : 'edit' });
+  setState({ rightTab: 'chat', dockOpen: true, ...(s.snapshot && s.pageId ? { chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId: s.pageId, at: Date.now() } } : {}) });
+}
+
 /** A Fix with AI already opening its conversation: a second click waits for it rather than opening another. */
 let seoOpening = false;
 

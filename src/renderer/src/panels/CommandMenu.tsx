@@ -9,7 +9,7 @@ import { closeProject } from '../lib/leave';
 import { api, projectHistory, setState, setViewport, toast, useStore } from '../store';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
-import { insert, revealSection, selectPage, askAiAbout, chooseMode, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner } from '../lib/actions';
+import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, chooseMode, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner } from '../lib/actions';
 import { showProjectTasks } from '../lib/project-tasks';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -24,6 +24,7 @@ import { useAskAiKeys } from '../lib/ask-ai-key';
 import { LEFT_TABS } from './LeftTabs';
 import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
 import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
+import { guestCanSend } from '../lib/seoHandoff';
 import type { ContentField } from '../lib/find-content';
 
 interface Cmd {
@@ -241,6 +242,11 @@ export function CommandMenu() {
         .map((d) => ({ id: `studio:${d.id}`, label: `Open ${d.name} in Component Studio`, keywords: 'component studio design variants edit everywhere', action: 'Open in Component Studio', group: 'Your components', icon: <SquareDashed />, run: () => void openComponentStudio(d.id) })),
       { id: 'newcomponent', label: 'Create component…', keywords: 'new component reusable design build ai', action: 'Start a new component, blank or built by AI', group: 'Insert', icon: <Component />, run: () => setState({ modal: { kind: 'new-component' } }) },
       { id: 'ai', kbd: keyEdits ? undefined : askKey, label: 'Open AI chat', keywords: 'ask edit ai assistant', action: 'Open the AI chat', group: 'AI', icon: <Sparkles />, run: () => askAiAbout(null) },
+      // The guest's menu has only Open AI chat (guestCommand); its typed requests go to the host's AI below.
+      { id: 'ai:new', label: 'New AI conversation', keywords: 'chat assistant fresh start clear', action: 'Start a new AI conversation', group: 'AI', icon: <Plus />, run: () => aiConversationCommand('new') },
+      { id: 'ai:manage', label: 'Find, rename or delete AI conversations…', keywords: 'chat assistant earlier history search manage', action: 'Manage AI conversations', group: 'AI', icon: <History />, run: () => aiConversationCommand('manage') },
+      { id: 'ai:ask', label: 'Ask AI a question…', keywords: 'chat assistant question help how where', action: 'Ask the AI a question', group: 'AI', icon: <MessageSquareText />, run: () => aiChatMode('ask') },
+      { id: 'ai:site', label: 'Edit whole site with AI…', keywords: 'chat assistant change everywhere all pages', action: 'Edit the whole site with the AI', group: 'AI', icon: <Sparkles />, run: () => aiChatMode('site') },
       // Get started, once hidden, comes back from here (#951): only in a project that has the list.
       ...(getStartedHidden ? [{ id: 'getstarted', label: 'Show Get started', keywords: 'first steps checklist help onboarding start', action: 'Show the Get started list in Pages', group: 'View', icon: <ListChecks />, run: () => showGetStarted() }] : []),
       { id: 'styles', label: 'Site styles', keywords: 'colors colours fonts typography spacing theme', action: 'Open site styles', group: 'View', icon: <Palette />, run: () => openSiteStyles() },
@@ -450,7 +456,15 @@ export function CommandMenu() {
   // A search long enough has the row only when the content holds it (for a guest, perhaps only where Find and replace
   // reaches it), which is worth offering beside any command.
   const onSite = found.filter((c) => c.id !== 'find:all' || found.length > 1 || !matched.length || q.trim().length >= 2);
-  const ranked = exactPage.length ? exactPage : [...exactName, ...onSite, ...matched.filter((c) => !exactName.includes(c))];
+  // Whatever is typed can be handed to the AI as a request or a question, put in its message box to read and send (#2057).
+  const typedText = q.trim();
+  const handoff: Cmd[] = typedText
+    ? [
+        ...(readOnly ? [] : [{ id: 'handoff:edit', label: `Edit with AI: “${typedText}”`, verb: 'Edit with AI: ', action: 'Put it in the AI chat as a change to make', keywords: '', group: 'AI', icon: <Sparkles />, rank: 5, run: () => void openSeoChat({ mode: 'edit', scope: 'site', text: typedText }) }]),
+        { id: 'handoff:ask', label: `Ask AI: “${typedText}”`, verb: 'Ask AI: ', action: 'Put it in the AI chat as a question', keywords: '', group: 'AI', icon: <MessageSquareText />, rank: 5, run: () => void openSeoChat({ mode: 'ask', text: typedText }) }
+      ].filter((c) => !role || c.id === 'handoff:ask' || guestCanSend({ mode: 'edit', scope: 'site', text: '' }))
+    : [];
+  const ranked = exactPage.length ? exactPage : [...exactName, ...onSite, ...matched.filter((c) => !exactName.includes(c)), ...handoff];
   // Past the row cap, the weakest answers are the ones left out, wherever they would have been listed.
   const kept = ranked.length <= MAX_ROWS ? ranked : new Set(ranked.map((c, i) => ({ c, i, r: exactName.includes(c) ? -1 : rankOf(c) })).sort((a, b) => a.r - b.r || a.i - b.i).slice(0, MAX_ROWS).map((x) => x.c));
   const shown = Array.isArray(kept) ? kept : ranked.filter((c) => kept.has(c));
