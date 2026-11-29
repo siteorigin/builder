@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { api, applyAiEvent, detachedRun, getState, persistChatState, persistPlaces, projectHistory, restoreLayout, restoreRightTab, saveLocal, setState, showConversation, claimNavigation, toast, transport, useStore, whenThemesReady } from './store';
+import { api, applyAiEvent, detachedRun, getState, persistChatState, persistPlaces, projectHistory, restoreLayout, restoreRightTab, saveLocal, savedAltReview, setState, showConversation, claimNavigation, toast, transport, useStore, whenThemesReady } from './store';
 import { cleanDrafts, cleanGrants, cleanImages, moveDraft, moveImages, restorePlan } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
 import { Welcome } from './Welcome';
@@ -16,6 +16,7 @@ import { RenderFailure, renderFailed } from './components/RenderFailure';
 import { keepViewValid } from './lib/model';
 import { keepSeoSubject } from './lib/seo-view';
 import { placeOn, readPlaces } from './lib/page-place';
+import { readAltReviews } from './lib/alt-review-saved';
 import { prefetchKeptPage } from './lib/kept-page';
 import { startEditorFonts } from './lib/editor-fonts';
 import { isAskAiKey } from './lib/ask-ai-key';
@@ -340,6 +341,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
   const pageId = typeof local.pageId === 'string' && Object.hasOwn(snap.state.pages, local.pageId) ? local.pageId : snap.state.site.homePageId;
   // Each page's place is this opening's own; the page opens where the author left it, brought into view (see Canvas).
   const pagePlaces = readPlaces(snap.state, local.pagePlaces);
+  const altReviews = readAltReviews(snap, local.altReviews);
   // Another opening's request (still ending) is in none of this one's threads. A status that arrived while this window
   // was starting is this opening's, and is kept.
   const was = getState().snapshot?.workspaceKey;
@@ -376,6 +378,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     chatSiteGrants: cleanGrants(local.chatSiteGrants),
     keptSamples: Array.isArray(local.keptSamples) ? local.keptSamples.filter((v): v is string => typeof v === 'string') : [],
     keptSampleContent: Array.isArray(local.keptSampleContent) ? local.keptSampleContent.filter((v): v is string => typeof v === 'string') : [],
+    // Alt text checks left unfinished when the project closed are offered again (#1864).
+    altReviews,
     // An Undo belongs to the project its keep was made in.
     sampleKeep: null,
     sampleReview: null,
@@ -406,6 +410,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     renameOffer: null,
     ...openingModalsClosed()
   });
+  // Checks let go as the project opened stay let go, whatever later brings back what ended them.
+  if (Array.isArray(local.altReviews) && local.altReviews.length !== altReviews.length && !snap.readOnly && !isRemoteOpening(snap.workspaceKey)) saveLocal({ altReviews: altReviews.map(savedAltReview) });
   // The host's AI conversations are its own: a guest has none to restore (#766).
   if (isRemoteOpening(snap.workspaceKey)) opened++;
   else void restoreConversation(++opened, local.chatConversation);

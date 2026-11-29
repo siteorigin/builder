@@ -12,6 +12,7 @@ import { crc32 } from 'node:zlib';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VariantRequest } from '../../src/main/project/media-client';
+import type { SavedAltReview } from '../../src/shared/api';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 
@@ -689,6 +690,18 @@ describe('a project whose picture was moved out of its folder', () => {
     expect(r.altReview?.length).toBeGreaterThan(0);
     expect(r.altReview?.length).toBe(altChecks(s.state, 'a_reading', r.altReview!).length);
     expect(r.altReview!.every((x) => (x.reason === 'custom' ? !!x.alt.trim() : !x.alt.trim()))).toBe(true);
+    // Kept with the workspace at once, as a check of this picture, so closing before the editor hears of it loses
+    // nothing (#1864).
+    expect(r.hash).toBe(relinked.hash);
+    const check = { entryId: r.entryId, assetId: 'a_reading', withId: 'a_reading', review: r.altReview, picture: relinked.hash };
+    expect(c.snapshot()!.localState.altReviews).toEqual([check]);
+    // A save the editor sent before hearing of it never drops it; once the editor has named it, its Done does.
+    const key = c.snapshot()!.workspaceKey;
+    c.saveLocalState({ altReviews: [] }, key);
+    expect(c.snapshot()!.localState.altReviews).toEqual([check]);
+    c.saveLocalState({ altReviews: [check as SavedAltReview] }, key);
+    c.saveLocalState({ altReviews: [] }, key);
+    expect(c.snapshot()!.localState.altReviews).toEqual([]);
     await until(() => !c.snapshot()!.missingAssets.length, 'the relinked image to be found');
     expect(c.snapshot()!.diagnostics.some((d) => d.code === 'ASSET_FILE_MISSING')).toBe(false);
 

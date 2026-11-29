@@ -8,7 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNote, ExportResult, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, ProgressEvent, RecentExport, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNote, ExportResult, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, TrustRequest, Unpacking } from '@shared/api';
@@ -666,6 +666,11 @@ export class Controller {
   /** Each project's last performance report (#1488), with the change count of the snapshot it was built from. */
   private performanceReports = new WeakMap<ProjectSession, { report: PerformanceReport; epoch: number }>();
   private localState: LocalWorkspaceState = {};
+  /**
+   * Alt text checks Locate file kept with the workspace that no save from the editor has named yet (#1864): a save it
+   * sent before hearing of one never drops it.
+   */
+  private locatedChecks = new Map<string, SavedAltReview>();
   /** Names this opening of the project in workspace saves; null while none is open or the open one is closing. */
   private workspaceKey: string | null = null;
   private openings = 0;
@@ -1899,6 +1904,7 @@ export class Controller {
     // In place before the first snapshot, so the editor opens with it.
     if (runtimeError) this.pendingStatus = runtimeError;
     this.localState = workspace;
+    this.locatedChecks.clear();
     this.localDirty = false;
     session.keepSamples(workspace.keptSampleContent, workspace.sampleFixtures);
     // A live session belongs to the opening it was started in, never the next one (closing has already ended it).
@@ -3514,6 +3520,7 @@ export class Controller {
       // The next project loads its own workspace state, or starts empty. Nothing of this one is kept for guests (the
       // live session has ended, which let go of it too).
       this.localState = {};
+      this.locatedChecks.clear();
       this.keptPage = null;
       this.keptClosing = null;
       this.kept?.stop(s.dir);
@@ -3673,6 +3680,10 @@ export class Controller {
     // Hiding Get started (or undoing that) is also the author's choice for the projects made after this one.
     const hidden = state.firstSteps?.hidden;
     if (hidden !== undefined && hidden !== !!this.localState.firstSteps?.hidden) void rememberGetStartedHidden(hidden).catch(() => undefined);
+    if (Array.isArray(state.altReviews)) {
+      for (const r of state.altReviews) if (typeof r?.entryId === 'string') this.locatedChecks.delete(r.entryId);
+      if (this.locatedChecks.size) state = { ...state, altReviews: [...state.altReviews, ...this.locatedChecks.values()] };
+    }
     this.localState = { ...this.localState, ...state };
     this.localDirty = true;
     if (this.localTimer) clearTimeout(this.localTimer);
@@ -5129,7 +5140,7 @@ export class Controller {
    * image's file (one step that can be undone), so every use, with its alt text, shows it. A font takes only its very
    * file, put back the same way (#1425). `path` skips the dialog.
    */
-  async locateAsset(assetId: string, path?: string): Promise<{ ok: boolean; message?: string; entryId?: string; revision?: number; altReview?: AltReview[] }> {
+  async locateAsset(assetId: string, path?: string): Promise<{ ok: boolean; message?: string; entryId?: string; revision?: number; altReview?: AltReview[]; hash?: string }> {
     const s = this.session;
     if (!s) return { ok: false };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
@@ -5183,7 +5194,21 @@ export class Controller {
         if (document) return { ok: true, message: `Every link to ${name} now downloads ${basename(file)}.` };
         // Every use now shows the new picture with the alt text it had: those are listed for the author to check.
         const altReview = (r.results?.[0]?.altReview ?? []) as AltReview[];
-        return { ok: true, message: `${basename(file)} now shows wherever ${name} is used.`, entryId: r.entryId, revision: r.revision, altReview };
+        // Kept with the workspace as soon as the picture is, so a project closed before the editor hears of it still
+        // offers the check when it reopens (#1864); the editor's own save of it follows (renderer store keepAltReview).
+        if (altReview.length && r.entryId && this.session === s) {
+          const check: SavedAltReview = { entryId: r.entryId, assetId, withId: assetId, review: altReview, picture: found.stored.hash };
+          this.locatedChecks.set(check.entryId, check);
+          // Those the editor hasn't named yet, this one among them, are added back by saveLocalState.
+          const was = Array.isArray(this.localState.altReviews) ? this.localState.altReviews.filter((x) => !this.locatedChecks.has(x?.entryId)) : [];
+          if (this.workspaceKey) this.saveLocalState({ altReviews: was }, this.workspaceKey);
+          // Closing has begun but not yet written the workspace: it writes this with it.
+          else if (!s.readOnly) {
+            this.localState = { ...this.localState, altReviews: [...was, ...this.locatedChecks.values()] };
+            this.localDirty = true;
+          }
+        }
+        return { ok: true, message: `${basename(file)} now shows wherever ${name} is used.`, entryId: r.entryId, revision: r.revision, altReview, hash: found.stored.hash };
       } catch (e) {
         if (e instanceof AssetChanged) return { ok: false, message: `${name} changed while the file was being chosen. Look at it again in Assets.` };
         return { ok: false, message: (e as Error).message };

@@ -2,6 +2,9 @@ import { altStillToCheck } from '@engine/alt-review';
 import { allTrees } from '@engine/tree';
 import type { AltReview, OwnerRef, ProjectState } from '@shared/types';
 import { describePlace, type UseField } from './asset-uses';
+import { altReviewStands, placeKey, type AltReviewRecord, type HistorySnap } from './alt-review-saved';
+
+export type { AltReviewRecord } from './alt-review-saved';
 
 /** A use whose alt text an image replacement left for the author to check, as the Assets panel lists it. */
 export interface AltCheck {
@@ -30,5 +33,26 @@ export function altChecks(state: ProjectState, withId: string, review: readonly 
   return altStillToCheck(state, withId, review).flatMap((r): AltCheck[] => {
     const label = describePlace(state, r, trees);
     return label ? [{ key: JSON.stringify(r), reason: r.reason, alt: r.alt, ...label }] : [];
+  });
+}
+
+/** One replacement's check as an image's details show it: the uses it still lists. */
+export interface AltNote {
+  review: AltReviewRecord;
+  checks: AltCheck[];
+}
+
+/**
+ * The checks shown with image `assetId`, newest first: each standing replacement of it, or by it, with the uses that
+ * still need checking. A use a newer replacement lists again (a second Locate file) is shown with that one only.
+ */
+export function altNotes(snap: HistorySnap, assetId: string, reviews: readonly AltReviewRecord[]): AltNote[] {
+  const seen = new Set<string>();
+  return [...reviews].reverse().flatMap((r): AltNote[] => {
+    if ((r.assetId !== assetId && r.withId !== assetId) || !altReviewStands(r, snap)) return [];
+    const left = altStillToCheck(snap.state, r.withId, r.review).filter((u) => !seen.has(placeKey(u)));
+    for (const u of left) seen.add(placeKey(u));
+    const checks = altChecks(snap.state, r.withId, left);
+    return checks.length ? [{ review: r, checks }] : [];
   });
 }
