@@ -1124,13 +1124,13 @@ export async function packManifestProblems(components: readonly ComponentDefinit
     if (def.kind !== 'code' || typeof def.source !== 'string') continue;
     const problems = await codeManifestProblems(def.source, def, true);
     const errors = problems === null ? [{ message: 'its code cannot be parsed.' } as CodeProblem] : problems.filter((p) => p.severity === 'error');
-    // A part styles one item at a time exactly where its code gives it that item's class, over the list it declares.
+    // A part that declares a list styles one item at a time, so its code must give it that item's class in that list:
+    // otherwise an item's style is written and never shows. One that declares none is styled for every item together.
     const lists = problems === null ? {} : ((await codeContractNames(def.source))?.lists ?? {});
     for (const [id, part] of Object.entries(def.parts ?? {})) {
-      const declared = part.list ?? null;
+      if (typeof part.list !== 'string') continue;
       const given = Object.hasOwn(lists, id) ? lists[id] : null;
-      if (declared !== given)
-        errors.push({ severity: 'error', message: given === null ? `part "${id}" declares list "${declared}", but its code gives it no item's class inside that list.` : `part "${id}" takes an item's class inside the "${given}" list, but declares ${declared === null ? 'no list' : `list "${declared}"`}.` } as CodeProblem);
+      if (given !== part.list) errors.push({ severity: 'error', message: `part "${id}" declares list "${part.list}", but its code gives it ${given === null ? 'no item\'s class inside that list' : `item classes inside the "${given}" list`}.` } as CodeProblem);
     }
     if (errors.length) out.push(`Component ${def.componentId}: ${errors.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`);
   }
@@ -1197,6 +1197,16 @@ const RUNTIME = 'src/lib/siteorigin/runtime/';
 const CLASS_ONCE = new Set(['Image.svelte', 'Link.svelte', 'Carousel.svelte'].map((f) => RUNTIME + f));
 const CONTENT_ONCE = new Set(['Link.svelte', 'Action.svelte', 'Carousel.svelte'].map((f) => RUNTIME + f));
 
+/** The names a `let:` directive binds: its value is parsed as an expression, so a destructured one is an object or array. */
+function letNames(expr: Node | undefined, out: Set<string>): void {
+  if (!expr) return;
+  if (expr.type === 'ObjectExpression') for (const p of (expr.properties as Node[]) ?? []) letNames(p.type === 'Property' ? (p.value as Node) : (p.argument as Node), out);
+  else if (expr.type === 'ArrayExpression') for (const e of (expr.elements as Node[]) ?? []) letNames(e ?? undefined, out);
+  else if (expr.type === 'AssignmentExpression') letNames(expr.left as Node, out);
+  else if (expr.type === 'SpreadElement') letNames(expr.argument as Node, out);
+  else boundNames(expr, out);
+}
+
 /** Every name the markup binds: {@const}, a list's row and index, an await's value, a snippet and its parameters, let:. */
 function markupNames(fragment: unknown): Set<string> {
   const out = new Set<string>();
@@ -1212,7 +1222,7 @@ function markupNames(fragment: unknown): Set<string> {
       boundNames(n.expression as Node, out);
       for (const p of (n.parameters as Node[]) ?? []) boundNames(p, out);
     } else if (n.type === 'LetDirective') {
-      if (n.expression) boundNames(n.expression as Node, out);
+      if (n.expression) letNames(n.expression as Node, out);
       else out.add(String(n.name));
     }
   });

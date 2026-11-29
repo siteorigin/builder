@@ -124,6 +124,8 @@ describe('a code component declares the list a part repeats over', () => {
     expect(await lists(runtime(picture, imports).replace('{#each plans as plan (plan.id)}', '{#each plans as plan, SoImage (plan.id)}'))).toEqual({});
     expect(await lists(runtime(`{#await plan.wrap then SoAction}${picture}{/await}`, imports))).toEqual({});
     expect(await lists(runtime(picture, imports).replace('</section>', '{#snippet SoAction()}{/snippet}</section>'))).toEqual({});
+    expect(await lists(runtime(picture, imports).replace('<ul>', '<SoCarousel let:value={{ SoImage }}><ul>').replace('</ul>', '</ul></SoCarousel>'))).toEqual({});
+    expect(await lists(runtime("<li><SoCarousel class={[so_o?.card, so_oi?.[plan.id]?.card]}>{plan.name}</SoCarousel></li>", imports))).toEqual({ card: 'plans' });
     // An so_oi of the code's own is not the placement's.
     expect(await lists(SOURCE.replace(', so_oi = undefined', '').replace('</script>', '\tconst so_oi = {};\n</script>'))).toEqual({});
     expect(await lists(SOURCE.replace('(plan.id)', ''))).toEqual({});
