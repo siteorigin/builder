@@ -519,7 +519,8 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
                   title={(t.keys ? `${label} (${shortcutLabel(t.keys, api.platform)})` : label) + (disabled[t.cmd] ? ` — ${why(t.cmd, at)}` : '')}
                   aria-label={label}
                   aria-keyshortcuts={t.keys ? (api.platform === 'darwin' ? 'Meta+' : 'Control+') + t.keys.slice(-1) : undefined}
-                  tabIndex={t.cmd === stop ? 0 : -1}
+                  // The one Tab stop moves to Bold when the button that held it is no longer offered.
+                  tabIndex={t.cmd === (shows(stop) ? stop : 'bold') ? 0 : -1}
                   aria-disabled={disabled[t.cmd] || undefined}
                   aria-pressed={t.cmd in pressed ? !!pressed[t.cmd] : undefined}
                   aria-expanded={t.cmd === 'link' ? !!link : undefined}

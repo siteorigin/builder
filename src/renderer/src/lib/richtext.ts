@@ -6,24 +6,59 @@
  * RichDomNode), and this module turns it back into blocks. Marks are independent, so text can be bold and italic
  * at once, and an asterisk is just a character. Links are read back by destination, so a page link keeps its ID.
  */
-import type { ComponentDefinition, GraphNode, PropSchema, RichBlock, RichListBlock, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
+import type { ComponentDefinition, GraphNode, ProjectState, PropSchema, RichBlock, RichListBlock, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
+import { isBinding } from '@shared/types';
+import { codeTakesBlocks, designCalled } from '@generator/index';
 import { asParagraphList, isImageBlock, isListBlock, sameRichText, toRichText } from '@shared/richtext';
 import type { RichDomNode } from '@shared/richtext-tree';
 
 export { blocksFromDom, type ArticleRead, type RichDomImage, type RichDomNode } from '@shared/richtext-tree';
 
-const asParagraphs = (s: ScalarPropSchema): ScalarPropSchema => (s.type === 'richtext' && s.codeForm !== 'blocks' ? { ...s, codeForm: 'paragraphs' } : s);
-const eachAsParagraphs = (fields: Record<string, ScalarPropSchema>) => Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, asParagraphs(f)]));
+type Components = Pick<ProjectState, 'components'>;
 
 /**
- * A property's schema as its editor reads it: a code component that doesn't take rich text as blocks is handed
- * paragraphs, which show no subheading or quote, and the schema says so (`codeForm: 'paragraphs'`) in its fields too.
+ * Whether a property of `def` (or one field of it) is only ever handed to code as paragraph strings, which show no
+ * subheading or quote: code's own rich text that doesn't take blocks, or a design's that goes to such code and
+ * nowhere else.
  */
-export function asCodeTakes<T extends PropSchema>(def: Pick<ComponentDefinition, 'kind'>, schema: T): T {
-  if (def.kind !== 'code') return schema;
+function paragraphsOnly(state: Components, def: ComponentDefinition, prop: string, field?: string, seen = new Set<string>()): boolean {
+  const own = def.properties[prop];
+  // Code converted from a design's file is given what that file was given: blocks (see designCalled).
+  if (def.kind === 'code') {
+    if (designCalled(state, def)) return false;
+    const schema = field === undefined ? own : own?.type === 'list' || own?.type === 'object' ? own.fields[field] : undefined;
+    return schema?.type === 'richtext' && !codeTakesBlocks(schema);
+  }
+  // A design shows rich text as blocks itself. A list's fields are read item by item and are not followed.
+  if (!def.tree || seen.has(def.id) || own?.type === 'list') return false;
+  seen.add(def.id);
+  const reads = (v: unknown) => isBinding(v) && '$prop' in v && v.$prop === prop && v.field === field;
+  let handed = false;
+  for (const n of Object.values(def.tree.nodes)) {
+    if (n.kind === 'text' && n.rich && reads(n.text)) return false;
+    if (n.kind !== 'instance') continue;
+    const inner = state.components[n.definitionId];
+    for (const [key, v] of Object.entries(n.props)) {
+      if (!reads(v)) continue;
+      if (!inner || !paragraphsOnly(state, inner, key, undefined, new Set(seen))) return false;
+      handed = true;
+    }
+  }
+  return handed;
+}
+
+/** A rich text schema as its editor reads it where no subheading or quote would show. Never stored. */
+export type ParagraphsOnly = ScalarPropSchema & { paragraphsOnly?: true };
+
+/**
+ * A property's schema (or with `field`, one field's) as its editor reads it, marked `paragraphsOnly` where code is
+ * handed its rich text as paragraph strings, in a list's or object's fields too.
+ */
+export function asCodeTakes<T extends PropSchema>(state: Components, def: ComponentDefinition, prop: string, schema: T, field?: string): T {
   const s: PropSchema = schema;
-  if (s.type === 'list' || s.type === 'object') return { ...s, fields: eachAsParagraphs(s.fields) } as unknown as T;
-  return asParagraphs(s as ScalarPropSchema) as T;
+  const mark = <S extends ScalarPropSchema>(x: S, key?: string): S => (x.type === 'richtext' && paragraphsOnly(state, def, prop, key) ? { ...x, paragraphsOnly: true } : x);
+  if (s.type === 'list' || s.type === 'object') return { ...s, fields: Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, mark(f, k)])) } as unknown as T;
+  return mark(s as ScalarPropSchema, field) as T;
 }
 
 const MAX_NODES = 5000;

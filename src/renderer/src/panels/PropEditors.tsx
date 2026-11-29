@@ -2064,8 +2064,8 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
           plainAs={schema.plainAs}
           ariaLabel={name}
           copyOnly={copyOnly}
-          paragraphs={schema.codeForm === 'paragraphs'}
-          placeholder={`One paragraph per line; end a line with \\ to break it inside the paragraph. The buttons above add bold, italic, links${schema.codeForm === 'paragraphs' ? '' : ', subheadings, quotes'} and lists.`}
+          paragraphs={'paragraphsOnly' in schema}
+          placeholder={`One paragraph per line; end a line with \\ to break it inside the paragraph. The buttons above add bold, italic, links${'paragraphsOnly' in schema ? '' : ', subheadings, quotes'} and lists.`}
         />
       );
     case 'number':

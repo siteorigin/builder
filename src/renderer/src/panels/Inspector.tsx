@@ -1409,7 +1409,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                 <PropField
                   key={key}
                   name={key}
-                  schema={asCodeTakes(def, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
+                  schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
                   label={label}
                   hint={service && key === service.prop ? formServiceHint(service, !!String(node.props[key] ?? '').trim()) : (videoHint(videoNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
@@ -1861,7 +1861,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   <div key={i} data-field={b.prop}>
                   <PropField
                     name={b.prop}
-                    schema={asCodeTakes(def, schema)}
+                    schema={asCodeTakes(state, def, b.prop, schema)}
                     value={inst.props[b.prop] ?? schema.default}
                     state={state}
                     hint={mixedReach ? `Same in every ${itemLabel}.` : everywhere ? undefined : siteNameHint(state, inst, b.prop, () => void applyOps([{ type: 'instance.setProp', owner: instOwner, nodeId: instNodeId, prop: b.prop!, value: state.site.name }], `Use the site name in ${subjectWords(state, refTo(instOwner, instNodeId))}`))}
@@ -1898,7 +1898,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   <div key={`${itemId}:${b.item}`} data-field={b.item} {...reveal.handlers}>
                     {/* The same place as this row's field in the section's own list, so text kept there is found here too. */}
                     <FieldHome part={`prop:${listProp}|item:${itemId}:${b.item}`} alive={rowAlive(instOwner, instNodeId, listProp, itemId, b.item!)}>
-                      <ScalarField schema={asCodeTakes(def, field)} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
+                      <ScalarField schema={asCodeTakes(state, def, listProp, field, b.item!)} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
                     </FieldHome>
                   </div>
                 );
@@ -2551,11 +2551,11 @@ function EverywhereScope({ state, def, aside }: { state: ProjectState; def: Comp
 const FIELD_NAME: Record<ContentField, string> = { text: 'text', label: 'button text', link: 'link', image: 'image', icon: 'icon' };
 
 /** A property default's field: its editor, then which placements show it. `content`: the node's field it fills in. */
-function DefaultField({ state, def, prop, schema, onChange, label, content }: { state: ProjectState; def: ComponentDefinition; prop: string; schema: ScalarPropSchema; onChange: (v: unknown, edit?: PendingEdit) => void; label?: string; content?: ContentField }) {
+function DefaultField({ state, def, prop, field, schema, onChange, label, content }: { state: ProjectState; def: ComponentDefinition; prop: string; /** The field of an object property it is. */ field?: string; schema: ScalarPropSchema; onChange: (v: unknown, edit?: PendingEdit) => void; label?: string; content?: ContentField }) {
   return (
     <div data-field={prop} data-content={content}>
       <FieldHome root={`default:${def.id}:${prop}`} alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}>
-        <ScalarField schema={asCodeTakes(def, schema)} value={schema.default} state={state} label={label ?? schema.label} hint={`Each placement fills this in. ${reachText(defaultReach(state, def.id, prop))}`} onChange={onChange} everywhere />
+        <ScalarField schema={asCodeTakes(state, def, prop, schema, field)} value={schema.default} state={state} label={label ?? schema.label} hint={`Each placement fills this in. ${reachText(defaultReach(state, def.id, prop))}`} onChange={onChange} everywhere />
       </FieldHome>
     </div>
   );
@@ -2574,7 +2574,7 @@ function ForwardedDefault({ state, def, binding }: { state: ProjectState; def: C
   const field = binding.field;
   const change = (v: unknown, edit?: PendingEdit) =>
     void applyWith(edit, [propDefaultOp(def.id, prop, field === undefined ? v : { [field]: v })], `Edit ${schema.label} default in the ${def.name} design`, `${def.id}:default:${prop}${field === undefined ? '' : `:${field}`}`);
-  return <DefaultField state={state} def={def} prop={prop} schema={schema} onChange={change} />;
+  return <DefaultField state={state} def={def} prop={prop} field={field} schema={schema} onChange={change} />;
 }
 
 /** The content a node of the design holds: defaults each placement fills in, values fixed in the design, per-item notes. */
@@ -2731,7 +2731,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
               <PropField
                 key={key}
                 name={key}
-                schema={asCodeTakes(placedDef, schema)}
+                schema={asCodeTakes(state, placedDef, key, schema)}
                 label={label}
                 value={raw ?? schema.default}
                 onChange={(v, edit) => void claim(key, {}, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}`))}
