@@ -4,7 +4,7 @@
  * file changed on disk, previews in a frame that never speaks for the canvas, hands files to the developer's editor
  * and runs the project's checks.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
@@ -118,11 +118,11 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(errors).toEqual([]);
   });
 
-  const open = async (setup: { dev?: boolean; start?: unknown } = {}) => {
+  const open = async (setup: { dev?: boolean; start?: unknown; files?: Record<string, { text: string; hash: string }>; styles?: boolean } = {}) => {
     page = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const files = { 'src/lib/util.js': { text: 'export const a = 1;\n', hash: 'h-util' }, 'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' }, 'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' } };
+    const files = setup.files ?? { 'src/lib/util.js': { text: 'export const a = 1;\n', hash: 'h-util' }, 'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' }, 'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' } };
     const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__project = ${json(state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source, hash: sourceHash(source), path: def.sourcePath, editable: true })};`;
     await page.route(`${SITE}/**`, (route) => {
       if (new URL(route.request().url()).pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
@@ -130,6 +130,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     });
     await page.route(`${PREVIEW}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PREVIEW_PAGE }));
     await page.goto(`${SITE}/`);
+    if (setup.styles) await page.addStyleTag({ content: readFileSync(resolve('src/renderer/src/panels/CodeWorkspace.css'), 'utf8') });
     if (setup.dev === false) await page.locator('.cm-content').waitFor();
     else await page.getByRole('navigation', { name: 'Project code' }).waitFor();
   };
@@ -156,6 +157,16 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.getByText('Saved to the file. The preview shows it.').waitFor();
     expect((await calls()).filter((c) => c[0] === 'save')).toEqual([['save', 'src/lib/util.js', 'export const a = 1;\nexport const b = 2;', 'h-util']]);
     expect((await calls()).some((c) => c[0] === 'validate')).toBe(false);
+  });
+
+  it('reads the note on a project with no code of its own as one paragraph, not columns', async () => {
+    await open({ files: {}, styles: true });
+    const note = page.locator('.cw-files-note', { hasText: 'No code of the project' });
+    await note.waitFor();
+    const lib = (await note.locator('code').nth(0).boundingBox())!;
+    const routes = (await note.locator('code').nth(1).boundingBox())!;
+    // Flowed as text, the second folder comes lines after the first; laid out as flex items, side by side on one row.
+    expect(routes.y).toBeGreaterThan(lib.y + 4);
   });
 
   it('asks before leaving unsaved edits, and keeps them when asked to', async () => {

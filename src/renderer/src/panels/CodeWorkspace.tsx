@@ -277,7 +277,7 @@ function FileList({ code, files, loading, open, onOpen, onRefresh, onOpenProject
         ) : files?.ok && !files.files.length ? (
           <div className="cw-group">
             <div className="cw-group-head">Project files</div>
-            <p className="cw-files-note">
+            <p className="cw-files-note cw-files-empty">
               No code of the project’s own yet. Helpers go in <code>src/lib/</code>, endpoints and pages of your own in <code>src/routes/</code>.
             </p>
             {onOpenProject && (

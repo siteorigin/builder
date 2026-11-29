@@ -1,0 +1,528 @@
+// Design capture for the README's screenshots: the real (built) app editing Ember & Clay, a made-up pottery studio
+// (readme-site.mjs), in light and dark. Opt-in only, never part of `npm run test:e2e`, and it never calls a real
+// provider: the AI run is pushed through the same `ai:event` channel the agent uses, beside a real edit, and the live
+// session through `live:state`, with a placeholder key and invite link that go nowhere.
+//
+//   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] [DESIGN_ONLY=regex] node tests/e2e/design/readme.mjs
+//
+// Writes `{state}--{theme}.png` at the display's density (2x on a Retina Mac): the whole 1440x900 window, and for some
+// states a crop as `{state}-crop--{theme}.png`. Every capture is checked on screen after it settles; a state that did
+// not render throws instead of writing a wrong image. To refresh the README, convert the chosen captures to WebP
+// (`cwebp -q 82`) into docs/images/readme/.
+import { _electron as electron } from 'playwright';
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MOD } from '../harness.mjs';
+import { buildSite, SITE_NAME } from './readme-site.mjs';
+
+if (process.env.DESIGN_CAPTURE !== '1') {
+  console.log('README capture: set DESIGN_CAPTURE=1 to run');
+  process.exit(0);
+}
+const OUT = process.env.DESIGN_CAPTURE_DIR ?? join(realpathSync(tmpdir()), 'so-design-capture', 'readme');
+mkdirSync(OUT, { recursive: true });
+// Resolved, because Vite fails to import through a symlinked project path (macOS tmpdir is one).
+const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-design-readme-')));
+const ONLY = process.env.DESIGN_ONLY ? new RegExp(process.env.DESIGN_ONLY) : null;
+const W = 1440;
+const H = 900;
+
+const app = await electron.launch({
+  args: ['.'],
+  env: { ...process.env, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' }
+});
+const win = await app.firstWindow();
+const errors = [];
+win.on('pageerror', (e) => errors.push(String(e)));
+const pause = (ms) => win.waitForTimeout(ms);
+const frame = win.frameLocator('.frame-box iframe');
+const written = [];
+
+await win.waitForSelector('.welcome');
+await app.evaluate(({ BrowserWindow }, [w, h]) => {
+  const bw = BrowserWindow.getAllWindows()[0];
+  bw.unmaximize();
+  bw.setContentSize(w, h);
+}, [W, H]);
+await pause(700);
+const got = await win.evaluate(() => [innerWidth, innerHeight]);
+if (got[0] !== W || got[1] !== H) throw new Error(`window is ${got.join('x')}, expected ${W}x${H}`);
+await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));
+// A placeholder key, never sent: the AI tab then shows the composer rather than the connect prompt.
+await win.evaluate(() => window.builder.ai.setKey('openai', 'sk-design-capture-not-a-real-key'));
+await win.reload();
+await win.waitForSelector('.welcome');
+await pause(500);
+
+const setTheme = async (theme) => {
+  await win.emulateMedia({ colorScheme: theme });
+  await pause(350);
+};
+
+/**
+ * Capture `state` in both themes: the whole window, plus the box of `crop` (a selector, or a function returning a
+ * box) padded by `pad` when given. `check` must be visible at the moment of capture.
+ */
+async function shot(state, check, { crop, pad = 0, themes = ['light', 'dark'], before } = {}) {
+  if (ONLY && !ONLY.test(state)) return;
+  for (const theme of themes) {
+    await setTheme(theme);
+    if (before) await before(theme);
+    await pause(400);
+    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
+    const path = join(OUT, `${state}--${theme}.png`);
+    await win.screenshot({ path });
+    written.push(path);
+    if (crop) {
+      const b = typeof crop === 'function' ? await crop() : await win.locator(crop).first().boundingBox();
+      const x = Math.max(0, b.x - pad);
+      const y = Math.max(0, b.y - pad);
+      const clip = { x, y, width: Math.min(W - x, b.width + pad * 2), height: Math.min(H - y, b.height + pad * 2) };
+      const cpath = join(OUT, `${state}-crop--${theme}.png`);
+      await win.screenshot({ path: cpath, clip });
+      written.push(cpath);
+    }
+    console.log('wrote', state, theme);
+  }
+  await setTheme('light');
+}
+
+const rail = (name) => win.locator(`.rail [aria-label="${name}"]`);
+const openRail = async (name) => {
+  if ((await rail(name).getAttribute('aria-pressed')) !== 'true') await rail(name).click();
+  await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await pause(400);
+};
+const dockTab = async (name) => {
+  await win.locator('.dock-tab', { hasText: name }).first().click();
+  await pause(400);
+};
+const escape = async () => {
+  await win.keyboard.press('Escape');
+  await pause(300);
+};
+const apply = async (operations, label) => {
+  const r = await win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
+  if (!r?.ok) throw new Error(`could not apply "${label}": ${JSON.stringify(r?.error ?? r)}`);
+  await pause(600);
+};
+
+// ---- 1. Welcome on first run ----
+await shot('welcome-first', '.welcome');
+
+// ---- Ember & Clay ----
+await win.evaluate(([dir, name]) => window.builder.projects.create({ name, parentDir: dir, starter: 'business', sampleImages: true }), [join(WORK, 'sites'), SITE_NAME]);
+await win.waitForSelector('.editor');
+await frame.locator('h1').first().waitFor({ timeout: 180000 });
+const site = await buildSite(win, { pause });
+await pause(2500);
+// The first-steps checklist is for a new author, not a tour of a finished site.
+const hide = win.locator('.side-panel button', { hasText: /^Hide$/ }).first();
+if (await hide.isVisible().catch(() => false)) await hide.click();
+await pause(300);
+const dismissToasts = async () => {
+  for (const b of await win.locator('.toast-dismiss').all()) await b.click().catch(() => {});
+  await pause(300);
+};
+await dismissToasts();
+// The starter's leftover sample copy, kept as it is, so the status bar and Project health show only real findings.
+const health = win.locator('.status-bar button[title^="Project health:"]');
+await health.click();
+await win.locator('.modal').first().waitFor();
+for (let i = 0; i < 120; i++) {
+  const keep = win.locator('.modal button', { hasText: /^Keep (as is|it)$/ }).first();
+  if (!(await keep.isVisible().catch(() => false))) break;
+  await keep.click();
+  await pause(150);
+}
+await escape();
+await pause(400);
+/** The window from the left edge of `from` to its right edge, between the toolbar and the status bar. */
+const below = (from) => () =>
+  win.evaluate((sel) => {
+    // Past the splitter that sits on the region's left edge.
+    const x = document.querySelector(sel).getBoundingClientRect().left + 8;
+    const top = document.querySelector('.toolbar').getBoundingClientRect().bottom;
+    const bottom = document.querySelector('.status-bar').getBoundingClientRect().top;
+    return { x, y: top, width: innerWidth - x, height: bottom - top };
+  }, from);
+/** The box of the first element under `within` whose own text matches `re` (the deepest such element). */
+const textBox = (within, re) =>
+  win.evaluate(
+    ([w, src]) => {
+      const hit = (e) => new RegExp(src).test(e.textContent.trim());
+      const el = [...document.querySelectorAll(`${w} *`)].find((e) => hit(e) && ![...e.children].some(hit));
+      if (!el) throw new Error(`no "${src}" in ${w}`);
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    },
+    [within, re.source]
+  );
+/** Drag the dock's edge to a width. */
+const setDockWidth = async (width) => {
+  const box = await win.locator('.dock').boundingBox();
+  if (Math.abs(box.width - width) <= 2) return;
+  const handle = await win.locator('.seam.right .resizer').boundingBox();
+  const y = handle.y + handle.height / 2;
+  await win.mouse.move(handle.x + handle.width / 2, y);
+  await win.mouse.down();
+  await win.mouse.move(handle.x + handle.width / 2 + (box.width - width), y, { steps: 6 });
+  await win.mouse.up();
+  await pause(400);
+};
+const rightPanel = async (open) => {
+  const b = win.locator('.toolbar [aria-label="Right panel"]');
+  const pressed = (await b.getAttribute('aria-pressed')) === 'true';
+  if (pressed !== open) await b.click();
+  await pause(500);
+};
+await win.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } }));
+
+// ---- 2. The editor: the hero selected, in Layers and the Inspector ----
+await openRail('Layers');
+await win.locator('[role="tree"]').waitFor();
+await dockTab('Inspector');
+await frame.locator('h1').first().dispatchEvent('click');
+await win.locator('.ov-chip').waitFor({ timeout: 8000 });
+await win.locator('[role="tree"] [aria-selected="true"]').waitFor();
+await pause(800);
+await shot('editor', '.insp-head', { before: () => win.mouse.move(W / 2, H - 4) });
+
+// ---- 3. Phone width, the same selection ----
+await win.locator('.toolbar [aria-label="Phone"]').click();
+await pause(1500);
+await shot('phone', '.frame-width-label', { before: () => win.mouse.move(W / 2, H - 4) });
+await win.locator('.toolbar [aria-label="Desktop"]').click();
+await pause(1200);
+await escape();
+
+// ---- 4. The AI at work: a real new section on the canvas, the run's log in the dock ----
+await openRail('Pages');
+await dockTab('AI');
+await win.waitForSelector('.chat-empty');
+const convId = (await win.evaluate(() => window.builder.ai.conversations())).active.id;
+const emit = async (e) => {
+  await app.evaluate(({ BrowserWindow }, ev) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', ev), e);
+  await pause(150);
+};
+const home = site.state.pages[site.state.site.homePageId];
+const gallery = home.rootIds.findIndex((id) => home.nodes[id].definitionId === 'foundation.media.gallery');
+const owner = { kind: 'page', id: home.id };
+await apply(
+  [
+    { type: 'node.insert', owner, parentId: null, index: gallery + 1, definitionId: 'foundation.content.media', newNodeId: 'n_salesection' },
+    ...Object.entries({
+      eyebrow: 'Saturday 13 December',
+      heading: 'The winter studio sale',
+      body: ['Seconds, glaze tests and one-off pieces from the year’s firings, at half price or less.', 'Mulled cider by the kiln from ten, and the wheels are free to try all day.'],
+      image: { assetId: site.img.glazes, alt: 'Glaze test tiles and jars beside a notebook of recipes' },
+      actionLabel: 'Plan your visit',
+      actionLink: { type: 'page', target: site.contact.id },
+      linkLabel: '',
+      points: []
+    }).map(([prop, value]) => ({ type: 'instance.setProp', owner, nodeId: 'n_salesection', prop, value }))
+  ],
+  'Add the winter sale'
+);
+const t = (min) => new Date(Date.UTC(2026, 10, 28, 9, min)).toISOString();
+const MODEL = { provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' };
+const ctx = { pageId: home.id, pageTitle: home.title, selection: null, selectionLabel: null, viewport: 1280, scope: 'page' };
+const done = (id, label) => ({ id, label, status: 'done' });
+// An earlier, finished request above the one in progress.
+await emit({ runId: 'r_readme1', conversationId: convId, kind: 'status', status: 'preparing' });
+await emit({ runId: 'r_readme1', conversationId: convId, kind: 'message', message: { id: 'm_u1', role: 'user', text: 'Make the statistics read less like a brochure', time: t(1), context: ctx, runId: 'r_readme1' } });
+await emit({
+  runId: 'r_readme1', conversationId: convId, kind: 'message',
+  message: {
+    id: 'm_a1', role: 'assistant', time: t(2), runId: 'r_readme1', model: MODEL, text: 'Rewrote the four statistic labels so they read like someone showing you round. The numbers are unchanged.',
+    activities: [done('a1', 'Reading Home'), done('a2', 'Updating content'), done('a3', 'Checking Home at phone width')],
+    result: { status: 'completed', summary: 'Rewrote the four statistic labels so they read like someone showing you round. The numbers are unchanged.', changes: [], validation: [], canUndo: false }
+  }
+});
+await emit({ runId: 'r_readme1', conversationId: convId, kind: 'status', status: 'completed' });
+// The request in progress.
+const run = 'r_readme2';
+await emit({ runId: run, conversationId: convId, kind: 'status', status: 'preparing' });
+await emit({ runId: run, conversationId: convId, kind: 'message', message: { id: 'm_u2', role: 'user', text: 'Add a section about the winter studio sale after the gallery, with the glaze tests photo. Keep it short.', time: t(5), context: ctx, runId: run } });
+await emit({
+  runId: run, conversationId: convId, kind: 'message',
+  message: { id: 'm_a2', role: 'assistant', time: t(5), runId: run, model: MODEL, text: '', activities: [done('b1', 'Reading Home'), done('b2', 'Adding a section'), { id: 'b3', label: 'Checking Home at phone width', status: 'running' }] }
+});
+await emit({ runId: run, conversationId: convId, kind: 'status', status: 'validating' });
+await pause(800);
+await frame.locator('h2', { hasText: 'The winter studio sale' }).scrollIntoViewIfNeeded();
+await frame.locator('html').evaluate(() => window.scrollBy(0, -140));
+await pause(800);
+const aiDock = (await win.locator('.dock').boundingBox()).width;
+await setDockWidth(460);
+await pause(600);
+await shot('ai', '.run-strip', { crop: below('.canvas'), before: () => win.mouse.move(W / 2, H - 4) });
+await setDockWidth(aiDock);
+await emit({ runId: run, conversationId: convId, kind: 'message', message: { id: 'm_a2', role: 'assistant', time: t(6), runId: run, model: MODEL, text: 'Stopped.', activities: [done('b1', 'Reading Home'), done('b2', 'Adding a section')], result: { status: 'cancelled', summary: 'Stopped.', changes: [], validation: [], canUndo: false } } });
+await emit({ runId: run, conversationId: convId, kind: 'status', status: 'cancelled' });
+await frame.locator('html').evaluate(() => window.scrollTo(0, 0));
+await pause(500);
+
+// ---- 5. Site styles: the palette and its contrast checks ----
+const dockWidth = (await win.locator('.dock').boundingBox()).width;
+await setDockWidth(460);
+await dockTab('Site styles');
+await win.locator('#dock-panel-styles .ss-color').first().waitFor();
+const jump = win.locator('#dock-panel-styles .insp-jump button', { hasText: 'Colors' });
+if (await jump.isVisible().catch(() => false)) await jump.click();
+await pause(600);
+// Down to the palette's contrast verdict, so the dock is the subject and the canvas the proof.
+const verdict = await win.evaluate(() => {
+  const el = [...document.querySelectorAll('#dock-panel-styles *')].find((e) => e.children.length === 0 && /Every color pair in this preview is readable/.test(e.textContent));
+  el?.setAttribute('data-readme-verdict', '');
+  return !!el;
+});
+if (!verdict) throw new Error('Site styles did not show its contrast verdict; refusing to write');
+await shot('site-styles', '#dock-panel-styles .ss-color', {
+  crop: async () => {
+    const b = await below('.canvas')();
+    const v = await win.locator('[data-readme-verdict]').boundingBox();
+    return { ...b, height: v.y + v.height + 6 - b.y };
+  }
+});
+await setDockWidth(dockWidth);
+
+// ---- 6. Content: the Classes collection and one class open in its editor ----
+await rightPanel(false);
+await openRail('Content');
+const showCollection = async (name) => {
+  const head = win.locator('.posts-panel .posts-switch');
+  await head.waitFor();
+  if (!(await head.textContent()).includes(name)) {
+    await head.click();
+    await win.locator('[role="menu"] [role^="menuitem"]', { hasText: name }).first().click();
+  }
+  await win.locator('.posts-panel .post-row').first().waitFor();
+  await pause(400);
+};
+await showCollection('Classes');
+await win.locator('.posts-panel .post-row', { hasText: 'Wheel basics' }).first().click();
+await win.locator('[data-testid="entry-values"]').waitFor();
+await pause(900);
+await shot('content', '[data-testid="entry-values"]', {
+  crop: () =>
+    win.evaluate(() => {
+      const vals = document.querySelector('[data-testid="entry-values"]').getBoundingClientRect();
+      const top = document.querySelector('.post-title-input').getBoundingClientRect().top - 40;
+      const photo = document.querySelector('[data-testid="entry-values"] img').getBoundingClientRect();
+      const x = vals.left - 120;
+      return { x, y: top, width: vals.width + 240, height: photo.bottom + 10 - top };
+    }),
+  before: () => win.mouse.move(W / 2, H - 4)
+});
+// The journal: a post in the writer.
+await showCollection('Journal');
+await win.locator('.posts-panel .post-row', { hasText: 'Inside a glaze firing' }).first().click();
+await win.locator('.post-body').waitFor({ timeout: 20000 });
+await pause(900);
+await shot('posts', '.post-body', { before: () => win.mouse.move(W / 2, H - 4) });
+// The library: the hero photo's details, with where it is used.
+await openRail('Assets');
+await win.locator(`[data-asset="${site.img.bowls}"]`).first().click();
+await win.locator('.asset-detail').waitFor();
+await pause(1200);
+await shot('assets', '.asset-detail', { before: () => win.mouse.move(W / 2, H - 4) });
+await win.locator('.asset-detail .asset-back').click();
+await openRail('Pages');
+await pause(600);
+
+// ---- 7. SEO: the overview, then Home's search result ----
+await win.locator('.toolbar [aria-label="SEO"], .toolbar button', { hasText: 'SEO' }).first().click();
+await win.locator('.seo-view .seo-ov').waitFor();
+await pause(900);
+await shot('seo-overview', '.seo-view .seo-ov-table');
+await win.locator('.seo-panel .seo-open', { hasText: 'Home' }).first().click();
+await win.locator('.seo-view [data-seo-doc]').waitFor();
+await pause(1200);
+await shot('seo', '.seo-view .seo-doc', {
+  crop: async () => {
+    const b = await below('.seo-view')();
+    const cut = await textBox('.seo-view', /^Hide from search engines$/);
+    return { ...b, height: cut.y - 12 - b.y };
+  }
+});
+await win.locator('.seo-view [role="tab"]', { hasText: 'Link preview' }).first().click();
+await pause(1000);
+await shot('seo-link', '.seo-view .share-preview');
+await win.locator('.seo-view [role="tab"]', { hasText: 'Structured data' }).first().click();
+await pause(1200);
+await shot('seo-data', '.seo-view .seo-doc');
+await escape();
+await escape();
+await win.locator('.toolbar button', { hasText: 'Edit' }).first().click();
+await pause(800);
+await rightPanel(true);
+
+// ---- 8. Export ----
+await win.locator('.export-btn').click();
+await win.getByRole('dialog', { name: 'Export your website' }).waitFor();
+await pause(900);
+await shot('export', '.modal', { crop: '.modal', pad: 16 });
+await escape();
+
+// ---- 9. A live session: guests in, one waiting ----
+const workspaceKey = await win.evaluate(async () => (await window.builder.project.snapshot()).workspaceKey);
+const now = Date.now();
+const MIN = 60_000;
+const guest = (guestId, displayName, role, colorSlot) => ({ guestId, displayName, status: 'admitted', role, guestExpiresAt: null, colorSlot, connected: true });
+await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('live:state', s), {
+  workspaceKey, runId: 'run-readme', phase: 'active', roomId: 'r7Kq2mXa9PzL', inviteUrl: 'https://live.siteorigin.com/s/r7Kq2mXa9PzL#k=Qm4vT8nB2xYw',
+  projectName: SITE_NAME, duration: '2h', startedAt: now - 18 * MIN, expiresAt: now + 102 * MIN, relayClockOffsetMs: 0, locked: false, guestNotes: true,
+  participants: [{ guestId: 'g3', displayName: 'Martha Lund', status: 'pending' }, guest('g1', 'Nell Ashby', 'copy-editor', 0), guest('g2', 'Tom Ellery', 'viewer', 1)],
+  previewReady: true, lastError: null, ai: {}
+});
+await pause(400);
+await rightPanel(false);
+await win.locator('.toolbar .share-btn').click();
+await win.locator('.share-popover .live-roster').waitFor();
+await pause(600);
+await shot('share', '.share-popover .live-roster', { crop: '.share-popover' });
+await escape();
+await rightPanel(true);
+
+// ---- 10. Developer mode: the Code workspace, with a code component of the site's own ----
+await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('live:state', s), { workspaceKey, runId: 'run-readme', phase: 'idle' });
+await dismissToasts();
+await win.locator('[aria-label="Settings"]').first().click();
+await win.locator('.modal').waitFor();
+await win.getByRole('switch', { name: 'Developer mode' }).click();
+await pause(400);
+await escape();
+await win.locator('.modal').waitFor({ state: 'detached' });
+await pause(500);
+const KILN = `<script>
+  let { heading = 'The next kiln opening', opensAt = '2026-12-12T10:00', note = 'Come and watch us unload: the first pick of the firing is yours.' } = $props();
+
+  let now = $state(Date.now());
+  $effect(() => {
+    const tick = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(tick);
+  });
+
+  const left = $derived(Math.max(0, new Date(opensAt).getTime() - now));
+  const units = $derived([
+    ['days', Math.floor(left / 86_400_000)],
+    ['hours', Math.floor(left / 3_600_000) % 24],
+    ['minutes', Math.floor(left / 60_000) % 60]
+  ]);
+</script>
+
+<section class="kiln">
+  <p class="eyebrow">From the kiln</p>
+  <h2>{heading}</h2>
+  <div class="units">
+    {#each units as [label, value] (label)}
+      <div class="unit"><strong>{value}</strong><span>{label}</span></div>
+    {/each}
+  </div>
+  <p class="note">{note}</p>
+</section>
+
+<style>
+  .kiln {
+    display: grid;
+    align-content: center;
+    min-height: 40rem;
+    padding: 4rem var(--so-container-gutter);
+    text-align: center;
+    background: var(--so-color-inverse);
+    color: var(--so-color-on-inverse);
+  }
+  .eyebrow {
+    color: var(--so-color-accent);
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    font-size: 0.75rem;
+  }
+  .units {
+    display: flex;
+    justify-content: center;
+    gap: 2.5rem;
+    margin: 2rem 0;
+  }
+  .unit strong {
+    display: block;
+    font-size: 3rem;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
+`;
+{
+  const s = (await win.evaluate(() => window.builder.project.snapshot())).state;
+  const h = s.pages[s.site.homePageId];
+  const stats = h.rootIds.findIndex((id) => h.nodes[id].definitionId === 'foundation.stats.row');
+  const r = await win.evaluate(([src]) => window.builder.project.apply({ operations: [{ type: 'component.createCode', name: 'Kiln countdown', description: 'Counts down to the next kiln opening.', source: src, properties: { heading: { type: 'string', label: 'Heading', default: 'The next kiln opening' }, opensAt: { type: 'string', label: 'Opens at', default: '2026-12-12T10:00' }, note: { type: 'string', label: 'Note', default: 'Come and watch us unload: the first pick of the firing is yours.' } } }] }, { label: 'Kiln countdown' }), [KILN]);
+  if (!r?.ok) throw new Error(`could not create the code component: ${JSON.stringify(r)}`);
+  const def = r.results?.[0]?.definitionId;
+  await apply([{ type: 'node.insert', owner: { kind: 'page', id: h.id }, parentId: null, index: stats + 1, definitionId: def }], 'Place the countdown');
+}
+await win.mouse.move(4, 4);
+await win.keyboard.press(`${MOD}+K`);
+await win.locator('.cmdk').waitFor({ timeout: 15000 });
+await win.locator('.cmdk input').fill('Code workspace');
+await pause(500);
+await win.keyboard.press('Enter');
+await win.locator('.code-workspace').waitFor({ timeout: 30000 });
+await pause(1000);
+await win.locator('.code-workspace').getByText('Kiln countdown', { exact: false }).first().click();
+await win.locator('.code-workspace .cm-content').waitFor({ timeout: 30000 });
+const wrap = win.locator('.modal .code-status-toggle', { hasText: 'Wrap' }).first();
+if ((await wrap.getAttribute('aria-pressed')) !== 'true') await wrap.click();
+const checks = win.locator('.cw-pane-toggle[aria-label="Checks"]').first();
+if ((await checks.getAttribute('aria-pressed')) === 'true') await checks.click();
+await pause(4000);
+await shot('code', '.code-workspace', {
+  crop: () =>
+    win.evaluate(() => {
+      const modal = document.querySelector('.modal:has(.code-workspace)').getBoundingClientRect();
+      const files = document.querySelector('.cw-files').getBoundingClientRect();
+      const status = document.querySelector('.modal .code-status').getBoundingClientRect();
+      const tabs = document.querySelector('.code-workspace [role="tablist"]').getBoundingClientRect();
+      const x = files.right + 4;
+      const y = tabs.top - 12;
+      return { x, y, width: modal.right - 16 - x, height: status.bottom + 14 - y };
+    })
+});
+await escape();
+
+// ---- 11. Project health: two real findings, a link to a draft post and a photo nobody described ----
+{
+  const s = (await win.evaluate(() => window.builder.project.snapshot())).state;
+  const h = s.pages[s.site.homePageId];
+  const gal = Object.values(h.nodes).find((n) => n.definitionId === 'foundation.media.gallery');
+  await apply(
+    [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_glaze', body: ['A new glaze starts life on a test tile, and most never leave it.', 'We fire each recipe twice, on two shelves of the kiln, because the top and bottom of the kiln never quite agree.', 'The winners go on sale at the [December studio sale](entry:en_winter).'] },
+      { type: 'instance.setProp', owner: { kind: 'page', id: h.id }, nodeId: gal.id, prop: 'images', itemId: gal.props.images[2].id, field: 'image', value: { assetId: site.img.kiln, alt: '' } }
+    ],
+    'Seed health findings'
+  );
+}
+await health.click();
+await win.locator('.modal').first().waitFor();
+await pause(900);
+await shot('health', '.modal', {
+  crop: async () => {
+    const m = await win.locator('.modal').first().boundingBox();
+    const end = await textBox('.modal', /^Why it matters$/);
+    return { x: m.x, y: m.y, width: m.width, height: end.y + end.height + 16 - m.y };
+  }
+});
+await escape();
+
+// ---- 12. Welcome, with the project among the recents ----
+await win.evaluate(() => window.builder.projects.close());
+await win.waitForSelector('.welcome');
+await pause(1500);
+await shot('welcome', '.welcome');
+
+if (errors.length) console.log('page errors:', errors);
+console.log(`${written.length} images in ${OUT}`);
+await app.close();
