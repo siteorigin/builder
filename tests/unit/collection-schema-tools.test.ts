@@ -152,9 +152,17 @@ describe('define_collection', () => {
     expect(Object.values(now().collections.team.entries).map((e) => e.title)).toEqual(['Ana']);
     // An ID no collection has is still refused, with the ones there are.
     expect((await tool(h, 'list_collection_entries', { collectionId: 'nope' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/there is no collection "nope"\. Collections: team/) } });
-    const nowhere = await tool(h, 'connect_collection_list', { owner: { kind: 'page', id: now().site.homePageId }, nodeId: homeGrid(now()), prop: 'items', query: { collectionId: 'nope' }, fields: [{ itemField: 'title', entryField: 'title' }] });
-    expect(nowhere.ok, JSON.stringify(nowhere.content)).toBe(false);
-    expect((now().pages[now().site.homePageId].nodes[homeGrid(now())] as InstanceNode).listSources).toBeUndefined();
+    // So is one only an object's prototype has: refused as a tool error, never thrown out of the run.
+    for (const collectionId of ['nope', 'constructor', '__proto__', 'toString']) {
+      const nowhere = await tool(h, 'connect_collection_list', { owner: { kind: 'page', id: now().site.homePageId }, nodeId: homeGrid(now()), prop: 'items', query: { collectionId }, fields: [{ itemField: 'title', entryField: 'title' }] });
+      expect(nowhere.ok, `${collectionId}: ${JSON.stringify(nowhere.content)}`).toBe(false);
+      expect((now().pages[now().site.homePageId].nodes[homeGrid(now())] as InstanceNode).listSources, collectionId).toBeUndefined();
+    }
+    // Once the project has collections, a small model asked for one still names any: the one it is about to make too,
+    // with the same tools as before it made it.
+    const populated = (state: ProjectState) => toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, collectionRequest: true }).tools.filter((t) => downstream.includes(t.name));
+    expect(populated(now())).toEqual(populated(s));
+    expect(populated(team())).toEqual(populated(s));
   });
 
   it('creates a structured collection with custom fields and groupings, and refuses a mistyped action', async () => {
