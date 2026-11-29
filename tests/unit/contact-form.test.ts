@@ -1321,7 +1321,7 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       }, 20_000);
 
       it('never takes answers changed on the sending form, and refused, for the message on its way', async () => {
-        await withForm(PROPS, async ({ page, field, button, values, editable, leave, arrive, nextPost, fetches }) => {
+        await withForm(PROPS, async ({ page, field, button, status, values, editable, capture, leave, arrive, nextPost, fetches }) => {
           await fillEnquiry(field);
           await button.click();
           const first = await nextPost();
@@ -1353,6 +1353,23 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
           await arrive([PROPS], leftChanged);
           expect(await values()).toEqual(changed);
           expect(await page.locator('.so-draft-note').count()).toBe(0);
+          await leave();
+
+          // Changed and kept by the entry, then changed back before the visitor leaves: the message on its way again.
+          await arrive([PROPS]);
+          await fillEnquiry(field);
+          await button.click();
+          const third = await nextPost();
+          await page.evaluate(`document.querySelector('main textarea').value = 'Something else'`);
+          await capture();
+          await page.evaluate(`document.querySelector('main textarea').value = 'A question about materials'`);
+          const sent = await fetches();
+          await arrive([PROPS], await leave());
+          await expect.poll(status).toBe(SENDING);
+          await tryToSend(page, field, 'Name');
+          expect(await fetches()).toBe(sent);
+          await third.respond(200);
+          await expect.poll(values).toEqual(EMPTY);
         });
       }, 20_000);
 

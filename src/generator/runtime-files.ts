@@ -874,6 +874,9 @@ const pending = new Map();
 const failed = new Set();
 // Copies given back of a message still on its way, which show it sending and cannot send it again.
 const locked = new WeakSet();
+// The id an entry keeps for a sending form whose answers a script has changed since it sent: a message of its own,
+// for as long as it shows other answers than the ones on their way.
+const aside = new WeakMap();
 // Forms listened to for that reset on the form itself: once a form has left the page, it no longer reaches the document.
 const heard = new WeakSet();
 // Forms given back a message that left while it was sending, with the answers that message holds. A copy is that
@@ -1119,18 +1122,24 @@ function capture() {
 	for (const { form, key, n } of forms()) {
 		const busy = call(form, 'getAttribute', 'aria-busy') === 'true';
 		if (!unchanged(form)) moveOn(form);
-		// A form whose answers have changed since it sent (a script changed them) holds a message of its own.
 		const on = sending.get(form);
-		if (on && messages.get(form) === on && pending.get(on) !== valuesOf(form)) messages.set(form, newMessage());
+		let message = messages.get(form);
 		// On its way, from this form or as a copy given back: kept, so Back says how it went.
-		const going = (on && messages.get(form) === on) || locked.has(form);
+		let going = locked.has(form);
+		if (on && message === on) {
+			// A form whose answers have changed since it sent (a script changed them) shows a message of its own.
+			if (pending.get(on) === valuesOf(form)) going = true;
+			else {
+				if (!aside.has(form)) aside.set(form, newMessage());
+				message = aside.get(form);
+			}
+		}
 		const values = answered(form).map((a) => [a.field, a.value]);
 		if (!going && !values.some(([, value]) => value)) {
 			// An empty form that says its message went: the entry keeps saying so, and holds no answers.
 			if (receipts.has(form)) drafts.push({ key, n, message: receipts.get(form), values: [], sending: true, receipt: true });
 			continue;
 		}
-		let message = messages.get(form);
 		if (!message) messages.set(form, (message = newMessage()));
 		// A message on its way, or given back since and still not known to have gone, is kept too: Back says how it went.
 		drafts.push(going || (busy && !on) || returned.has(form) ? { key, n, message, values, sending: true } : { key, n, message, values });
