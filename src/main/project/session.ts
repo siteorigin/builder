@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { NOTE_CHANGE_SCHEMA, type NoteChange } from '@shared/live/notes';
 import { promises as fs, existsSync, readFileSync, statSync, type BigIntStats, type Dirent, type Stats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { hostname } from 'node:os';
@@ -453,6 +454,23 @@ export interface HistoryEntry {
    * it back again may rewrite their entries: Undo returns what was there before the run, Redo what its sync wrote.
    */
   synced?: string[];
+  /**
+   * The pinned notes an AI run pinned, resolved or reopened (#2000), which follow its step: taken back with it on
+   * Undo and made again on Redo (applyNoteChanges). On a step that takes a run back on its own (`revertsRunId`), they
+   * are that run's, and `notesBack` says they are taken back while this step is applied.
+   */
+  notes?: NoteChange[];
+  notesBack?: true;
+}
+
+/**
+ * Note changes a History move still has to make to the project's notes (#2000), written with the move itself so a
+ * crash before the notes are saved finishes them on reopening (ProjectSession.notesPending).
+ */
+export interface PendingNotes {
+  id: string;
+  changes: NoteChange[];
+  direction: 'forward' | 'back';
 }
 
 interface HistoryFile {
@@ -466,6 +484,8 @@ interface HistoryFile {
    * turn that made it still shows where its change stands (issue 276). Oldest first, at most DROPPED_RUN_LIMIT.
    */
   droppedRuns?: Record<string, DroppedRun>;
+  /** Note changes History moves made that the notes may not have yet (PendingNotes), oldest first. */
+  notesPending?: PendingNotes[];
 }
 
 /** Where an AI run's step stood when History let it go: still in the site, or undone. */
@@ -743,6 +763,11 @@ export interface CommitOptions {
 type PersistOptions = CommitOptions & {
   runId?: string;
   cursor?: number;
+  /** The note changes this History move makes (#2000), recorded as pending with it (HistoryFile.notesPending). */
+  notesPending?: PendingNotes[];
+  /** The notes the step this change records changes (HistoryEntry.notes, notesBack). */
+  notes?: NoteChange[];
+  notesBack?: true;
   wholeProject?: boolean;
   amendHistory?: boolean;
   /** The change is a saved version's restore (see HistoryEntry.restore). */
@@ -2419,7 +2444,9 @@ export class ProjectSession extends EventEmitter {
       const files: unknown = at >= 0 ? (h!.entries[at].files ?? {}) : {};
       const fileSteps = files && typeof files === 'object' && Object.keys(files).every(isRunFile) ? Object.values(files as Record<string, unknown>) : null;
       const steps = docs && typeof docs === 'object' && fileSteps ? [...Object.values(docs), ...fileSteps] : [];
-      const blobs = steps.length ? steps.flatMap((d) => (d && typeof d === 'object' ? [(d as { before?: unknown }).before, (d as { after?: unknown }).after] : [undefined])) : null;
+      // A step that changed only pinned notes (#2000) names no documents or files: its note changes are the evidence instead.
+      const notesOnly = !steps.length && !!fileSteps && !!docs && typeof docs === 'object' && !Object.keys(docs).length && notesOf(h!.entries[at], 'forward').length > 0;
+      const blobs = steps.length ? steps.flatMap((d) => (d && typeof d === 'object' ? [(d as { before?: unknown }).before, (d as { after?: unknown }).after] : [undefined])) : notesOnly ? [] : null;
       let whole = at >= 0 && at < h!.cursor && !!blobs && (await Promise.all(blobs.map((b) => (b === null ? true : this.getBlob(String(b)).then(() => true, () => false))))).every(Boolean);
       // The step must cover every file the marked run changed, from its checkpoint to what it left.
       if (whole && run?.paths && typeof run.paths === 'object')
@@ -2877,10 +2904,10 @@ export class ProjectSession extends EventEmitter {
       ? Object.keys(step).length
         ? this.planHistory(step, opts, this.revision + 1)
         : null
-      : opts.history !== false && Object.keys(changed).length
+      : opts.history !== false && (Object.keys(changed).length || opts.notes?.length)
         ? this.planHistory(changed, opts, this.revision + 1)
         : opts.cursor !== undefined
-          ? { history: { ...this.history, cursor: opts.cursor }, pruned: false, entryId: undefined }
+          ? { history: withNotesPending({ ...this.history, cursor: opts.cursor }, opts.notesPending), pruned: false, entryId: undefined }
           : opts.amendHistory && Object.keys(changed).length
             ? { history: amendedHistory(this.history, changed), pruned: false, entryId: undefined }
             : null;
@@ -4530,7 +4557,7 @@ export class ProjectSession extends EventEmitter {
    * The history after recording `docs` as one step at `revision`, built on a copy: nothing changes until it is
    * installed, so it can be journaled with the change it records. `entryId` is the entry that holds the step.
    */
-  private planHistory(docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[] }, revision: number, files?: HistoryEntry['files']): { history: HistoryFile; pruned: boolean; entryId: string } {
+  private planHistory(docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; notesPending?: PendingNotes[] }, revision: number, files?: HistoryEntry['files']): { history: HistoryFile; pruned: boolean; entryId: string } {
     const h = structuredClone(this.history);
     noteDropped(h, h.entries.slice(h.cursor), 'undone');
     h.entries = h.entries.slice(0, h.cursor);
@@ -4562,7 +4589,9 @@ export class ProjectSession extends EventEmitter {
         ...(opts.revertsRunId ? { revertsRunId: opts.revertsRunId } : {}),
         ...(opts.guestName ? { guestName: opts.guestName } : {}),
         ...(opts.restore ? { restore: true as const } : {}),
-        ...(opts.synced?.length ? { synced: [...opts.synced].sort() } : {})
+        ...(opts.synced?.length ? { synced: [...opts.synced].sort() } : {}),
+        ...(opts.notes?.length ? { notes: opts.notes } : {}),
+        ...(opts.notes?.length && opts.notesBack ? { notesBack: true as const } : {})
       });
     }
     const pruned = h.entries.length > HISTORY_LIMIT;
@@ -4571,7 +4600,7 @@ export class ProjectSession extends EventEmitter {
       h.entries = h.entries.slice(h.entries.length - HISTORY_LIMIT);
     }
     h.cursor = h.entries.length;
-    return { history: h, pruned, entryId: id };
+    return { history: withNotesPending(h, opts.notesPending), pruned, entryId: id };
   }
 
   private async installHistory(history: HistoryFile) {
@@ -6126,13 +6155,16 @@ export class ProjectSession extends EventEmitter {
     const unloaded = await this.unloadedEdit(writes);
     if (unloaded) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what} yet: ${unloaded} changed outside the app. Try again in a moment.`, recoverable: true } };
     let changed: string[];
+    // The pinned notes AI steps on the way changed (#2000) follow them, recorded with the move and made once it is kept.
+    const notes = steps.flatMap((e) => notesOf(e, direction === 'undo' ? 'back' : 'forward'));
     try {
       // The cursor moves in the same journaled change as the documents and files, so a crash never separates them.
-      changed = (await this.persist(next, { label: `${direction === 'undo' ? 'Undo' : 'Redo'} ${steps.length === 1 ? steps[0].label : what}`, history: false, cursor: to, source: 'user', ...(checkpointRun ? { checkpointRun } : {}), ...(fileMoves.length ? { runFiles: fileMoves } : {}) })).changedDocs;
+      changed = (await this.persist(next, { label: `${direction === 'undo' ? 'Undo' : 'Redo'} ${steps.length === 1 ? steps[0].label : what}`, history: false, cursor: to, source: 'user', notesPending: notes, ...(checkpointRun ? { checkpointRun } : {}), ...(fileMoves.length ? { runFiles: fileMoves } : {}) })).changedDocs;
     } catch (e) {
       if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
       throw e;
     }
+    this.emitNotes(notes);
     const moved = fileMoves.filter((f) => f.moved).map((f) => f.path);
     // One saved outside the app in the moment before it moved is the author's: left, and said.
     const kept = fileMoves.filter((f) => !f.moved).map((f) => f.path);
@@ -6379,14 +6411,17 @@ export class ProjectSession extends EventEmitter {
       // As in travel: an edit made outside the app that has not been loaded yet would slip past the checks.
       const unloaded = await this.unloadedEdit(new Set(Object.keys(entry.docs)));
       if (unloaded) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot undo “${entry.label}” yet: ${unloaded} changed outside the app. Try again in a moment.`, recoverable: true } };
+      // The notes the turn changed (#2000) go back with it, as this new step's own: undoing it makes them again.
+      const notes = notesOf(entry, 'back');
       let ev: SessionEvent;
       try {
         // Taking back what the turn's own sync wrote, which taking this back puts back again.
-        ev = await this.persist(next, { label: `Undo AI turn: ${entry.label.replace(/^AI(?: \(partial\))?: /, '')}`, source: 'user', revertsRunId: entry.runId, ...(entry.synced?.length ? { synced: entry.synced } : {}) });
+        ev = await this.persist(next, { label: `Undo AI turn: ${entry.label.replace(/^AI(?: \(partial\))?: /, '')}`, source: 'user', revertsRunId: entry.runId, ...(entry.synced?.length ? { synced: entry.synced } : {}), ...(notes.length ? { notes: entry.notes, notesBack: true as const, notesPending: notes } : {}) });
       } catch (e) {
         if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
         throw e;
       }
+      this.emitNotes(notes);
       return { ok: true, revision: this.revision, changed: ev.changedDocs, entryId: ev.entryId };
     });
   }
@@ -6704,6 +6739,40 @@ export class ProjectSession extends EventEmitter {
     return codePartTexts(source);
   }
 
+  /** Tell whoever keeps the notes (the controller) to make these History moves' note changes (#2000). */
+  private emitNotes(pending: PendingNotes[]): void {
+    if (pending.length) this.emit('notes', pending);
+  }
+
+  /**
+   * The note changes History moves made that the notes may not have yet (#2000), oldest first: the controller makes
+   * them on opening, as a move made just before a crash left them, and then lets them go (notesApplied).
+   */
+  notesPending(): PendingNotes[] {
+    // Only records this app wrote: a damaged one is never made, so it cannot spoil the notes (notesApplied lets it go).
+    return (Array.isArray(this.history.notesPending) ? this.history.notesPending : []).filter(
+      (p) => !!p && typeof p.id === 'string' && (p.direction === 'forward' || p.direction === 'back') && Array.isArray(p.changes) && p.changes.length > 0 && p.changes.every((c) => NOTE_CHANGE_SCHEMA.safeParse(c).success)
+    );
+  }
+
+  /** Pending records that are not ones this app wrote, to let go of without making them. */
+  notesPendingUnreadable(): string[] {
+    const fine = new Set(this.notesPending().map((p) => p.id));
+    return (Array.isArray(this.history.notesPending) ? this.history.notesPending : []).flatMap((p) => (p && typeof p.id === 'string' && !fine.has(p.id) ? [p.id] : []));
+  }
+
+  /** The notes now have these moves' changes (or never will): they are no longer pending. */
+  notesApplied(ids: readonly string[]): Promise<void> {
+    return this.serialize(async () => {
+      const all = Array.isArray(this.history.notesPending) ? this.history.notesPending : [];
+      // Records that are not ones this app wrote go too.
+      const left = all.filter((p) => !!p && typeof p.id === 'string' && !ids.includes(p.id));
+      if ((left.length === all.length && Array.isArray(this.history.notesPending)) || this.readOnly || this.unsettled || !(await this.stillOwner())) return;
+      const { notesPending: _gone, ...rest } = this.history;
+      await this.installHistory(left.length ? { ...rest, notesPending: left } : rest);
+    });
+  }
+
   /** Did the active run change anything? */
   runChanged(): boolean {
     if (!this.activeRun) return false;
@@ -6789,8 +6858,8 @@ export class ProjectSession extends EventEmitter {
    * it is decided: false keeps the run open, so it is rolled back (abortRun), and throws a cancellation (a guest's access
    * taken away while it finished).
    */
-  completeRun(label: string, guestName?: string, stillWanted?: () => boolean): Promise<boolean> {
-    return this.serialize(() => this.commitRun(label, guestName, stillWanted));
+  completeRun(label: string, guestName?: string, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
+    return this.serialize(() => this.commitRun(label, guestName, stillWanted, notes));
   }
 
   /**
@@ -6799,9 +6868,9 @@ export class ProjectSession extends EventEmitter {
    * changes and the version that holds them. A run that kept nothing saves none (`committed` false). `stopped`: the
    * request was stopped after its changes were kept, so a version not yet saved is never listed.
    */
-  completeRunWithVersions(label: string, names: string[], stillWanted?: () => boolean, stopped?: () => boolean): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }> {
+  completeRunWithVersions(label: string, names: string[], stillWanted?: () => boolean, stopped?: () => boolean, notes: NoteChange[] = []): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }> {
     return this.serialize(async () => {
-      const committed = await this.commitRun(label, undefined, stillWanted);
+      const committed = await this.commitRun(label, undefined, stillWanted, notes);
       const versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> = [];
       if (!committed) return { committed, versions };
       for (const name of names) {
@@ -6819,7 +6888,7 @@ export class ProjectSession extends EventEmitter {
   }
 
   /** completeRun's work, run inside serialize. */
-  private async commitRun(label: string, guestName?: string, stillWanted?: () => boolean): Promise<boolean> {
+  private async commitRun(label: string, guestName?: string, stillWanted?: () => boolean, notes: NoteChange[] = []): Promise<boolean> {
     {
       const run = this.activeRun;
       if (!run) return false;
@@ -6843,7 +6912,10 @@ export class ProjectSession extends EventEmitter {
       // The project files it wrote besides its documents (#1974), each recorded once as the run leaves it.
       const files: NonNullable<HistoryEntry['files']> = {};
       for (const [p, f] of run.files) if (f.before !== f.after) files[p] = { before: f.before === null ? null : await this.putBlob(f.before), after: f.after === null ? null : await this.putBlob(f.after) };
-      const planned = Object.keys(changed).length || Object.keys(files).length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, ...(guestName ? { guestName } : {}), ...(synced.length ? { synced } : {}) }, this.revision, files) : null;
+      // The pinned notes the run changed (#2000) are its step's too, made once it is kept: a run that changed only them
+      // still has a step, so its turn can be undone.
+      const pending = notes.length ? [{ id: pendingId(), changes: notes, direction: 'forward' as const }] : [];
+      const planned = Object.keys(changed).length || Object.keys(files).length || notes.length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, ...(guestName ? { guestName } : {}), ...(synced.length ? { synced } : {}), ...(notes.length ? { notes, notesPending: pending } : {}) }, this.revision, files) : null;
       if (stillWanted && !stillWanted()) throw new Error('Canceled');
       // From here a failure is settled by reopening: recovery either finishes the run or restores its checkpoint.
       this.activeRun = null;
@@ -6879,6 +6951,7 @@ export class ProjectSession extends EventEmitter {
         }
       }
       if (planned && (planned.pruned || --this.gcCountdown <= 0)) this.sweepSoon();
+      this.emitNotes(pending);
       this.emit('history');
       return !!planned;
     }
@@ -7620,6 +7693,25 @@ function emptyHistory(): HistoryFile {
  * Undo steps hold whole documents, so they are only usable in the format they were written in. History from an
  * older format is dropped when it is read, which also covers a crash partway through updating the project.
  */
+/** A pending note move's ID. */
+const pendingId = () => `n${Date.now().toString(36)}${randomBytes(3).toString('hex')}`;
+
+/**
+ * The note changes an AI step makes (#2000) as History moves over it the way `direction` says: the step's own changes
+ * that way, the other way on a step that takes a run back (notesBack). None on a step without them, or whose record is
+ * not one this app wrote.
+ */
+function notesOf(entry: HistoryEntry, direction: 'forward' | 'back'): PendingNotes[] {
+  const changes = Array.isArray(entry.notes) ? entry.notes.filter((c) => NOTE_CHANGE_SCHEMA.safeParse(c).success) : [];
+  if (!changes.length) return [];
+  return [{ id: pendingId(), changes, direction: entry.notesBack ? (direction === 'forward' ? 'back' : 'forward') : direction }];
+}
+
+/** History with these note moves pending as well, after any still pending. */
+function withNotesPending(h: HistoryFile, pending: PendingNotes[] | undefined): HistoryFile {
+  return pending?.length ? { ...h, notesPending: [...(Array.isArray(h.notesPending) ? h.notesPending : []), ...pending] } : h;
+}
+
 function usableHistory(file: HistoryFile | null): HistoryFile {
   if (file && file.schemaVersion === SCHEMA_VERSION) return file;
   const h = emptyHistory();

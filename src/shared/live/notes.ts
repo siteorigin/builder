@@ -107,3 +107,51 @@ export const NOTES_CHANGED = { kind: 'notes' } as const;
 export function isLiveNotes(value: unknown): value is LiveNotes {
   return NOTES_SCHEMA.safeParse(value).success;
 }
+
+/**
+ * A change an AI request made to the notes (#2000), kept on its History step so Undo and Redo take it back and put it
+ * back with the request's edits: a note it pinned, whole (Redo pins it again), or one it resolved or reopened.
+ */
+export const NOTE_CHANGE_SCHEMA = z.discriminatedUnion('kind', [z.object({ kind: z.literal('pin'), note: NOTE_SCHEMA }).strict(), z.object({ kind: z.literal('resolve'), id: z.string().regex(NOTE_ID_RE), resolved: z.boolean() }).strict()]);
+export type NoteChange = z.infer<typeof NOTE_CHANGE_SCHEMA>;
+
+/**
+ * The notes with `changes` made (`forward`) or taken back (`back`, in reverse order). A note changed since by someone
+ * else is left as it is: a pin is pinned again only while it is not there and taken back only while it is, and a note
+ * is resolved or reopened only from the state the change left it in, so a note deleted meanwhile stays deleted. A pin
+ * that would take the project past MAX_NOTES is not made.
+ */
+export function applyNoteChanges(notes: readonly LiveNote[], changes: readonly NoteChange[], direction: 'forward' | 'back'): readonly LiveNote[] {
+  let next = notes;
+  for (const c of direction === 'forward' ? changes : [...changes].reverse()) {
+    if (c.kind === 'pin') {
+      const there = next.some((n) => n.id === c.note.id);
+      if (direction === 'forward' && !there && next.length < MAX_NOTES) next = [c.note, ...next];
+      // Taken back only as it was pinned: one someone resolved since is theirs now, and stays.
+      else if (direction === 'back' && next.some((n) => n.id === c.note.id && n.resolved === c.note.resolved)) next = next.filter((n) => n.id !== c.note.id);
+    } else {
+      const from = direction === 'forward' ? !c.resolved : c.resolved;
+      if (next.some((n) => n.id === c.id && n.resolved === from)) next = next.map((n) => (n.id === c.id ? { ...n, resolved: !from } : n));
+    }
+  }
+  return next;
+}
+
+/**
+ * A note quoted in a request as feedback (#2000): who left it and in what role, then its words in curly quotes, with
+ * any quote marks of their own made plain, and where it is pinned (`place`: the page and element, named as the
+ * project names them, which a collaborator may have named). `withoutNoteFeedback` takes the whole quote back out of a
+ * request, its author's name and place too, so nothing a participant wrote decides which tools the request is offered.
+ */
+export function quoteNoteFeedback(authorName: string, role: string, text: string, place?: string): string {
+  // Quote marks made plain, so the quote ends where it should; an @ made plain, so it names no page or section.
+  const plain = (t: string) => t.replace(/["“”]/g, "'").replace(/@/g, '(at)').replace(/\s+/g, ' ');
+  // The place in brackets of its own, cut to fit them, so it is always taken out with the quote and nothing more is.
+  const where = place ? [...plain(place).replace(/[[\]]/g, '')].slice(0, 300).join('') : '';
+  return `Feedback note from ${plain(authorName)} (${role})${where ? `, pinned on [${where}]` : ''}: “${plain(text)}”`;
+}
+
+const QUOTED_FEEDBACK = /\bFeedback note from [^“”\n]{1,200}? \((?:host|viewer|copy editor|collaborator)\)(?:, pinned on \[[^[\]“”\n]{1,300}\])?: “[^”]*”/gu;
+export function withoutNoteFeedback(text: string): string {
+  return text.replace(QUOTED_FEEDBACK, '(quoted feedback)');
+}

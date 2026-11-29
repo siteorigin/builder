@@ -12,6 +12,8 @@ import { refLabel } from '../lib/model';
 import { refreshNotes } from '../lib/notes-feed';
 import { registerUnsent } from '../lib/pending';
 import { addNote, deleteNote, jumpToNote, noteAge, notePlaceLabel, notePlaceNow, noteRights, openNotes, resolveNote } from '../lib/notes';
+import { noteHandoff } from '../lib/noteHandoff';
+import { AiHandoffButton } from '../components/AiHandoff';
 
 /**
  * Notes in the toolbar (#770): the shown project's pinned notes as a compact checklist, with how many are open. Each
@@ -269,6 +271,22 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
           {note.authorName} · {noteAge(note.createdAt)} · {place}
         </span>
       </button>
+      {/* Fix with AI (#2000): the AI panel opens on the note's element or page with a request about it, never sent. */}
+      {!note.resolved && (
+        <AiHandoffButton
+          label="Fix with AI"
+          iconOnly
+          className="icon-btn notes-ai"
+          request={() => {
+            // The note as it is now: one deleted or resolved since this row was drawn asks for nothing.
+            const s = getState();
+            const now = s.notes?.notes.find((n) => n.id === note.id);
+            const h = s.snapshot && now ? noteHandoff(s.snapshot.state, now, isRemoteShell(s)) : null;
+            if (h) onJump();
+            return h;
+          }}
+        />
+      )}
       {manage && (
         <button type="button" className="icon-btn notes-delete" aria-label="Delete note" title="Delete note" disabled={busy} onClick={() => void run(() => deleteNote(note.id))}>
           <Trash2 />

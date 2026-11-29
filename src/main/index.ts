@@ -575,6 +575,7 @@ const orchestrator = new Orchestrator({
   performance: () => controller.performanceStatus(),
   reviewEditions: () => controller.reviewEditions(),
   captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
+  notes: { list: () => controller.notesForAi(), make: (draft) => controller.noteForAi(draft) },
   inspectComponent: (steps, signal, scheme) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) }, signal),
   sources: (signal, runId) => controller.agentSources(signal, runId),
   endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { normalizeRoute } from '@shared/routes';
 import { utf8Length } from '@shared/live/messages';
-import { MAX_NOTES, MAX_NOTES_BYTES, normalizeNoteText, NOTE_TEXT_MAX, NOTE_SCHEMA, type LiveNote, type NoteAuthorRole, type NoteDraft } from '@shared/live/notes';
+import { applyNoteChanges, MAX_NOTES, MAX_NOTES_BYTES, normalizeNoteText, NOTE_TEXT_MAX, NOTE_SCHEMA, type LiveNote, type NoteAuthorRole, type NoteChange, type NoteDraft } from '@shared/live/notes';
 import { readRegularFile } from '../packs/files';
 import { atomicWrite, toJson } from './fsutil';
 
@@ -61,6 +61,17 @@ export class NotesStore {
 
   delete(id: string, authorize?: NotesAuthorize): Promise<NotesChange> {
     return this.change((notes) => (notes.some((n) => n.id === id) ? notes.filter((n) => n.id !== id) : GONE), authorize);
+  }
+
+  /**
+   * Make an AI request's changes to the notes (#2000), or take them back, as its History step is kept, undone or
+   * redone (applyNoteChanges): a note changed since by someone else stays as it is.
+   */
+  applyChanges(changes: readonly NoteChange[], direction: 'forward' | 'back'): Promise<NotesChange> {
+    return this.change((notes) => {
+      const next = applyNoteChanges(notes, changes, direction);
+      return next.length > notes.length && utf8Length(JSON.stringify(next)) > MAX_NOTES_BYTES ? FULL : next;
+    });
   }
 
   /** One change at a time, against the notes as the last one left them; nothing is kept that did not reach the disk. */
@@ -157,6 +168,37 @@ export class NotesStore {
     const moved = await this.whileOwner(() => fs.rename(this.path, aside)).catch(() => false);
     if (!moved) throw new Error('The project’s notes file could not be read.');
     return (this.notes = []);
+  }
+}
+
+/** A History move's note changes still to make (ProjectSession's PendingNotes). */
+export interface NoteMove {
+  id: string;
+  changes: NoteChange[];
+  direction: 'forward' | 'back';
+}
+
+/**
+ * Makes the note changes History moves over AI steps carry (#2000), then lets them go from History's record of what
+ * is pending. That record is the queue, drained in order and one drain at a time, so a later move never overtakes an
+ * earlier one; a move whose notes cannot be saved now holds back every move after it, for the next drain or reopening
+ * to finish. A record that is not one this app wrote is let go of without being made.
+ */
+export class NoteMoves {
+  private chain: Promise<void> = Promise.resolve();
+
+  drain(history: { notesPending(): NoteMove[]; notesPendingUnreadable(): string[]; notesApplied(ids: readonly string[]): Promise<void> }, apply: (move: NoteMove) => Promise<NotesChange>, current: () => boolean): Promise<void> {
+    const run = async () => {
+      if (!current()) return;
+      const done = history.notesPendingUnreadable();
+      for (const move of history.notesPending()) {
+        const result = await apply(move).catch((): NotesChange => ({ ok: false, message: '', unavailable: true }));
+        if (!result.ok && result.unavailable) break;
+        done.push(move.id);
+      }
+      if (done.length && current()) await history.notesApplied(done).catch(() => undefined);
+    };
+    return (this.chain = this.chain.then(run, run));
   }
 }
 

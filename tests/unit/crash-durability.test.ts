@@ -479,6 +479,19 @@ describe('crash durability', { timeout: 300_000 }, () => {
       expect(again.historyInfo().entries.find((e) => e.runId === 'run_d')?.applied).toBe(true);
     });
 
+    it('finishes a run that changed only pinned notes (#2000), keeping its step and the note changes still to make', async () => {
+      const { dir, s } = await make();
+      expect(await s.beginRun('run_n')).toBeNull();
+      const c = crashBefore((m, args) => m === 'rename' && slash(args[1]).endsWith('history/history.json'));
+      await s.completeRun('AI: resolve a note', undefined, undefined, [{ kind: 'resolve', id: 'n-crash001', resolved: true }]).catch(() => undefined);
+      expect(c.crashed()).toBe(true);
+      disarm?.();
+      const again = await reopen(dir);
+      expect(again.historyInfo().entries.find((e) => e.runId === 'run_n')?.applied).toBe(true);
+      expect(again.notesPending()).toEqual([expect.objectContaining({ direction: 'forward', changes: [{ kind: 'resolve', id: 'n-crash001', resolved: true }] })]);
+      expect(again.recoveryNotes.join(' ')).not.toMatch(/could not be finished/);
+    });
+
     it('undoes a run instead of finishing it from a damaged completion', async () => {
       const { dir, s } = await make();
       expect(await s.beginRun('run_x')).toBeNull();
