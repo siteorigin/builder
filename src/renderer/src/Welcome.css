@@ -70,9 +70,14 @@
      rather than a pale rail beside a grey well. The rows then sit on a surface every text token holds 4.5:1 on. */
   :where(:root:not([data-appearance='dark'])) .welcome-main:has(.recents) { background: var(--panel); }
   @media (max-width: 1200px) { .welcome-main { --pane-x: 32px; } }
+  /* The smallest window at View zoom's 207% step (530px), where the rail already takes over half: the column keeps the
+     width its filter and dates need (#1846). */
+  @media (max-width: 600px) { .welcome-main { --pane-x: 20px; } }
   /* With projects the heading and filter hold still and only the results scroll, so the filter is always in reach. */
   .welcome-main:has(.recent-scroll) { display: flex; flex-direction: column; padding-bottom: 0; overflow: hidden; }
-  .recents { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  /* A query container, so the heading and the cards can rearrange when the pane is narrow: the window's smallest size
+     at a large View zoom leaves the column a third of its usual width (#1846). */
+  .recents { container: recents / inline-size; display: flex; flex-direction: column; flex: 1; min-height: 0; }
   /* One column holds the heading, the filter and every card, so they share their edges at any window width and a
      project's name, date and buttons stay within one glance of each other, however wide the monitor. */
   .recent-column { width: 100%; max-width: var(--measure); margin-inline: auto; }
@@ -96,7 +101,8 @@
   .welcome-head p { margin: 0; }
   .recent-filter { position: relative; flex: 0 1 280px; min-width: 200px; }
   .recent-filter > svg { position: absolute; left: 9px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
-  .recent-filter .input { padding-left: 29px; padding-right: 32px; }
+  /* A hint cut short by a narrow column ends in an ellipsis rather than mid-word. */
+  .recent-filter .input { padding-left: 29px; padding-right: 32px; text-overflow: ellipsis; }
   .recent-filter .input::-webkit-search-cancel-button { display: none; }
   /* The house focus: one 2px outline, 2px out, no halo, the edge unchanged. */
   .recent-filter .input:is(:focus, :focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; border-color: var(--border-control); box-shadow: none; }
@@ -203,6 +209,27 @@
   .recent-card:is(:hover, :focus-visible):not(:disabled) .recent-go { opacity: 1; }
   .recent-go svg { width: 18px; height: 18px; transition: transform 160ms; }
   @media (prefers-reduced-motion: no-preference) { .recent-card:is(:hover, :focus-visible):not(:disabled) .recent-go svg { transform: translateX(2px); } }
+
+  /* A narrow column (the smallest window at 200% View zoom, #1846). Too narrow for the heading and the filter side by
+     side, the filter goes under the heading at the column's full width, so it is never clipped. Too narrow too for a
+     name between the icon, the date and Pin and Remove, a card gives its name the width: a row puts its date on a line
+     of its own under its icon and name, with Pin and Remove at its end; the newest project's card puts its icon and its
+     buttons on a top line and everything it says under them, at the card's full width. Its arrow goes: the card is
+     plainly the thing to click. */
+  @container recents (max-width: 419.98px) {
+    .welcome-head .recent-column { flex-direction: column; align-items: stretch; gap: 12px; }
+    .recent-filter { flex: none; min-width: 0; }
+    .recent-card { grid-template-columns: 36px minmax(0, 1fr); row-gap: 2px; padding-right: 12px; }
+    .recent-card > .when { grid-column: 1 / -1; min-width: 0; padding-right: calc(var(--tools) - 8px); text-align: left; line-height: 28px; overflow: hidden; text-overflow: ellipsis; }
+    /* The result Enter opens keeps its accent ring; the key's mark would cut its date short beside Pin and Remove. */
+    .recent-card > .when .recent-enter { display: none; }
+    .recent-item:not(.latest) .recent-tools { top: auto; bottom: 9px; transform: none; }
+    .recent-item.latest .recent-card { grid-template-columns: 44px minmax(0, 1fr); row-gap: 12px; align-items: start; padding: 14px 16px 16px; }
+    .recent-item.latest .recent-thumb { width: 44px; height: 44px; font-size: 16px; }
+    .recent-item.latest .recent-meta { grid-column: 1 / -1; }
+    .recent-item.latest .recent-go { display: none; }
+    .recent-item.latest .recent-tools { top: 22px; transform: none; }
+  }
 
   /* While one project opens, the rest wait: quieter, never faded, so every word stays readable. The newest project's
      card goes flat, the shared unavailable face; rows have no face to give up. */
