@@ -1201,6 +1201,26 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       });
     }, 20_000);
 
+    it('keeps a copy given back while its message is still sending from going again until the reply (issue #1840)', async () => {
+      await withForm(PROPS, async ({ page, field, button, values, leave, arrive, nextPost, fetches, posts }) => {
+        await fillEnquiry(field);
+        await button.click();
+        const first = await nextPost();
+        const left = await leave();
+        await arrive([PROPS], left);
+        expect(await values()).toEqual(ENQUIRY);
+        // The first send can still answer in this tab: sending the copy again would send the message twice.
+        await button.click();
+        await page.evaluate(`document.querySelector('main form').requestSubmit()`);
+        expect(await fetches()).toBe(1);
+        await first.respond(200);
+        await expect.poll(values).toEqual(EMPTY);
+        await expect.poll(() => page.locator('.so-draft-note').innerText()).toBe(SENT);
+        expect(await fetches()).toBe(1);
+        expect(posts).toHaveLength(1);
+      });
+    }, 20_000);
+
     it('gives a message back after a failed send, older copies included, and keeps an unsent draft from another visit after a send', async () => {
       await withForm(PROPS, async ({ page, field, button, status, alert, values, capture, leave, arrive, nextPost }) => {
         await fillEnquiry(field);
