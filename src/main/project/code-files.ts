@@ -4,12 +4,14 @@
  * @shared/code-workspace): every folder on the way is looked at without following links and must be spelled as the
  * disk spells it, so neither a link nor another spelling of a name (on a disk that ignores case) leads anywhere else,
  * the app's own files included. A save replaces the file only while it still holds what the editor read, checked again
- * just before the new file takes its place.
+ * just before the new file takes its place. A new file (#1873) never replaces anything, and a rename or delete acts only
+ * on the file the editor read, as it read it.
  */
 import { constants as fsConstants, promises as fs, type BigIntStats } from 'node:fs';
 import { join } from 'node:path';
 import { MAX_CODE_FILE_BYTES, MAX_CODE_FILES, codePathProblem, isAppCodePath, type CodeFileEntry, type CodeFileRefusal } from '@shared/code-workspace';
-import { atomicWrite, sha } from './fsutil';
+import { RUNTIME_DIR, SITE_HANDLE, SITE_HANDLE_FILE } from '@generator/index';
+import { atomicWrite, sha, syncDir } from './fsutil';
 import { isPrivateFileName } from './private-files';
 
 /** Opens a file to read, never through a link at its own name, and never waiting on a pipe. */
@@ -222,23 +224,32 @@ export interface SaveCodeFileOptions {
 export async function saveCodeFile(dir: string, path: unknown, text: unknown, expectedHash: unknown, opts: SaveCodeFileOptions): Promise<{ ok: true; hash: string } | Refused> {
   if (typeof text !== 'string' || typeof expectedHash !== 'string') return refuse('refused', 'That is not a save the workspace can make.');
   // Saves of one file take turns, so two made from the same read can never both find it as read before either lands.
-  const key = join(dir, typeof path === 'string' ? path : '');
-  const before = saving.get(key) ?? Promise.resolve();
-  const mine = before.then(() => saveNow(dir, path, text, expectedHash, opts));
+  return inTurn(dir, [path], () => saveNow(dir, path, text, expectedHash, opts));
+}
+
+/** The change of each file under way (a save, create, rename or delete), by its path, which the next change of it waits for. */
+const turns = new Map<string, Promise<void>>();
+
+/**
+ * Run `fn` once every change under way of each of `paths` has ended, and hold their turns until it ends. The turns are
+ * all taken at once, before anything is awaited, so two changes naming the same paths in any order never wait on each
+ * other.
+ */
+async function inTurn<T>(dir: string, paths: unknown[], fn: () => Promise<T>): Promise<T> {
+  const keys = [...new Set(paths.map((p) => join(dir, typeof p === 'string' ? p : '')))];
+  const before = Promise.all(keys.map((k) => turns.get(k)));
+  const mine = before.then(fn);
   const settled = mine.then(
     () => undefined,
     () => undefined
   );
-  saving.set(key, settled);
+  for (const k of keys) turns.set(k, settled);
   try {
     return await mine;
   } finally {
-    if (saving.get(key) === settled) saving.delete(key);
+    for (const k of keys) if (turns.get(k) === settled) turns.delete(k);
   }
 }
-
-/** The save of each file under way, by its path, which the next save of it waits for. */
-const saving = new Map<string, Promise<void>>();
 
 async function saveNow(dir: string, path: unknown, text: string, expectedHash: string, opts: SaveCodeFileOptions): Promise<{ ok: true; hash: string } | Refused> {
   const refused = policy(path, opts.appWrites);
@@ -284,3 +295,257 @@ async function saveNow(dir: string, path: unknown, text: string, expectedHash: s
 }
 
 const changedOnDisk = (path: string) => refuse('changed', `${path} changed on disk since it was opened, so it was not saved.`);
+
+
+/** What a new file starts with: the server hook runs the site's beside its own, a test file has one to fill in. */
+export function starterText(path: string): string {
+  if (path === 'src/hooks.server.ts')
+    return `import type { Handle } from '@sveltejs/kit';
+import { sequence } from '@sveltejs/kit/hooks';
+import { ${SITE_HANDLE} } from '#lib/${RUNTIME_DIR.slice('src/lib/'.length)}/${SITE_HANDLE_FILE}';
+
+// The site's own server hook runs first: it serves the not-found page at any address and gives each page its language.
+const yourHandle: Handle = async ({ event, resolve }) => {
+  return resolve(event);
+};
+
+export const handle = sequence(${SITE_HANDLE}, yourHandle);
+`;
+  const test = /^(.*\/)?([^/]+)\.(?:test|spec)\.[cm]?[jt]s$/.exec(path);
+  if (test)
+    return `import { describe, expect, it } from 'vitest';
+
+describe('${test[2].replace(/['\\]/g, '')}', () => {
+  it('works', () => {
+    expect(true).toBe(true);
+  });
+});
+`;
+  return '';
+}
+
+export interface CodeChangeOptions extends SaveCodeFileOptions {
+  /** Move a file to the system's Trash (Electron's shell.trashItem): a delete the developer can take back. */
+  trash?: (abs: string) => Promise<void>;
+}
+
+/** Why nothing was changed: something is already at the path a new or renamed file would take. */
+const taken = (path: string) => refuse('exists', `${path} is already in the project. Choose another name.`);
+
+/** No link in the way of a path: lstat of a folder on it says so. */
+const LINK_ON_THE_WAY = (path: string) => refuse('refused', `${path} is reached through a link, so the workspace does not make it. Use your own code editor.`);
+
+/**
+ * The folder `path` (checked by codePathProblem) goes in, made where it is missing, one folder at a time: each one
+ * already there a folder of its own, spelled as the disk spells it, never a link. `made` gathers the folders made, the
+ * deepest last, for a change that does not land to take away again.
+ */
+async function folderFor(dir: string, path: string, made: string[]): Promise<{ ok: true; abs: string } | Refused> {
+  const parts = path.split('/').slice(0, -1);
+  let at = dir;
+  for (const part of parts) {
+    const next = join(at, part);
+    let names: string[];
+    try {
+      names = await fs.readdir(at);
+    } catch (e) {
+      return refuse('refused', `${path} could not be made: ${(e as Error).message}`);
+    }
+    if (!names.includes(part)) {
+      try {
+        await fs.mkdir(next);
+        made.push(next);
+        await syncDir(at);
+      } catch (e) {
+        // Another spelling of the name already there (on a disk that ignores case), or a folder made meanwhile: looked at below.
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return refuse('refused', `${path} could not be made: ${(e as Error).message}`);
+        if (!(await fs.readdir(at).catch(() => [] as string[])).includes(part)) return refuse('refused', `${path} is spelled differently from a folder already in the project. Use the folder’s own spelling.`);
+      }
+    }
+    const st = await fs.lstat(next).catch(() => null);
+    if (!st) return refuse('refused', `${path} could not be made: a folder on the way went missing.`);
+    if (st.isSymbolicLink()) return LINK_ON_THE_WAY(path);
+    if (!st.isDirectory()) return refuse('refused', `${path} can’t be made: ${next.slice(dir.length + 1).split(/[\\/]/).join('/')} is a file, not a folder.`);
+    at = next;
+  }
+  return { ok: true, abs: at };
+}
+
+/** Take away the folders a change made that did not land, the deepest first, only while each is still empty. */
+async function unmake(made: string[]): Promise<void> {
+  for (const d of [...made].reverse()) await fs.rmdir(d).catch(() => undefined);
+}
+
+/** Write `data` as a new file at `abs`, never over anything there (a link included): false when something is. */
+async function writeNew(abs: string, data: Buffer, mode = 0o666): Promise<boolean> {
+  let handle: import('node:fs/promises').FileHandle;
+  try {
+    handle = await fs.open(abs, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0), mode);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw e;
+  }
+  try {
+    await handle.writeFile(data);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  return true;
+}
+
+/**
+ * Create one of the project's own code files at `path`, never over anything there, in folders made as needed. It starts
+ * as starterText says. Checked again inside the fence, just before anything is made: the opening, and that the app
+ * does not write the path.
+ */
+export async function createCodeFile(dir: string, path: unknown, opts: CodeChangeOptions): Promise<{ ok: true; path: string; hash: string } | Refused> {
+  return inTurn(dir, [path], async () => {
+    const refused = policy(path, opts.appWrites);
+    if (refused) return refused;
+    const rel = path as string;
+    const data = Buffer.from(starterText(rel), 'utf8');
+    let outcome: { ok: true; path: string; hash: string } | Refused = refuse('closed', 'The project was closed before this file could be made.');
+    const fenced = await opts.fence(async () => {
+      if (!opts.open()) return;
+      const again = policy(rel, opts.appWrites);
+      if (again) return void (outcome = again);
+      const made: string[] = [];
+      try {
+        const folder = await folderFor(dir, rel, made);
+        if (!folder.ok) return void (outcome = folder);
+        const abs = join(folder.abs, rel.slice(rel.lastIndexOf('/') + 1));
+        if (!opts.open()) return;
+        if (!(await writeNew(abs, data))) return void (outcome = taken(rel));
+        made.length = 0;
+        await syncDir(folder.abs);
+        outcome = { ok: true, path: rel, hash: sha(data) };
+      } catch (e) {
+        outcome = refuse('refused', `${rel} could not be made: ${(e as Error).message}`);
+      } finally {
+        await unmake(made);
+      }
+    });
+    return fenced ? outcome : refuse('closed', 'The project was closed before this file could be made.');
+  });
+}
+
+/**
+ * The file at `rel` read for a rename or delete: one of the project's own, holding the bytes whose hash is
+ * `expectedHash` (what the editor read). `still` asks again, just before the change, that it is the same file holding
+ * the same bytes, the project's own, in an opening still open.
+ */
+async function readForChange(dir: string, rel: string, expectedHash: string, opts: CodeChangeOptions): Promise<{ ok: true; abs: string; st: BigIntStats; bytes: Buffer; still: () => Promise<Refused | null> } | Refused> {
+  const found = await checkedFile(dir, rel);
+  if (!found.ok) return found;
+  const read = await readChecked(rel, found.abs, found.st);
+  if (!read.ok) return read;
+  if (sha(read.bytes) !== expectedHash) return changedOnDisk(rel);
+  const closed = () => refuse('closed', 'The project was closed before this file could be changed.');
+  const still = async (): Promise<Refused | null> => {
+    if (!opts.open()) return closed();
+    const again = policy(rel, opts.appWrites);
+    if (again) return again;
+    const now = await checkedFile(dir, rel);
+    if (!now.ok) return now;
+    if (now.st.dev !== found.st.dev || now.st.ino !== found.st.ino) return changedOnDisk(rel);
+    const bytes = await readChecked(rel, now.abs, now.st);
+    if (!bytes.ok) return bytes;
+    if (sha(bytes.bytes) !== expectedHash) return changedOnDisk(rel);
+    return opts.open() ? null : closed();
+  };
+  return { ok: true, abs: found.abs, st: found.st, bytes: read.bytes, still };
+}
+
+/**
+ * Move one of the project's own code files to `to`, never over anything there (another spelling of the same name, on a
+ * disk that ignores case, included), only while it still holds what the editor read. The file is linked at its new
+ * name and then let go of at its old one where the disk can, so it is at one name or both but never half written, and
+ * copied (with its mode) where it can't.
+ */
+export async function renameCodeFile(dir: string, from: unknown, to: unknown, expectedHash: unknown, opts: CodeChangeOptions): Promise<{ ok: true; path: string } | Refused> {
+  if (typeof expectedHash !== 'string') return refuse('refused', 'That is not a change the workspace can make.');
+  return inTurn(dir, [from, to], async () => {
+    const refused = policy(from, opts.appWrites) ?? policy(to, opts.appWrites);
+    if (refused) return refused;
+    const src = from as string;
+    const dest = to as string;
+    if (src === dest) return refuse('refused', 'The new name is the same as the old one.');
+    const read = await readForChange(dir, src, expectedHash, opts);
+    if (!read.ok) return read;
+    let outcome: { ok: true; path: string } | Refused = refuse('closed', 'The project was closed before this file could be renamed.');
+    const fenced = await opts.fence(async () => {
+      const before = (await read.still()) ?? policy(dest, opts.appWrites);
+      if (before) return void (outcome = before);
+      const made: string[] = [];
+      let placed: string | null = null;
+      try {
+        const folder = await folderFor(dir, dest, made);
+        if (!folder.ok) return void (outcome = folder);
+        const abs = join(folder.abs, dest.slice(dest.lastIndexOf('/') + 1));
+        let linked = true;
+        try {
+          await fs.link(read.abs, abs);
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code ?? '';
+          if (code === 'EEXIST') return void (outcome = taken(dest));
+          if (!NO_LINKS.has(code)) throw e;
+          linked = false;
+          if (!(await writeNew(abs, read.bytes, Number(read.st.mode & 0o7777n)))) return void (outcome = taken(dest));
+        }
+        placed = abs;
+        // A link names whatever file was at the old name just then: it must be the one read.
+        if (linked) {
+          const st = await fs.lstat(abs, { bigint: true });
+          if (st.dev !== read.st.dev || st.ino !== read.st.ino) return void (outcome = changedOnDisk(src));
+        }
+        const late = await read.still();
+        if (late) return void (outcome = late);
+        await fs.rm(read.abs);
+        placed = null;
+        made.length = 0;
+        await syncDir(folder.abs);
+        outcome = { ok: true, path: dest };
+      } catch (e) {
+        outcome = refuse('refused', `${src} could not be renamed: ${(e as Error).message}`);
+      } finally {
+        // A rename that did not land leaves the file at its old name only: the new name this rename made goes.
+        if (placed) await fs.rm(placed).catch(() => undefined);
+        await unmake(made);
+      }
+    });
+    return fenced ? outcome : refuse('closed', 'The project was closed before this file could be renamed.');
+  });
+}
+
+/** Errors a hard link meets on a disk that has none, or will not make one here: the file is copied instead. */
+const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EINVAL', 'EISDIR', 'UNKNOWN', 'EMLINK']);
+
+/**
+ * Move one of the project's own code files to the system's Trash, only while it still holds what the editor read,
+ * checked again just before it goes. A Trash that cannot take it leaves it where it is.
+ */
+export async function deleteCodeFile(dir: string, path: unknown, expectedHash: unknown, opts: CodeChangeOptions): Promise<{ ok: true } | Refused> {
+  if (typeof expectedHash !== 'string') return refuse('refused', 'That is not a change the workspace can make.');
+  const trash = opts.trash;
+  if (!trash) return refuse('refused', 'Files can’t be deleted from here.');
+  return inTurn(dir, [path], async () => {
+    const refused = policy(path, opts.appWrites);
+    if (refused) return refused;
+    const rel = path as string;
+    const read = await readForChange(dir, rel, expectedHash, opts);
+    if (!read.ok) return read;
+    let outcome: { ok: true } | Refused = refuse('closed', 'The project was closed before this file could be deleted.');
+    const fenced = await opts.fence(async () => {
+      const late = await read.still();
+      if (late) return void (outcome = late);
+      try {
+        await trash(read.abs);
+        outcome = { ok: true };
+      } catch (e) {
+        outcome = refuse('refused', `${rel} could not be moved to the Trash, so it was kept: ${(e as Error).message}`);
+      }
+    });
+    return fenced ? outcome : refuse('closed', 'The project was closed before this file could be deleted.');
+  });
+}

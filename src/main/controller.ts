@@ -85,11 +85,12 @@ import { importSamples, type SampleCache } from './project/starter-samples';
 import { DevServer, buildProject, dependenciesReady, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
 import { declaredTestScript, runProjectTests } from './runtime/project-tests';
-import { codeFilePath, listCodeFiles, projectFile, readCodeFile, saveCodeFile } from './project/code-files';
+import { codeFilePath, createCodeFile, deleteCodeFile, listCodeFiles, projectFile, readCodeFile, renameCodeFile, saveCodeFile, type CodeChangeOptions } from './project/code-files';
+import { shapesGeneration } from './project/page-module';
 import { checkEditorApp, desktopHandOff, openInEditor } from './external-editor';
 import { compileFile, type Compile } from './compile-file';
 import type { CompiledBatch } from './compile-client';
-import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileList, type CodeFileRead, type CodeFileSave, type EditorOpenResult, type EditorTarget, type PreviewLogLine, type ProjectCheckProblem, type ProjectCheckRun } from '@shared/code-workspace';
+import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileChange, type CodeFileList, type CodeFileRead, type CodeFileSave, type EditorOpenResult, type EditorTarget, type PreviewLogLine, type ProjectCheckProblem, type ProjectCheckRun } from '@shared/code-workspace';
 import { NETWORK_CODES, ToolsDownloadError } from './runtime/availability';
 import { type BuildTools, createPreviewStage, KeptTools, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
 import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
@@ -5811,6 +5812,60 @@ export class Controller {
       fence: this.writeFence(s),
       open: () => this.session === s && this.workspaceKey === opening && !this.closing && !s.readOnly && this.codeEpoch === epoch
     });
+  }
+
+  /**
+   * The checks a creation, rename or delete of the project's own code files at `paths` makes, as a save's (above), in
+   * the opening `opening` of `s`. One that changes which files the app generates (a server hook, a route file) brings
+   * them up to date in the same turn of the project; `warning` then says when that could not be done.
+   */
+  private codeChange(s: ProjectSession, opening: unknown, paths: unknown[]): { opts: CodeChangeOptions; warning: () => string | null } {
+    const epoch = this.codeEpoch;
+    const fence = this.writeFence(s);
+    const shaping = paths.some((p) => typeof p === 'string' && shapesGeneration(p));
+    let warning: string | null = null;
+    return {
+      opts: {
+        appWrites: (p) => s.appWrites()(p),
+        fence: (write) => fence(shaping ? async () => void (warning = await s.codeFilesChangedLocked(paths as string[], write)) : write),
+        open: () => this.session === s && this.workspaceKey === opening && !this.closing && !s.readOnly && this.codeEpoch === epoch,
+        trash: (abs) => shell.trashItem(abs)
+      },
+      warning: () => warning
+    };
+  }
+
+  /** Make a new code file of the project's own (see code-files' createCodeFile). */
+  async createCodeFile(opening: unknown, path: unknown): Promise<CodeFileChange> {
+    const at = await this.codeSession(opening);
+    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
+    const readOnly = this.codeReadOnly(at.session);
+    if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
+    const change = this.codeChange(at.session, opening, [path]);
+    const r = await createCodeFile(at.session.dir, path, change.opts);
+    return r.ok ? { ok: true, path: r.path, ...(change.warning() ? { warning: change.warning()! } : {}) } : r;
+  }
+
+  /** Rename one of the project's own code files, only while it holds what was read (see code-files' renameCodeFile). */
+  async renameCodeFile(opening: unknown, from: unknown, to: unknown, expectedHash: unknown): Promise<CodeFileChange> {
+    const at = await this.codeSession(opening);
+    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
+    const readOnly = this.codeReadOnly(at.session);
+    if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
+    const change = this.codeChange(at.session, opening, [from, to]);
+    const r = await renameCodeFile(at.session.dir, from, to, expectedHash, change.opts);
+    return r.ok ? { ok: true, path: r.path, ...(change.warning() ? { warning: change.warning()! } : {}) } : r;
+  }
+
+  /** Move one of the project's own code files to the Trash, only while it holds what was read (see code-files' deleteCodeFile). */
+  async deleteCodeFile(opening: unknown, path: unknown, expectedHash: unknown): Promise<CodeFileChange> {
+    const at = await this.codeSession(opening);
+    if (!at.ok) return { ok: false, reason: at.reason, message: at.message };
+    const readOnly = this.codeReadOnly(at.session);
+    if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
+    const change = this.codeChange(at.session, opening, [path]);
+    const r = await deleteCodeFile(at.session.dir, path, expectedHash, change.opts);
+    return r.ok ? { ok: true, ...(change.warning() ? { warning: change.warning()! } : {}) } : r;
   }
 
   /** Hand a file, a code component's file or the project's folder to the code editor chosen in Settings. */

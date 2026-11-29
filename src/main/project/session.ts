@@ -3670,6 +3670,30 @@ export class ProjectSession extends EventEmitter {
     this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles: [path], label: 'Restore generated file', source: 'user' } satisfies SessionEvent);
   }
 
+  /**
+   * Run `write`, which creates, renames or deletes project code files at `paths` from the code workspace (#1873), and
+   * then bring the generated files up to date with what it left: a server hook of the project's own takes the generated
+   * one's place, and route files of its own take a page's route module's (see publishGeneratedNow). Called in the
+   * project's turn (whileOwner), so nothing else the app does comes between the change and the files that follow from
+   * it, and the preview takes both as one update. Null when the generated files are up to date, or why they are not:
+   * the change itself landed either way.
+   */
+  async codeFilesChangedLocked(paths: string[], write: () => Promise<void>): Promise<string | null> {
+    let changedFiles: string[] = [];
+    let failed: string | null = null;
+    await this.publishing(async () => {
+      await write();
+      for (const p of paths) this.landing?.add(p);
+      try {
+        changedFiles = await this.publishInstalled();
+      } catch (e) {
+        failed = `The generated files could not be brought up to date: ${(e as Error).message} Reopen the project to try again.`;
+      }
+    });
+    this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles: [...new Set([...paths, ...changedFiles])], label: 'Change code files', source: 'user' } satisfies SessionEvent);
+    return failed;
+  }
+
   private async saveLocalState() {
     await this.writeRevision(this.revision);
   }

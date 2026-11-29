@@ -1079,6 +1079,9 @@ function registerIpc() {
   handle('project:codeFiles', (opening: string) => controller.codeFiles(opening));
   handle('project:readCodeFile', (opening: string, path: string) => controller.readCodeFile(opening, path));
   handle('project:saveCodeFile', (opening: string, path: string, text: string, expectedHash: string) => controller.saveCodeFile(opening, path, text, expectedHash));
+  handle('project:createCodeFile', (opening: unknown, path: unknown) => controller.createCodeFile(opening, path));
+  handle('project:renameCodeFile', (opening: unknown, from: unknown, to: unknown, expectedHash: unknown) => controller.renameCodeFile(opening, from, to, expectedHash));
+  handle('project:deleteCodeFile', (opening: unknown, path: unknown, expectedHash: unknown) => controller.deleteCodeFile(opening, path, expectedHash));
   handle('project:openInEditor', (opening: string, target: unknown) => controller.openInEditor(opening, target));
   handle('project:runCheck', (opening: string, task: unknown) => controller.runProjectCheck(opening, task));
   handle('project:stopCheck', (opening: string, runId: string) => controller.stopProjectCheck(opening, runId));

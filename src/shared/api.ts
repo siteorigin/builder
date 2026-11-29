@@ -10,7 +10,7 @@ import type { AltReview, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
-import type { CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
+import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
 import type { ShortcutSettings } from './shortcuts';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
@@ -2128,6 +2128,12 @@ export interface BuilderApi {
     readCodeFile(opening: string, path: string): Promise<CodeFileRead>;
     /** Save over a file only while it still holds what was read (`expectedHash`, CodeFileRead.hash). */
     saveCodeFile(opening: string, path: string, text: string, expectedHash: string): Promise<CodeFileSave>;
+    /** Create a code file of the project's own at `path`, never over anything there (src/hooks.server.ts and tests start with a starter). */
+    createCodeFile(opening: string, path: string): Promise<CodeFileChange>;
+    /** Move a file to `to`, never over anything there, only while it still holds what was read (`expectedHash`). */
+    renameCodeFile(opening: string, from: string, to: string, expectedHash: string): Promise<CodeFileChange>;
+    /** Move a file to the system's Trash, only while it still holds what was read (`expectedHash`). */
+    deleteCodeFile(opening: string, path: string, expectedHash: string): Promise<CodeFileChange>;
     /** Hand a file, a code component's file or the project's folder to the code editor chosen in Settings. */
     openInEditor(opening: string, target: EditorTarget): Promise<EditorOpenResult>;
     /**

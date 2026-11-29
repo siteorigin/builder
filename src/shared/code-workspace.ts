@@ -100,6 +100,8 @@ export type CodeFileRefusal =
   | 'binary'
   /** Changed on disk since it was read: saving would replace that. */
   | 'changed'
+  /** Something is already at the path a new or renamed file would take. */
+  | 'exists'
   /** The project cannot be written from here (read-only, Developer mode off). */
   | 'read-only'
   /** The project was closed, or another opening replaced it. */
@@ -121,6 +123,13 @@ export type CodeFileRead =
   | { ok: false; reason: CodeFileRefusal; message: string };
 
 export type CodeFileSave = { ok: true; hash: string } | { ok: false; reason: CodeFileRefusal; message: string };
+
+/**
+ * What creating, renaming or deleting one of the project's own code files came to. `path` is the file as it now is (a
+ * new or renamed one; none after a delete). `warning` says the file change landed but the generated files that follow
+ * from it (the generated server hook, a page's route module) could not be brought up to date.
+ */
+export type CodeFileChange = { ok: true; path?: string; warning?: string } | { ok: false; reason: CodeFileRefusal; message: string };
 
 /** What the developer's own code editor opens: a project code file, a code component's file, or the project's folder. */
 export type EditorTarget = { kind: 'file'; path: string } | { kind: 'component'; definitionId: string } | { kind: 'project' };
