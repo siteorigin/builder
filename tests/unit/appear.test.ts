@@ -9,6 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { designAppear } from '@engine/tree';
+import { installComponent } from '@engine/install';
 import { RUNTIME_DIR, STYLES_DIR, defFile, generateProject, pageFile, publishedState } from '@generator/index';
 import { APPEAR_FILE, usesAppear } from '@generator/appear';
 import { compile } from 'svelte/compiler';
@@ -81,8 +82,8 @@ describe('entrance operations', () => {
     expect(Object.hasOwn(home(s).nodes[hero.id], 'appear')).toBe(false);
   });
 
-  // Release gap: the engine refuses entrances on code components (entranceCapable in src/engine/tree.ts): the generator hands so_appear to designs built in the editor only.
-  it.fails('sets, changes, turns off and clears the entrance of a section of the shipped theme', () => {
+  // Theme sections place the entrance their placement gives them as data-appear={so_appear} on their root (#1790).
+  it('sets, changes, turns off and clears the entrance of a section of the shipped theme', () => {
     let s = fresh();
     const hero = section(s, 'hero.split');
     s = apply(s, [appear(owner(s), hero.id, 'lift')]);
@@ -126,9 +127,9 @@ describe('entrance operations', () => {
     expect(() => apply(s, [appear(design, 'cards', 'fade')])).toThrow(/Only sections and containers/);
     expect(() => apply(s, [stagger(design, 'card', true)])).toThrow(/Only a repeated list/);
     expect(() => apply(s, [stagger(design, 'cards', 'yes')])).toThrow(/true or false/);
-    // The shared header is a code component: its markup is its own.
+    // The shared header is a code component that places no entrance: its markup is its own.
     const header = s.site.shell.header.rootIds[0];
-    expect(() => apply(s, [appear({ kind: 'shell', id: 'header' }, header, 'fade')])).toThrow(/not on code components/);
+    expect(() => apply(s, [appear({ kind: 'shell', id: 'header' }, header, 'fade')])).toThrow(/code components whose markup places data-appear=\{so_appear\}/);
   });
 
   it('keeps a container’s entrance with its placement when it becomes a component', () => {
@@ -222,8 +223,80 @@ describe('entrances in the generated site', () => {
     for (const instrument of [false, true]) {
       const files = generateProject(s, { instrument });
       expect(files.has(runtime)).toBe(false);
-      for (const [path, content] of files) expect(content, path).not.toMatch(/data-appear|so_appear|so_stagger|observeAppear|so-appear/);
+      for (const [path, content] of files) {
+        // The theme's sections place what a placement gives them, as they ship, and are given nothing.
+        const dormant = content.replace(/\n\t\tso_(?:appear|stagger) = undefined,| data-appear=\{so_appear\} data-appear-stagger=\{so_stagger\}/g, '');
+        expect(dormant, path).not.toMatch(/data-appear|so_appear|so_stagger|observeAppear|so-appear/);
+      }
     }
+  });
+
+  it('gives a theme section the entrance its placement chooses, and none once it is cleared or turned off (#1790)', () => {
+    let s = fresh();
+    const grid = section(s, 'features.grid');
+    s = apply(s, [appear(owner(s), grid.id, 'lift')]);
+    let files = generateProject(s);
+    expect(files.get(pageFile(home(s)))).toMatch(/<C_\w+\s[^>]*so_appear=\{"lift"\}/);
+    // The code is the theme's own: it places the entrance on its root, and takes no stagger outside a list.
+    const code = files.get(defFile(s.components[grid.definitionId]))!;
+    expect(code).toMatch(/<section\s[^>]*id=\{so_id\} data-appear=\{so_appear\} data-appear-stagger=\{so_stagger\}/);
+    expect(files.get(pageFile(home(s)))).not.toContain('so_stagger');
+    expect(files.has(runtime)).toBe(true);
+    expect(files.get('src/routes/+layout.svelte')).toContain('onMount(observeAppear);');
+    compiles(files);
+    // Turned off, a theme section has no entrance of its own to turn off: nothing is passed, and nothing observed.
+    for (const value of ['none', null]) {
+      const t = apply(s, [appear(owner(s), grid.id, value)]);
+      files = generateProject(t);
+      expect(usesAppear(t)).toBe(false);
+      expect(files.has(runtime)).toBe(false);
+      expect(files.get(pageFile(home(t)))).not.toMatch(/so_appear/);
+    }
+  });
+
+  it('passes a design’s root entrance on to the theme section at its root, unless its placement turns it off', () => {
+    let s = createStarterState('blank', 'Blank', false);
+    s = apply(s, [{ type: 'node.insert', owner: owner(s), componentId: 'layout.section' }]);
+    const sec = home(s).rootIds[0];
+    s = apply(s, [{ type: 'node.insert', owner: owner(s), parentId: sec, slot: 'content', primitive: 'heading', text: 'Opening hours' }]);
+    const r = applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: sec, name: 'Hours band' }]);
+    s = r.state;
+    const made = r.results[0].definitionId as string;
+    const placed = r.results[0].nodeId as string;
+    const design: OwnerRef = { kind: 'component', id: made };
+    s = apply(s, [appear(design, s.components[made].tree!.rootIds[0], 'fade')]);
+    expect(designAppear(s, s.components[made])).toBe('fade');
+    expect(usesAppear(s)).toBe(true);
+    let files = generateProject(s);
+    expect(files.get(defFile(s.components[made]))).toMatch(/<C_\w+\s[^>]*so_appear=\{so_appear === 'none' \? undefined : so_appear \?\? "fade"\}\s+so_stagger=\{so_stagger\}/);
+    compiles(files);
+    // The placement turns it off: the observer goes, as nothing else enters.
+    s = apply(s, [appear(owner(s), placed, 'none')]);
+    expect(usesAppear(s)).toBe(false);
+    files = generateProject(s);
+    expect(files.has(runtime)).toBe(false);
+    // Its code copy writes in what the placement chose.
+    const copy = (t: ProjectState) => {
+      const c = applyOperations(t, [{ type: 'component.convertToCode', owner: owner(t), nodeId: placed, name: 'Hours code' }]);
+      return c.state.components[c.results[0].definitionId as string].source!;
+    };
+    expect(copy(s)).not.toMatch(/so_appear=/);
+    expect(copy(apply(s, [appear(owner(s), placed, null)]))).toMatch(/<C_\w+\s[^>]*so_appear=\{"fade"\}/);
+    expect(copy(apply(s, [appear(owner(s), placed, 'lift')]))).toMatch(/<C_\w+\s[^>]*so_appear=\{"lift"\}/);
+  });
+
+  it('passes a staggered list’s item on to a theme block placed as the item', () => {
+    let { s, design } = withGridDesign();
+    s = apply(s, [stagger(design, 'cards', true)]);
+    const feature = s.components[installComponent(s, 'block.feature')];
+    const tree = s.components[design.id].tree!;
+    // The card becomes the theme's Feature block, placed once per item with an entrance of its own.
+    tree.nodes.card = { id: 'card', kind: 'instance', definitionId: feature.id, props: {}, appear: 'lift' } as InstanceNode;
+    for (const id of Object.keys(tree.nodes)) if (id === 'card-title' || id === 'card-text') delete tree.nodes[id];
+    expect(usesAppear(s)).toBe(true);
+    const files = generateProject(s);
+    expect(files.get(defFile(s.components[design.id]))).toMatch(/<C_\w+\s[^>]*so_appear=\{"lift"\}\s+so_stagger=\{item\.id\}/);
+    compiles(files);
   });
 
   it('puts a section’s entrance on its design’s root element and starts the observer from the layout', () => {

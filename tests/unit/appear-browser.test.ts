@@ -164,6 +164,20 @@ beforeAll(async () => {
   body = await renderRoute(files, pageFile(s.pages[s.site.homePageId]));
 }, 60_000);
 
+describe('a theme section’s entrance, prerendered (#1790)', () => {
+  it('lands on the section’s root, and nowhere while it has none', async () => {
+    let s = createStarterState('business', 'Entrance Studio', false);
+    const home = s.pages[s.site.homePageId];
+    const stats = home.rootIds.find((id) => s.components[(home.nodes[id] as InstanceNode).definitionId]?.componentId === 'stats.row')!;
+    const route = pageFile(home);
+    expect(await renderRoute(generateProject(s), route)).not.toContain('data-appear');
+    s = applyOperations(s, [{ type: 'node.setContent', owner: { kind: 'page', id: home.id }, nodeId: stats, field: 'appear', value: 'lift' }]).state;
+    const html = await renderRoute(generateProject(s), route);
+    expect(html.match(/<section\b[^>]*>/g)!.filter((tag) => tag.includes('data-appear'))).toEqual([expect.stringMatching(/^<section [^>]*class="[^"]*\bstats\b[^"]*"[^>]*data-appear="lift"/)]);
+    expect(html).not.toContain('data-appear-stagger');
+  }, 60_000);
+});
+
 if (!ENGINES.length) describe.skip('entrances in a browser (needs Chromium or WebKit)', () => it('runs in a browser', () => {}));
 
 /*

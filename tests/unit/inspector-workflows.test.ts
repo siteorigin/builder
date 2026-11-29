@@ -117,7 +117,7 @@ describe('section anchors', () => {
 });
 
 describe('which components take an anchor', () => {
-  it('reads code for an element placing id={so_id}, and never takes an entrance on it', () => {
+  it('reads code for an element placing id={so_id}', () => {
     const s = fresh();
     const hero = firstInstance(s, 'hero.split');
     const def = s.components[hero.definitionId];
@@ -137,7 +137,27 @@ describe('which components take an anchor', () => {
     expect(anchorCapable(s, as("<section id={so_id + '-x'}></section>"))).toBe(false);
     expect(anchorCapable(s, as('<section id={sectionId}></section>'))).toBe(false);
     expect(anchorCapable(s, as(''))).toBe(false);
-    expect(entranceCapable(s, def)).toBe(false);
+  });
+
+  it('reads code for an element placing data-appear={so_appear}, as every theme section does, for an entrance (#1790)', () => {
+    const s = fresh();
+    const def = s.components[firstInstance(s, 'hero.split').definitionId];
+    const as = (source: string) => ({ ...def, source });
+    expect(entranceCapable(s, def)).toBe(true);
+    expect(entranceCapable(s, as('<section data-appear={so_appear}></section>'))).toBe(true);
+    expect(entranceCapable(s, as('<section class="x" data-appear = { so_appear }></section>'))).toBe(true);
+    // Another attribute holding it, another value made from it, code handing it on, or code that never places it.
+    expect(entranceCapable(s, as('<section appear={so_appear}></section>'))).toBe(false);
+    expect(entranceCapable(s, as('<section x-data-appear={so_appear}></section>'))).toBe(false);
+    expect(entranceCapable(s, as("<section data-appear={so_appear ?? 'fade'}></section>"))).toBe(false);
+    expect(entranceCapable(s, as('<section data-appear={so_appear_x}></section>'))).toBe(false);
+    expect(entranceCapable(s, as('<Inner so_appear={so_appear} />'))).toBe(false);
+    expect(entranceCapable(s, as('<section id={so_id}></section>'))).toBe(false);
+    // The shared header and footer place none: an entrance on what stays on every page is not offered.
+    for (const part of ['header', 'footer'] as const) {
+      const tree = s.site.shell[part];
+      expect(entranceCapable(s, s.components[(tree.nodes[tree.rootIds[0]] as InstanceNode).definitionId]), part).toBe(false);
+    }
   });
 
   it('clears an anchor that code no longer places, and refuses a new one', () => {

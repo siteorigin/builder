@@ -578,6 +578,9 @@ export function anchorCapable(state: ProjectState, def: ComponentDefinition | un
  */
 export const SO_APPEAR_ATTR = /(?<![\w-])data-appear\s*=\s*\{\s*so_appear\s*\}/;
 
+/** Code that places its place in a staggered list (`so_stagger`) as an element's `data-appear-stagger`, as theme sections do. */
+export const SO_STAGGER_ATTR = /(?<![\w-])data-appear-stagger\s*=\s*\{\s*so_stagger\s*\}/;
+
 /**
  * Whether a placement's entrance reaches the page: a managed definition places it on its root (through a root that
  * places another definition, which must take it in turn), and code places it where its markup puts

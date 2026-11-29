@@ -287,13 +287,21 @@ describe('instance.swapComponent', () => {
     // A theme section, which is code placing `id={so_id}`, keeps it too; code that places no id is refused; one that
     // gives its root an anchor of its own would lose it.
     expect(inst(swap(s, id, { componentId: 'hero.centered' }, true).state, id).anchor).toBe('studio');
-    // Its entrance has nowhere to land in code, so the change says it goes.
+    // So does its entrance, which a theme section places as `data-appear={so_appear}` (#1790).
     const entering = structuredClone(s);
     inst(entering, id).appear = 'lift';
     const toCode = swap(entering, id, { componentId: 'hero.centered' }, true);
     expect(inst(toCode.state, id).anchor).toBe('studio');
-    expect(inst(toCode.state, id).appear).toBeUndefined();
-    expect(toCode.results[0].restyled).toContain('Entrance');
+    expect(inst(toCode.state, id).appear).toBe('lift');
+    expect(toCode.results[0].restyled).not.toContain('Entrance');
+    // Code that places no entrance has nowhere for it to land, so the change says it goes.
+    const still = applyOperations(entering, [{ type: 'component.duplicate', definitionId: 'foundation.hero.split', name: 'Still hero' }]);
+    const stillDef = still.state.components[still.results[0].definitionId as string];
+    stillDef.source = stillDef.source!.replace(/\s+data-appear=\{so_appear\}/g, '');
+    const toPlain = swap(still.state, id, { definitionId: stillDef.id }, true);
+    expect(inst(toPlain.state, id).anchor).toBe('studio');
+    expect(inst(toPlain.state, id).appear).toBeUndefined();
+    expect(toPlain.results[0].restyled).toContain('Entrance');
     // A design built in the editor takes it on.
     const toBand = swap(entering, id, { definitionId: band.id }, true);
     expect(inst(toBand.state, id).appear).toBe('lift');
