@@ -406,24 +406,31 @@ function bodyValue(lines: string[], current: RichText, state: ProjectState, issu
     if (at >= 0) used.add(at);
     return at;
   });
+  // The pictures placed so far, as a read would write each: a new one that reads the same is a repeat.
+  const placed = new Set(kept.filter((j) => j >= 0).map((j) => read[j]));
   return lines.map((raw, i) => {
     if (kept[i] >= 0) return structuredClone(pictures[kept[i]]);
-    // The whole element, however its lines fall: the engine would write any of it as text.
-    const assetId = pictureIn(raw);
+    // The whole element, however its lines fall: the engine would write any of it as text. A well-formed line names its
+    // picture itself: its alt text, escaped, could spell another.
+    const made = NEW_PICTURE.exec(raw.trim());
+    const assetId = made ? made[2] : pictureIn(raw);
     if (assetId === null) return raw;
     const refuse = (message: string) => (issues.push({ field: `body[${i}]`, message }), raw);
     // A picture still to be placed, or a line already placed as often as the entry has it: an altered or repeated one.
     if (read.includes(raw.trim()) || pictures.some((p, j) => !used.has(j) && p.assetId === assetId))
       return refuse("this picture line does not match a picture of the entry that is still to be placed. A picture's alt text and caption are changed by the author in the editor: send each picture line exactly as read, once, as a body line of its own, or leave it out to remove that picture");
-    const made = NEW_PICTURE.exec(raw.trim());
-    if (!made) return refuse('write a picture as a body line of its own, with nothing around it: ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption")');
+    if (!made) return refuse('write a picture as a body line of its own, with nothing around it: ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), a caption holding no double quote');
     const [, written, id, caption] = made;
     const asset = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
     if (asset?.kind !== 'image') return refuse(`no library image has the assetId "${id}". Use an assetId search_assets returns`);
     // As the writer asks of a picture it places: described, by the call or by the library.
     const alt = written.replace(/\\([\\*[\]])/g, '$1').trim() || libraryAlt(asset);
     if (!alt) return refuse(`describe this picture in its brackets: the library suggests no alt text for "${asset.name}"`);
-    return { type: 'image', assetId: id, alt, ...(caption?.trim() ? { caption: caption.trim() } : {}) };
+    const picture: RichBlock = { type: 'image', assetId: id, alt, ...(caption?.trim() ? { caption: caption.trim() } : {}) };
+    const words = richTextToMarkdown([picture], state.pages);
+    if (placed.has(words)) return refuse('this picture is already in the text with the same words: send its line once');
+    placed.add(words);
+    return picture;
   });
 }
 

@@ -223,13 +223,17 @@ describe('collection tools for every model', () => {
   it('adds a library picture to the text on a line of its own, keeping the pictures already there (#1960)', async () => {
     const s = blog();
     s.assets.assets.a_wheel = { ...PHOTO, id: 'a_wheel', name: 'Wheel', altSuggestion: 'A potter at the wheel' };
-    s.assets.assets.a_price = { ...PHOTO, id: 'a_price', name: 'Price list', kind: 'document' } as AssetRecord;
+    s.assets.assets.a_price = { ...PHOTO, id: 'a_price', name: 'Price list', kind: 'document', mime: 'application/pdf', file: 'static/files/prices-1a2b3c4d.pdf' };
+    s.assets.assets.a_plain = { ...PHOTO, id: 'a_plain', name: 'Plain', description: 'Private note' };
     const { h, now } = host(s);
     const write = (body: string[], entryId = 'en_spring') => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId, body });
     const was = entry(s, 'en_spring').body[2];
     // A new picture, alone or captioned, even the kept one's image placed again before it: the kept one is unchanged.
     expect((await write(['![A \\[new\\] kiln](asset:a_kiln "Lit")', '![The kiln](asset:a_kiln "Our kiln")', '  ![](asset:a_wheel)  '])).ok).toBe(true);
     expect(entry(now(), 'en_spring').body).toEqual([{ type: 'image', assetId: 'a_kiln', alt: 'A [new] kiln', caption: 'Lit' }, was, { type: 'image', assetId: 'a_wheel', alt: 'A potter at the wheel' }]);
+    // The call's words come before the library's suggestion.
+    expect((await write(['![Throwing a bowl](asset:a_wheel)'], 'en_winter')).ok).toBe(true);
+    expect(entry(now(), 'en_winter').body).toEqual([{ type: 'image', assetId: 'a_wheel', alt: 'Throwing a bowl' }]);
     // What was written reads back as lines the next rewrite keeps as they are.
     const body = structuredClone(entry(now(), 'en_spring').body);
     expect((await write(richTextToMarkdown(body, now().pages).split('\n\n'))).ok).toBe(true);
@@ -239,7 +243,8 @@ describe('collection tools for every model', () => {
     for (const [line, why] of [
       ['![Prices](asset:a_price)', /no library image has the assetId "a_price"/],
       ['![Gone](asset:a_gone)', /no library image has the assetId "a_gone"/],
-      ['![ ](asset:a_kiln)', /describe this picture/],
+      ['![ ](asset:a_plain)', /describe this picture/],
+      ['![Kiln](asset:a_kiln "The "big" kiln")', /no double quote/],
       ['See ![Wheel](asset:a_wheel)', /body line of its own/],
       ['![Wheel](asset:a_wheel) and ![Kiln](asset:a_kiln)', /body line of its own/]
     ] as const)
@@ -247,7 +252,31 @@ describe('collection tools for every model', () => {
     expect(now()).toEqual(still);
     // A new entry takes one too.
     const made = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', title: 'Wheel class', body: ['![](asset:a_wheel)'] });
-    expect(made.ok).toBe(true);
+    expect(entry(now(), (made.content as unknown as { entryId: string }).entryId).body).toEqual([{ type: 'image', assetId: 'a_wheel', alt: 'A potter at the wheel' }]);
+  });
+
+  it('never takes an altered picture for a new one, nor places a picture twice with the same words (#1960)', async () => {
+    const s = blog();
+    s.assets.assets.a_kiln = { ...PHOTO, altSuggestion: 'A kiln' };
+    s.assets.assets.a_wheel = { ...PHOTO, id: 'a_wheel', name: 'Wheel' };
+    const { h, grants, now } = host(s);
+    const write = (body: string[]) => tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', body });
+    const own = '![The kiln](asset:a_kiln "Our kiln")';
+    for (const [body, why] of [
+      // Alt text that spells another picture does not hide which one the line names.
+      [['![Kiln \\](asset:a_wheel)](asset:a_kiln "Changed")'], /does not match/],
+      [[own, '![ The kiln ](asset:a_kiln " Our kiln ")'], /already in the text/],
+      [[own, '![Wheel](asset:a_wheel)', '![Wheel](asset:a_wheel)'], /body\[2\]: this picture is already in the text/],
+      [[own, own], /does not match/]
+    ] as const)
+      expect((await write([...body])).content, body.join()).toMatchObject({ error: { message: expect.stringMatching(why) } });
+    // A decorative picture reads without words: its line sent twice is no new, described one.
+    const quiet = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', body: [{ type: 'image', assetId: 'a_kiln', alt: '', decorative: true }] }] as EditOperation[]).state;
+    const q = host(quiet);
+    expect((await tool(q.h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_winter', body: ['![](asset:a_kiln)', '![](asset:a_kiln)'] })).content).toMatchObject({ error: { message: expect.stringMatching(/body\[1\]: this picture line does not match/) } });
+    expect(grants).toEqual([]);
+    expect(q.grants).toEqual([]);
+    expect(now()).toEqual(s);
   });
 
   it('tells two placements of one picture apart by their lines, writes a paragraph of any length, and refuses a blank category', async () => {
@@ -459,6 +488,7 @@ describe('one block of an entry’s text (#1120)', () => {
       expect((await edit(h, { revision: p.revision, ...blockEdit }, more, entryId)).content, JSON.stringify(blockEdit)).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringMatching(pattern) } });
     await refused({ block: 2, hash: 'whatever', text: 'A new caption' }, /blockEdit\.block: block 2 of posts\/en_winter is a picture/);
     await refused({ block: 1, hash: at(1).hash, text: '![The kiln](asset:a_kiln "Our kiln, fired")' }, /blockEdit\.text: blockEdit changes text alone/);
+    await refused({ block: 1, hash: at(1).hash, text: '![A new picture](asset:a_other)' }, /add a picture with body/);
     await refused({ block: 1, hash: at(1).hash, text: 'One paragraph.\n\nAnd another.' }, /makes 2 blocks, and blockEdit changes one/);
     await refused({ block: 1, hash: at(1).hash, text: '   ' }, /blockEdit\.text: the block is empty/);
     await refused({ block: 1, hash: at(1).hash, text: 'See [the shop](/no-such-page/).' }, /blockEdit\.text: the block: no page or entry has the route/);
@@ -649,7 +679,7 @@ describe('posts in an AI turn', () => {
       onBusyChange: (b) => (busy = b)
     });
     const home = session.state.site.homePageId;
-    const send = async (text: string, extra: Partial<ChatContext> = {}, answers: string[] = []) => {
+    const send = async (text: string, extra: Partial<ChatContext> = {}, answers: Array<string | { assetId: string }> = []) => {
       const r = await orch.send(text, { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, ...extra });
       expect(r.message).toBeUndefined();
       const answered = new Set<string>();
@@ -747,9 +777,11 @@ describe('posts in an AI turn', () => {
       () => [call('u1', 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', featuredImage: 'a_kiln_door', body: ['![The kiln door](asset:a_kiln_door)', '![The kiln](asset:a_kiln "Our kiln")'] })],
       () => finish('Set the picture.')
     ], {}, start);
-    await env.send('Use a kiln photo for this post.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, ['a_kiln_door']);
-    expect(env.adapter.requests[0].system).toMatch(/search_assets/);
+    await env.send('Use a kiln photo for this post.', { post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, [{ assetId: 'a_kiln_door' }]);
+    expect(env.adapter.requests[0].system).toMatch(/search_assets[\s\S]*request_clarification assetIds[\s\S]*!\[alt\]\(asset:<assetId>\)/);
     expect(result(env.adapter.requests[1])).toContain('a_kiln_door');
+    expect(env.events.flatMap((e) => e.message?.questions ?? []).at(-1)?.images?.map((i) => i.assetId)).toEqual(['a_kiln', 'a_kiln_door']);
+    expect(result(env.adapter.requests[2])).toContain('I chose the image');
     const after = entry(env.session.state, 'en_spring');
     expect(after.featuredImage).toBe('a_kiln_door');
     expect(after.body[0]).toEqual({ type: 'image', assetId: 'a_kiln_door', alt: 'The kiln door' });
