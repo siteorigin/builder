@@ -1,0 +1,57 @@
+/**
+ * The note under a synced collection's head (#1859): when the editor last brought its entries in, a failed sync since
+ * then with why and when the last one succeeded, until a sync succeeds again, and a way to try again; before its first
+ * sync, that it is only connected.
+ */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createElement, type FunctionComponent } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { SourceSyncStatus } from '@shared/api';
+
+/** Renderer code, outside the Node type-check project: loaded by path at run time. */
+const NOTE_PATH = '../../src/renderer/src/panels/SourceSyncNote';
+type Props = { name: string | undefined; attached: boolean; syncing: boolean; status: SourceSyncStatus | undefined; canSync: boolean; onSync?: () => void };
+let SourceSyncNote: FunctionComponent<Props>;
+
+beforeAll(async () => {
+  ({ SourceSyncNote } = (await import(/* @vite-ignore */ NOTE_PATH)) as { SourceSyncNote: typeof SourceSyncNote });
+});
+
+const OK = '2026-11-28T09:30:00.000Z';
+const FAILED = '2026-11-29T14:05:00.000Z';
+const html = (p: Partial<Props>) => renderToStaticMarkup(createElement(SourceSyncNote, { name: 'Stock API', attached: true, syncing: false, status: undefined, canSync: true, onSync: () => {}, ...p }));
+const text = (markup: string) => markup.replace(/<[^>]+>/g, '');
+
+describe('a synced collection’s note', () => {
+  it('says when its entries were last synced, and offers no retry while that sync stands', () => {
+    const m = html({ status: { lastSuccessAt: OK } });
+    expect(m).toContain(`<time dateTime="${OK}">`);
+    expect(text(m)).toMatch(/^Synced from Stock API on .+: its entries are changed there\.$/);
+    expect(m).not.toContain('<button');
+  });
+
+  it('keeps a failed sync, why it failed and when the last one succeeded, with a way to try again', () => {
+    const m = html({ status: { lastSuccessAt: OK, lastFailure: { at: FAILED, code: 'network' } } });
+    expect(m).toContain('is-failed');
+    expect(m).toContain(`<time dateTime="${FAILED}">`);
+    expect(m).toContain(`<time dateTime="${OK}">`);
+    expect(text(m)).toMatch(/^The last sync from Stock API failed on .+\. The source could not be reached\. The last sync that succeeded was on .+\.Try again$/);
+  });
+
+  it('says a failure with no success behind it, and a code it has no words for as a read that failed', () => {
+    expect(text(html({ status: { lastFailure: { at: FAILED, code: 'something-new' } } }))).toContain('The source could not be read. Its entries are from an earlier sync.');
+    // Connected, its first sync failed: it has nothing from the source yet.
+    expect(text(html({ attached: false, status: { lastFailure: { at: FAILED, code: 'unapproved' } } }))).toMatch(/^The first sync from Stock API failed on .+\. Its settings need saving again in Source settings before it signs in\. It has no entries from the source yet\.Try again$/);
+  });
+
+  it('asks for a first sync of a source only connected, and says so while one runs', () => {
+    expect(text(html({ attached: false }))).toBe('Connected to Stock API. Sync it to bring its entries in.Sync now');
+    expect(text(html({ syncing: true, status: { lastFailure: { at: FAILED, code: 'network' } } }))).toBe('Syncing from Stock API…');
+  });
+
+  it('offers no retry where the project cannot sync, and holds it while another sync runs', () => {
+    const failed: SourceSyncStatus = { lastFailure: { at: FAILED, code: 'network' } };
+    expect(html({ status: failed, onSync: undefined })).not.toContain('<button');
+    expect(html({ status: failed, canSync: false })).toMatch(/<button[^>]*disabled=""/);
+  });
+});

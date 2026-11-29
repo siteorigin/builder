@@ -1824,6 +1824,8 @@ export class Controller {
       } catch {
         workspace = {};
       }
+      // How its sources last synced (#1859), read now so its first snapshot says so.
+      const syncStatus = await readSourceSyncStatus(session.local(SOURCE_SYNC_FILE));
       const way = await this.makeWay(since).catch((e: Error) => ({ ok: false, message: `The open project could not be closed: ${e.message}` }));
       trace('open', way.ok ? 'attaching' : `not attached: ${way.message ?? 'the project open now stays'}`);
       if (!way.ok) {
@@ -1833,7 +1835,7 @@ export class Controller {
         return way;
       }
       handed = true;
-      this.attachOpened(session, workspace, shown);
+      this.attachOpened(session, workspace, shown, syncStatus);
     } finally {
       if (!handed) shown();
     }
@@ -1844,10 +1846,10 @@ export class Controller {
   }
 
   /** Attach a session opened by openTrusted, closing it again, and saying so, should that fail. */
-  private attachOpened(session: ProjectSession, workspace: LocalWorkspaceState, shown: () => void) {
+  private attachOpened(session: ProjectSession, workspace: LocalWorkspaceState, shown: () => void, syncStatus: Record<string, SourceSyncStatus>) {
     // Attached in the same turn as the switch (attach makes it the open project before it waits on anything), so no
     // other switch can come between the two.
-    void this.attach(session, workspace, null, shown).catch(async (e) => {
+    void this.attach(session, workspace, null, shown, syncStatus).catch(async (e) => {
       trace('open', `attaching failed: ${traced(e)}`);
       await this.dropEarly(session);
       if (this.session === session) await this.close();
@@ -1941,11 +1943,9 @@ export class Controller {
    * Make `session` the open project, with its own workspace state installed in the same step. With `runtimeError` the
    * preview is not started: the project opens showing that error, and Try again starts it.
    */
-  private async attach(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null = null, shown?: () => void) {
+  private async attach(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null = null, shown?: () => void, syncStatus: Record<string, SourceSyncStatus> = {}) {
     const attaching = perf.span('controller.attach');
     try {
-      // Read before the project is the open one, so its first snapshot says how its sources last synced.
-      const syncStatus = await readSourceSyncStatus(session.local(SOURCE_SYNC_FILE));
       await this.attachShown(session, workspace, runtimeError, syncStatus);
     } finally {
       // The opening's publication goes on once the editor has the project, or once attaching has failed.

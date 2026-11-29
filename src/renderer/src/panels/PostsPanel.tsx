@@ -13,6 +13,7 @@ import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, 
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { SourceDialog } from './SourceDialog';
+import { SourceSyncNote } from './SourceSyncNote';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
 import { sourceFingerprint } from '@shared/sources';
 import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
@@ -1328,11 +1329,15 @@ export function PostsPanel() {
         </button>
         {menu.node}
       </div>
-      {(readOnly || syncingHere) && (
-        <div className="posts-source-note">
-          {syncingHere ? <Spinner decorative /> : <Plug aria-hidden="true" />}
-          <span>{syncingHere ? `Syncing from ${source?.name ?? 'its source'}…` : `Synced from ${source?.name ?? 'an external source'}: its entries are changed there.`}</span>
-        </div>
+      {(readOnly || syncingHere || source) && (
+        <SourceSyncNote
+          name={source?.name}
+          attached={readOnly}
+          syncing={syncingHere}
+          status={source && Object.hasOwn(snap.sourceSyncStatus ?? {}, source.id) ? snap.sourceSyncStatus![source.id] : undefined}
+          canSync={!syncing && !snap.readOnly}
+          onSync={source && !snap.readOnly ? () => void syncNow(collection.settings.id, source.id, source.name) : undefined}
+        />
       )}
       {all > 0 && (
         <div className="posts-tools">
