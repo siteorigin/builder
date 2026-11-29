@@ -12,7 +12,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
-import type { AltReview, AssetRecord, FontCategory, FontSource, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
+import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
@@ -119,7 +119,7 @@ import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { formDestinationProblems } from '@engine/collection-sources';
 import { displayName } from '@engine/tree';
 import { LiveHostManager, type LiveGuestEdit, type LiveNotesAnswer } from './live/host';
-import { makeNote, notePlace, NotesStore, type NotesChange } from './project/notes';
+import { makeNote, NoteMoves, notePlace, NotesStore, type NotesChange } from './project/notes';
 import { NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type LiveNote, type LiveNoteResult, type LiveNotes, type NoteAuthorRole, type NoteDraft } from '@shared/live/notes';
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
@@ -1378,6 +1378,31 @@ export class Controller {
     return { ok: false, error: { ...failed, message: scrubHostPaths(failed.message, dir ? [dir, homedir()] : [homedir()]).slice(0, MAX_MESSAGE_LENGTH) } };
   }
 
+  /** History's pending note moves (#2000), made in order, one drain at a time (NoteMoves). */
+  private readonly noteMoves = new NoteMoves();
+
+  /** Make the note changes History moves over AI steps carry (#2000), for the project open in `session`. */
+  private notesFollow(session: ProjectSession): Promise<void> {
+    const key = this.workspaceKey;
+    return this.noteMoves.drain(session, (move) => (key ? this.noteChange(key, (_s, store) => store.applyChanges(move.changes, move.direction)) : Promise.resolve({ ok: false, message: '', unavailable: true })), () => this.session === session && !!key && this.workspaceKey === key && !session.readOnly);
+  }
+
+  /** The open project's notes as an AI request reads them (#2000), newest first; null when they cannot be read. */
+  async notesForAi(): Promise<LiveNote[] | null> {
+    return this.workspaceKey ? ((await this.listNotes(this.workspaceKey))?.notes ?? null) : null;
+  }
+
+  /**
+   * A note an AI request pins for the host (#2000), checked against the project as it is now; it is kept only with
+   * the request's History step. Why not, when it cannot be one.
+   */
+  noteForAi(draft: { pageId: string; target: ElementRef | null; text: string }): LiveNote | string {
+    const s = this.session;
+    if (!s || s.readOnly) return s ? READ_ONLY_NOTES : 'The project is not open.';
+    const place = notePlace(s.state, draft);
+    return typeof place === 'string' ? place : makeNote(draft, place, { name: 'AI', role: 'host' });
+  }
+
   /** The notes changed: the editor is sent them, and the live session's guests are told. */
   private notesChanged(notes: readonly LiveNote[]): void {
     this.send('notes:changed', { notes: [...notes], guestNotes: this.live.guestNotes } satisfies LiveNotes);
@@ -2192,6 +2217,9 @@ export class Controller {
       // Images still waiting for their copies are made once the project can take them (after a conflict is settled, say).
       this.copyPending(session);
     });
+    // The pinned notes AI turns changed follow their History steps (#2000); a move a crash cut short is finished now.
+    session.on('notes', () => void this.notesFollow(session));
+    if (!session.readOnly && (session.notesPending().length || session.notesPendingUnreadable().length)) void this.notesFollow(session);
     session.on('history', () => {
       this.broadcast();
       // An AI request that ended lets the copies it held off be given (ProjectSession.fillCopies waits for it).

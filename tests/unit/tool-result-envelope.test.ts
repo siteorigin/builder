@@ -28,6 +28,9 @@ import { executeTool, MUTATING_TOOLS, serializeResult, TOOL_ARGS, type ToolHost,
 import { newMacroMemory } from '@agent/macros';
 import { BRIEF_ACTIONS } from '@agent/brief-tools';
 import { TASK_ACTIONS } from '@agent/task-tools';
+import { NoteStage, noteToolHost } from '@agent/note-tools';
+import type { LiveNote } from '@shared/live/notes';
+import { makeNote, notePlace } from '../../src/main/project/notes';
 import { applyFailure, MAX_RESULT_CHARS, stamp, toolError, type ToolResult } from '@agent/result';
 import { applyContextBudget } from '@agent/budget';
 import { ProjectSession } from '../../src/main/project/session';
@@ -147,6 +150,18 @@ interface Case {
 
 /** A text file attached to the request (#1925), for read_attached_file to read. */
 const NOTES_FILE = { id: 'tf_notes1', name: 'notes.md', text: '# Notes\n\nOpening hours: 9 to 5.' };
+
+/** A note pinned on Home (#2000), for the note tools to read and resolve. */
+const ENVELOPE_NOTE_ID = 'n-envelope1';
+const envelopeNotes = (s: ProjectState): LiveNote[] => [{ id: ENVELOPE_NOTE_ID, text: 'Swap the photo', authorName: 'Ann', authorRole: 'viewer', createdAt: 1, pageId: s.site.homePageId, target: null, resolved: false }];
+/** The main process's side of the note tools, as an open project with that note answers them. */
+const notesOf = (session: ProjectSession) => ({
+  list: async () => envelopeNotes(session.state),
+  make: (draft: { pageId: string; target: ElementRef | null; text: string }) => {
+    const place = notePlace(session.state, draft);
+    return typeof place === 'string' ? place : makeNote(draft, place, { name: 'AI', role: 'host' as const });
+  }
+});
 
 /** The author's own change, for step_history to undo. */
 const authorEdit = (session: ProjectSession) => session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] }, { label: 'Rename Home', source: 'user' });
@@ -305,6 +320,9 @@ const CASES = {
   capture_review_edition: { where: 'site', request: 'Capture a client review edition of Home', ok: () => ({ routes: ['/'] }), fail: () => ({ routes: ['/nowhere/'] }), code: 'INVALID_ARGUMENT' },
   save_component_to_library: { where: 'site', request: 'Save the Split hero to my component library', ok: (_s, _r, ids) => ({ definitionId: ids.design }), fail: () => ({ definitionId: 'def_gone' }), code: 'INVALID_ARGUMENT' },
   insert_saved_component: { where: 'site', request: 'Insert the saved hero from my library on the home page', ok: (s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: s.site.homePageId }), fail: (_s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: 'page_gone' }), code: 'INVALID_ARGUMENT' },
+  list_notes: { where: 'site', request: 'Which pinned notes are open?', ok: () => ({}), fail: () => ({ page: 'pg_missing' }), code: 'INVALID_ARGUMENT' },
+  pin_note: { where: 'site', request: 'Pin a note on Home: check the prices', ok: (s) => ({ page: s.site.homePageId, text: 'Check the prices' }), fail: () => ({ page: 'pg_missing', text: 'Check the prices' }), code: 'INVALID_ARGUMENT' },
+  resolve_notes: { where: 'site', request: 'Resolve the pinned feedback notes', ok: () => ({ ids: [ENVELOPE_NOTE_ID] }), fail: () => ({ ids: ['n-missing01'] }), code: 'INVALID_ARGUMENT' },
   // The site's own API endpoints (#1974), as a project with one answers them, offered to a request about them.
   list_endpoints: { where: 'site', request: 'Which API endpoints does the site have?', ok: () => ({}), fail: () => ({ file: SEARCH_ENDPOINT }), code: 'INVALID_ARGUMENT' },
   read_endpoint: { where: 'site', request: 'Show me the /api/search endpoint', ok: () => ({ file: SEARCH_ENDPOINT }), fail: () => ({ file: 'src/routes/api/nothing/+server.ts' }), code: 'INVALID_ARGUMENT' },
@@ -476,6 +494,8 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     savedComponents: () => libraryOf(session, design).list(session.state),
     saveToLibrary: (definitionId) => libraryOf(session, design).save(definitionId, () => true),
     insertSaved: (saved, place, revision) => libraryOf(session, design).insert('', saved.id, saved.digest, place, revision, new AbortController().signal),
+    // As a run the author asked to work through pinned notes reads, pins and resolves them (#2000).
+    notes: noteToolHost({ read: notesOf(session).list, make: notesOf(session).make, stage: new NoteStage(), pin: true, resolve: true }),
     macros: newMacroMemory(),
     selection: () => (sel ? { owner: sel.owner, nodeId: sel.nodeId } : null),
     definitionTarget: () => (where === 'design' ? { definitionId: design } : null),
@@ -634,6 +654,7 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
     controlPreview: previewAnswer,
     reviewEditions: async () => [],
     captureReviewEdition: async () => ({ ok: false, message: 'Review pages cannot be captured here.' }),
+    notes: notesOf(session),
     ...extra
   });
   const run = async (text: string, ctx: Partial<ChatContext> = {}) => {

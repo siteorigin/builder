@@ -244,6 +244,13 @@ describe('the authority of layers selected together (#2064)', () => {
     for (const t of [large, small]) expect(t.tools.map((x) => x.name)).not.toContain('create_download');
     const download = (contextWindowTokens: number) => toolsForRun({ state, selection: null, group: owner, downloadRequest: true, capabilities: { toolCalling: 'native', contextWindowTokens }, codeEnabled: true, definitionOps: false, editor: { preview: true, history: true, asked: { preview: false, history: false } } });
     for (const t of [download(200000), download(8000)]) expect(t.tools.map((x) => x.name)).toContain('create_download');
+    // And the pinned notes, read, pinned or resolved as the request asks (#2000).
+    for (const t of [large, small]) for (const name of ['list_notes', 'pin_note', 'resolve_notes']) expect(t.tools.map((x) => x.name)).not.toContain(name);
+    const notes = (contextWindowTokens: number) => toolsForRun({ state, selection: null, group: owner, notesRequest: { list: true, resolve: true, pin: false }, capabilities: { toolCalling: 'native', contextWindowTokens }, codeEnabled: true, definitionOps: false, editor: { preview: true, history: true, asked: { preview: false, history: false } } });
+    for (const t of [notes(200000), notes(8000)]) {
+      expect(t.tools.map((x) => x.name)).toEqual(expect.arrayContaining(['list_notes', 'resolve_notes']));
+      expect(t.tools.map((x) => x.name)).not.toContain('pin_note');
+    }
     // And saved versions, saved, listed and compared when asked (#1947), as in any other run.
     for (const t of [large, small]) expect(t.tools.map((x) => x.name)).not.toContain('save_version');
     const versions = (contextWindowTokens: number) => toolsForRun({ state, selection: null, group: owner, versionRequest: true, versionReadRequest: true, capabilities: { toolCalling: 'native', contextWindowTokens }, codeEnabled: true, definitionOps: false, editor: { preview: true, history: true, asked: { preview: false, history: false } } });

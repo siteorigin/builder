@@ -4,7 +4,8 @@ import { api, getState, setState, showLayer, toast, type State } from '../store'
 import { selectPage, setMode } from './actions';
 import { hostPresenceOf } from './live-host';
 import { admittedRemote, isRemoteShell } from './remote-session';
-import { refExists, refLabel } from './model';
+import { refLabel } from './model';
+import { noteTargetShown as targetShown } from './noteHandoff';
 import { dayAndTime } from './when';
 
 /**
@@ -92,16 +93,6 @@ export function jumpToNote(note: LiveNote): void {
     showLayer(target);
   }
   if (note.target && !target) toast('What that note was pinned to is no longer on the page.', 'info');
-}
-
-/** Whether a note's element is still on its page as the page shows it: there, and in a header or footer it shows. */
-function targetShown(state: ProjectState, note: Pick<LiveNote, 'pageId' | 'target'>): boolean {
-  const target = note.target;
-  if (!target || !refExists(state, target)) return false;
-  if (target.owner.kind !== 'shell') return true;
-  const page = Object.hasOwn(state.pages, note.pageId) ? state.pages[note.pageId] : null;
-  if (!page) return false;
-  return target.owner.id === 'header' ? page.showHeader !== false : target.owner.id === 'footer' ? page.showFooter !== false : false;
 }
 
 /** Where a note is, in words: the element and its page, or the page. */
