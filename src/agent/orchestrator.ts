@@ -38,6 +38,8 @@ import { attachedFileChars, attachedFileLabel, attachedFileMap, attachedFilesCon
 import { checkTextFiles } from '@shared/chat-text-files';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
 import { outsideOffer, themeUpdateNote } from './theme-update';
+import { mentionedNow, MENTION_GUIDANCE } from './mentions';
+import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
 import { authorityCheck, authorityLabel, canEditContracts, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, widenChoices, type Authority } from './scope';
 import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
@@ -845,8 +847,8 @@ function mutatingCall(call: { name: string; arguments: string }): boolean {
  * a question included, reads the project brief after its instructions when the project has one (#519), unless `brief`
  * is false: a run whose first request fits its window only without the brief.
  */
-function systemPrompt(state: ProjectState, run: RunTools, constrained = false, brief = true): string {
-  const text = instructions(state, run, constrained) + editorGuidance(run);
+function systemPrompt(state: ProjectState, run: RunTools, constrained = false, brief = true, mentioned = false): string {
+  const text = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '');
   return brief ? withBrief(text, state, constrained) : text;
 }
 
@@ -1573,7 +1575,7 @@ export class Orchestrator {
     // page or selection, which has no scope, and goes to whichever model the host's Settings choose: it names no model,
     // component, post, layout or images of its own.
     const delegatedShape = context?.mode === 'ask' ? context.scope === undefined : context?.mode === 'edit' && CHAT_EDIT_SCOPES.includes(context.scope as never);
-    if (delegation && (!delegatedShape || recipient !== undefined || context.component || context.post || context.template || context.task || context.assetIds?.length))
+    if (delegation && (!delegatedShape || recipient !== undefined || context.component || context.post || context.template || context.task || context.assetIds?.length || context.mentions !== undefined))
       return { ok: false, message: 'That request could not be read.' };
     // The message comes from the renderer: one that cannot be read never joins the conversation (nor starts a run that
     // could not name what it may change).
@@ -1656,6 +1658,10 @@ export class Orchestrator {
       if (v.view === 'archive' && !seoArchive(session.state, v.collectionId as string, term as ArchiveTerm | undefined))
         return { ok: false, message: `${(v.title as string) || 'That archive'} is no longer on the site. Choose something in the SEO list, then send again.` };
     }
+    // The items the message names with `@` (#1999): read as IDs alone, and told to the AI as the project has them when it
+    // runs. One that is gone by then is said to be removed, never refused: the words still say what the author meant.
+    const mentions = readMentions(context.mentions);
+    if (mentions === null) return { ok: false, message: 'Your message could not be read. Try sending it again.' };
     // The model the message was written for, as the composer named it; one that cannot be read is not guessed at.
     const intended = recipient === undefined ? null : readRecipient(recipient);
     if (recipient !== undefined && !intended) return { ok: false, message: 'Your message could not be read. Try sending it again.' };
@@ -1673,6 +1679,8 @@ export class Orchestrator {
     // And the files as checked: their text is kept with the request alone, in the project's private conversation.
     if (texts.files.length) stored.textFiles = texts.files;
     else delete stored.textFiles;
+    if (mentions?.length) stored.mentions = mentions;
+    else delete stored.mentions;
     const userMsg: ChatMessage = { id: newId('m'), role: 'user', text: text.trim(), time: new Date().toISOString(), context: stored, ...(attached.images.length ? { images: attached.images } : {}) };
     const assistant: ChatMessage = { id: newId('m'), role: 'assistant', text: '', time: new Date().toISOString(), runId, activities: [] };
     // A collaborator's turn says whose it is, in the host's conversation and on the guest's (#769).
@@ -1703,7 +1711,7 @@ export class Orchestrator {
     const refusal = delegation?.accept(runId);
     if (refusal) return { ok: false, message: refusal };
     conv.messages.push(userMsg, assistant);
-    if (!titled && text.trim()) conv.title = autoTitle(text);
+    if (!titled && text.trim()) conv.title = autoTitle(plainMentions(text));
     const transcript: RunTranscript = { opening: this.opening, session, dir: session.local('sessions', 'chat'), conv, deleted: this.deleted, names: this.names };
     const recorder = this.deps.learning?.() ?? null;
     const learned = conv.id;
@@ -2030,16 +2038,17 @@ export class Orchestrator {
     const pageAsked = !run.delegation && asksToOpenPage(userMsg.text, session.state);
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
     // (#1407). Never a guest's, a question, a layout's run (which never widens), or the request a "Continue" carries on.
-    const briefAllowance = !ask && !run.delegation && authority.kind !== 'template' ? briefWriteIntent(userMsg.text, session.state) : null;
+    // An item the message names with `@` (#1999) is read as its kind alone: its name never asks for anything.
+    const briefAllowance = !ask && !run.delegation && authority.kind !== 'template' ? briefWriteIntent(maskMentions(userMsg.text), session.state) : null;
     /** The author asks to open an entry, a section or an editor view, or to save a version (#1406): the same, for those tools. */
     const openAsked = !run.delegation && asksToOpenInEditor(userMsg.text, session.state);
-    const versionAsked = !run.delegation && asksToSaveVersion(userMsg.text);
+    const versionAsked = !run.delegation && asksToSaveVersion(maskMentions(userMsg.text));
     /** The author asks about client review editions (#1984): only their own request that may change the site lists or captures one. */
-    const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(userMsg.text);
+    const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(maskMentions(userMsg.text));
     /** And to capture one: asking which there are lists them, and captures nothing. */
-    const captureAsked = reviewAsked && asksToCaptureReviewEdition(userMsg.text);
+    const captureAsked = reviewAsked && asksToCaptureReviewEdition(maskMentions(userMsg.text));
     /** The author asks to save a component to their personal library, or to use one from it (#1970): only then may the run write to it, or insert from it. */
-    const libraryAsked = (asks: (text: string) => boolean) => !run.delegation && (asks(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asks(request)));
+    const libraryAsked = (asks: (text: string) => boolean) => !run.delegation && (asks(maskMentions(userMsg.text)) || (CONTINUE.test(userMsg.text) && !!request && asks(maskMentions(request))));
     const libraryWanted = { save: libraryAsked(asksToSaveToLibrary), use: libraryAsked(asksToUseLibrary) };
     // Stopped while preparing: the run is ending, not running.
     if (!signal.aborted) this.setStatus('running');
@@ -2242,6 +2251,8 @@ export class Orchestrator {
     };
     const items: CanonicalItem[] = historyItems();
     const ctx = userMsg.context;
+    /** Whether the request names items with `@` (#1999): the run is told how to read them. */
+    const mentioned = !!ctx?.mentions?.length;
     // A grammar-constrained edit with the selection's own tools is not told how operations it does not have would do it.
     const selection = ctx ? describeSelection(readState(), ctx.selection, { operations: !(constrainedJson && current.focused && !ask), texts: partTexts }) : null;
     const examples = authority.kind === 'site' && !ask ? retrieveExamples(session.state, userMsg.text, 3, current.focused).map(exampleSection) : [];
@@ -2306,6 +2317,8 @@ export class Orchestrator {
           ...(current.tools.some((t) => t.name === 'step_history') ? { history: historyNext() } : {}),
           // The library images and documents the user attached: their names, a document's format, and asset IDs only,
           // never the files (#679, #1924); search_assets reads what the library says about them.
+          // The items the message names with `@` (#1999), by their IDs, as the site has them now.
+          ...(ctx?.mentions?.length ? { mentioned: mentionedNow(readState(), ctx.mentions) } : {}),
           ...(userMsg.images?.length ? { attachedImages: userMsg.images.map((i) => { const live = libraryAttachment(session.state, i.assetId); return live ? imageRef(live) : { ...i, removed: true }; }) } : {}),
           // The text files the user attached as source copy (#1925): each whole, or its start, within the window's room.
           ...(requestFiles.length ? { attachedFiles: attachedFilesContext(requestFiles, fileChars) } : {}),
@@ -3042,7 +3055,7 @@ export class Orchestrator {
      */
     const narrowTools = () => {
       if (onlyFocused) return false;
-      const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, constrainedJson, briefShown), run.tools, [], constrainedJson);
+      const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, constrainedJson, briefShown, mentioned), run.tools, [], constrainedJson);
       const before = size(runTools());
       onlyFocused = true;
       if (size(runTools()) < before) return true;
@@ -3120,7 +3133,7 @@ export class Orchestrator {
         }
         current = runTools();
         let tools = current.tools;
-        let system = systemPrompt(readState(), current, constrainedJson, briefShown);
+        let system = systemPrompt(readState(), current, constrainedJson, briefShown, mentioned);
         const caps = ad.adapter.capabilities();
         // Parts of attached files are kept until everything else that can go has gone (see below).
         const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never), revision: readRevision(), evictAttached });
@@ -3167,7 +3180,7 @@ export class Orchestrator {
         // unlike the tools it can go on any step.
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown) && briefShown && hasBrief(readState())) {
           briefShown = false;
-          system = systemPrompt(readState(), current, constrainedJson, briefShown);
+          system = systemPrompt(readState(), current, constrainedJson, briefShown, mentioned);
           budget = fit();
         }
         // The earlier conversation is next: its oldest exchanges are summarised, one at a time, keeping what was
@@ -3189,7 +3202,7 @@ export class Orchestrator {
           tools = current.tools;
           // The list says where the rest are with the tools it now has.
           requestItem.text = requestMessage();
-          system = systemPrompt(readState(), current, constrainedJson, briefShown);
+          system = systemPrompt(readState(), current, constrainedJson, briefShown, mentioned);
           budget = fit();
           while (budget.overflow && foldHistory()) budget = fit();
         }

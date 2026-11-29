@@ -32,12 +32,14 @@ import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { isLocatedDestination } from '@engine/locate';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
+import { insertMention, mentionOptions, mentionQuery, type MentionOption, type MentionQuery } from '../lib/chatMentions';
+import { MAX_MENTIONS, mentionSpans, messageMentions, plainMentions } from '@shared/chat-mentions';
 import { requestRoutingReview } from '../lib/formRoutingReview';
 import { textBlocks, textSpans, type TextBlock, type TextSpan } from '../lib/model-text';
 import { perfCount, perfOn, perfWork } from '../lib/perf';
 import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
-import { Spinner, useMenu, type MenuItem } from '../components/ui';
+import { openMenus, Spinner, useMenu, type MenuItem } from '../components/ui';
 import { ImageChips, ImageChoices, TextFileChips } from '../components/ChatImages';
 import { CopyText } from '../components/CopyText';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
@@ -461,6 +463,13 @@ export function Chat() {
   const fileDepth = useRef(0);
   const [droppingCount, setDroppingCount] = useState(0);
   const dropping = droppingCount > 0;
+  // The `@` menu (#1999): where the caret is in the message, whether the box has focus, the `@` whose menu Escape put
+  // away, and the row highlighted for the query it was highlighted in.
+  const [caret, setCaret] = useState<number | null>(null);
+  const [boxFocused, setBoxFocused] = useState(false);
+  const [mentionShut, setMentionShut] = useState<number | null>(null);
+  const [mentionActive, setMentionActive] = useState<{ key: string; i: number }>({ key: '', i: 0 });
+  const mentionListId = useId();
   // A drag that ends anywhere (dropped elsewhere, or cancelled) leaves the composer unhighlighted.
   useEffect(() => {
     const done = () => {
@@ -543,6 +552,26 @@ export function Chat() {
     setState({ chatAnswer: typeof next === 'function' ? next(getState().chatAnswer) : next });
   const answerText = askingKey && answerBox.key === askingKey ? answerBox.text : '';
   const composerText = asking ? answerText : draft;
+  // An `@` put away with Escape belongs to the message it was typed in: a message sent or cleared, or another
+  // conversation, starts with the menu ready again.
+  useEffect(() => setMentionShut(null), [conversation?.id]);
+  useEffect(() => {
+    if (!draft) setMentionShut(null);
+  }, [draft]);
+  /** Where the caret goes once the message shows an item just written in from the `@` menu: set in the same commit as the
+   *  text, so no key typed straight after lands anywhere else. */
+  const caretAfterPick = useRef<{ text: string; caret: number } | null>(null);
+  useLayoutEffect(() => {
+    const want = caretAfterPick.current;
+    const ta = taRef.current;
+    if (!want || !ta || ta.value !== want.text) return;
+    caretAfterPick.current = null;
+    if (document.activeElement !== ta) ta.focus();
+    ta.setSelectionRange(want.caret, want.caret);
+    sizeToFit(ta);
+  });
+  /** The last `@` menu worked out, kept while nothing it depends on changes (the arrows only move its highlight). */
+  const mentionMemo = useRef<{ state: ProjectState | null; query: string; pageId: string | null; text: string; rows: MentionOption[] }>({ state: null, query: '', pageId: null, text: '', rows: [] });
   const answering = useRef<string | null>(null);
   /** When the last typed answer went in: an Enter right after it never sends the message that comes back. */
   const answeredAt = useRef(0);
@@ -1316,8 +1345,40 @@ export function Chat() {
       // Editing the message that came back makes its next Enter a deliberate send.
       answeredAt.current = 0;
       setChatDraft(conversation?.id, box.value);
+      const at = box.selectionStart === box.selectionEnd ? box.selectionStart : null;
+      setCaret(at);
+      // An `@` put away with Escape stays away only while it is being typed after.
+      if (mentionShut !== null && mentionQuery(box.value, at)?.start !== mentionShut) setMentionShut(null);
     }
     sizeToFit(box);
+  };
+
+  /** The `@` being typed and the rows its menu offers, while the message box has focus and no question waits. */
+  const typedMention: MentionQuery | null = !asking && conversation && boxFocused ? mentionQuery(composerText, caret) : null;
+  // One put away with Escape is not searched for at all.
+  const mention = typedMention && mentionShut !== typedMention.start ? typedMention : null;
+  const mentionPage = scope.page?.id ?? pageId ?? null;
+  const mentionRows: MentionOption[] = (() => {
+    if (!mention) return [];
+    const m = mentionMemo.current;
+    if (m.state === st && m.query === mention.query && m.pageId === mentionPage && m.text === composerText) return m.rows;
+    const rows = mentionOptions(st, mention.query, { pageId: mentionPage, text: composerText });
+    mentionMemo.current = { state: st, query: mention.query, pageId: mentionPage, text: composerText, rows };
+    return rows;
+  })();
+  // Words with a space in them that match nothing were not a name after all: no menu. One word that matches nothing says so.
+  const mentionOpen = !!mention && (mentionRows.length > 0 || !/\s/.test(mention.query));
+  const mentionKey = mention ? `${mention.start}:${mention.query}` : '';
+  const mentionAt = mentionActive.key === mentionKey ? Math.min(mentionActive.i, Math.max(0, mentionRows.length - 1)) : 0;
+  const mentionOption = (i: number) => `${mentionListId}-o${i}`;
+  /** Write the chosen item in place of the `@` being typed, as its token, with the caret after it. */
+  const pickMention = (row: MentionOption | undefined) => {
+    if (!row || !mention || !conversation) return;
+    const next = insertMention(composerText, mention, row.mention);
+    answeredAt.current = 0;
+    caretAfterPick.current = next;
+    setChatDraft(conversation.id, next.text);
+    setCaret(next.caret);
   };
 
   const send = async (text = draft, context?: ChatContext): Promise<boolean> => {
@@ -1336,11 +1397,15 @@ export function Chat() {
     const about = context ? (context.mode !== 'ask' ? context.component : undefined) : askMode ? undefined : scope.component;
     const code = about ? codeDesign(st, about.id) : null;
     if (code && !getState().settings?.developerMode) return (toast(codeModeOff(code.name), 'info'), false);
+    // A message names up to MAX_MENTIONS items with `@` (#1999): more is refused here, with the message kept, rather than
+    // some of them going without their IDs.
+    const named = context ? [] : messageMentions(text);
+    if (named.length > MAX_MENTIONS) return (toast(`A message can name up to ${MAX_MENTIONS} pages, sections, components, entries or assets with @. Remove some and send again.`, 'info'), false);
     // The message belongs to the conversation (and project) it was written in.
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;
     // Freeze the exact context at send time.
-    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, ask: askMode });
+    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, ask: askMode });
     // Keep focus in the composer: the Send button is about to be disabled.
     taRef.current?.focus();
     setSending(true);
@@ -1491,7 +1556,7 @@ export function Chat() {
         ...(unsent.length
           ? [
               { heading: 'Not sent yet' },
-              ...unsent.map((d) => ({ label: d.text.trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id) })) }))
+              ...unsent.map((d) => ({ label: plainMentions(d.text).trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id) })) }))
             ]
           : []),
         // Listed by their latest activity, so a conversation continued today is near the top.
@@ -2072,7 +2137,7 @@ export function Chat() {
           }}
           onMouseDown={(e) => {
             const t = e.target as HTMLElement;
-            if (t === taRef.current || t.closest('button, a, input, textarea, [role="menu"]')) return;
+            if (t === taRef.current || t.closest('button, a, input, textarea, [role="menu"], .mention-menu')) return;
             e.preventDefault();
             const ta = taRef.current;
             if (!ta) return;
@@ -2081,6 +2146,17 @@ export function Chat() {
             if (document.activeElement === ta) ta.setSelectionRange(ta.value.length, ta.value.length);
           }}
         >
+          {mentionOpen && mention && (
+            <MentionMenu
+              id={mentionListId}
+              query={mention.query}
+              rows={mentionRows}
+              active={mentionAt}
+              optionId={mentionOption}
+              onHover={(i) => setMentionActive({ key: mentionKey, i })}
+              onPick={(row) => pickMention(row)}
+            />
+          )}
           <textarea
             ref={taRef}
             value={composerText}
@@ -2099,6 +2175,16 @@ export function Chat() {
             aria-label={asking ? 'Your answer' : 'Message'}
             aria-describedby={asking ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''} ai-question-hint` : [headroom ? headroomId : '', scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : ''].filter(Boolean).join(' ') || undefined}
             rows={1}
+            // The `@` menu (#1999) lists what can be named; the cursor stays in the text while its rows are chosen.
+            aria-autocomplete={asking ? undefined : 'list'}
+            aria-controls={mentionOpen && mentionRows.length ? mentionListId : undefined}
+            aria-activedescendant={mentionOpen && mentionRows.length ? mentionOption(mentionAt) : undefined}
+            onFocus={(e) => {
+              setBoxFocused(true);
+              setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null);
+            }}
+            onBlur={() => setBoxFocused(false)}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null)}
             // Until the project's conversation has loaded, there is no thread to write in.
             readOnly={!conversation}
             // Each keystroke timed with the render it sets off, while marks are on (scripts/perf: the chat scenario).
@@ -2117,6 +2203,27 @@ export function Chat() {
                 .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
             }}
             onKeyDown={(e) => {
+              // While the `@` menu is open, its keys choose from it: the arrows move through its rows, Enter or Tab
+              // writes in the highlighted one, and Escape puts it away (and nothing else) until another `@`.
+              if (mentionOpen && mention && !isImeComposing(e) && !e.altKey && !e.metaKey && !e.ctrlKey) {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setMentionShut(mention.start);
+                  return;
+                }
+                if (mentionRows.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey) {
+                  e.preventDefault();
+                  const last = mentionRows.length - 1;
+                  setMentionActive({ key: mentionKey, i: e.key === 'ArrowDown' ? (mentionAt >= last ? 0 : mentionAt + 1) : mentionAt <= 0 ? last : mentionAt - 1 });
+                  return;
+                }
+                if (mentionRows.length && (e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+                  e.preventDefault();
+                  if (!e.repeat) pickMention(mentionRows[mentionAt]);
+                  return;
+                }
+              }
               // ArrowUp in an empty box brings back the last message sent in this conversation, to edit and send again
               // (#1410). Its images and target stay as the composer has them now.
               if (e.key === 'ArrowUp' && !asking && conversation && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !isImeComposing(e) && e.currentTarget.value === '') {
@@ -2315,6 +2422,90 @@ function captionOf(m: ChatMessage | undefined, state: ProjectState | undefined):
   return [ask ? 'Question · read only' : '', scopeOf(m.context, state)].filter(Boolean).join(' · ');
 }
 
+/** What each kind of item an `@` names is called, for a chip's tooltip and a screen reader. */
+const MENTION_KIND_NAMES: Record<MentionOption['mention']['kind'], string> = { page: 'Page', section: 'Section', component: 'Component', collection: 'Collection', entry: 'Entry', asset: 'Image or document' };
+
+/** A sent message's words, with each item it names with `@` (#1999) shown as a chip of its name rather than its token. */
+function MentionedText({ text }: { text: string }) {
+  const spans = mentionSpans(text);
+  if (!spans.length) return <>{text}</>;
+  const out: ReactNode[] = [];
+  let at = 0;
+  spans.forEach((s, i) => {
+    if (s.start > at) out.push(text.slice(at, s.start));
+    const kind = MENTION_KIND_NAMES[s.mention.kind];
+    out.push(
+      <span key={i} className="mention-chip" title={`${kind}: ${s.mention.label}`}>
+        @{s.mention.label}
+        <span className="sr-only"> ({kind.toLowerCase()})</span>
+      </span>
+    );
+    at = s.end;
+  });
+  if (at < text.length) out.push(text.slice(at));
+  return <>{out}</>;
+}
+
+/**
+ * The `@` menu over the composer (#1999): the project's items that match what is typed after the `@`, under a heading
+ * for each kind. The cursor stays in the message: its arrows highlight a row, and Enter, Tab or a click writes it in.
+ * While it is open the editor's shortcuts stay out of the way, as for any menu.
+ */
+function MentionMenu({ id, query, rows, active, optionId, onHover, onPick }: { id: string; query: string; rows: MentionOption[]; active: number; optionId: (i: number) => string; onHover: (i: number) => void; onPick: (row: MentionOption) => void }) {
+  useEffect(() => {
+    openMenus.count++;
+    return () => {
+      openMenus.count--;
+    };
+  }, []);
+  useEffect(() => {
+    document.getElementById(optionId(active))?.scrollIntoView({ block: 'nearest' });
+  }, [active, optionId, rows.length]);
+  const groups: Array<{ name: string; from: number; rows: MentionOption[] }> = [];
+  rows.forEach((r, i) => {
+    const last = groups.at(-1);
+    if (last && last.name === r.group) last.rows.push(r);
+    else groups.push({ name: r.group, from: i, rows: [r] });
+  });
+  return (
+    // Pressing in it never takes the cursor out of the message.
+    <div className="menu mention-menu" onMouseDown={(e) => e.preventDefault()}>
+      {rows.length === 0 ? (
+        <div className="mention-empty" role="status">
+          No pages, sections, components, entries or assets match “{query}”
+        </div>
+      ) : (
+        <div role="listbox" id={id} aria-label="Mention a page, section, component, entry or asset">
+          {groups.map((g) => (
+            <div key={g.name} role="group" aria-labelledby={`${id}-${g.from}-h`}>
+              <div id={`${id}-${g.from}-h`} role="presentation" className="menu-label">
+                {g.name}
+              </div>
+              {g.rows.map((r, j) => {
+                const i = g.from + j;
+                return (
+                  <div
+                    key={r.key}
+                    id={optionId(i)}
+                    role="option"
+                    aria-selected={i === active}
+                    className={`menu-item mention-row${i === active ? ' focused' : ''}`}
+                    onMouseMove={() => i !== active && onHover(i)}
+                    onClick={() => onPick(r)}
+                  >
+                    <span className="grow">{r.label}</span>
+                    {r.detail && <span className="hint">{r.detail}</span>}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * A request, with what it was about under it. Follow-ups about the same thing do not repeat it: the caption shows on
  * the first request of a run about one target and wherever the target changes, and is always read out.
@@ -2334,7 +2525,7 @@ const UserMessage = memo(function UserMessage({ m, previous }: { m: ChatMessage;
           says whose it is, on screen too. */}
       {guest ? <span className="msg-guest">{guest} (guest)</span> : <span className="sr-only">You: </span>}
       {guest && <span className="sr-only">: </span>}
-      {typeof m.text === 'string' ? m.text : ''}
+      {typeof m.text === 'string' ? <MentionedText text={m.text} /> : ''}
       {images.length > 0 && <ImageChips images={images} label="Attached images and documents" />}
       {files.length > 0 && <TextFileChips files={files} label="Attached text files" />}
       {caption && <span className={repeated ? 'sr-only' : 'ctx'}>{repeated ? ` (${caption})` : caption}</span>}

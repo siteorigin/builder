@@ -1,0 +1,266 @@
+/**
+ * Typing `@` in the AI chat composer opens a menu of the project's pages, sections, components, collections, entries
+ * and assets (#1999): the arrows and Enter or Tab choose from it, a click does too, Escape puts it away without
+ * touching the message, and the chosen item is written in as its token and sent with its IDs in the request's context.
+ * The real Chat panel and store run in a real browser over a fake preload bridge that records what it is asked.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { ChatContext } from '@shared/api';
+import type { AssetRecord, ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { mentionToken } from '@shared/chat-mentions';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://chat-mentions.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { Chat } from ${src('renderer/src/panels/Chat')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  "const time = '2026-11-29T00:00:00.000Z';",
+  'window.mount = (state, draft) => {',
+  "  const settings = { ai: { provider: 'openai', models: { openai: 'gpt-a', anthropic: '', local: '' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: true }, developerMode: false };",
+  "  const providers = [{ id: 'openai', label: 'OpenAI', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'gpt-a', label: 'GPT A' }] }];",
+  '  flushSync(() => useStore.setState({',
+  "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } }, pageId: state.site.homePageId,",
+  "    settings, providers, conversation: { id: 'c_m', title: 'Mentions', createdAt: time, messages: [] }, chatDrafts: draft ? { c_m: draft } : {},",
+  "    runStatus: null, activeRunId: null, chatMode: 'edit', dockOpen: true, rightTab: 'chat'",
+  '  }));',
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
+  '};',
+  "window.so = { draft: () => useStore.getState().chatDrafts.c_m ?? '', addMessage: (m) => useStore.setState({ conversation: { ...useStore.getState().conversation, messages: [m] } }), toasts: () => useStore.getState().toasts.map((t) => t.text) };"
+].join('\n');
+
+/** The preload bridge: sends are recorded and accepted; anything else answers a promise of nothing. */
+const BRIDGE = `
+  window.bridge = { calls: [] };
+  const b = window.bridge;
+  const answers = { 'ai.send': () => ({ ok: true, runId: 'run_1' }) };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => {
+      if (path === 'on') return () => {};
+      b.calls.push([path, ...args]);
+      return Promise.resolve(answers[path] ? answers[path](...args) : undefined);
+    }
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'chat-mentions',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The chat panel did not bundle');
+  return chunk.code;
+}
+
+/** A starter with two same-named images, so only an asset ID can tell them apart. */
+function project(): ProjectState {
+  const state = createStarterState('business', 'Riverside Solar', false);
+  const img = (id: string): AssetRecord => ({ id, name: 'Roof install', file: `static/assets/${id}.jpg`, mime: 'image/jpeg', bytes: 1, hash: id, kind: 'image', createdAt: '2026-01-01T00:00:00Z' }) as AssetRecord;
+  state.assets.assets.a_roof1 = img('a_roof1');
+  state.assets.assets.a_roof2 = img('a_roof2');
+  return state;
+}
+
+type Call = [string, ...unknown[]];
+
+describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  const state = project();
+  const other = Object.values(state.pages).find((p) => p.id !== state.site.homePageId)!;
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  const mount = async (draft = '') => {
+    context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+    );
+    await page.goto(`${SITE}/`);
+    await page.evaluate(([s, d]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(s, d), [state, draft] as unknown[]);
+  };
+  const calls = (path: string) => page.evaluate((p) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === p).map((c) => c.slice(1)), path);
+  const box = () => page.getByRole('textbox', { name: 'Message', exact: true });
+  const menu = () => page.getByRole('listbox', { name: 'Mention a page, section, component, entry or asset' });
+  const draft = () => page.evaluate<string>('so.draft()');
+
+  beforeEach(() => {
+    errors = [];
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  it('chooses from the keyboard, and sends the chosen item with its IDs', async () => {
+    await mount();
+    await box().click();
+    await box().pressSequentially(`Link the hero to @${other.title.slice(0, 4)}`);
+    await menu().waitFor();
+    // The highlighted row is the box's active descendant, so a screen reader follows it while the cursor stays put.
+    const first = menu().getByRole('option').first();
+    expect(await first.getAttribute('aria-selected')).toBe('true');
+    // ArrowUp from the first row wraps to the last, and ArrowDown back.
+    await box().press('ArrowUp');
+    expect(await menu().getByRole('option').last().getAttribute('aria-selected')).toBe('true');
+    await box().press('ArrowDown');
+    expect(await first.getAttribute('aria-selected')).toBe('true');
+    expect(await box().getAttribute('aria-activedescendant')).toBe(await first.getAttribute('id'));
+    expect(await page.evaluate<string | undefined>('document.activeElement?.tagName')).toBe('TEXTAREA');
+    const row = menu().getByRole('option', { name: new RegExp(`^${other.title}`) });
+    // Move down to it if it is not first, then Enter writes it in rather than sending.
+    const rows = await menu().getByRole('option').allInnerTexts();
+    const at = rows.findIndex((t) => t.startsWith(other.title));
+    expect(at).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < at; i++) await box().press('ArrowDown');
+    expect(await row.first().getAttribute('aria-selected')).toBe('true');
+    await box().press('Enter');
+    const token = mentionToken({ kind: 'page', pageId: other.id, label: other.title });
+    await expect.poll(draft).toBe(`Link the hero to ${token} `);
+    expect(await menu().count()).toBe(0);
+    expect(await calls('ai.send')).toEqual([]);
+    // The caret is after the token, so typing goes on from there.
+    await box().pressSequentially('please');
+    await expect.poll(draft).toBe(`Link the hero to ${token} please`);
+    await box().press('Enter');
+    await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+    const [[text, ctx]] = (await calls('ai.send')) as Array<[string, ChatContext]>;
+    expect(text).toBe(`Link the hero to ${token} please`);
+    expect(ctx.mentions).toEqual([{ kind: 'page', pageId: other.id, label: other.title }]);
+  });
+
+  it('tells two same-named images apart by the one clicked, in the middle of the message', async () => {
+    await mount('Use @roo for the hero');
+    await box().click();
+    // The caret after "@roo": the words after it stay where they are.
+    await box().press('End');
+    for (let i = 0; i < ' for the hero'.length; i++) await box().press('ArrowLeft');
+    await menu().waitFor();
+    const images = menu().getByRole('option', { name: /^Roof install/ });
+    expect(await images.count()).toBe(2);
+    // Each says which it is.
+    expect(await images.allInnerTexts()).toEqual([expect.stringContaining('a_roof1'), expect.stringContaining('a_roof2')]);
+    await images.nth(1).hover();
+    expect(await images.nth(1).getAttribute('aria-selected')).toBe('true');
+    await images.nth(1).click();
+    const token = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    await expect.poll(draft).toBe(`Use ${token} for the hero`);
+    expect(await page.evaluate<string | undefined>('document.activeElement?.tagName')).toBe('TEXTAREA');
+    // Typing goes on after the token and the space after it.
+    await box().pressSequentially('photo ');
+    await expect.poll(draft).toBe(`Use ${token} photo for the hero`);
+  });
+
+  it('puts the menu away with Escape and leaves the message as typed; Tab chooses; a new @ opens it again', async () => {
+    await mount();
+    await page.evaluate("window.escapes = 0; window.addEventListener('keydown', (e) => e.key === 'Escape' && window.escapes++)");
+    await box().click();
+    await box().pressSequentially('Ask @');
+    await menu().waitFor();
+    await box().press('Escape');
+    expect(await menu().count()).toBe(0);
+    // Nothing else hears that Escape (a dialog, the dock, a running request).
+    expect(await page.evaluate('window.escapes')).toBe(0);
+    expect(await draft()).toBe('Ask @');
+    // Still away as more is typed after that @.
+    await box().pressSequentially('ho');
+    expect(await menu().count()).toBe(0);
+    // Another @ is another name.
+    await box().pressSequentially(' and @');
+    await menu().waitFor();
+    await box().press('Tab');
+    await expect.poll(draft).toMatch(/^Ask @ho and @\[[^\]]+\]\(page:[^)]+\) $/);
+  });
+
+  it('opens again for the next message after one sent with its @ put away', async () => {
+    await mount();
+    await box().click();
+    await box().pressSequentially('@');
+    await menu().waitFor();
+    await box().press('Escape');
+    await box().press('Enter');
+    await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+    await expect.poll(draft).toBe('');
+    await box().pressSequentially('@');
+    await menu().waitFor();
+  });
+
+  it('refuses to send a message naming more than it can carry, and keeps it', async () => {
+    const many = Array.from({ length: 21 }, (_, i) => mentionToken({ kind: 'asset', assetId: `a_${i}`, label: `Photo ${i}` })).join(' ');
+    await mount(`Compare ${many}`);
+    await box().click();
+    await box().press('End');
+    await box().press('Enter');
+    await expect.poll(() => page.evaluate<string[]>('so.toasts()')).toEqual([expect.stringContaining('up to 20')]);
+    expect(await calls('ai.send')).toEqual([]);
+    expect(await draft()).toBe(`Compare ${many}`);
+  });
+
+  it('says when nothing matches one word, and stays out of the way of words that are not a name', async () => {
+    await mount();
+    await box().click();
+    await box().pressSequentially('@zzzqqq');
+    await page.getByRole('status').filter({ hasText: 'match “zzzqqq”' }).waitFor();
+    expect(await menu().count()).toBe(0);
+    // Enter with nothing to choose sends, as it always does.
+    await box().press('Enter');
+    await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+    expect(((await calls('ai.send'))[0][1] as ChatContext).mentions).toBeUndefined();
+    await mount();
+    await box().click();
+    await box().pressSequentially('email me at greg@');
+    expect(await menu().count()).toBe(0);
+    expect(await page.getByRole('status').filter({ hasText: 'match' }).count()).toBe(0);
+    await box().pressSequentially('example.com and @zzz qqq');
+    expect(await menu().count()).toBe(0);
+    expect(await page.getByRole('status').filter({ hasText: 'match' }).count()).toBe(0);
+  });
+
+  it('shows a sent message’s mentions as chips of their names, not their tokens', async () => {
+    await mount();
+    const token = mentionToken({ kind: 'page', pageId: other.id, label: other.title });
+    await page.evaluate((m) => (globalThis as unknown as { so: { addMessage(m: unknown): void } }).so.addMessage(m), { id: 'm1', role: 'user', text: `Link to ${token} now`, time: '2026-11-29T00:00:00.000Z', context: { pageId: state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 } });
+    const chip = page.locator('.msg-user .mention-chip');
+    await chip.waitFor();
+    expect(await chip.innerText()).toMatch(new RegExp(`^@${other.title}`));
+    expect(await page.locator('.msg-user').innerText()).not.toContain('](page:');
+    expect(await page.locator('.msg-user').innerText()).toMatch(/^You: Link to @.+ now/);
+    expect(await chip.getAttribute('title')).toBe(`Page: ${other.title}`);
+  });
+});

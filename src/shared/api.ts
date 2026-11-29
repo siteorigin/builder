@@ -833,6 +833,21 @@ export const codeModeOff = (name: string): string => `The AI can change ${name}â
 /** What the SEO view had chosen when a request was sent from it with no page or post (see ChatContext.seo). */
 export type ChatSeoView = { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string }; title: string };
 
+/** What an `@` mention in an AI chat message names (#1999). */
+export type ChatMentionKind = 'page' | 'section' | 'component' | 'collection' | 'entry' | 'asset';
+/**
+ * One item an AI chat message names with `@`, by the IDs that make it that item and the name it had when it was named.
+ * A section is one of a page's top-level sections; a component is one of the project's own; an asset is a library
+ * image or document.
+ */
+export type ChatMention =
+  | { kind: 'page'; pageId: string; label: string }
+  | { kind: 'section'; pageId: string; nodeId: string; label: string }
+  | { kind: 'component'; definitionId: string; label: string }
+  | { kind: 'collection'; collectionId: string; label: string }
+  | { kind: 'entry'; collectionId: string; entryId: string; label: string }
+  | { kind: 'asset'; assetId: string; label: string };
+
 export interface ChatContext {
   pageId: string;
   pageTitle: string;
@@ -884,6 +899,12 @@ export interface ChatContext {
    * AI is given their names and text like the message's own words; they are never imported into Assets or exported.
    */
   textFiles?: ChatTextFile[];
+  /**
+   * The items the message names with `@` (#1999), each once, as its `@[Name](kind:ids)` tokens name them
+   * (shared/chat-mentions): the AI is told their IDs and current names, so it never guesses between items that share a
+   * name. They say what the message is about, never what it may change. Absent when it names none.
+   */
+  mentions?: ChatMention[];
   /** Absent in messages sent before questions existed, which were all edits. */
   mode?: ChatMode;
   /** What the request is for, when the editor says: "component" builds a new project component (Create component). */
