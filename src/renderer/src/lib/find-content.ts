@@ -10,7 +10,7 @@ import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isListBlock, toR
 import { collectionIndexRoutes } from '@shared/archives';
 import { renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@engine/apply';
-import { normalizeLink, normalizeRichText } from '@engine/values';
+import { normalizeImage, normalizeLink } from '@engine/values';
 import { childLists, displayName, itemLinkPairs } from '@engine/tree';
 import { partIdFor } from './model';
 import { pageShowing, pagesShowing } from '@shared/page-shell';
@@ -348,11 +348,11 @@ function textProblem(state: ProjectState, body: unknown): { problem: string; unr
   const problem = articleProblem(body);
   if (problem) return { problem, unreadable: true };
   const changed = { problem: 'Replacing here would change more of this text than the match. Change it in the writer.' };
-  // Read as Find reads it, and as the entry edit would store it: either changing it means a write-back changes more
-  // than the match, and one the edit refuses (a picture no longer in the library) would fail the whole batch.
+  // Read as Find reads it: changing it means a write-back changes more than the match.
   try {
     if (JSON.stringify(toRichText(body)) !== JSON.stringify(body)) return changed;
-    if (JSON.stringify(normalizeRichText(body, state, 'This text', undefined, { entries: true })) !== JSON.stringify(body)) return changed;
+    // A picture the entry edit refuses (no longer in the library) would fail the whole batch, other matches and all.
+    for (const b of body as RichText) if (isImageBlock(b)) normalizeImage({ assetId: b.assetId, alt: b.alt ?? '' }, state, 'A picture in this text');
   } catch (e) {
     return { problem: `${plainError(e)} Change it in the writer.` };
   }
