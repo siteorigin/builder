@@ -192,6 +192,8 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
   const term = grant.term;
   const refused = 'The archive tool may change only the one index or archive it was asked to: its description and its name.';
   const allowed = term ? (term.taxonomy === 'categories' ? ['categoryDescription'] : []) : ['description', 'name'];
+  // At most one of each, as the tool sends them.
+  if (ops.length > 2 || ops.filter((o) => o.type === 'collection.update').length > 1 || ops.filter((o) => o.type === 'collection.renameTerm').length > 1) return refused;
   for (const op of ops) {
     if ((op as { collectionId?: unknown }).collectionId !== grant.collectionId) return refused;
     if (op.type === 'collection.update') {

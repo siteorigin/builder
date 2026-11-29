@@ -423,8 +423,29 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
     const tag = { ...materials, term: { taxonomy: 'tags' as const, id: 'materials' } };
     expect(requestTarget({ context: { ...homeCtx, scope: 'site', seo: materials } })).not.toBe(requestTarget({ context: { ...homeCtx, scope: 'site', seo: tag } }));
     expect(requestTarget({ context: { ...homeCtx, scope: 'site', seo: { view: 'overview' } } })).not.toBe(requestTarget({ context: { ...homeCtx, scope: 'site' } }));
+    expect(requestTarget({ context: { ...homeCtx, scope: 'site', seo: materials } })).not.toBe(requestTarget({ context: { ...homeCtx, scope: 'site', seo: { ...materials, collectionId: 'journal' } } }));
+    expect(requestTarget({ context: { ...homeCtx, scope: 'site', seo: materials } })).not.toBe(requestTarget({ context: { ...homeCtx, scope: 'site', seo: { ...materials, term: { taxonomy: 'categories', id: 'glaze' } } } }));
     expect(seoViewName({ view: 'archive', collectionId: 'posts' })).toBeNull();
     expect(seoViewName('overview')).toBeNull();
+  });
+
+  it('puts a request from the SEO view back in the view, on the archive it was about, and carries it on without its page (#1962)', () => {
+    const { state, home } = blog();
+    const withTerm = applyOperations(state, [{ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Materials', termId: 'materials' }]).state;
+    const homeCtx = { pageId: home, pageTitle: state.pages[home].title, selection: null, selectionLabel: null, viewport: 1280, scope: 'site' as const };
+    const materials = { view: 'archive' as const, collectionId: 'posts', term: { taxonomy: 'categories' as const, id: 'materials' }, title: 'Materials' };
+    const now = { pageId: home, definitionMode: null };
+    // Never the home page it was sent from: back to the view, on the archive, still reaching the whole site.
+    expect(retryView(withTerm, { ...homeCtx, seo: materials }, now)).toEqual({ definitionMode: null, selection: null, scope: 'site', missing: null, seo: { subject: { kind: 'archive', collectionId: 'posts', term: { taxonomy: 'categories', id: 'materials' } } } });
+    expect(retryView(withTerm, { ...homeCtx, seo: { view: 'archive', collectionId: 'posts', title: 'Posts' } }, now).seo).toEqual({ subject: { kind: 'archive', collectionId: 'posts' } });
+    expect(retryView(withTerm, { ...homeCtx, seo: { view: 'overview' } }, now)).toEqual({ definitionMode: null, selection: null, scope: 'site', missing: null, seo: { subject: null } });
+    // An archive that has gone goes back to the Overview, saying so.
+    expect(retryView(state, { ...homeCtx, seo: materials }, now)).toMatchObject({ missing: 'The Materials archive', seo: { subject: null } });
+    // Carried on with the home page gone, it goes on from the home page there is now.
+    const moved = structuredClone(withTerm);
+    const ctx = { ...homeCtx, pageId: 'pg_gone', seo: materials };
+    const carried = continueContext({ id: 'u', role: 'user', text: 'Go on', time: '', context: ctx }, moved, 1280);
+    expect(carried).toMatchObject({ ctx: { pageId: moved.site.homePageId, scope: 'site', seo: materials } });
   });
 
   it('is about the post, never the page, selection or design behind the writer, whatever scope was chosen', () => {

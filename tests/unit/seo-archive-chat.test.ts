@@ -86,7 +86,9 @@ describe('update_archive_seo', () => {
     expect(session.state.collections.journal.entries.en_glaze.terms?.categories).toEqual(['materials']);
     expect(route(session.state, { taxonomy: 'categories', id: 'materials' })).toBe(materials);
 
-    // "" restores the wording the website writes.
+    // "" restores the wording the website writes, for an index as for a category.
+    expect(await tool(h, { collectionId: 'journal', description: '' })).toMatchObject({ ok: true });
+    expect(session.state.collections.journal.settings.description ?? '').toBe('');
     expect(await tool(h, { collectionId: 'journal', termId: 'materials', description: '' })).toMatchObject({ ok: true });
     expect((session.state.collections.journal.settings.taxonomies.categories.terms.materials as { description?: string }).description ?? '').toBe('');
   });
@@ -110,6 +112,18 @@ describe('update_archive_seo', () => {
     expect(JSON.stringify((await tool(h, { collectionId: 'journal', termId: 'glaze', description: 'x' })).content)).toMatch(/materials \(categories\).*clay \(tags\)/);
     expect(JSON.stringify((await tool(h, { collectionId: 'journal', taxonomy: 'tags', description: 'x' })).content)).toMatch(/name the category or tag/);
     expect(JSON.stringify((await tool(h, { collectionId: 'journal' })).content)).toMatch(/at least one setting/);
+    const before = structuredClone(session.state);
+    expect(JSON.stringify((await tool(h, { collectionId: 'journal', description: 'Notes.', name: '  ' })).content)).toMatch(/a name has words/);
+    expect(session.state).toEqual(before);
+  });
+
+  it('asks which one when a category and a tag share an ID, and changes the one named', async () => {
+    const session = await open(applyOperations(journal(), [{ type: 'collection.createTerm', collectionId: 'journal', taxonomyId: 'tags', label: 'Materials tag', termId: 'materials' }]).state);
+    const h = sessionHost(session);
+    expect(JSON.stringify((await tool(h, { collectionId: 'journal', termId: 'materials', name: 'Matter' })).content)).toMatch(/both a category and a tag/);
+    expect(await tool(h, { collectionId: 'journal', taxonomy: 'tags', termId: 'materials', name: 'Matter' })).toMatchObject({ ok: true });
+    expect(session.state.collections.journal.settings.taxonomies.tags.terms.materials.label).toBe('Matter');
+    expect(session.state.collections.journal.settings.taxonomies.categories.terms.materials.label).toBe('Materials');
   });
 });
 
@@ -138,6 +152,15 @@ describe('the archive grant', () => {
     refuse([{ type: 'collection.update', collectionId: 'other', description: 'd' }], index);
     refuse([{ type: 'entry.remove', collectionId: 'journal', entryId: 'en_glaze' }], index);
     refuse([], index);
+    // Every operation of a batch is checked, and the tool sends at most one of each.
+    refuse([{ type: 'collection.update', collectionId: 'journal', description: 'd' }, { type: 'collection.update', collectionId: 'journal', route: '/notes/' }], index);
+    refuse([{ type: 'collection.update', collectionId: 'journal', description: 'd' }, { type: 'collection.update', collectionId: 'journal', name: 'N' }], index);
+    const rename = { type: 'collection.renameTerm' as const, collectionId: 'journal', taxonomyId: 'categories', termId: 'materials', label: 'M', newTermId: 'materials' };
+    refuse([rename, { ...rename, label: 'N' }], category);
+    // A synced collection's settings are its source's.
+    const synced = structuredClone(collections);
+    (synced.journal.settings as { sourceId?: string }).sourceId = 'src_wp';
+    expect(collectionGrantRefusal([{ type: 'collection.update', collectionId: 'journal', description: 'd' }], index, synced)).toMatch(/synced/);
   });
 });
 
@@ -203,7 +226,20 @@ describe('a request sent from the SEO view with no page or post chosen', () => {
     expect((await env.send('Change this tag’s description', { ...env.base, seo: { view: 'archive', collectionId: 'journal', term: { taxonomy: 'tags', id: 'clay' }, title: 'Clay' } })).ok).toBe(true);
     const ctx = editorContext(env.adapter.requests[0]);
     expect(ctx.seoView).toMatchObject({ open: 'archive', taxonomy: 'tags', termId: 'clay', description: null });
-    expect(ctx.seoView.note).toMatch(/A tag has no description of its own/);
+    expect(ctx.seoView.note).toMatch(/A tag's description cannot be changed here: search results and link previews show writtenDescription/);
+  });
+
+  it('from a tag given a description when it was made: the model is told that one shows, and still cannot change it', async () => {
+    const env = await setup([() => finish('That tag keeps the description it came with.')]);
+    const terms = env.session.state.collections.journal.settings.taxonomies.tags.terms;
+    expect(terms.clay).toBeTruthy();
+    // As an import can leave it: the tag's own description, which the website shows.
+    const state = structuredClone(env.session.state);
+    (state.collections.journal.settings.taxonomies.tags.terms.clay as { description?: string }).description = 'Everything clay.';
+    const { seoViewGlance } = await import('@agent/seo-view-context');
+    const glance = seoViewGlance(state, { view: 'archive', collectionId: 'journal', term: { taxonomy: 'tags', id: 'clay' }, title: 'Clay' });
+    expect(glance).toMatchObject({ description: 'Everything clay.' });
+    expect(glance.note).toMatch(/cannot be changed here: search results and link previews show description/);
   });
 
   it('from the Overview: the model is told the Overview is open, and may change the whole site', async () => {
@@ -228,7 +264,8 @@ describe('a request sent from the SEO view with no page or post chosen', () => {
     expect(await env.send('x', { ...env.base, seo: { view: 'nope' } as never })).toMatchObject({ ok: false, message: unreadable });
     expect(await env.send('x', { ...env.base, seo: { ...seo, term: { taxonomy: 'departments', id: 'x' } } as never })).toMatchObject({ ok: false, message: unreadable });
     expect(await env.send('x', { ...env.base, scope: 'page', seo })).toMatchObject({ ok: false, message: unreadable });
-    expect(await env.send('x', { ...env.base, seo, post: { collectionId: 'journal', entryId: 'en_glaze', title: 'Glazing at home' }, scope: undefined })).toMatchObject({ ok: false, message: unreadable });
+    expect(await env.send('x', { ...env.base, seo, post: { collectionId: 'journal', entryId: 'en_glaze', title: 'Glazing at home' } })).toMatchObject({ ok: false, message: unreadable });
+    expect(await env.send('x', { ...env.base, seo, task: 'component' })).toMatchObject({ ok: false, message: unreadable });
     expect(await env.send('x', { ...env.base, seo: { view: 'archive', collectionId: 'journal', term: { taxonomy: 'categories', id: 'gone' }, title: 'Gone' } })).toMatchObject({ ok: false, message: 'Gone is no longer on the site. Choose something in the SEO list, then send again.' });
     expect(env.adapter.requests).toHaveLength(0);
   });

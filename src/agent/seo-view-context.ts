@@ -25,7 +25,7 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<st
   if (view.view !== 'archive')
     return {
       open: 'Overview',
-      note: 'The author has the SEO view open on its Overview, which lists every page, post, collection index and category or tag archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists them. update_page_seo changes a page, upsert_collection_entry a post, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings).'
+      note: 'The author has the SEO view open on its Overview, which lists every page, post, collection index and category or tag archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists the site\'s; an index\'s or archive\'s search title and description are judged by their length, as for a page. update_page_seo changes a page, upsert_collection_entry a post, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings).'
     };
   const term = view.term;
   const found = seoArchive(state, view.collectionId, term);
@@ -47,8 +47,8 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<st
     ...(term ? { taxonomy: term.taxonomy, termId: term.id } : {}),
     ...(route ? { route } : { published: false }),
     searchTitle: words.title,
-    description: tag ? null : ownDescription || null,
+    description: ownDescription || null,
     writtenDescription: defaultArchiveDescription(state, view.collectionId, term),
-    note: `The author has ${what} open in the SEO view. Requests here are about it unless they say otherwise. Its search title is the ${!term ? 'collection' : tag ? 'tag' : 'category'}'s name and the site's${tag ? '. A tag has no description of its own: search results and link previews always show writtenDescription, which the website writes from its name, so say so when asked to change it' : `; its description is its own when it has one, else writtenDescription`}. update_archive_seo changes ${tag ? 'its name' : 'its description and its name'} (its address stays); update_site_seo the site's public URL and sharing image.`
+    note: `The author has ${what} open in the SEO view. Requests here are about it unless they say otherwise. Its search title is the ${!term ? 'collection' : tag ? 'tag' : 'category'}'s name and the site's${tag ? `. A tag's description cannot be changed here: search results and link previews show ${ownDescription ? 'description, which it was given when it was made or imported' : 'writtenDescription, which the website writes from its name'}, so say so when asked to change it` : `; its description is its own when it has one, else writtenDescription`}. update_archive_seo changes ${tag ? 'its name' : 'its description and its name'} (its address stays); update_site_seo the site's public URL and sharing image.`
   };
 }

@@ -11,6 +11,7 @@ import { inDefinition, placementsOn, refExists, refLabel, studioRef, withoutSlot
 import { NEW_STUDIO, type DefinitionMode } from './studio';
 import { postAt, type PostRef } from './posts';
 import { keepTemplateValid, type TemplateMode } from './template-view';
+import type { SeoDocument, SeoViewSubject } from './seo-view';
 
 export interface ComposerScope {
   /** The page the editor shows; while a component is edited everywhere, the page it is shown on. */
@@ -222,10 +223,10 @@ export function requestTarget(m: Pick<ChatMessage, 'context'> | undefined): stri
  * finds it: null for a page or a post, which the request is about instead; the archive for a collection's index or a
  * category's or tag's archive; the Overview with nothing chosen (or the one chosen gone).
  */
-export function seoChatView(doc: { subject: { kind: string; collectionId?: string; term?: { taxonomy: 'categories' | 'tags'; id: string } }; title: string } | undefined): ChatSeoView | null {
+export function seoChatView(doc: Pick<SeoDocument, 'subject' | 'title'> | undefined): ChatSeoView | null {
   if (!doc) return { view: 'overview' };
   const s = doc.subject;
-  if (s.kind !== 'archive' || typeof s.collectionId !== 'string') return null;
+  if (s.kind !== 'archive') return null;
   return { view: 'archive', collectionId: s.collectionId, ...(s.term ? { term: { taxonomy: s.term.taxonomy, id: s.term.id } } : {}), title: doc.title };
 }
 
@@ -261,7 +262,7 @@ export function retryView(
   state: ProjectState,
   ctx: ChatContext | undefined,
   now: { pageId: string | null; definitionMode: DefinitionMode }
-): { pageId?: string; definitionMode: DefinitionMode; selection: ElementRef | null; scope: ChatEditScope; missing: string | null; post?: PostRef | null; template?: TemplateMode | null } {
+): { pageId?: string; definitionMode: DefinitionMode; selection: ElementRef | null; scope: ChatEditScope; missing: string | null; post?: PostRef | null; template?: TemplateMode | null; seo?: { subject: SeoViewSubject | null } } {
   const pageOk = !!ctx?.pageId && Object.hasOwn(state.pages, ctx.pageId);
   // The scope it was sent with. One sent before the scope could be chosen kept to its selection, or reached the whole
   // site; one read back damaged keeps to its selection, or its page.
@@ -285,6 +286,17 @@ export function retryView(
     const there = keepTemplateValid(state, asked);
     // Sent with no scope of its own: one put back without its layout keeps to the page, never the whole site.
     return { ...(pageOk ? { pageId: ctx.pageId } : leave), definitionMode: null, selection: null, scope: 'page', missing: there ? null : t ? `The ${layoutName(t)}` : 'The layout', template: there };
+  }
+  // A request from the SEO view's Overview or an archive goes back to the view, on that archive while its collection
+  // and term are there (#1962); otherwise on the Overview, saying the archive has gone. Never to the page behind it.
+  if (ctx?.seo !== undefined && seoViewName(ctx.seo)) {
+    const v = ctx.seo;
+    if (v.view !== 'archive') return { definitionMode: null, selection: null, scope: 'site', missing: null, seo: { subject: null } };
+    const c = Object.hasOwn(state.collections ?? {}, v.collectionId) ? state.collections[v.collectionId] : undefined;
+    const terms = v.term && c ? c.settings.taxonomies?.[v.term.taxonomy]?.terms : undefined;
+    const there = !!c && (!v.term || (!!terms && Object.hasOwn(terms, v.term.id)));
+    const subject: SeoViewSubject = { kind: 'archive', collectionId: v.collectionId, ...(v.term ? { term: { taxonomy: v.term.taxonomy, id: v.term.id } } : {}) };
+    return { definitionMode: null, selection: null, scope: 'site', missing: there ? null : `The ${seoViewName(v)} archive`, seo: { subject: there ? subject : null } };
   }
   const componentId = requestComponentId(ctx);
   if (ctx && componentId) {

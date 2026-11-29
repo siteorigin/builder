@@ -1537,7 +1537,7 @@ export class Orchestrator {
         !Array.isArray(v) &&
         (v.view === 'overview' ||
           (v.view === 'archive' && typeof v.collectionId === 'string' && typeof v.title === 'string' && (term === undefined || (!!term && typeof term === 'object' && isArchiveTaxonomy(term.taxonomy) && typeof term.id === 'string'))));
-      if (!readable || context.component || context.selection || context.post || context.template || (context.mode === 'ask' ? context.scope !== undefined : context.scope !== 'site'))
+      if (!readable || context.component || context.selection || context.post || context.template || context.task || (context.mode === 'ask' ? context.scope !== undefined : context.scope !== 'site'))
         return { ok: false, message: 'Your message could not be read. Try sending it again.' };
       if (v.view === 'archive' && !seoArchive(session.state, v.collectionId as string, term as ArchiveTerm | undefined))
         return { ok: false, message: `${(v.title as string) || 'That archive'} is no longer on the site. Choose something in the SEO list, then send again.` };

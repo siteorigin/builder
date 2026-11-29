@@ -242,6 +242,7 @@ export async function runArchiveSeo(args: ArchiveSeoArgs, host: ToolHost, callId
   } else if (args.taxonomy !== undefined) issues.push({ field: 'termId', message: 'name the category or tag whose archive to change, or leave taxonomy out for the index' });
   if (term?.taxonomy === 'tags' && args.description !== undefined)
     issues.push({ field: 'description', message: `a tag has no description of its own: search results and link previews show the wording the website writes for “${term.label}”. Its name can change` });
+  if (args.name !== undefined && !args.name.trim()) issues.push({ field: 'name', message: 'a name has words: leave name out to keep the one it has' });
   if (args.description === undefined && args.name === undefined) issues.push({ field: 'arguments', message: NOTHING });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');
 
