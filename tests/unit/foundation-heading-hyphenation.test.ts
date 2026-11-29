@@ -149,22 +149,39 @@ describe.skipIf(!webkitInstalled)('a long German heading word in a column narrow
   });
 
   const WORDS = ['Nutzungsbedingungen', 'Hochwasserschutzmaßnahmen', 'Strumpfhosenfabrikanten', 'Schriftstellerverband'];
+  /** Asks for automatic hyphenation back on top of the theme, as the theme asked for it before the fix. */
+  const FORCE_AUTO = 'h1 { -webkit-hyphens: auto; hyphens: auto; }';
 
-  it.each(RELEASES)('%s keeps every line of the heading inside it', async (file) => {
+  type Layout = { right: number; edge: number; width: number; hyphens: string };
+  async function lay(css: string, word: string, extra = ''): Promise<Layout> {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><style>${css}</style><style>
+        body { margin: 0; font-family: Georgia, 'Times New Roman', serif; }
+        h1 { box-sizing: border-box; width: 160px; margin: 0 16px; font-size: 72px; line-height: 1.1; }
+        ${extra}
+      </style></head><body><h1>${word} und Abendkasse</h1></body></html>`,
+    );
+    return page.evaluate<Layout>(`(() => {
+      const h1 = document.querySelector('h1');
+      const range = document.createRange();
+      range.selectNodeContents(h1);
+      const right = Math.max(...[...range.getClientRects()].map((r) => r.right));
+      return { right, edge: h1.getBoundingClientRect().right, width: document.documentElement.scrollWidth, hyphens: getComputedStyle(h1).hyphens };
+    })()`);
+  }
+
+  it.for(RELEASES)('%s keeps every line of the heading inside it', async (file, { skip }) => {
+    // The fixture reproduces the bug on this host: with automatic hyphenation forced back on, some word's first
+    // hyphenated piece runs past the column. Without a German dictionary nothing hyphenates and nothing can be seen.
+    let reproduced = false;
     for (const word of WORDS) {
-      await page.setContent(
-        `<!doctype html><html lang="de"><head><style>${baseCss(file)}</style><style>
-          body { margin: 0; font-family: Georgia, 'Times New Roman', serif; }
-          h1 { box-sizing: border-box; width: 160px; margin: 0 16px; font-size: 72px; line-height: 1.1; }
-        </style></head><body><h1>${word} und Abendkasse</h1></body></html>`,
-      );
-      const result = await page.evaluate<{ right: number; edge: number; width: number }>(`(() => {
-        const h1 = document.querySelector('h1');
-        const range = document.createRange();
-        range.selectNodeContents(h1);
-        const right = Math.max(...[...range.getClientRects()].map((r) => r.right));
-        return { right, edge: h1.getBoundingClientRect().right, width: document.documentElement.scrollWidth };
-      })()`);
+      const forced = await lay(baseCss(file), word, FORCE_AUTO);
+      if (forced.right > forced.edge + 0.5) reproduced = true;
+    }
+    if (!reproduced) skip('this WebKit has no German hyphenation dictionary');
+    for (const word of WORDS) {
+      const result = await lay(baseCss(file), word);
+      expect(result.hyphens, word).toBe('manual');
       expect(result.right, word).toBeLessThanOrEqual(result.edge + 0.5);
       expect(result.width, word).toBeLessThanOrEqual(320);
     }
