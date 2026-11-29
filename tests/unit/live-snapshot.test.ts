@@ -122,6 +122,23 @@ describe('the project as guests are given it', () => {
     expect(JSON.stringify(snap.diagnostics).toLowerCase()).not.toContain('users');
   });
 
+  it('sends no finding in which a host folder can still be read, however its words hold it (#1797)', () => {
+    const win = 'C:\\Users\\Ann';
+    const at = (site: string, message = 'Home: a link goes nowhere.'): Diagnostic => ({ severity: 'error', code: 'LINK_SECTION_MISSING', message, owner: { kind: 'page', id: 'pg_home' }, site });
+    const found = [
+      // Run into an escape: JSON's \n before the path.
+      at(JSON.stringify(['n1', `Line\n${win}\\client`])),
+      // Cut short right after it.
+      { ...at('n2'), code: 'HEADING_EMPTY', message: `Home: the heading “Notes in ${win}…” is skipped.` },
+      at('n3')
+    ];
+    const snap = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: found }, [win]);
+    expect(snap.diagnostics).toEqual([found[2]]);
+    // A POSIX home folder cut short the same way.
+    const posix = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [{ ...found[1], message: `Home: the heading “See ${HOME}…” is skipped.` }, found[2]] }, [DIR, HOME]);
+    expect(posix.diagnostics).toEqual([found[2]]);
+  });
+
   it('leaves web addresses and other people’s folders as they are', () => {
     const snap = share();
     expect(snap.state.pages[snap.state.site.homePageId].navLabel).toBe(PUBLIC);

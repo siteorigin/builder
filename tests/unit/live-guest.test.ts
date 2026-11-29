@@ -560,7 +560,8 @@ describe('what the review found (#766)', () => {
     await until(() => g.changed.some((c) => c.snapshot.revision === 11), 'the snapshots');
     const at = (revision: number) => g.changed.find((c) => c.snapshot.revision === revision)!.snapshot;
     expect(at(10).diagnostics).toEqual([finding, bare]);
-    expect(at(11).diagnostics).toEqual([]);
+    // Findings that are no list are as good as not sent: never "No problems".
+    expect(at(11)).not.toHaveProperty('diagnostics');
     // Sent without them, too large for one frame with them: none said.
     g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: snapshotAt(12) } });
     await until(() => g.changed.some((c) => c.snapshot.revision === 12), 'the last snapshot');

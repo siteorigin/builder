@@ -1203,7 +1203,7 @@ export class LiveHostManager {
       if (!snapshot) return refuse('UNAVAILABLE', 'The host’s project is not available right now.', true);
       const result = (shared: LiveProjectSnapshot) => (previewRevision === null ? shared : { ...shared, previewRevision });
       // Without Project health's findings when they would not fit in one frame with the documents, as they are sent.
-      this.answer(conn, frame, { ok: true, result: result(snapshot) }, snapshot.diagnostics ? { ok: true, result: result(withoutDiagnostics(snapshot)) } : undefined);
+      this.answer(conn, frame, { ok: true, result: result(snapshot) }, snapshot.diagnostics?.length ? { ok: true, result: result(withoutDiagnostics(snapshot)) } : undefined);
       // A guest asks for the project on joining and on coming back: whatever it missed of its AI access and its last
       // request meanwhile, it is told again.
       return this.resyncAi(run, frame.guestId);
@@ -1456,7 +1456,7 @@ export class LiveHostManager {
     if (snapshot.runtime.state !== run.sentRuntime && send('runtime:status', snapshot.runtime) === true) run.sentRuntime = snapshot.runtime.state;
     let sent = send('project:changed', { kind: 'snapshot', snapshot } satisfies LiveProjectChanged);
     // Project health's findings never keep the documents from being shared: without them when they would not fit.
-    if (typeof sent === 'object' && sent.code === 'TOO_LARGE' && snapshot.diagnostics) sent = send('project:changed', { kind: 'snapshot', snapshot: withoutDiagnostics(snapshot) } satisfies LiveProjectChanged);
+    if (typeof sent === 'object' && sent.code === 'TOO_LARGE' && snapshot.diagnostics?.length) sent = send('project:changed', { kind: 'snapshot', snapshot: withoutDiagnostics(snapshot) } satisfies LiveProjectChanged);
     if (typeof sent === 'object' && sent.code === 'TOO_LARGE') sent = send('project:changed', { kind: 'too-large', revision: snapshot.revision } satisfies LiveProjectChanged);
     if (sent === true) run.sentSnapshot = snapshot;
   }

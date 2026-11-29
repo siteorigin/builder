@@ -246,8 +246,9 @@ function isSnapshot(value: unknown): value is LiveProjectSnapshot {
   // What a copy editor may change, by design: lists of property names.
   if (!isRecord(value.copyEditable) || !Object.values(value.copyEditable).every((props) => Array.isArray(props) && props.every((p) => typeof p === 'string'))) return false;
   // Project health's findings, when the host could send them (#1797): only those the editor can count and say. One it
-  // could not never keeps the documents from being shown.
-  if (value.diagnostics !== undefined) value.diagnostics = Array.isArray(value.diagnostics) ? value.diagnostics.filter(isDiagnostic) : [];
+  // could not never keeps the documents from being shown; findings that are no list are as good as not sent.
+  if (Array.isArray(value.diagnostics)) value.diagnostics = value.diagnostics.filter(isDiagnostic);
+  else delete value.diagnostics;
   const state = value.state;
   if (!isRecord(state) || !isRecord(state.site) || typeof state.site.homePageId !== 'string' || !Array.isArray(state.site.pageOrder)) return false;
   if (!isRecord(state.pages) || !Object.hasOwn(state.pages, state.site.homePageId) || !isRecord(state.pages[state.site.homePageId])) return false;

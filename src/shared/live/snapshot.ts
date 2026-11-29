@@ -104,8 +104,6 @@ function hostPathForms(paths: readonly string[]): Set<string> {
     forms.add(path);
     forms.add(path.replace(/\\/g, '/'));
     forms.add(path.replace(/\//g, '\\'));
-    // As JSON writes it, each backslash doubled: a finding can locate itself by JSON text quoting a document (#1797).
-    forms.add(path.replace(/[\\/]/g, '\\\\'));
   }
   return forms;
 }
@@ -165,8 +163,28 @@ function forGuests(findings: readonly Diagnostic[]): Diagnostic[] {
   return findings.filter(shareable).map((d) =>
     d.code === 'HTML_ID_DUPLICATE'
       ? { ...d, message: 'Elements here share an HTML ID, so a link to it, and anything else that refers to the ID, reaches only the first. Give each its own ID.', site: `id:${++ids}` }
-      : d
+      : { ...d }
   );
+}
+
+/** Text with case, escapes and separators set aside: a path reads the same however it was written into it. */
+const plain = (text: string) => text.toLowerCase().replace(/\\+"/g, '"').replace(/[\\/]+/g, '/');
+
+/**
+ * Findings as guests are sent them, with every host path in their text replaced (JSON's doubled backslashes too: a
+ * finding can locate itself by JSON text quoting a document). The words around a path are the engine's, which may
+ * escape it, cut it short or run it into other text, so a finding in which a host path can still be read is not
+ * sent at all.
+ */
+function shareFindings(findings: readonly Diagnostic[], hostPaths: readonly string[]): Diagnostic[] {
+  const shared = forGuests(findings);
+  const pattern = hostPathPattern([...hostPaths, ...hostPaths.map((p) => p.replace(/[\\/]/g, '\\\\'))]);
+  if (!pattern) return shared;
+  const paths = [...hostPathForms(hostPaths)].map(plain);
+  return shared.map((d) => scrub(d, pattern) as Diagnostic).filter((d) => {
+    const text = plain(JSON.stringify(d));
+    return !paths.some((p) => text.includes(p));
+  });
 }
 
 /** A snapshot without its findings: what is sent when it would not fit in one frame with them. */
@@ -216,6 +234,6 @@ export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly str
     // Named as the documents are: a property's name holding a host path is scrubbed in both.
     copyEditable: pattern ? (scrub(source.copyEditable, pattern) as Record<string, string[]>) : source.copyEditable,
     // A finding's text can quote a document, or a path the host typed into one: scrubbed as the documents are.
-    diagnostics: forGuests(source.diagnostics).map((d) => (pattern ? (scrub(d, pattern) as Diagnostic) : { ...d }))
+    diagnostics: shareFindings(source.diagnostics, hostPaths)
   };
 }
