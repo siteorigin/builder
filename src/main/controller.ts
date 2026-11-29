@@ -11,7 +11,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
-import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, TrustRequest, Unpacking } from '@shared/api';
+import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
@@ -54,6 +54,7 @@ import { listSnapshotFiles, SNAPSHOT_ROOT_FILES } from './project/snapshot-inven
 import { commitPublication, credentialProblem, projectPublication, publishedTree, treeOid, type PreparedPublication, type Projection, type PublicationStatus } from './publication';
 import { redactSecrets } from './sources/redact';
 import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from './sources/sync';
+import { keptSyncResult, readSourceSyncStatus, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus } from './sources/sync-status';
 import { createAgentSources } from './sources/agent';
 import { sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
@@ -714,6 +715,8 @@ export class Controller {
   private previews = new StaticPreviews();
   /** What the open project exported since it was opened, newest first. */
   private recentExports: RecentExport[] = [];
+  /** How the open project's sources' syncs last went (#1859), as its `.siteorigin/source-sync.json` keeps them. */
+  private sourceSyncStatus: Record<string, SourceSyncStatus> = {};
   /**
    * Each open project's count of changes that can change its website: every change but an export's own record of the
    * addresses it delivered. A performance report measured from a snapshot taken at one count is out of date at another.
@@ -1008,6 +1011,7 @@ export class Controller {
       localState: this.localState,
       workspaceKey: this.workspaceKey ?? '',
       recentExports: this.recentExports,
+      sourceSyncStatus: this.sourceSyncStatus,
       performance: this.performanceStatus(),
       saveFailure: s.saveFailure,
       ...(this.keptPage ? { keptPage: this.keptPage } : {})
@@ -1940,7 +1944,9 @@ export class Controller {
   private async attach(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null = null, shown?: () => void) {
     const attaching = perf.span('controller.attach');
     try {
-      await this.attachShown(session, workspace, runtimeError);
+      // Read before the project is the open one, so its first snapshot says how its sources last synced.
+      const syncStatus = await readSourceSyncStatus(session.local(SOURCE_SYNC_FILE));
+      await this.attachShown(session, workspace, runtimeError, syncStatus);
     } finally {
       // The opening's publication goes on once the editor has the project, or once attaching has failed.
       shown?.();
@@ -1952,13 +1958,14 @@ export class Controller {
   }
 
   /** attach, up to the editor's first snapshot of the project. */
-  private async attachShown(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null) {
+  private async attachShown(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null, syncStatus: Record<string, SourceSyncStatus> = {}) {
     // The handover that closed the open project for this one ends here, as this one becomes the open project.
     this.handingOver = false;
     // A new opening lists only its own exports, even if an earlier one was never closed.
     this.endExports();
     this.copiesFailed.clear();
     this.session = session;
+    this.sourceSyncStatus = syncStatus;
     this.keptPage = null;
     // In place before the first snapshot, so the editor opens with it.
     if (runtimeError) this.pendingStatus = runtimeError;
@@ -3579,6 +3586,7 @@ export class Controller {
       // The next project loads its own workspace state, or starts empty. Nothing of this one is kept for guests (the
       // live session has ended, which let go of it too).
       this.localState = {};
+      this.sourceSyncStatus = {};
       this.locatedChecks.clear();
       this.keptPage = null;
       this.keptClosing = null;
@@ -4808,6 +4816,19 @@ export class Controller {
     );
   }
 
+  /**
+   * Keep how a sync of source `sourceId` ended (#1859), in the project's local state and the next snapshot, while it is
+   * still the open project's and the source is still there. One the project's closing or a stop ended keeps nothing.
+   * A status that cannot be written is still shown in this opening; it is only not there when the project is next opened.
+   */
+  private async keepSyncStatus(s: ProjectSession, sourceId: string, r: SourceSyncResult, current: () => boolean): Promise<void> {
+    if (!keptSyncResult(r) || !current() || s.readOnly || !Object.hasOwn(s.state.sources ?? {}, sourceId)) return;
+    const next = withSyncResult(this.sourceSyncStatus, new Set(Object.keys(s.state.sources ?? {})), sourceId, r, new Date().toISOString());
+    this.sourceSyncStatus = next;
+    await s.whileOwner(() => writeSourceSyncStatus(s.local(SOURCE_SYNC_FILE), next)).catch(() => false);
+    if (this.session === s && !this.closing) this.sendSnapshot();
+  }
+
   /** The source syncs in progress: each is ended when its project closes. */
   private sourceSyncs = new Set<AbortController>();
 
@@ -4830,7 +4851,7 @@ export class Controller {
     try {
       return (result = await this.serialImport(async () => {
         if (!current()) return closed;
-        return syncSource(
+        const r = await syncSource(
           {
             session: s,
             runner: sourceSyncRunner,
@@ -4842,6 +4863,9 @@ export class Controller {
           },
           sourceId
         );
+        // Kept before the next import's turn, so two syncs one after another are kept in the order they ended.
+        await this.keepSyncStatus(s, sourceId, r, current);
+        return r;
       }));
     } finally {
       this.sourceSyncs.delete(abort);
@@ -4921,6 +4945,13 @@ export class Controller {
     // Tested and saved here: these settings may sign in with the user's secrets.
     const saved = s.state.sources?.[draft.sourceId];
     if (saved) await sourceStores(s).approvals.approve(s.state.manifest.projectId, saved).catch(() => undefined);
+    // A new connection has no syncs yet, whatever one of the same ID did before it was detached.
+    if (!now && Object.hasOwn(this.sourceSyncStatus, draft.sourceId) && this.session === s) {
+      const { [draft.sourceId]: _gone, ...rest } = this.sourceSyncStatus;
+      this.sourceSyncStatus = rest;
+      await s.whileOwner(() => writeSourceSyncStatus(s.local(SOURCE_SYNC_FILE), rest)).catch(() => false);
+      if (this.session === s && !this.closing) this.sendSnapshot();
+    }
     return { ok: true, revision: r.revision };
   }
 
