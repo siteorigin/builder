@@ -26,7 +26,7 @@ import { narrowedInspection } from './layout-targets';
 import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, updateBriefTool, withoutBriefAsks } from './brief-tools';
 import type { BriefWriteGrant } from '@shared/brief';
 import { activityLabel } from './activity-label';
-import { asksForReviewEdition, asksForThisPage, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
+import { asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
 import { libraryAttachment, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
@@ -284,6 +284,8 @@ interface ActiveRun {
    * for. Null while learning mode is off.
    */
   learn: ((record: ChatRecord) => void) | null;
+  /** Capturing the client review edition it asked for (#1984), its changes already kept: Stop then stops only the capture. */
+  capturing?: boolean;
 }
 
 interface PendingQuestion {
@@ -820,7 +822,7 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : '');
+  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '');
 }
 
 /** Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the site. */
@@ -830,6 +832,9 @@ const OPEN_EDITOR_GUIDANCE =
 /** Saving a named version the author asked for (#1406): no change to the site, and nothing to undo. */
 const REVIEW_EDITION_GUIDANCE =
   '\n\nWhen the author asks which client review editions the project has, call list_review_editions and answer from it. When they ask to capture a client review edition (sign-off snapshots, pictures of pages for a client), call capture_review_edition once, with the route of every page they named (find each in read_project; ask if a name could be more than one page) and the widths they asked for (leave widths out for desktop and mobile). Make any changes they asked for in the same request as usual: the edition is captured after your reply, once those changes are kept, and the card then offers "Save HTML review sheet…". Say it will be captured once the changes are kept; never say it was captured or saved.';
+
+const REVIEW_LIST_GUIDANCE =
+  '\n\nWhen the author asks which client review editions the project has, call list_review_editions and answer from it. This request does not ask for a new edition: to capture one, the author asks for it in so many words.';
 
 const SAVE_VERSION_GUIDANCE =
   '\n\nWhen the author asks to save a version or snapshot of the site, call save_version with the name they gave, and once it succeeds say it was saved under that name. If they gave no name, ask for one. It saves the site as it is before this request changes anything: when they ask for it before their changes, or with none, save it first. When they ask for it after changes this request makes ("then save a version"), do not call it: make the changes, then tell them to save the version from History, Versions, once they are done. Never say a version was saved unless save_version succeeded.';
@@ -1157,7 +1162,7 @@ export class Orchestrator {
     const run = this.run;
     // Ended once its turn has a result, whatever the status says until the run is let go.
     if (!run || run.transcript.opening !== this.opening || run.message.result) return null;
-    return { runId: run.id, status: run.status, mode: run.mode, conversationId: run.transcript.conv.id, ...(this.saveable(run) ? { saveable: true } : {}) };
+    return { runId: run.id, status: run.status, mode: run.mode, conversationId: run.transcript.conv.id, ...(this.saveable(run) ? { saveable: true } : {}), ...(run.capturing ? { capturing: true } : {}) };
   }
 
   /**
@@ -1432,7 +1437,7 @@ export class Orchestrator {
   private setStatus(status: RunStatus) {
     if (!this.run) return;
     this.run.status = status;
-    this.deps.emit({ runId: this.run.id, conversationId: this.run.conversationId, kind: 'status', status, mode: this.run.mode, ...(this.saveable(this.run) ? { saveable: true } : {}) });
+    this.deps.emit({ runId: this.run.id, conversationId: this.run.conversationId, kind: 'status', status, mode: this.run.mode, ...(this.saveable(this.run) ? { saveable: true } : {}), ...(this.run.capturing ? { capturing: true } : {}) });
   }
 
   /** Whether `run` waits for an answer to a question the author's held edits can be saved beside (#1281). */
@@ -1732,6 +1737,8 @@ export class Orchestrator {
   async undoTurn(runId: string): Promise<{ ok: boolean; message?: string }> {
     const session = this.deps.session();
     if (!session) return { ok: false };
+    // A request still running holds the project, even once its changes are kept while it captures a review edition (#1984).
+    if (this.editing) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
     const r = await session.undoGroup(runId);
     return r.ok ? { ok: true } : { ok: false, message: r.error?.message };
   }
@@ -1762,6 +1769,8 @@ export class Orchestrator {
     const savedVersions = new Map<string, { ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>();
     /** The client review edition this request queued (capture_review_edition, #1984): captured once its changes are kept. */
     let reviewQueued: { pages: ReviewPage[]; widths: ReviewWidth[] } | null = null;
+    /** The last change the run tried was refused and none landed after it: an edition now would show the site without it. */
+    let editRefused = false;
     const finish = async (status: RunStatus, summary: string, extra: Partial<NonNullable<ChatMessage['result']>> = {}) => {
       endRun({ status });
       if (!drafts.reverted && drafts.applied.length) {
@@ -1773,7 +1782,10 @@ export class Orchestrator {
       const sourceDrafts = [...drafts.rejected, ...drafts.applied];
       // A version the request saved stays however the run ends, and the card says so (#1406).
       const versionsSaved = [...savedVersions.values()].map((v) => v.name).filter((n): n is string => !!n);
-      const checks = [...(extra.checks ?? []), ...drafts.lost.map((text): ChatCheck => ({ status: 'issue', text })), ...versionsSaved.map((n): ChatCheck => ({ status: 'pass', text: `Saved the version "${n}" (History, Versions).` }))];
+      // A review edition queued by a request that never reached its capture (failed, stopped, out of steps) says so (#1984).
+      const reviewLeft: ChatCheck[] = reviewQueued ? [{ status: 'issue', text: 'The client review edition was not captured, because this request did not finish. Ask for it again.' }] : [];
+      reviewQueued = null;
+      const checks = [...(extra.checks ?? []), ...reviewLeft, ...drafts.lost.map((text): ChatCheck => ({ status: 'issue', text })), ...versionsSaved.map((n): ChatCheck => ({ status: 'pass', text: `Saved the version "${n}" (History, Versions).` }))];
       // A turn its model never answered (stopped before a reply, refused, never delivered) still says which model it
       // was for, and that it went unanswered: that model may not have its messages, so the next one still warns.
       if (!run.reached && msg.model) msg.model.unanswered = true;
@@ -1916,6 +1928,8 @@ export class Orchestrator {
     const versionAsked = !run.delegation && asksToSaveVersion(userMsg.text);
     /** The author asks about client review editions (#1984): only their own request that may change the site lists or captures one. */
     const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(userMsg.text);
+    /** And to capture one: asking which there are lists them, and captures nothing. */
+    const captureAsked = reviewAsked && asksToCaptureReviewEdition(userMsg.text);
     // Stopped while preparing: the run is ending, not running.
     if (!signal.aborted) this.setStatus('running');
     /** The build's errors as an edit starts (a question compiles nothing). */
@@ -1960,7 +1974,9 @@ export class Orchestrator {
     const completeRun = (named: string) => {
       // A run that changed only the brief is named for that, never with the request's (or the reply's) private words.
       const label = briefOnly(executedOps) ? BRIEF_RUN_LABEL : named;
-      return delegation ? session.completeRun(guestRunLabel(label, delegation.guestName), delegation.guestName, () => !run.abort.signal.aborted && !delegation.check()) : session.completeRun(label);
+      if (delegation) return session.completeRun(guestRunLabel(label, delegation.guestName), delegation.guestName, () => !run.abort.signal.aborted && !delegation.check());
+      // A request with a review edition to capture (#1984) is stopped, and undone, up to the moment its changes are kept.
+      return reviewQueued ? session.completeRun(label, undefined, () => !run.abort.signal.aborted) : session.completeRun(label);
     };
     const selected = selectionTarget(userMsg.context?.selection);
     if (selected && partTexts) selected.texts = partTexts;
@@ -2023,6 +2039,7 @@ export class Orchestrator {
         ...(openAsked ? { openRequest: true } : {}),
         ...(versionAsked && !!session.saveVersionForRun ? { versionRequest: true } : {}),
         ...(reviewAsked ? { reviewRequest: true } : {}),
+        ...(captureAsked ? { captureRequest: true } : {}),
         attachedImages: !!userMsg.images?.length,
         ask,
         focused: onlyFocused,
@@ -2399,7 +2416,11 @@ export class Orchestrator {
         : {}),
       ...(reviewAsked && !delegation && !ask
         ? {
-            reviewEditions: () => this.deps.reviewEditions!(),
+            reviewEditions: () => this.deps.reviewEditions!()
+          }
+        : {}),
+      ...(captureAsked && !delegation && !ask
+        ? {
             queueReviewEdition: (pages: ReviewPage[], widths: ReviewWidth[]) => {
               const asked = { pages, widths };
               if (!reviewQueued) reviewQueued = asked;
@@ -2612,9 +2633,14 @@ export class Orchestrator {
       if (!asked || !this.deps.captureReviewEdition) return { checks: [], outcome: 'none' };
       const not = (why: string): ChatCheck[] => [{ status: 'issue', text: `The client review edition was not captured: ${why}` }];
       if (unfinished) return { checks: not('this request is not finished. Ask for it again once the pages are as the client should see them.'), outcome: 'failed' };
+      if (editRefused) return { checks: not('a change this request tried was not made. Ask for it again once the pages are as the client should see them.'), outcome: 'failed' };
       if (signal.aborted) return { checks: not('the request was stopped.'), outcome: 'stopped' };
       const step = addActivity('Capturing the client review edition', REVIEW_CAPTURE_STEP);
+      // The editor learns its changes are kept, so Stop stops only the capture and says so (#1984).
+      run.capturing = true;
+      this.setStatus(run.status === 'stopping' ? 'stopping' : 'validating');
       const r = await this.deps.captureReviewEdition(runId, { routes: asked.pages.map((p) => p.route), widths: asked.widths }, signal).catch((e: unknown): ReviewEditionResult => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
+      run.capturing = false;
       step.status = r.ok ? 'done' : 'error';
       this.emitMessage(msg, runId);
       if (!r.ok) return r.stopped ? { checks: [{ status: 'issue', text: 'The client review edition was stopped: nothing of it was kept.' }], outcome: 'stopped' } : { checks: not(r.message), outcome: 'failed' };
@@ -2628,6 +2654,8 @@ export class Orchestrator {
         outcome: 'captured'
       };
     };
+    /** What the summary says of an edition that was not captured, after the model's words, which said it would be. */
+    const reviewSaid = (review: Awaited<ReturnType<typeof captureReview>>) => (review.outcome === 'stopped' || review.outcome === 'failed' ? ` ${review.checks[0]?.text ?? ''}`.trimEnd() : '');
     /** captureReview's result as the fields a result takes. */
     const reviewFields = (review: Awaited<ReturnType<typeof captureReview>>, checks: ChatCheck[] = []) =>
       review.outcome === 'none' ? (checks.length ? { checks } : {}) : { checks: [...checks, ...review.checks], ...(review.reviewEdition ? { reviewEdition: review.reviewEdition } : {}) };
@@ -3244,7 +3272,7 @@ export class Orchestrator {
             const summary = unfinished.length ? `This request is not finished yet. ${unfinished.join(' ')} ${kept}` : finalText || 'Done.';
             const status = !unfinished.length ? 'completed' : committed ? 'partial' : 'no-changes';
             const review = await captureReview(unfinished.length > 0);
-            await finish(status, summary, { changes: unfinished.length && !committed ? [] : changes, ...reviewFields(review, checks), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...needs(finalText, !committed) });
+            await finish(status, `${summary}${reviewSaid(review)}`, { changes: unfinished.length && !committed ? [] : changes, ...reviewFields(review, checks), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...needs(finalText, !committed) });
           } else if (stepped) {
             // The request's change was the History step it took (#1405): the author's own step, which Undo and Redo
             // in the toolbar take back, never this turn's. The run already let go of the project for it.
@@ -3252,7 +3280,7 @@ export class Orchestrator {
             const said = steppedText(stepped);
             const left = notMade();
             const review = await captureReview(left.length > 0);
-            await finish('completed', finalText || `${said}.`, { usage, changes: [{ label: said }], ...reviewFields(review, left) });
+            await finish('completed', `${finalText || `${said}.`}${reviewSaid(review)}`, { usage, changes: [{ label: said }], ...reviewFields(review, left) });
           } else {
             await completeRun('AI (no changes)');
             msg.text = finalText;
@@ -3269,7 +3297,7 @@ export class Orchestrator {
                 ...needs(finalText, true)
               });
             // A request that only captured an edition changed nothing: stopped, it was stopped; not captured, it failed.
-            else if (review.outcome === 'stopped' || review.outcome === 'failed') await finish(review.outcome === 'stopped' ? 'cancelled' : 'failed', finalText || 'The client review edition was not captured.', { usage, checks: [...inspections.checks(session.state), ...review.checks] });
+            else if (review.outcome === 'stopped' || review.outcome === 'failed') await finish(review.outcome === 'stopped' ? 'cancelled' : 'failed', review.checks[0]?.text ?? 'The client review edition was not captured.', { usage, checks: inspections.checks(session.state) });
             else await finish('no-changes', finalText || 'No changes were needed.', { usage, ...reviewFields(review, inspections.checks(session.state)), ...needs(finalText, true) });
           }
           return;
@@ -3392,7 +3420,9 @@ export class Orchestrator {
           // unless its change landed first: the outcome says whether it was rolled back.
           if (!signal.aborted || outcome.mutated) learnResult(call, outcome);
           // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully.
+          if (mutating && !outcome.ok) editRefused = true;
           if (outcome.ok && outcome.mutated) {
+            editRefused = false;
             // Whatever comes later in this turn was planned against the revision this just moved.
             mutationTried = true;
             mutated = true;

@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
-import { REVIEW_CAPTURE_STEP } from '@shared/review-edition';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel } from '../lib/model';
 import { api, getState, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, inspectorFocusRequest, openThread, openRunThread, replaceThread } from '../store';
@@ -543,8 +542,8 @@ export function Chat() {
   /** When the last typed answer went in: an Enter right after it never sends the message that comes back. */
   const answeredAt = useRef(0);
   const working = msgs.find((m) => m.runId === activeRunId && m.role === 'assistant');
-  /** The run is capturing the client review edition it asked for (#1984): its changes are kept, so Stop stops only the capture. */
-  const capturing = !!working?.activities?.some((a) => a.tool === REVIEW_CAPTURE_STEP && a.status === 'running');
+  /** The request running is capturing the client review edition it asked for (#1984): its changes are kept, so Stop stops only the capture. */
+  const capturing = useStore((s) => s.runCapturing);
   const workingUser = working ? msgs[msgs.indexOf(working) - 1] : null;
   // Two destinations, never confused: the model the running turn went to (fixed on the turn when it started), and
   // the one Settings choose for the next message.
@@ -1724,7 +1723,7 @@ export function Chat() {
             {anyRunStatus !== 'stopping' && (
               <button
                 className="btn btn-sm btn-ghost run-stop"
-                title={anyRunMode === 'ask' ? 'Stop that question' : 'Stop that request and undo its changes'}
+                title={anyRunMode === 'ask' ? 'Stop that question' : capturing ? 'Stop capturing the client review edition; the changes are kept' : 'Stop that request and undo its changes'}
                 onClick={() => {
                   // That request only, and its thread as it is now: the request may end before the thread opens.
                   const id = runThreadId;
@@ -1732,7 +1731,7 @@ export function Chat() {
                   toRunThread(id);
                 }}
               >
-                <Square fill="currentColor" aria-hidden="true" /> {anyRunMode === 'ask' ? 'Stop' : 'Stop and undo'}
+                <Square fill="currentColor" aria-hidden="true" /> {anyRunMode === 'ask' ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
               </button>
             )}
           </span>
@@ -2324,13 +2323,14 @@ function SaveReviewSheet({ editionId }: { editionId: string }) {
       if (r.ok) toast(r.message, 'success', { label: 'Show file', run: () => void api.projects.reveal(r.path) });
       else if (r.message) toast(r.message, 'error');
     } catch (e) {
-      toast(`The review pages were not saved: ${(e as Error).message}`, 'error');
+      if (getState().snapshot?.workspaceKey === opening) toast(`The review pages were not saved: ${(e as Error).message}`, 'error');
     } finally {
       setSaving(false);
     }
   };
+  // Held, not disabled, while the chooser is open: the button keeps focus for when it closes.
   return (
-    <button className="btn btn-sm btn-primary" onClick={() => void save()} disabled={saving} aria-busy={saving || undefined}>
+    <button className="btn btn-sm btn-primary" onClick={() => void save()} aria-disabled={saving || undefined} aria-busy={saving || undefined}>
       <FileText /> Save HTML review sheet…
     </button>
   );

@@ -1072,7 +1072,7 @@ export interface Conversation {
  */
 export interface ConversationState {
   conversation: Conversation;
-  run: { runId: string; status: RunStatus; mode: ChatMode; conversationId: string; saveable?: boolean } | null;
+  run: { runId: string; status: RunStatus; mode: ChatMode; conversationId: string; saveable?: boolean; capturing?: boolean } | null;
 }
 
 export interface ConversationSummary {
@@ -1102,6 +1102,8 @@ export interface AiEvent {
    * (project.saveWhileAsking, #1281). Absent for the app's own question about where forms send.
    */
   saveable?: boolean;
+  /** With a status: the request is capturing the client review edition it asked for, its changes kept (#1984), so Stop undoes nothing. */
+  capturing?: boolean;
   /**
    * With `text`: the turn's text, whole; or, with `at`, the piece it gained, which follows its first `at` characters
    * (the text sent before). A turn streams as pieces, so what is sent grows with the reply, not with its square.

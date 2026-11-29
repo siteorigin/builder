@@ -123,19 +123,22 @@ describe('a collaborator’s request to the host’s AI', () => {
     expect(JSON.stringify(env.adapter.requests[0])).not.toContain('Settings > General');
   });
 
-  it('never lists or captures the host’s client review editions for a guest, even when asked (#1984)', async () => {
+  it('never lists or captures the host’s client review editions for a guest, even when asked for both (#1984)', async () => {
     const captured: string[] = [];
-    const env = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => finish('Only the host can.')], undefined, {
-      reviewEditions: async () => [],
+    let listed = 0;
+    const env = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => [call('l', 'list_review_editions', {})], () => finish('Only the host can.')], undefined, {
+      reviewEditions: async () => (listed++, []),
       captureReviewEdition: async (runId) => (captured.push(runId), { ok: false, message: 'not here' })
     });
-    await env.orch.send('Capture a client review edition of Home', env.ctx, undefined, undefined, env.delegation());
+    await env.orch.send('List the client review editions, then capture a client review edition of Home', env.ctx, undefined, undefined, env.delegation());
     await env.settled();
     const tools = env.adapter.requests[0].tools.map((t) => t.name);
     expect(tools).not.toContain('capture_review_edition');
     expect(tools).not.toContain('list_review_editions');
     expect(lastResult(env.adapter.requests[1]).ok).toBe(false);
+    expect(lastResult(env.adapter.requests[2]).ok).toBe(false);
     expect(captured).toEqual([]);
+    expect(listed).toBe(0);
     expect(env.orch.conversation!.messages.at(-1)!.result!.reviewEdition).toBeUndefined();
   });
 

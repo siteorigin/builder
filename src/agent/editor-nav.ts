@@ -125,19 +125,31 @@ export function asksToSaveVersion(text: string): boolean {
 }
 
 /**
- * A client review edition named (#1984): "a review edition", "the client review", "sign-off snapshots", "screenshots for
- * the client". Pictures of pages for a client to approve, kept in the project.
+ * A client review edition named (#1984): "a review edition", "the client review snapshots", "sign-off screenshots",
+ * "screenshots for the client". Pictures of pages for a client to approve, kept in the project. The words naming it sit
+ * together, so a client named elsewhere in the sentence ("update the client logo, then save a snapshot") names none.
  */
 const REVIEW_EDITION =
-  /\breview\s+(?:editions?|sheets?|snapshots?|screenshots?)\b|\b(?:client|sign[\s-]?off|approval)\b[^.?!\n]{0,40}?\b(?:reviews?|editions?|snapshots?|screenshots?|captures?)\b|\b(?:editions?|snapshots?|screenshots?)\b[^.?!\n]{0,40}?\b(?:for|to)\s+(?:the\s+|my\s+|our\s+|a\s+)?client\b/iu;
+  /\breview\s+(?:editions?|sheets?|snapshots?|screenshots?)\b|\b(?:client|sign[\s-]?off|approval)(?:\s+[\p{L}\p{N}'’-]+){0,2}?\s+(?:review\s+)?(?:editions?|snapshots?|screenshots?|captures?)\b|\b(?:snapshots?|screenshots?)(?:\s+[\p{L}\p{N}'’-]+){0,4}?\s+(?:for|to)\s+(?:the\s+|my\s+|our\s+|a\s+)?client\b/iu;
+/** A request to make one: capture, take, prepare it, or a new one. */
+const MAKE_EDITION = /\b(?:capture|take|make|create|prepare|produce|generate|shoot|snap|photograph|new)\b/iu;
 
 /**
- * Whether a request asks about the project's client review editions (#1984): to capture one ("capture a client review
- * edition of Home at desktop and mobile", "prepare client sign-off snapshots") or to list those it has ("which review
- * editions do I have?"). Asking how to make one is a question, answered in words.
+ * Whether a request asks about the project's client review editions (#1984): to list those it has ("which review
+ * editions do I have?") or to capture one (asksToCaptureReviewEdition). Asking how to make one is a question, answered
+ * in words.
  */
 export function asksForReviewEdition(text: string): boolean {
   return !HOW_TO.test(text) && REVIEW_EDITION.test(text);
+}
+
+/**
+ * Whether a request asks to capture a client review edition (#1984): "capture a client review edition of Home at
+ * desktop and mobile", "prepare client sign-off snapshots". Only such a request may make one; asking which there are
+ * lists them.
+ */
+export function asksToCaptureReviewEdition(text: string): boolean {
+  return asksForReviewEdition(text) && text.split(/[.?!\n;]+/u).some((clause) => REVIEW_EDITION.test(clause) && MAKE_EDITION.test(clause));
 }
 
 /** "On this page", "here": a section the author asks for is on the page they are on, and only there (#1406). */

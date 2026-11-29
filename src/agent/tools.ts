@@ -770,8 +770,8 @@ function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
  * narrowing and paging through long lists would cost a window that small more than they give it (a 12,288-token one
  * has no room left for them).
  */
-export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean; reviewRequest?: boolean }): RunTools {
-  const all = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
+export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean; reviewRequest?: boolean; captureRequest?: boolean }): RunTools {
+  const all = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
   // The export's measurements are the author's: never a collaborator's to read. A small window keeps its room for the
   // edit itself unless the request is about speed (as Project health's Improve with AI is).
   const dropped = opts.delegated || (all.focused && all.mode !== 'ask' && !opts.performanceRequest);
@@ -976,13 +976,13 @@ function runTools(opts: {
  * can be typed in, as the editor's own controls can be clicked from any of them: open_page when it asks to go to a page
  * (asksToOpenPage, #1357), open_in_editor when it asks to open an entry, a section or a view (asksToOpenInEditor), and
  * save_version, from a request that may change the site, when it asks to save a version (asksToSaveVersion, #1406), and
- * list_review_editions and capture_review_edition, from the author's own request that may change the site, when it asks
- * about client review editions (asksForReviewEdition, #1984).
+ * list_review_editions, from the author's own request that may change the site, when it asks about client review
+ * editions (asksForReviewEdition, #1984), and capture_review_edition when it asks to capture one (asksToCaptureReviewEdition).
  * None changes the site, so none widens a run; a request that never asks for them is never offered them, so no edit
  * moves the editor. Create component keeps its own set. Ambiguity is asked about in the same run, which a set without
  * the question tool could not do.
  */
-function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; version: boolean; review: boolean }): RunTools {
+function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; version: boolean; review: boolean; capture: boolean }): RunTools {
   if (run.task) return run;
   const has = (name: ToolName) => run.tools.some((t) => t.name === name);
   const extra = (
@@ -991,7 +991,7 @@ function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; ver
       ['open_in_editor', asked.open],
       ['save_version', asked.version],
       ['list_review_editions', asked.review],
-      ['capture_review_edition', asked.review]
+      ['capture_review_edition', asked.capture]
     ] as const
   )
     .filter(([name, wanted]) => wanted && !has(name))

@@ -72,8 +72,8 @@ const ENTRY = [
   '  }),',
   // The live turn, an edit, captures the client review edition it queued (#1984), then ends with it captured.
   "  capturing: () => flushSync(() => {",
-  "    useStore.setState({ runMode: 'edit', runStatus: 'validating' });",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), activities: [{ id: 'a1', label: 'Capturing the client review edition', status: 'running', tool: 'review_capture' }] } });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'validating', mode: 'edit', capturing: true });",
   '  }),',
   "  captured: () => flushSync(() => {",
   "    const text = 'The client review edition is captured.';",
@@ -190,6 +190,9 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // The run's changes are kept by now: Stop stops the capture, and undoes nothing.
     await page.getByRole('button', { name: 'Stop capture' }).waitFor();
     expect(await page.getByRole('button', { name: 'Stop and undo' }).count()).toBe(0);
+    // Stop goes to this request, and undoes nothing.
+    await page.getByRole('button', { name: 'Stop capture' }).click();
+    expect(await page.evaluate('so.calls("ai.stop")')).toEqual([['run_live']]);
     await page.evaluate('so.captured()');
     const live = page.locator('[data-message-id="m_live"]');
     const save = live.getByRole('button', { name: 'Save HTML review sheet…' });
