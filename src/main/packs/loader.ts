@@ -16,7 +16,8 @@ import { codeAxisProblems, variantIdsValid } from '@shared/variants';
 import { propBindingSchema } from '@shared/bindings';
 import { sampleDefaultProblem } from '@shared/sample-defaults';
 import { isCarouselTrack } from '@generator/card-links';
-import { boundSchema } from '@engine/schema';
+import { boundSchema, styleBindingSites } from '@engine/schema';
+import { hasStylePropRef, styleBindingProblem } from '@shared/styles';
 import { defKey, designHasMedia, slotIdent } from '@generator/index';
 import { MAX_UI_STATES, dividerProblem, overlayProblem, repeatFilterProblem, stateActionProblem, stateRefProblem, uiStateProblem } from '@engine/schema';
 import { sha } from '../project/fsutil';
@@ -261,6 +262,17 @@ function checkTree(def: ComponentDefinition) {
   };
   for (const id of def.tree!.rootIds) walk(id, new Set());
   for (const [pid, part] of Object.entries(def.parts)) if (!nodes[part.nodeId]) refuse(`${where}: part "${pid}" refers to an element that does not exist.`);
+  // A style that follows a property must fit it, as node.setStyle and project validation require (theme designs are
+  // checked only here); a nested placement's part or item never follows one.
+  for (const site of styleBindingSites(def)) {
+    const problem = styleBindingProblem(def, site.node, site.property, { $prop: site.prop });
+    if (problem) refuse(`${where}: node "${site.nodeId}" has a ${site.property} style that follows "${site.prop.slice(0, 40)}": ${problem}`);
+  }
+  for (const [id, n] of Object.entries(nodes)) {
+    if (n.kind !== 'instance') continue;
+    const items = Object.values(n.itemOverrides ?? {}).flatMap((e) => (e && typeof e === 'object' && e.items && typeof e.items === 'object' ? Object.values(e.items) : []));
+    if ([...Object.values(n.overrides ?? {}), ...items].some((rs) => hasStylePropRef(rs as never))) refuse(`${where}: node "${id}" styles a nested component's part to follow a property, which only an element of the design itself can.`);
+  }
 }
 
 async function checkComponents(m: PackManifest, source: PackRoot['source'], reviewed: ReadonlySet<string>) {

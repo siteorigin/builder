@@ -10,7 +10,7 @@ import { isBackgroundImageValue } from '@shared/background-image';
 import type { Binding, ComponentDefinition, DividerNode, ElementNode, GraphNode, InstanceNode, LinkNode, LinkValue, ListItem, ListProp, NodeTree, ObjectProp, OverlayMode, PartDef, ProjectState, PropSchema, SlotDef, StateAction, StyleValue, TextNode, UiStateSchema, VariantAxis } from '@shared/types';
 import { ELEMENT_ACTIONS, ICON_POSITIONS, SCHEMA_VERSION, isCollectionLoop, isAppearPreset, isBinding, isStateRef, parseStyleScopeKey } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { STYLE_PROP_MAP, partStyleControls, styleSetFor } from '@shared/styles';
+import { STYLE_PROP_MAP, isStylePropRef, partStyleControls, styleSetFor } from '@shared/styles';
 import { slugify } from '@shared/routes';
 import { isArticleDate } from '@shared/articles';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
@@ -694,9 +694,10 @@ function applyStyles(state: ProjectState, defId: string, nodeId: string, raw: Re
     if (!props || typeof props !== 'object' || Array.isArray(props)) fail(`${at}: the rules for "${key}" are not a set of style properties.`);
     for (const [property, value] of Object.entries(props as Record<string, unknown>)) {
       // A link names its token, and for a colour may give a strength ({"token", "alpha"}); a background image names a
-      // library image ({"assetId", ...}): node.setStyle checks the rest.
+      // library image ({"assetId", ...}); a rule may follow one of the component's site style properties ({"$prop"}):
+      // node.setStyle checks the rest.
       const token = !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every((k) => k === 'token' || k === 'alpha') && typeof (value as { token?: unknown }).token === 'string';
-      if (!token && !isBackgroundImageValue(value) && !['string', 'number', 'boolean'].includes(typeof value)) fail(`${at}: "${property}" needs a value or {"token": "..."}.`);
+      if (!token && !isStylePropRef(value) && !isBackgroundImageValue(value) && !['string', 'number', 'boolean'].includes(typeof value)) fail(`${at}: "${property}" needs a value, {"token": "..."} or {"$prop": "..."}.`);
       try {
         helpers.setStyle(state, { type: 'node.setStyle', owner: { kind: 'component', id: defId }, nodeId, scope: scope!.scope, ...(scope!.state ? { state: scope!.state } : {}), property, value: value as StyleValue, ...(variant ?? {}) });
       } catch (e) {

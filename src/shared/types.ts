@@ -74,8 +74,17 @@ export type StyleTokenRef = { token: string; alpha?: number };
  * style property holds one (see shared/background-image.ts); it never names a token.
  */
 export type BackgroundImageValue = { assetId: string; size?: 'cover' | 'contain' | 'tile'; tileSize?: number; position?: string; scrim?: string; token?: never };
-/** A literal style value, a reference to a site token, or a background image (`backgroundImage` only). */
-export type StyleValue = string | number | boolean | StyleTokenRef | BackgroundImageValue;
+/**
+ * A rule in a managed design that follows one of its component's site style properties (`type: "token"`): each
+ * placement's chosen token paints it. Only an element of the design's own tree holds one, in its own or an option's
+ * rules, never a placement (see shared/styles.ts `stylePropBindingError`).
+ */
+export type StylePropRef = { $prop: string; token?: never };
+/**
+ * A literal style value, a reference to a site token, a background image (`backgroundImage` only), or (in a managed
+ * design) a component's site style property.
+ */
+export type StyleValue = string | number | boolean | StyleTokenRef | BackgroundImageValue | StylePropRef;
 export type StyleProps = Record<string, StyleValue>;
 /**
  * Style rules by where they apply: each size range's resting rules, and the rules for its interactive states, side by

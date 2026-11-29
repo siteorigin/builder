@@ -1,7 +1,7 @@
 import { isFocusValue } from './focus';
 import { HEX_COLOR_RE, isNamedColor } from './color-names';
 import { backgroundImageError, canonicalBackgroundImage, isBackgroundImageValue } from './background-image';
-import type { ComponentDefinition, ContainerScope, ResponsiveScope, ResponsiveStyles, StyleScope, StyleProps, StyleState, StyleTokenRef, StyleValue, TextStyleValue, TokenDef, TokenGroup, TokenValue } from './types';
+import type { ComponentDefinition, ContainerScope, ResponsiveScope, ResponsiveStyles, StyleScope, StyleProps, StylePropRef, StyleState, StyleTokenRef, StyleValue, TextStyleValue, TokenDef, TokenGroup, TokenValue } from './types';
 import { isContainerScope, parseStyleScopeKey, STYLE_STATES, styleScopeKey } from './types';
 
 /**
@@ -408,6 +408,62 @@ export function tokenVarNames(tokens: ReadonlyArray<{ id: string; group: string 
     else out.add(name);
   }
   return out;
+}
+
+/**
+ * A managed design's rule that follows one of its component's site style properties: exactly `{ "$prop": name }`. A
+ * strength, a field or another source beside it makes it no such rule.
+ */
+export function isStylePropRef(v: unknown): v is StylePropRef {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const keys = Object.keys(v);
+  return keys.length === 1 && keys[0] === '$prop' && typeof (v as { $prop?: unknown }).$prop === 'string' && (v as { $prop: string }).$prop !== '';
+}
+
+/** Whether any rule of these follows a component property. */
+export function hasStylePropRef(rs: ResponsiveStyles | undefined): boolean {
+  return !!rs && typeof rs === 'object' && Object.values(rs).some((props) => !!props && typeof props === 'object' && Object.values(props).some(isStylePropRef));
+}
+
+/**
+ * The private CSS variable a design's element carries its placement's site style for a property in, which the
+ * element's rules read, so each placement paints its own. Every character but a letter or a digit is written as its
+ * code, so two property names never share a variable.
+ */
+export function stylePropVar(name: string): string {
+  return `--_so-prop-${name.replace(/[^a-zA-Z0-9]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`)}`;
+}
+
+/** The kinds of node a design's rule can follow a property on: those that render an element of their own. */
+export const STYLE_BINDING_KINDS: ReadonlySet<string> = new Set(['element', 'text', 'image', 'link', 'icon', 'divider']);
+
+/**
+ * Why a style property cannot follow a component property of this schema, or null when it can: the property must pick
+ * a site style the style property takes, whichever token of its group a placement chooses.
+ */
+export function stylePropBindingError(propId: string, name: string, schema: { type: string; label?: string; tokenGroup?: TokenGroup } | undefined): string | null {
+  const def = Object.hasOwn(STYLE_PROP_MAP, propId) ? STYLE_PROP_MAP[propId] : undefined;
+  if (!def) return `Unknown style property "${propId}".`;
+  const groups = def.tokenGroup === undefined ? [] : Array.isArray(def.tokenGroup) ? def.tokenGroup : [def.tokenGroup];
+  // A text style writes several values, and a picture is a library image: neither is one site style's variable.
+  if (!groups.length || def.kind === 'textStyle' || def.kind === 'media') return `${def.label} takes no site style, so it cannot follow a component property.`;
+  if (!schema) return `The component has no property "${name}".`;
+  const label = schema.label || name;
+  if (schema.type !== 'token') return `${def.label} can only follow a site style property, and "${label}" is a ${schema.type} property.`;
+  if (!schema.tokenGroup || !groups.includes(schema.tokenGroup)) return `${def.label} takes a ${groups.join(' or ')} style, and "${label}" picks a ${schema.tokenGroup ?? 'different'} style.`;
+  // A placement may choose any page width, which as padding would push the page sideways.
+  if (def.containerTokens && schema.tokenGroup === 'container') return `${def.label} takes only ${def.containerTokens.join(' or ')} of the container styles, and "${label}" can pick any page width.`;
+  return null;
+}
+
+/**
+ * Why a rule of this design's node cannot follow the property it names, or null when it can: only the design's own
+ * element, never a list, a slot or a nested placement, whose rules land on another component's elements. A design
+ * converted to code is generated through the same check, so it takes the definition's properties, not its kind.
+ */
+export function styleBindingProblem(def: Pick<ComponentDefinition, 'properties'>, node: { kind: string } | undefined, propId: string, ref: StylePropRef): string | null {
+  if (!node || !STYLE_BINDING_KINDS.has(node.kind)) return `Only an element of the design can follow a component property in its styles, not ${node?.kind === 'instance' ? 'a nested component' : `a ${node?.kind ?? 'missing node'}`}.`;
+  return stylePropBindingError(propId, ref.$prop, Object.hasOwn(def.properties, ref.$prop) ? def.properties[ref.$prop] : undefined);
 }
 
 /** Whether a link paints its token at part strength: an alpha below 1. */

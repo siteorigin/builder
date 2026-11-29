@@ -19,7 +19,7 @@ import { CONTAINER_SCOPE_HELP, STYLE_PROP_MAP } from '@shared/styles';
 import { newId } from '@shared/ids';
 import { projectDefinitionId } from '@shared/component-ids';
 import { normalizeRoute } from '@shared/routes';
-import { BACKGROUND_IMAGE, DIVIDER_SHAPE_TEXT, STYLE_TOKEN_REF, validateOperation } from '@shared/ops';
+import { BACKGROUND_IMAGE, DIVIDER_SHAPE_TEXT, STYLE_PROP_REF, STYLE_TOKEN_REF, validateOperation } from '@shared/ops';
 import { sha256Hex } from '@shared/sha256';
 import { applyOperations, dependsOn } from '@engine/apply';
 import { findVariant } from '@shared/variants';
@@ -88,7 +88,7 @@ const STATE = z.discriminatedUnion('type', [
 ]);
 const STYLE_FIELDS = {
   property: z.string().describe('A style property such as layout, gap, columns, paddingBlock, background, color, textStyle, radius.'),
-  value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE]),
+  value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, STYLE_PROP_REF]),
   scope: z.enum(SCOPES).optional().describe(`Screen size; "base" (the default) is every size. ${CONTAINER_SCOPE_HELP}`),
   state: z.enum(STATES).optional()
 };
@@ -218,18 +218,21 @@ const PROP_HEAD = {
   description: z.string().max(300).optional(),
   required: z.boolean().optional().describe('true only when the design cannot render without a value (a question’s text, a quote): no placement may leave it empty, so give it a non-empty default.')
 };
+/** Defaults shared by a property and a field of its type, so the schema writes each once (under $defs). */
+const RICH_DEFAULT = z.union([z.string(), z.array(z.string())]).optional().describe('Paragraphs separated by a blank line; **bold**, *italic*, [label](/route/) and "- " list lines.');
+const TOKEN_DEFAULT = z.string().optional().describe('A token ID of that group, such as color.brand.');
 /** The single-value property types: a component property, or a field of a list item or of an object. */
 const scalarProps = () =>
   [
     z.object({ type: z.literal('string'), ...PROP_HEAD, default: z.string().optional(), multiline: z.boolean().optional() }).strict(),
-    z.object({ type: z.literal('richtext'), ...PROP_HEAD, default: z.union([z.string(), z.array(z.string())]).optional().describe('Paragraphs separated by a blank line; **bold**, *italic*, [label](/route/) and "- " list lines.') }).strict(),
+    z.object({ type: z.literal('richtext'), ...PROP_HEAD, default: RICH_DEFAULT }).strict(),
     z.object({ type: z.literal('number'), ...PROP_HEAD, default: z.number().optional(), min: z.number().optional(), max: z.number().optional(), step: z.number().optional() }).strict(),
     z.object({ type: z.literal('boolean'), ...PROP_HEAD, default: z.boolean().optional() }).strict(),
     z.object({ type: z.literal('enum'), ...PROP_HEAD, options: z.array(z.object({ value: z.string().max(60), label: z.string().max(80) }).strict()).min(1).max(50), default: z.string().optional() }).strict(),
     z.object({ type: z.literal('link'), ...PROP_HEAD, default: LINK.optional() }).strict(),
     z.object({ type: z.literal('image'), ...PROP_HEAD, default: IMAGE.optional() }).strict(),
     z.object({ type: z.literal('icon'), ...PROP_HEAD, default: z.string().max(40).optional() }).strict(),
-    z.object({ type: z.literal('token'), ...PROP_HEAD, tokenGroup: z.enum(TOKEN_GROUPS), default: z.string().optional().describe('A token ID of that group, such as color.brand.') }).strict(),
+    z.object({ type: z.literal('token'), ...PROP_HEAD, tokenGroup: z.enum(TOKEN_GROUPS), default: TOKEN_DEFAULT }).strict(),
     z
       .object({ type: z.literal('choices'), ...PROP_HEAD, default: z.array(z.object({ label: z.string().max(200), value: z.string().max(200).optional() }).strict()).max(MAX_CHOICES).optional().describe('Answers a visitor picks from, in order.') })
       .strict()

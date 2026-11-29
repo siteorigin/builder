@@ -75,7 +75,12 @@ import {
   tokenVar,
   validateStyleValue,
   wideOnlyStyle,
-  withColumnSizes
+  withColumnSizes,
+  hasStylePropRef,
+  isStylePropRef,
+  styleBindingProblem,
+  stylePropVar,
+  STYLE_BINDING_KINDS
 } from '@shared/styles';
 import { RANGE_WIDTHS, backgroundImageAt, backgroundImageDecls, paintDecls, resetDecls } from './background';
 import { hasBackgroundImage } from '@shared/background-image';
@@ -1303,6 +1308,59 @@ function designFileCss(state: ProjectState, def: ComponentDefinition): string {
 }
 
 /**
+ * A design node's rules with each one that follows a component property reading the variable the element carries its
+ * placement's site style in (see propVarAttr). One that cannot follow it (a property gone or of another group, a
+ * nested placement's) writes nothing, rather than reading a variable an element around it may carry.
+ */
+function boundStyles(def: ComponentDefinition, node: GraphNode | undefined, rs: ResponsiveStyles | undefined): ResponsiveStyles | undefined {
+  if (!rs || !hasStylePropRef(rs)) return rs;
+  const out: ResponsiveStyles = {};
+  for (const [key, props] of Object.entries(rs)) {
+    if (!props || typeof props !== 'object') {
+      (out as Record<string, unknown>)[key] = props;
+      continue;
+    }
+    const next: Record<string, StyleValue> = {};
+    for (const [prop, v] of Object.entries(props as Record<string, StyleValue>)) {
+      if (!isStylePropRef(v)) next[prop] = v;
+      else if (!styleBindingProblem(def, node, prop, v)) next[prop] = `var(${stylePropVar(v.$prop)})`;
+    }
+    (out as Record<string, unknown>)[key] = next;
+  }
+  return out;
+}
+
+/**
+ * The properties a design node's rules follow, its own and every option's, each once: whichever option a placement
+ * chooses, its element carries what they read.
+ */
+function boundProps(def: ComponentDefinition, node: GraphNode): string[] {
+  const out = new Set<string>();
+  const add = (rs: ResponsiveStyles | undefined) => {
+    if (!hasStylePropRef(rs)) return;
+    for (const [key, props] of Object.entries(rs!)) {
+      if (!parseStyleScopeKey(key) || !props || typeof props !== 'object') continue;
+      for (const [prop, v] of Object.entries(props as Record<string, StyleValue>)) if (isStylePropRef(v) && !styleBindingProblem(def, node, prop, v)) out.add(v.$prop);
+    }
+  };
+  add((node as { styles?: ResponsiveStyles }).styles);
+  for (const [, a] of axesOf(def)) for (const o of Object.values(a.options)) add(o.styles && Object.hasOwn(o.styles, node.id) ? o.styles[node.id] : undefined);
+  return [...out].sort();
+}
+
+/**
+ * The site styles a design's element carries for the rules of it that follow component properties (boundStyles), as
+ * a style attribute: each property's variable, set to the placement's choice. Every element sets its own, so an
+ * element of another design nested inside, or around it, never reads this one's.
+ */
+function propVarAttr(ctx: EmitCtx, node: GraphNode): string {
+  if (!ctx.def || !STYLE_BINDING_KINDS.has(node.kind)) return '';
+  const names = boundProps(ctx.def, node);
+  if (!names.length) return '';
+  return ` style="${names.map((name) => `${stylePropVar(name)}: {${ctx.locals.get(name) ?? 'undefined'}}`).join('; ')}"`;
+}
+
+/**
  * A managed definition's node, nested-override and variant rules. `standalone` emits them for a component's own
  * <style> block: selectors are global (the class prefix already makes them unique, and parts rendered by child
  * components must match). Specificity matches components.css, so variant rules still beat node rules at every
@@ -1317,7 +1375,7 @@ function definitionRules(state: ProjectState, def: ComponentDefinition, standalo
   const lookups = new Map<string, (nodeId: string) => string | null>();
   for (const id of Object.keys(def.tree.nodes).sort()) {
     const n = def.tree.nodes[id];
-    addRules(rules, `.${nodeClass(def, id)}`, n.styles, { link: n.kind === 'link', wrap, gateHides: standalone ? shownMark(def) : undefined, media: mediaFor(state, designMedia(state, def, id), files), grouped: group(id) !== null });
+    addRules(rules, `.${nodeClass(def, id)}`, boundStyles(def, n, n.styles), { link: n.kind === 'link', wrap, gateHides: standalone ? shownMark(def) : undefined, media: mediaFor(state, designMedia(state, def, id), files), grouped: group(id) !== null });
     if (n.kind === 'instance' && n.overrides) addOverrideRules(rules, state, def, n, `.${nodeClass(def, id)}`, wrap, files, group(id) !== null, lookups);
   }
   const axes = axesOf(def);
@@ -1338,13 +1396,14 @@ function definitionRules(state: ProjectState, def: ComponentDefinition, standalo
         // No container layout is restored for an option's show (see restoreContainerLayouts): its options and the other
         // axes' share one stylesheet block, where it would come after another option's hide.
         const opts = { link: def.tree!.nodes[nid]?.kind === 'link', wideColumns: true, unhide: unhider(def, nid, null, v.styles![nid], earlier), wrap, gateHides: standalone ? shownMark(def) : undefined, media: mediaFor(state, designMedia(state, def, nid), files), grouped: group(nid) !== null };
-        addRules(rules, sel, v.styles![nid], opts);
+        const styles = boundStyles(def, def.tree!.nodes[nid], v.styles![nid]);
+        addRules(rules, sel, styles, opts);
         // First-format converted code marks only its root with the option, so its nodes are still matched through
         // the root, except a node that carries option classes of its own: one of a placement inside it.
         // Its state rules stay on the node's own classes: through the root they would also reach a copy nested inside.
         if (legacy && nid !== rootId) {
           const own = Object.keys(a.options).sort().map((o) => `.${variantClass(def, axis, o)}`).join(', ');
-          addRules(rules, `${vc} .${nodeClass(def, nid)}:not(:where(${own}))`, v.styles![nid], { ...opts, stateSelector: null });
+          addRules(rules, `${vc} .${nodeClass(def, nid)}:not(:where(${own}))`, styles, { ...opts, stateSelector: null });
         }
       }
     }
@@ -3336,7 +3395,7 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
   // that index the built site leave it out, as the site's own index does (see generator/search.ts). A design's own
   // layer is never marked: a placement or a variant can show it again, and its markup is every placement's.
   const unseen = !ctx.def && 'styles' in node && hiddenEverywhere(node.styles) ? ' data-search-ignore' : '';
-  const ids = appearAttrs(ctx, node) + idAttrs(ctx, node.id) + unseen;
+  const ids = appearAttrs(ctx, node) + idAttrs(ctx, node.id) + unseen + propVarAttr(ctx, node);
   switch (node.kind) {
     case 'element': {
       const overlay = ctx.widgets?.overlays.get(node.id);
@@ -3518,7 +3577,8 @@ function emitOverlay(ctx: EmitCtx, node: GraphNode & { kind: 'element' }, o: Ove
   useImport(ctx, '{ overlayClosed }', util);
   const id = widgetId(ctx, node.id, 'dialog');
   const cls = classExpr(ctx, node, [js('so-overlay'), js(`so-overlay--${o.mode}`)]);
-  const ids = idAttrs(ctx, node.id);
+  // On the dialog and on the editor's stand-in for it alike: whichever shows carries the design's classes.
+  const ids = idAttrs(ctx, node.id) + propVarAttr(ctx, node);
   const closed = `${ctx.states!.get(o.state)!.local} = ${js(!o.shows)}`;
   const dialog = (q: string, inner: string) =>
     [

@@ -25,7 +25,7 @@ afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force
 const local = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_000 };
 const names = (t: ToolDefinition[]) => t.map((x) => x.name);
 const tool = (t: ToolDefinition[], name: string) => t.find((x) => x.name === name)!;
-type Schema = { enum?: string[]; anyOf?: Schema[]; properties?: Record<string, Schema>; type?: string | string[] };
+type Schema = { enum?: string[]; anyOf?: Schema[]; properties?: Record<string, Schema>; items?: Schema; type?: string | string[] };
 const prop = (t: ToolDefinition, ...path: string[]): Schema => path.reduce<Schema>((s, k) => s.properties![k], t.parameters as Schema);
 const MICRO = ['edit_definition_node', 'bind_definition_field', 'manage_component_prop', 'style_definition_element', 'add_definition_variant', 'insert_definition_node', 'remove_definition_node'];
 
@@ -109,6 +109,20 @@ describe('choosing the definition tools', () => {
     const wire = (t: ToolDefinition[]) => t.reduce((n, x) => n + JSON.stringify(toStrictSchema(x.parameters)).length, 0);
     const focused = toolsForRun({ ...base, selection: null, capabilities: local, definitionTarget: whole });
     expect(wire(focused.tools) * 3).toBeLessThan(wire(widened.tools));
+  });
+
+  it('adds a site style property and makes a style follow it, which the style tool offers once it exists (#1801)', async () => {
+    const { session, id } = await hero();
+    const host = hostFor(session, authorityOf(session.state, id, null));
+    const followed = (state: ProjectState) =>
+      (prop(tool(definitionTools(state, { definitionId: id })!, 'style_definition_element'), 'styles').items!.properties!.value.anyOf ?? []).find((v) => v.properties?.$prop)?.properties!.$prop.enum;
+    const before = followed(session.state) ?? [];
+    expect(errorOf(await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'accent', label: 'Accent', type: 'token' } })).message).toMatch(/needs the tokenGroup/);
+    expect((await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'accent', label: 'Accent', type: 'token', tokenGroup: 'color', default: 'color.accent' } })).ok).toBe(true);
+    expect(session.state.components[id].properties.accent).toMatchObject({ type: 'token', tokenGroup: 'color', default: { token: 'color.accent' } });
+    expect(followed(session.state)).toEqual([...before, 'accent']);
+    expect((await run(host, 'style_definition_element', { nodeId: 'heading', scope: 'base', styles: [{ property: 'color', value: { $prop: 'accent' } }] })).ok).toBe(true);
+    expect(session.state.components[id].tree!.nodes.heading.styles?.base?.color).toEqual({ $prop: 'accent' });
   });
 
   it("builds each schema from the design's own nodes, properties, parts and variant axes", async () => {

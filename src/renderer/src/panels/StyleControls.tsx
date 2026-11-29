@@ -2,10 +2,10 @@ import './StyleControls.css';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, EyeOff, Monitor, Palette, RotateCcw, Smartphone, Tablet } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { ResponsiveScope, ResponsiveStyles, StyleState, StyleTokenRef, StyleValue, TokenDef } from '@shared/types';
+import type { PropSchema, ResponsiveScope, ResponsiveStyles, StyleState, StyleTokenRef, StyleValue, TokenDef } from '@shared/types';
 import { CONTAINER_SCOPES, isGroupStyleState, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { hasGroupStyles } from '@shared/interaction-groups';
-import { CONTAINER_SCOPE_LABEL, CONTAINER_SCOPE_RANGE, STATE_WORDS, STYLE_GROUP_LABELS, STYLE_PROPS, STYLE_PROP_MAP, VIEWPORT_PRESETS, colorAtStrength, cssRivals, hasStateStyles, isStateStyleProp, menuTokens, partStrength, styleDeclOrder, withColumnSizes, type StyleLayer, type StylePropDef } from '@shared/styles';
+import { CONTAINER_SCOPE_LABEL, CONTAINER_SCOPE_RANGE, STATE_WORDS, STYLE_GROUP_LABELS, STYLE_PROPS, STYLE_PROP_MAP, VIEWPORT_PRESETS, colorAtStrength, cssRivals, hasStateStyles, isStateStyleProp, isStylePropRef, menuTokens, partStrength, styleDeclOrder, stylePropBindingError, withColumnSizes, type StyleLayer, type StylePropDef } from '@shared/styles';
 import { parseColor } from '@shared/color';
 import { cascadedStyle, cropAxis, parseFocus, parseRatio } from '@shared/focus';
 import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
@@ -14,6 +14,7 @@ import { BackgroundImageControl, describeBackgroundImage } from './BackgroundIma
 import { DraftInput, InfoTip } from '../components/ui';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
+import { carriedStyleToken } from '../lib/component-contract';
 import { allSizesReach, readStyleNumber, refinementShown, stateChangeCount, stateUnder, statesWithChanges, styleReached, styleUnder } from '../lib/style-source';
 import { STATE_LABEL, StatePicker } from './StatePicker';
 import { styleRowGroups, withGridChildProps } from '../lib/grid-child';
@@ -70,8 +71,12 @@ export const isStyleLink = (def: StylePropDef, v: StyleValue | undefined) => isT
 /** A unit as the panel writes it after a number: degrees as °, scale as ×. */
 const unitText = (def: StylePropDef) => (def.unit === 'deg' ? '°' : def.id === 'scale' ? '×' : def.unit ? ` ${def.unit}` : '');
 
-/** How a value reads in the panel: a site style by name (with its size when short), an option by its label. */
-export function describeStyleValue(def: StylePropDef, raw: StyleValue | undefined, tokens: TokenDef[]): string {
+/**
+ * How a value reads in the panel: a site style by name (with its size when short), an option by its label, a component
+ * property it follows by the property's label (from `properties`, else its name).
+ */
+export function describeStyleValue(def: StylePropDef, raw: StyleValue | undefined, tokens: TokenDef[], properties?: Record<string, { label?: string }>): string {
+  if (isStylePropRef(raw)) return `${propertyLabel(raw.$prop, properties)} (property)`;
   if (def.kind === 'media') return describeBackgroundImage(raw);
   const v = linkOf(def, raw);
   if (v === undefined) return '';
@@ -79,6 +84,9 @@ export function describeStyleValue(def: StylePropDef, raw: StyleValue | undefine
   if (def.kind === 'boolean') return def.id === 'hidden' ? (v ? 'Hidden' : 'Visible') : v ? 'Yes' : 'No';
   return def.options?.find((o) => o.value === String(v))?.label ?? (typeof v === 'number' ? `${v}${unitText(def)}` : def.unit ? `${v} ${def.unit}` : String(v));
 }
+
+/** A component property as the panel names it: its label, or its name where the panel has no label for it. */
+const propertyLabel = (name: string, properties?: Record<string, { label?: string }>) => (properties && Object.hasOwn(properties, name) && properties[name].label) || name;
 
 function colorOf(tokens: TokenDef[], id: string): string {
   const v = resolved(tokens, id);
@@ -253,7 +261,9 @@ export function StyleControls({
   layers,
   states = true,
   grouped,
-  statePart
+  statePart,
+  properties,
+  onNewProperty
 }: {
   styles: ResponsiveStyles | undefined;
   inherited: ResponsiveStyles | undefined;
@@ -302,6 +312,16 @@ export function StyleControls({
   grouped?: boolean;
   /** The part of the selected element these styles are for, when not its whole self: the canvas shows that part in a state. */
   statePart?: string;
+  /**
+   * A managed design's own element: its component's properties, whose site style properties (type "token") a style
+   * may follow, so each placement's choice paints it. They are offered beside Site styles where the group fits.
+   */
+  properties?: Record<string, PropSchema>;
+  /**
+   * With `properties`: make a new site style property that a style follows, starting at `start` (the value it shows),
+   * so each placement chooses it. Offered beside the component's properties.
+   */
+  onNewProperty?: (prop: string, start: StyleValue | undefined, state?: StyleState) => void;
 }) {
   const scope = useStore((s) => s.styleScope);
   const chosenState = useStore((s) => s.styleState);
@@ -385,7 +405,7 @@ export function StyleControls({
     // for All sizes, the design's (or its look's) in this state, or the resting style.
     const shows = state ? stateUnder({ prop: p.id, scope, state, preview, styles, inherited, designSizesWin, wideColumns, layers }) : styleUnder({ prop: p.id, scope, styles, inherited, designSizesWin, wideColumns });
     const under = shows.value;
-    const underText = describeStyleValue(p, under, tokens);
+    const underText = describeStyleValue(p, under, tokens, properties);
     const underFrom = shows.from === 'all-sizes' ? 'From All sizes' : shows.from === 'design' ? 'From the design' : shows.from === 'default' ? 'From Default' : undefined;
     // Under All sizes, a size with its own value here wins over whatever is set for all sizes; so does the
     // design's own value for the previewed size when nothing here overrides it (or, for a component's own
@@ -396,7 +416,7 @@ export function StyleControls({
     const lines: Array<{ text: string; previewed?: boolean; quiet?: boolean }> = [];
     // A size's own value, led by what it means for the canvas when that size is the one previewed.
     // A value never breaks across its own separator ("2XS · 4px").
-    const whole = (v: StyleValue) => describeStyleValue(p, v, tokens).replace(/ · /g, '\u00a0·\u00a0');
+    const whole = (v: StyleValue) => describeStyleValue(p, v, tokens, properties).replace(/ · /g, '\u00a0·\u00a0');
     const uses = (s: Size, v: StyleValue, from = '') => ({ text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''} uses ${whole(v)}${from}`, previewed: s === preview });
     // Another control writing the same CSS, set at a size: a size's own rule beats All sizes, and within one rule the
     // later declaration wins (Column sizes over Columns). The winner at a size is named on this row.
@@ -495,7 +515,7 @@ export function StyleControls({
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
             />
           ) : (
-            <Control def={p} label={label} value={value} under={under} underText={underText} underFrom={underFrom} tokens={tokens} state={state} describedBy={lines.length ? sourceId : undefined} onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)} />
+            <Control def={p} label={label} value={value} under={under} underText={underText} underFrom={underFrom} tokens={tokens} properties={properties} onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined} state={state} describedBy={lines.length ? sourceId : undefined} onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)} />
           )}
         </div>
         {lines.length > 0 && (
@@ -745,6 +765,8 @@ function Control({
   underText,
   underFrom,
   tokens,
+  properties,
+  onNewProperty,
   state: styleState,
   describedBy,
   onSet
@@ -757,6 +779,10 @@ function Control({
   /** Where the value showing through comes from, named in the open menu. */
   underFrom?: string;
   tokens: TokenDef[];
+  /** The component properties a style here may follow (see StyleControls). */
+  properties?: Record<string, PropSchema>;
+  /** Make a new site style property this style follows, starting at the value it shows. */
+  onNewProperty?: (start: StyleValue | undefined) => void;
   /** The interactive state being edited, or null for the resting style. */
   state: StyleState | null;
   describedBy?: string;
@@ -862,11 +888,27 @@ function Control({
   }
   // Token-capable values: a Site styles picker, plus a custom value on its own line when chosen.
   const linked = isToken(value);
-  const literal = set && !linked && !def.options?.some((o) => o.value === String(value));
-  const selectValue = drafting || literal ? 'custom' : !set ? '' : linked ? `token:${value.token}` : String(value);
+  // A component property it follows, or may: only one whose every choice the style takes.
+  const bound = isStylePropRef(value) ? value : undefined;
+  const followable = Object.entries(properties ?? {}).filter(([name, schema]) => schema.type === 'token' && !stylePropBindingError(def.id, name, schema));
+  // A new property takes the place of the site style set here, which it carries over, so no placement changes: one
+  // showing through from another size or the design may differ at sizes the canvas is not previewing.
+  const shown = set ? value : under;
+  const groups = def.tokenGroup === undefined ? [] : Array.isArray(def.tokenGroup) ? def.tokenGroup : [def.tokenGroup];
+  const creatable = !!onNewProperty && !isStylePropRef(shown) && groups.some((g) => !stylePropBindingError(def.id, 'new', { type: 'token', tokenGroup: g }));
+  const carried = creatable && set ? carriedStyleToken(def.id, value) : null;
+  const literal = set && !linked && !bound && !def.options?.some((o) => o.value === String(value));
+  const selectValue = drafting || literal ? 'custom' : !set ? '' : linked ? `token:${value.token}` : bound ? `prop:${bound.$prop}` : String(value);
   const custom = selectValue === 'custom';
-  const current = set ? value : under;
-  const leadValue = custom ? undefined : current;
+  // A property followed shows, to a custom value and a colour picker, the site style it starts at.
+  const followed = (v: StyleValue | undefined): StyleValue | undefined => {
+    if (!isStylePropRef(v)) return v;
+    const schema = properties && Object.hasOwn(properties, v.$prop) ? properties[v.$prop] : undefined;
+    return schema?.type === 'token' ? { token: schema.default.token } : undefined;
+  };
+  const current = followed(set ? value : under);
+  // A property followed has no one site style to lead with or paint see-through: each placement chooses.
+  const leadValue = custom || isStylePropRef(set ? value : under) ? undefined : current;
   const lead = isToken(leadValue) ? leadValue : undefined;
   const linkedName = lead ? `${describeStyleValue(def, lead, tokens)}, from Site styles` : undefined;
   // What a custom value starts from: the value in effect, written out, a linked style followed to its end (a colour
@@ -874,7 +916,7 @@ function Control({
   const currentEnd = isToken(current) ? (def.kind === 'color' ? linkedColor(tokens, current) : resolved(tokens, current.token)) : current;
   const currentText = currentEnd === undefined || typeof currentEnd === 'object' ? undefined : String(currentEnd);
   // While a custom value is drafted over a stored or inherited one, that one still applies until the draft commits.
-  const keeps = set ? describeStyleValue(def, value, tokens) : underText;
+  const keeps = set ? describeStyleValue(def, value, tokens, properties) : underText;
   const cancelDraft = () => {
     setDrafting(false);
     requestAnimationFrame(() => picker.current?.focus());
@@ -923,7 +965,11 @@ function Control({
             if (v === '') onSet(null);
             else if (v === 'custom') setDrafting(true);
             // Another site color keeps the strength the link in effect paints at.
-            else if (v.startsWith('token:')) onSet(isToken(current) && partStrength(current) && def.kind === 'color' ? { token: v.slice(6), alpha: current.alpha } : { token: v.slice(6) });
+            else if (v.startsWith('token:')) onSet(isToken(current) && partStrength(current) && def.kind === 'color' && !bound ? { token: v.slice(6), alpha: current.alpha } : { token: v.slice(6) });
+            else if (v.startsWith('prop:')) onSet({ $prop: v.slice(5) });
+            else if (v === 'newprop') {
+              if (carried) onNewProperty?.(value);
+            }
             else onSet(v);
           }}
         >
@@ -943,6 +989,21 @@ function Control({
             </optgroup>
           )}
           {linked && !tokOpts.some((t) => t.id === value.token) && <option value={`token:${value.token}`}>{describeStyleValue(def, value, tokens)}</option>}
+          {(followable.length > 0 || creatable) && (
+            <optgroup label="Component properties">
+              {followable.map(([name, schema]) => (
+                <option key={name} value={`prop:${name}`}>
+                  {`${schema.label || name} (property)`}
+                </option>
+              ))}
+              {creatable && (
+                <option value="newprop" disabled={!carried}>
+                  {carried ? 'Each placement chooses…' : 'Each placement chooses… (set a full-strength site style here first)'}
+                </option>
+              )}
+            </optgroup>
+          )}
+          {bound && !followable.some(([name]) => name === bound.$prop) && <option value={`prop:${bound.$prop}`}>{describeStyleValue(def, bound, tokens, properties)}</option>}
           {def.kind !== 'textStyle' && <option value="custom">{literal ? 'Custom' : 'Custom value…'}</option>}
         </select>
       </span>

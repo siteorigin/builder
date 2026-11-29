@@ -7,8 +7,8 @@
  */
 import { z } from 'zod';
 import { DIVIDER_SHAPES, STYLE_SCOPES, STYLE_STATES, isBinding, type ComponentDefinition, type GraphNode, type NodeTree, type ProjectState, type PropSchema, type StateAction } from '@shared/types';
-import { BACKGROUND_IMAGE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
-import { CONTAINER_SCOPE_HELP, STATE_STYLE_WORDS, STYLE_PROPS, isStateStyleProp, stateStyleError } from '@shared/styles';
+import { BACKGROUND_IMAGE, STYLE_PROP_REF, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
+import { CONTAINER_SCOPE_HELP, STATE_STYLE_WORDS, STYLE_BINDING_KINDS, STYLE_PROPS, isStateStyleProp, stateStyleError } from '@shared/styles';
 import { axesOf } from '@shared/variants';
 import { bindingSlots, declaredState, enclosingList, normalizePropSchema } from '@engine/schema';
 import { subtreeIds } from '@engine/tree';
@@ -41,6 +41,8 @@ export function definitionTarget(authority: Authority): DefinitionTarget | null 
 const scalar = z.union([z.string(), z.number(), z.boolean()]);
 /** The property types a small model adds: single values an author fills in. Lists, tables and objects stay with the general tools. */
 const ADDED_TYPES = ['string', 'richtext', 'number', 'boolean', 'enum', 'link', 'image', 'icon'] as const;
+/** The site style groups a token property a small model adds can pick from (a text style is several values: none). */
+const ADDED_TOKEN_GROUPS = ['color', 'space', 'radius', 'shadow', 'border', 'font', 'container'] as const;
 /** Property types whose default is one plain value, which set_default takes: an image's is its assetId. */
 const PLAIN_DEFAULTS = new Set<PropSchema['type']>(['string', 'richtext', 'number', 'boolean', 'enum', 'link', 'icon', 'image']);
 /** Bindings a small model makes: content and conditions. A nested placement's properties and variants, and a repeat's list, stay with the general tools. */
@@ -103,7 +105,8 @@ export const DEFINITION_ARGS = {
             action: z.literal('add'),
             prop: z.string(),
             label: z.string().min(1).max(80),
-            type: z.enum(ADDED_TYPES),
+            type: z.enum([...ADDED_TYPES, 'token']),
+            tokenGroup: z.enum(ADDED_TOKEN_GROUPS).optional(),
             options: z.array(z.string()).max(50).optional(),
             default: scalar.optional(),
             required: z.boolean().optional()
@@ -122,7 +125,7 @@ export const DEFINITION_ARGS = {
       scope: z.enum(STYLE_SCOPES),
       state: z.enum(STYLE_STATES).optional(),
       styles: z
-        .array(z.object({ property: z.string(), value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, z.null()]) }).strict())
+        .array(z.object({ property: z.string(), value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, STYLE_PROP_REF, z.null()]) }).strict())
         .min(1)
         .max(12)
     })
@@ -149,11 +152,11 @@ export const DEFINITION_DESCRIPTIONS: Record<DefinitionToolName, string> = {
   bind_definition_field:
     'Bind a node\'s content or condition to a property ({"$prop": name}, {"$prop": name, "field": objectField}) or, inside a repeat, to a field of each list item ({"$item": field}); a condition can also read UI state ({"$state": name}). null unbinds it, keeping what it shows. A "when" condition shows the node only when the value is set (or equals eq, or differs from ne); "unless" shows it only when it is not. Add a property with manage_component_prop, or UI state with manage_component_state, first.',
   manage_component_prop:
-    "Change the component's properties, which every placement fills in: add one (a camelCase name, its label, type and an optional default), set an existing one's default, or remove one.",
+    "Change the component's properties, which every placement fills in: add one (a camelCase name, its label, type and an optional default; type token with a tokenGroup for a site style each placement picks, which style_definition_element can then follow), set an existing one's default, or remove one.",
   manage_component_state:
     'Change the component\'s UI state, which each placement holds and visitors change with its buttons (tabs, a toggle, a dialog, steps): add a variable (a camelCase name; type "boolean" for yes/no, "enum" with its option values, or "item" with the list property whose active item it holds), remove one nothing uses, or set what clicking a button does (on_click: op "set" with a value, "toggle" a yes/no state, "next" or "prev" through a choice\'s options or a list\'s items, "select" for a button in a repeat of an item state\'s list to make its own item active, "none" to clear). Then show each panel only for one value with bind_definition_field: field "when", binding {"$state": name} and eq the value; for an item state, content in any repeat of its list with binding {"$state": name} and no eq shows only for the active item.',
   style_definition_element:
-    'Style a node of the design, by nodeId or by one of its parts. Without variant this is the base style every placement starts from; with variant { axis, option } it is that option\'s rule, which applies only to placements that choose it. scope "phone", "tablet" or "desktop" styles one screen size, "base" all; state "hover", "focus" or "active" styles that state only (' + STATE_STYLE_WORDS + '); "groupHover" or "groupFocus" while the nearest interaction group around it (edit_definition_node content interactionGroup) is hovered or holds focus, and may also shift, scale and rotate it. Prefer token values such as {"token":"space.lg"}; null clears a value.',
+    'Style a node of the design, by nodeId or by one of its parts. Without variant this is the base style every placement starts from; with variant { axis, option } it is that option\'s rule, which applies only to placements that choose it. scope "phone", "tablet" or "desktop" styles one screen size, "base" all; state "hover", "focus" or "active" styles that state only (' + STATE_STYLE_WORDS + '); "groupHover" or "groupFocus" while the nearest interaction group around it (edit_definition_node content interactionGroup) is hovered or holds focus, and may also shift, scale and rotate it. Prefer token values such as {"token":"space.lg"}; an element\'s style can instead follow one of the component\'s site style properties (type token), {"$prop": name}, so each placement\'s choice paints it; null clears a value.',
   add_definition_variant: 'Add a variant option that placements can choose, on an axis such as tone or layout. Then style it with style_definition_element and its variant.',
   insert_definition_node:
     "Add an element to the design inside one of its containers (at index among its children, by default the end): a heading, paragraph, button, image, icon, divider (a plain line, or a decorative angle, wave or icon band), badge (a pill label with an optional leading icon), figure (an image with a caption) or a layout container. The result names the new node's nodeId, to bind, style or expose in the next step.",
@@ -164,10 +167,10 @@ export const DEFINITION_DESCRIPTIONS: Record<DefinitionToolName, string> = {
 export const DEFINITION_BRIEFS: Record<DefinitionToolName, string> = {
   edit_definition_node: 'Content every placement shows unless the node is bound; exposeAsPart lets authors style it on each placement.',
   bind_definition_field: '$prop binds a property ($prop with field: one field of an object property), $item a list item field inside a repeat, $state UI state (when/unless only); null unbinds. when shows the node when the value is set (or eq, or not ne); unless when not. Add the property or state first.',
-  manage_component_prop: 'add a property (camelCase name), set an existing default, or remove one.',
+  manage_component_prop: 'add a property (camelCase name; token with tokenGroup for a site style placements pick), set an existing default, or remove one.',
   manage_component_state: 'add UI state (boolean, enum with options, or item with a list), remove one, or on_click: what a button does (set a value, toggle, next, prev, select its item, none). Show panels with bind_definition_field when {"$state": name} eq a value (an item state: no eq, in a repeat of its list).',
   style_definition_element:
-    'Without variant: the base style; with variant: that option\'s rule. scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; null clears.',
+    'Without variant: the base style; with variant: that option\'s rule. scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}, or {"$prop":name} to follow a token property; null clears.',
   add_definition_variant: 'A new option placements can choose; style it next with style_definition_element.',
   insert_definition_node: 'A new element inside a container (index: its position, default the end). The result names its nodeId.',
   remove_definition_node: 'Removes it and what is inside it from every placement.'
@@ -317,9 +320,10 @@ export function definitionTools(state: ProjectState, target: DefinitionTarget): 
       action: { type: 'string', enum: ['add'] },
       prop: { type: 'string', description: 'A new camelCase name, such as "tagline".' },
       label: { type: 'string', minLength: 1, maxLength: 80 },
-      type: { type: 'string', enum: [...ADDED_TYPES] },
+      type: { type: 'string', enum: [...ADDED_TYPES, 'token'], description: 'token: a site style each placement picks, which styles can follow with {"$prop": name}.' },
+      tokenGroup: { type: 'string', enum: [...ADDED_TOKEN_GROUPS], description: 'token only: the group of site styles it picks from.' },
       options: { type: 'array', maxItems: 50, items: { type: 'string', maxLength: 60 }, description: 'enum only: its option values, in order.' },
-      default: { ...SCALAR, description: "Optional: what placements start with, for a text, number, yes/no, enum or link, or an image's assetId." },
+      default: { ...SCALAR, description: "Optional: what placements start with, for a text, number, yes/no, enum or link, an image's assetId, or a token's ID such as color.brand." },
       required: { type: 'boolean', description: 'true only when the design cannot render without a value: no placement may leave it empty, so give it a non-empty default.' }
     },
     ['action', 'prop', 'label', 'type']
@@ -374,6 +378,12 @@ export function definitionTools(state: ProjectState, target: DefinitionTarget): 
   const parts = Object.keys(def.parts).filter((p) => styled.includes(def.parts[p].nodeId));
   const axes = axesOf(def);
   const fallback = styleDefault(s, target);
+  // An element's own and option rules may follow one of the component's site style properties.
+  // Only where the selection holds such an element: a nested placement's styles never follow a property.
+  const tokenProps = styled.some((id) => STYLE_BINDING_KINDS.has(tree.nodes[id].kind)) ? Object.keys(def.properties).filter((k) => def.properties[k].type === 'token') : [];
+  const followed: JsonSchema = closed({ $prop: { type: 'string', enum: tokenProps, description: "One of the component's site style properties, of a group the style takes: each placement's choice paints it." } }, ['$prop']);
+  const values = STYLE_VALUE.anyOf as JsonSchema[];
+  const nodeStyles = tokenProps.length ? { ...styleProps, styles: { ...styleProps.styles, items: closed({ property: { type: 'string', enum: STYLE_PROPS.map((p) => p.id) }, value: { anyOf: [...values.slice(0, -1), followed, values[values.length - 1]] } }, ['property', 'value']) } } : styleProps;
   if (styled.length)
     tools.push({
       ...describe('style_definition_element'),
@@ -384,7 +394,7 @@ export function definitionTools(state: ProjectState, target: DefinitionTarget): 
           ...(axes.length
             ? { variant: { ...oneOf(axes.map(([axis, a]) => closed({ axis: { type: 'string', enum: [axis] }, option: { type: 'string', enum: Object.keys(a.options) } }, ['axis', 'option']))), description: "A variant option's rule instead of the base style." } }
             : {}),
-          ...styleProps
+          ...nodeStyles
         },
         ['scope', 'styles']
       )
@@ -526,6 +536,19 @@ export async function runDefinitionTool(name: DefinitionToolName, args: unknown,
       // An upsert would replace an existing property's schema, and with it what every placement holds.
       if (Object.hasOwn(def.properties, change.prop)) return fieldError([{ field: 'change.prop', message: `"${def.name}" already has a property "${change.prop}". Properties: ${Object.keys(def.properties).join(', ')}` }], NOTHING_APPLIED);
       if (change.options !== undefined && change.type !== 'enum') return fieldError([{ field: 'change.options', message: 'only an enum property has options' }], NOTHING_APPLIED);
+      if ((change.type === 'token') !== (change.tokenGroup !== undefined)) return fieldError([{ field: 'change.tokenGroup', message: change.type === 'token' ? 'a token property needs the tokenGroup it picks from' : 'only a token property has a tokenGroup' }], NOTHING_APPLIED);
+      // A token property names its starting site style by ID; the schema check refuses one of another group.
+      if (change.type === 'token') {
+        if (change.default !== undefined && typeof change.default !== 'string') return fieldError([{ field: 'change.default', message: "a token property's default is a token ID such as color.brand" }], NOTHING_APPLIED);
+        if (change.required) return fieldError([{ field: 'change.required', message: 'a token property always holds a site style: leave required out' }], NOTHING_APPLIED);
+        const raw = { type: 'token', label: change.label, tokenGroup: change.tokenGroup, ...(change.default !== undefined ? { default: change.default } : {}) };
+        try {
+          normalizePropSchema(raw, state, change.prop);
+        } catch (e) {
+          return fieldError([{ field: 'change', message: (e as Error).message }], NOTHING_APPLIED);
+        }
+        return applySelected([{ type: 'component.setPropSchema', definitionId: def.id, prop: change.prop, schema: raw }], host, `Add ${change.label}`, callId);
+      }
       const raw: Record<string, unknown> = { type: change.type, label: change.label, ...(change.options ? { options: change.options } : {}) };
       let schema: PropSchema;
       try {

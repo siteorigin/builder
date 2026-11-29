@@ -62,7 +62,7 @@ import { activeWorkspace } from '../lib/workspace';
 import { recoverInspectorFocus } from '../lib/inspector-focus';
 import { usePanelHidden } from '../lib/hideable';
 import { seoDocument } from '../lib/seo-view';
-import { STATE_WORDS, cascadeStyles, columnLayoutPart, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
+import { STATE_WORDS, STYLE_BINDING_KINDS, cascadeStyles, columnLayoutPart, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../components/RichTextField';
 import type { EditOperation } from '@shared/ops';
@@ -131,7 +131,7 @@ import { EntryBoundNote, EntryFieldsSection } from './EntryFields';
 import { ListSourceSwitch, LoopSourceControls } from './CollectionListControls';
 import { loopMembers } from '@engine/collection-sources';
 import { sampleEntries } from '../lib/template-view';
-import { isHeadingLevel, placementOrder, variantStylable, type StyleTarget } from '../lib/component-contract';
+import { MAX_PROPERTIES, isHeadingLevel, newStyleProperty, placementOrder, variantStylable, type StyleTarget } from '../lib/component-contract';
 import { useAskAiKeys } from '../lib/ask-ai-key';
 
 type Tokens = ReturnType<typeof effectiveTokens>;
@@ -2771,6 +2771,28 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
   const uses = instancesOf(state, def.id).length;
   const partId = Object.entries(def.parts).find(([, p]) => p.nodeId === node.id)?.[0];
   const isRoot = def.tree?.rootIds[0] === node.id;
+  // A managed design's own element may follow its component's site style properties in its styles.
+  const followable = def.kind === 'managed' && STYLE_BINDING_KINDS.has(node.kind) ? def.properties : undefined;
+  /**
+   * A new site style property the style (of the base design, or of a look) follows, made and followed in one change:
+   * every placement starts on the site style the element shows now.
+   */
+  const followNew = (option?: { axis: string; variant: string }) => (property: string, start: StyleValue | undefined, inState?: StyleState) => {
+    // Planned on the project as it is now, and applied only to that revision: a name taken meanwhile is never reused.
+    const snap = getState().snapshot;
+    const now = snap?.state.components[def.id];
+    const at = now?.tree?.nodes[node.id];
+    const plan = snap && now && at ? newStyleProperty(snap.state, now, at, property, start) : null;
+    if (!plan) return;
+    void applyOps(
+      [plan.operation, { type: 'node.setStyle', owner, nodeId: node.id, ...(option ? { variant: option.variant, axis: option.axis } : {}), ...styleAt(scope, inState), property, value: { $prop: plan.prop } }],
+      `Let each placement choose ${styleWords(property)}${inState ? ` ${STATE_WORDS[inState]}` : ''} of ${subjectWords(state, refTo(owner, node.id))}`,
+      undefined,
+      snap!.revision
+    );
+  };
+  // At the most properties a component can have, no new one is offered.
+  const canAddProperty = Object.keys(def.properties).length < MAX_PROPERTIES;
   // The look the Style section styles: one option of a choice placements make, or the base design.
   const target = useVariantStyle(def);
   const lookable = variantStylable(def, node);
@@ -3036,6 +3058,8 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
               allowed={node.kind === 'instance' ? (placedDef?.parts.root?.styleControls ?? styleSetFor(node)) : styleSetFor(node)}
               gridChild={gridChild}
               grouped={inGroupAt(state, owner, node.id)}
+              properties={followable}
+              onNewProperty={canAddProperty ? followNew(look) : undefined}
               onSet={(property, value, expectedRevision, inState) =>
                 commitOps(
                   [{ type: 'node.setStyle', owner, nodeId: node.id, variant: look.variant, axis: look.axis, ...styleAt(scope, inState), property, value }],
@@ -3082,6 +3106,8 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           states={node.kind !== 'repeat' && node.kind !== 'slot'}
           grouped={inGroupAt(state, owner, node.id)}
           image={defImage}
+          properties={followable}
+          onNewProperty={canAddProperty ? followNew() : undefined}
           onSet={(property, value, expectedRevision, inState) => {
             // Resetting a value restores the original design's value, when there is one.
             const restore = value === null ? original?.[styleScopeKey(scope, inState)]?.[property] : undefined;

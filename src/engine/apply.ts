@@ -33,7 +33,7 @@ import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/int
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
-import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, isSafeCssValue, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
+import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { planRouteMove, routeFolder, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
@@ -2610,7 +2610,16 @@ function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpResult {
   }
   // A hex colour typed without its # is saved with one.
   if (STYLE_PROP_MAP[op.property].kind === 'color' && typeof op.value === 'string') op = { ...op, value: normalizeColorText(op.value) };
-  if (op.value !== null) {
+  if (isStylePropRef(op.value)) {
+    // Only a design's own element follows its component's property: a page has none, and a placement's part or item is
+    // another component's element, painted by its own rules.
+    const def = op.owner.kind === 'component' ? own(state.components, op.owner.id) : undefined;
+    if (!def) fail('Only an element of a managed component\'s design can follow a component property in its styles; a page or the shared header and footer has no properties.');
+    if (op.itemId !== undefined || op.partId !== undefined) fail('A placement\'s part or item cannot follow a component property; style the element in that component\'s own design instead.');
+    const problem = styleBindingProblem(def!, node, op.property, op.value);
+    if (problem) fail(problem);
+    op = { ...op, value: { $prop: op.value.$prop } };
+  } else if (op.value !== null) {
     // Clearing one is always allowed, as for a state, so a hand-edited document can be cleaned up.
     const inContainer = isContainerScope(op.scope) ? containerStyleError(op.property) : null;
     if (inContainer) fail(inContainer);
@@ -3840,6 +3849,9 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
         if (isComparison(slot.value)) slot.set({ ...slot.value, ref: fix(slot.value.ref) });
         else if (isBinding(slot.value)) slot.set(fix(slot.value));
       }
+      // A style that follows one of the owner's properties follows the new component's copy of it, passed straight through.
+      if (hasStylePropRef(n.styles))
+        for (const rules of Object.values(n.styles!)) for (const [k, v] of Object.entries(rules ?? {})) if (isStylePropRef(v)) rules[k] = hoist(v) as StyleValue;
       if (n.kind === 'slot') {
         const decl = own(ownerDef.slots ?? {}, n.slot);
         if (decl && !slots[n.slot]) {
@@ -3944,6 +3956,8 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
       // Variant rules inside the selection would need the new component to know the owner's variant.
       const inner = Object.keys(v.styles).filter((nid) => nid !== op.nodeId && removed.has(nid));
       if (inner.length) fail(`The "${v.label}" variant styles elements inside the selection. Remove those variant styles first, or create the component from a different element.`);
+      // The new placement takes the option's rules, and a placement cannot follow a property in its styles.
+      if (hasStylePropRef(v.styles[op.nodeId])) fail(`The "${v.label}" variant makes the selection's styles follow a component property, which the placement that takes its place cannot. Give those styles values of their own first, or create the component from a different element.`);
       if (v.styles[op.nodeId]) v.styles[inst.id] = v.styles[op.nodeId];
       delete v.styles[op.nodeId];
     }
@@ -4352,6 +4366,8 @@ function moveCodeReservedProps(def: ComponentDefinition, placed: InstanceNode) {
   tree.rootIds.forEach((r) => walk(r));
   // A node not attached to the tree still follows the renamed properties.
   for (const [id, n] of Object.entries(tree.nodes)) if (!seen.has(id)) tree.nodes[id] = rebind(n) as GraphNode;
+  // So does an option's rule that follows one (see isStylePropRef): it is kept with the option, not the node.
+  for (const a of Object.values(def.variantAxes ?? {})) for (const o of Object.values(a?.options ?? {})) if (o?.styles) o.styles = rebind(o.styles) as typeof o.styles;
 }
 
 function createCode(state: ProjectState, op: Op<'component.createCode'>, ctx: ApplyContext): OpResult {

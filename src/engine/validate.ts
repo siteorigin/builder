@@ -7,7 +7,7 @@ import { sourceDiagnostics } from './sources';
 import { isPictureAsset } from '@shared/background-image';
 import { overPixelLimit } from '@shared/picture-formats';
 import type { BackgroundImageValue, ComponentDefinition, GraphNode, ImageValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, StyleTokenRef, StyleValue } from '@shared/types';
-import { STYLE_PROP_MAP, containerStyleError, isStateStyleProp, linkShapeError, stateStyleError, validateStyleValue } from '@shared/styles';
+import { STYLE_PROP_MAP, containerStyleError, isStateStyleProp, isStylePropRef, linkShapeError, stateStyleError, styleBindingProblem, validateStyleValue } from '@shared/styles';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { effectiveItem, followsPage } from '@shared/page-teasers';
 import { ELEMENT_TAGS, LIST_FEEDS, TEXT_TAGS, isCollectionLoop, conditionRef, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isStateRef, parseStyleScopeKey, type Collection } from '@shared/types';
@@ -1252,9 +1252,12 @@ interface StyleContext {
   groupOf: ReadonlyMap<string, string>;
 }
 
-/** A check of style rules, adding what it finds to `out`. */
+/**
+ * A check of style rules, adding what it finds to `out`. `design`: the managed design whose own node the rules belong
+ * to, whose site style properties they may follow (see styleBindingProblem); without it no rule may follow one.
+ */
 function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnostic[]) {
-  return (rs: ResponsiveStyles | undefined, label: string, owner: Diagnostic['owner'], nodeId?: string, layer = 'own', grouped = true, what = 'it') => {
+  return (rs: ResponsiveStyles | undefined, label: string, owner: Diagnostic['owner'], nodeId?: string, layer = 'own', grouped = true, what = 'it', design?: { def: ComponentDefinition; node: GraphNode | undefined }) => {
     // Group states with no group around the element: kept, so turning a group back on restores them, but never shown.
     if (!grouped && hasGroupStyles(rs))
       out.push({
@@ -1283,6 +1286,17 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
           if (shape) out.push({ severity: 'error', code: 'STYLE_VALUE_INVALID', message: `${label}: ${shape} Nothing is written for it until it is fixed.`, owner, nodeId, site });
           else if (!asset) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${label}: a background image references a missing asset. Nothing is written for it until another picture is chosen.`, owner, nodeId, site });
           else if (!isPictureAsset(asset)) out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${label}: a background image shows “${asset.name}”, which is ${asset.kind === 'image' ? 'not a picture file' : `a ${asset.kind}, not a picture`}. Choose an image instead.`, owner, nodeId, site });
+          continue;
+        }
+        if (isStylePropRef(v)) {
+          const site = `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`;
+          // Only a design's own element has a component's properties to follow; the stylesheet writes nothing for it anywhere else.
+          if (!design)
+            out.push({ severity: 'error', code: 'BINDING_SCOPE', message: `${label}: ${what} has a style that follows the component property "${v.$prop}", which only an element in a component's own design can. Nothing is written for it until it is set again.`, owner, nodeId, site });
+          else {
+            const problem = styleBindingProblem(design.def, design.node, prop, v);
+            if (problem) out.push({ severity: 'error', code: 'BINDING_INVALID', message: `${label}: ${what} has a style that follows "${v.$prop}": ${problem} Nothing is written for it until it is fixed.`, owner, nodeId, site });
+          }
           continue;
         }
         const token = v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string' ? (v as { token: string }).token : undefined;
@@ -1410,7 +1424,7 @@ function nodeStructure(styles: StyleContext, lookups: Map<string, (nodeId: strin
         else for (const [itemId, rs] of Object.entries(entry.items)) checkStyles(rs, label, owner, n.id, `item:${partId}:${itemId}`, partInInteractionGroup(target, partId, placed, lookups), `one item of ${partWords(partId)}`);
       }
     }
-    checkStyles(n.styles, label, owner, n.id, 'own', group(n.id) !== null, nodeLabel(n));
+    checkStyles(n.styles, label, owner, n.id, 'own', group(n.id) !== null, nodeLabel(n), def?.kind === 'managed' && owner.kind === 'component' ? { def, node: n } : undefined);
   }
   return out;
 }
@@ -1422,7 +1436,7 @@ function designStructure(styles: StyleContext, { owner, tree, label }: CheckedTr
   for (const { axis, id, option: v } of variantOptions(def))
     for (const [nid, st] of Object.entries(v.styles ?? {})) {
       const styled = Object.hasOwn(tree.nodes, nid) ? tree.nodes[nid] : undefined;
-      checkStyles(st, label, owner, nid, `variant:${axis}:${id}`, group(nid) !== null, styled ? `${nodeLabel(styled)} in its ${id} look` : 'a node');
+      checkStyles(st, label, owner, nid, `variant:${axis}:${id}`, group(nid) !== null, styled ? `${nodeLabel(styled)} in its ${id} look` : 'a node', def.kind === 'managed' ? { def, node: styled } : undefined);
     }
   if (!variantIdsValid(def)) out.push({ severity: 'warning', code: 'VARIANT_ID_INVALID', message: `${label}: a variant name uses characters that cannot be generated, so that variant is ignored.`, owner });
   for (const [axis, a] of Object.entries(def.variantAxes ?? {}))

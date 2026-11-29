@@ -6,6 +6,7 @@ import { repeatProp, DIVIDER_SHAPES, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIO
 import { feedRowFields } from '@shared/entry-feed';
 import { PAGE_TEASER_TYPES, PAGE_TEASER_VALUES, type PageTeaserValue } from '@shared/page-teasers';
 import { axesOf } from '@shared/variants';
+import { isStylePropRef } from '@shared/styles';
 import { propBindingSchema } from '@shared/bindings';
 import { requiredGap } from '@shared/required';
 import { sampleDefaultProblem } from '@shared/sample-defaults';
@@ -417,6 +418,38 @@ export function bindingSites(def: ComponentDefinition): BindingSite[] {
       out.push({ node: n, field: slot.field, prop: slot.prop, binding, ...(condition && isComparison(slot.value) ? { comparison: slot.value } : {}) });
     }
   }
+  return out;
+}
+
+/** A rule of a managed design that follows one of its component's site style properties (see isStylePropRef). */
+export interface StyleBindingSite {
+  nodeId: string;
+  /** The node, or undefined for an option's rules kept for a node the design no longer has. */
+  node: GraphNode | undefined;
+  /** The style property. */
+  property: string;
+  /** The rules' size and state key ("base", "phone:hover"). */
+  scope: string;
+  /** The component property it follows. */
+  prop: string;
+  /** For an option's rules: its axis and option ID. */
+  option?: { axis: string; id: string };
+}
+
+/** Every rule of a managed design that follows a component property: its nodes' own and every option's. */
+export function styleBindingSites(def: ComponentDefinition): StyleBindingSite[] {
+  const out: StyleBindingSite[] = [];
+  const nodes = def.tree?.nodes ?? {};
+  const visit = (nodeId: string, rs: unknown, option?: StyleBindingSite['option']) => {
+    if (!rs || typeof rs !== 'object') return;
+    for (const [scope, props] of Object.entries(rs as Record<string, unknown>)) {
+      if (!props || typeof props !== 'object') continue;
+      for (const [property, v] of Object.entries(props as Record<string, unknown>))
+        if (isStylePropRef(v)) out.push({ nodeId, node: Object.hasOwn(nodes, nodeId) ? nodes[nodeId] : undefined, property, scope, prop: v.$prop, ...(option ? { option } : {}) });
+    }
+  };
+  for (const [id, n] of Object.entries(nodes)) visit(id, (n as { styles?: unknown }).styles);
+  for (const [axis, a] of axesOf(def)) for (const [id, o] of Object.entries(a.options)) for (const [nodeId, rs] of Object.entries(o.styles ?? {})) visit(nodeId, rs, { axis, id });
   return out;
 }
 

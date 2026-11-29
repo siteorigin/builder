@@ -5,7 +5,7 @@
  * set of styles per element that cascades the same. Slot content moves into place. Components placed inside the
  * design stay placements, given the values and styles they were shown with.
  */
-import type { ComponentDefinition, DetachedFrom, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles } from '@shared/types';
+import type { ComponentDefinition, DetachedFrom, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, StyleValue, TokenProp } from '@shared/types';
 import { repeatProp, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, TEXT_TAGS, isAppearPreset, isBinding, isBindingRef, slotChildren, slotFallback, stateInitial } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import type { Op } from '@shared/ops';
@@ -13,7 +13,7 @@ import { newId } from '@shared/ids';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { isArticleDate } from '@shared/articles';
 import { COPYRIGHT_PROP, shownCopyright } from '@shared/site-name';
-import { containerVisibilityKept, flattenContainers, flattenStates, flattenStyles, type StyleLayer } from '@shared/styles';
+import { containerVisibilityKept, flattenContainers, flattenStates, flattenStyles, hasStylePropRef, isStylePropRef, linkOf, styleBindingProblem, type StyleLayer } from '@shared/styles';
 import { groupLookup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
 import { designLayers, selectedVariants } from '@shared/variants';
 import { liveItemStyles } from '@shared/item-styles';
@@ -135,6 +135,32 @@ export function detachInstance(state: ProjectState, op: Op<'component.detachInst
 }
 
 /**
+ * A design node's rules as one placement renders them: each that follows a site style property becomes a link to the
+ * token the placement chose (or the property's default), so the copy keeps following later edits to that token. One
+ * the generator writes nothing for (a property gone or of another group) is left out here too.
+ */
+function withChosenTokens(def: ComponentDefinition, node: GraphNode | undefined, rs: ResponsiveStyles | undefined, props: Record<string, unknown>): ResponsiveStyles | undefined {
+  if (!rs || !hasStylePropRef(rs)) return rs;
+  const out: Record<string, unknown> = {};
+  for (const [key, rules] of Object.entries(rs)) {
+    if (!rules || typeof rules !== 'object') {
+      out[key] = rules;
+      continue;
+    }
+    const next: Record<string, StyleValue> = {};
+    for (const [prop, v] of Object.entries(rules as Record<string, StyleValue>)) {
+      if (!isStylePropRef(v)) next[prop] = v;
+      else if (!styleBindingProblem(def, node, prop, v)) {
+        const schema = def.properties[v.$prop] as TokenProp;
+        next[prop] = { token: linkOf(Object.hasOwn(props, v.$prop) ? props[v.$prop] : undefined) ?? schema.default.token };
+      }
+    }
+    if (Object.keys(next).length) out[key] = next;
+  }
+  return out as ResponsiveStyles;
+}
+
+/**
  * Where rendering a placement's design starts: its values, an object's fields filled as the generator fills them,
  * outside every list.
  */
@@ -240,7 +266,8 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
     const design = designLayers(def, nodeId, inst.variants);
     const designed = design.map((l) => l.styles);
     const live = designGroup(nodeId) !== null;
-    const layers: StyleLayer[] = design.map((l) => ({ ...l, styles: shownHere(l.styles, live), strength: l.strength + (boost ? tie(def.id) : 0) }));
+    const node = own(def.tree.nodes, nodeId);
+    const layers: StyleLayer[] = design.map((l) => ({ ...l, styles: shownHere(withChosenTokens(def, node, l.styles, at.scope.props), live), strength: l.strength + (boost ? tie(def.id) : 0) }));
     // Each shared change is two override classes, in the site stylesheet after every component's: it beats any
     // option's rule at every size. One item's own styles carry one class more. A part that is a placed component
     // takes two classes more than either.
@@ -437,12 +464,14 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
       const next: GraphNode | undefined = own(d.tree.nodes, r);
       // Group states no group shows stay out: the generator writes none for them, so they win nothing here either.
       const rootGrouped = lookupIn(d)(r) !== null;
-      const level: StyleLayer[] = designLayers(d, r, chosen).map((l) => ({ ...l, styles: shownHere(l.styles, rootGrouped), strength: l.strength + tie(d.id) }));
+      // The values this placement gives the design: its rules that follow a property show the token chosen here.
+      const given = withObjectFields(d, effectiveProps(state, d, placed, scope, place.pageId));
+      const level: StyleLayer[] = designLayers(d, r, chosen).map((l) => ({ ...l, styles: shownHere(withChosenTokens(d, next, l.styles, given), rootGrouped), strength: l.strength + tie(d.id) }));
       levels.push(level);
       if (next?.kind === 'instance' && next.overrides?.root)
         level.push({ styles: shownHere(next.overrides.root, partInInteractionGroup(own(state.components, next.definitionId), 'root', rootGrouped, groupLookups)), strength: 3 + tie(d.id), wideColumns: true, unhides: [] });
       // An option bound to the design's UI state shows the one it starts at, as the generated site does.
-      scope = { props: withObjectFields(d, effectiveProps(state, d, placed, scope, place.pageId)), ...(d.state ? { ui: Object.fromEntries(Object.keys(d.state).map((k) => [k, stateInitial(d, k)])) } : {}) };
+      scope = { props: given, ...(d.state ? { ui: Object.fromEntries(Object.keys(d.state).map((k) => [k, stateInitial(d, k)])) } : {}) };
       node = next;
     }
     // The deepest design first: its layers are what each design above it shows again.

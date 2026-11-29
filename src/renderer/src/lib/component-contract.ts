@@ -3,10 +3,11 @@
  * properties, and the design's fields bound to them), which inner elements each placement may style (its parts), and
  * the looks a placement chooses between (its variants). Every helper plans operations; the engine checks them.
  */
-import type { ComponentDefinition, GraphNode, PartDef, ProjectState, PropSchema, ScalarPropSchema, VariantAxis } from '@shared/types';
+import type { ComponentDefinition, GraphNode, PartDef, ProjectState, PropSchema, ScalarPropSchema, StyleValue, TokenGroup, VariantAxis } from '@shared/types';
 import { isBinding } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { acceptedTypes, bindingProblem, bindingSites, isProtoKey, type BindField } from '@engine/schema';
+import { acceptedTypes, bindingProblem, bindingSites, isProtoKey, styleBindingSites, type BindField } from '@engine/schema';
+import { STYLE_PROP_MAP, stylePropBindingError } from '@shared/styles';
 import { instancesOf } from '@engine/tree';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { fieldsOf, optionalSchema } from '@shared/required';
@@ -135,6 +136,36 @@ export function bindNewProperty(state: ProjectState, def: ComponentDefinition, n
   };
 }
 
+/**
+ * The site style property a style of a node can start following, carrying over the site style it shows now so no
+ * placement changes: that link at full strength, of a group a property it follows can pick from (Side padding's page
+ * gutter cannot: a property could pick any page width). Null otherwise.
+ */
+export function carriedStyleToken(styleProp: string, start: StyleValue | undefined): { token: string; group: TokenGroup } | null {
+  if (!Object.hasOwn(STYLE_PROP_MAP, styleProp) || !start || typeof start !== 'object' || typeof start.token !== 'string' || Object.keys(start).some((k) => k !== 'token')) return null;
+  const style = STYLE_PROP_MAP[styleProp];
+  const groups: TokenGroup[] = style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
+  const token = start.token;
+  const group = groups.find((g) => token.startsWith(`${g}.`) && !stylePropBindingError(styleProp, 'new', { type: 'token', tokenGroup: g }));
+  return group ? { token, group } : null;
+}
+
+/**
+ * A new site style property one style of a node follows, so each placement chooses it, starting at the site style the
+ * element shows now (see carriedStyleToken). Its label is "Heading text color", which Studio can rename. Null when the
+ * style shows no site style to carry over, or the component has no room for another property.
+ */
+export function newStyleProperty(state: ProjectState, def: ComponentDefinition, node: GraphNode, styleProp: string, start: StyleValue | undefined): { prop: string; operation: EditOperation } | null {
+  const carried = carriedStyleToken(styleProp, start);
+  if (!carried || Object.keys(def.properties).length >= MAX_PROPERTIES) return null;
+  const words = `${nodeName(node)} ${STYLE_PROP_MAP[styleProp].label.toLowerCase()}`;
+  const labels = new Set(Object.values(def.properties).map((p) => p.label.trim().toLowerCase()));
+  let label = words;
+  for (let n = 2; labels.has(label.toLowerCase()); n++) label = `${words} ${n}`;
+  const prop = freeName(toCodeName(label) ?? toCodeName(styleProp) ?? 'style', takenPropNames(state, def), validPropName);
+  return { prop, operation: { type: 'component.setPropSchema', definitionId: def.id, prop, schema: { type: 'token', label, tokenGroup: carried.group, default: carried.token } } };
+}
+
 /** A property (or one field of an object property) that a node's field can show. */
 export interface BindChoice {
   binding: { $prop: string; field?: string };
@@ -193,6 +224,12 @@ export function propertyUses(def: ComponentDefinition, prop: string): string[] {
     if (!('$prop' in site.binding) || site.binding.$prop !== prop) continue;
     const what = site.field === 'prop' ? `“${site.prop}” input` : (USE_WORDS[site.field] ?? site.field);
     const text = `${nodeName(site.node)} ${what}`;
+    if (!out.includes(text)) out.push(text);
+  }
+  // A style that follows it: "Heading text color", "Button background".
+  for (const site of styleBindingSites(def)) {
+    if (site.prop !== prop || !site.node) continue;
+    const text = `${nodeName(site.node)} ${Object.hasOwn(STYLE_PROP_MAP, site.property) ? STYLE_PROP_MAP[site.property].label.toLowerCase() : site.property}`;
     if (!out.includes(text)) out.push(text);
   }
   return out;
