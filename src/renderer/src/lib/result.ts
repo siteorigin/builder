@@ -9,7 +9,7 @@ import { getTheme } from '@catalogue/index';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { refExists, resolveRef } from './model';
 import { pageShowing, partName } from '@shared/page-shell';
-import { layoutName, postTitle, requestComponentId, targetableDesign } from './chatTarget';
+import { layoutName, postTitle, requestComponentId, restoredGroup, targetableDesign } from './chatTarget';
 import { keepTemplateValid } from './template-view';
 import { postAt } from './posts';
 import { canCarryOn, resultAsSaid, turnState, type TurnHistory } from '@shared/turns';
@@ -307,6 +307,10 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
     }
     if (!found) return { error: `${ctx.selectionLabel ?? 'The selected element'} is no longer in the site. ${choose}` };
   }
+  // So are the layers selected together with it (#2064): never carried on about only those still there.
+  // One moved away from the others is no longer one of them either.
+  if (ctx.additionalSelections !== undefined && (!ctx.selection || !Array.isArray(ctx.additionalSelections) || ctx.additionalSelections.some((r) => !safeExists(state, r)) || restoredGroup(state, ctx.selection, ctx.additionalSelections) === 'gone'))
+    return { error: `One of the selected layers is no longer where it was. ${choose}` };
   // The images, documents and fonts the request was about go with it; one removed since cannot.
   const kept = (id: string) => Object.hasOwn(state.assets.assets, id) && (state.assets.assets[id]?.kind === 'image' || state.assets.assets[id]?.kind === 'document' || state.assets.assets[id]?.kind === 'font');
   const gone = (Array.isArray(ctx.assetIds) ? ctx.assetIds : []).filter((id) => typeof id !== 'string' || !kept(id));
@@ -318,6 +322,14 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
   }
   return { ctx: { ...structuredClone(ctx), ...page } };
 }
+
+const safeExists = (state: ProjectState, ref: ElementRef) => {
+  try {
+    return refExists(state, ref);
+  } catch {
+    return false;
+  }
+};
 
 /** Whether a summary already says the site was left alone, in any of the wordings the run or the chat uses. */
 export function saysUnchanged(summary: string): boolean {

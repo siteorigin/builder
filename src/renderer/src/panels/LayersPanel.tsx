@@ -559,6 +559,12 @@ export function LayersPanel() {
       );
     const items = [
       { heading: `${count} selected` },
+      // The chat about all of them, which stay selected (#2064): planned again as it is chosen, so a change to which
+      // layers are selected while the menu is open says so instead of asking about others.
+      // A collection layout's request is about the whole layout, as one of its layers' is: it is never offered as about these alone.
+      ...(g.owner.kind === 'template' || g.owner.kind === 'archive'
+        ? []
+        : [{ label: `Edit ${count} with AI…`, icon: <Sparkles />, shortcut: askAiHint(), onSelect: asPlanned(plan, async (p) => void (p?.selection && askAiAbout(p.selection, true))) }, { separator: true }]),
       { label: 'Move up', icon: <ArrowUp />, shortcut: '⇧⌘↑', disabled: g.indexes[0] === 0, onSelect: () => reported(moveLayers(-1, plan), `Moved ${count} up`) },
       { label: 'Move down', icon: <ArrowDown />, shortcut: '⇧⌘↓', disabled: g.indexes[g.indexes.length - 1] >= g.list.length - 1, onSelect: () => reported(moveLayers(1, plan), `Moved ${count} down`) },
       ...(places.length ? [{ label: 'Move within…', icon: <ArrowUpDown />, onSelect: () => setTimeout(() => within(anchorOf()), 0) }] : []),

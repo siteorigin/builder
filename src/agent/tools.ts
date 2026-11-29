@@ -552,6 +552,10 @@ export const LAYOUT_OPERATIONS = new Set<OperationType>([...[...PAGE_OPERATIONS]
 /** A small model's layout run: the few that build and bind it one element at a time. */
 export const FOCUSED_LAYOUT_OPERATIONS = new Set<OperationType>(['node.insert', 'node.remove', 'node.move', 'node.setContent', 'node.setBinding', 'node.setStyle', 'instance.setProp']);
 /** What a layout run reads and asks with, beside its own operations and tools. */
+/** A small model's run about layers selected together (#2064): their content, styles, placements and lists, each named by its ID. */
+const FOCUSED_GROUP_OPERATIONS = new Set<OperationType>(['node.setContent', 'node.setStyle', 'node.rename', 'node.insert', 'node.remove', 'node.move', 'instance.setProp', 'instance.setVariant', 'instance.listInsert', 'instance.listRemove', 'instance.listMove']);
+/** What a small model's run about layers selected together reads and asks with, beside its operations. */
+const FOCUSED_GROUP_TOOLS = new Set<ToolName>(['read_project', 'inspect_element', 'read_component', 'search_assets', 'apply_operations', 'request_clarification']);
 const LAYOUT_READS = new Set<ToolName>(['read_project', 'inspect_element', 'search_components', 'read_component', 'search_assets', 'validate_project', 'apply_operations']);
 
 /** What building a new component takes: making it, its design, its contract and its placement. */
@@ -938,6 +942,9 @@ function runTools(opts: {
   widened?: SelectionTarget | null;
   /** The run started limited to one page and the user has since let it change the whole site. */
   widenedFromPage?: boolean;
+  /** Several layers selected together in this page's or design's tree (#2064), which the run is limited to: the
+   *  operations address each by its ID, where the one-element tools would reach only the selection among them. */
+  group?: OwnerRef | null;
   /** The selection is a part of a placement, as the run's authority reads it (see scope.ts authorityFor). Unset, it is
    *  worked out from the selection, which cannot tell a bound element inside a placement from the whole of it. */
   selectionPart?: boolean;
@@ -1005,6 +1012,16 @@ function runTools(opts: {
   // design to read and the author to ask, so the general operations never crowd out the request (#360).
   // A design or selected node that is gone (removed by the run itself, say) keeps the small set's reads and question: the
   // run may change nothing more, and the general tools would only crowd out its answer.
+  // Several layers selected together (#2064): no small tool set addresses more than one element, so every model gets
+  // the operations, which name each layer by its ID, and connects a list in them to a collection with its own tool.
+  // A small model gets the few operations that change what is in them, and what it reads them and asks with.
+  // Words in them are found and replaced as in one selected layer's run, when the request asks (#1948).
+  if (opts.group) {
+    const found = opts.contentRequest && opts.group.kind !== 'component' ? contentTools() : [];
+    return focused
+      ? { tools: [...toolDefinitions({ codeEnabled: false, definitionOps: false, operations: FOCUSED_GROUP_OPERATIONS }).filter((t) => FOCUSED_GROUP_TOOLS.has(t.name as ToolName)), ...found, ...connectListTools(state, opts.group)], mode: 'general', focused }
+      : { tools: [...toolDefinitions({ codeEnabled, definitionOps }), ...found, ...connectListTools(state, opts.group)], mode: 'general', focused: false };
+  }
   if (focused && opts.definitionTarget) {
     const micro = definitionTools(state, opts.definitionTarget) ?? [];
     // Text too long to show whole can still be read whole, a part at a time, before it is rewritten. Images are always

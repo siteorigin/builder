@@ -1291,12 +1291,16 @@ export function goToShellPart(part: string): boolean {
   return true;
 }
 
-export function askAiAbout(ref: ElementRef | null) {
+export function askAiAbout(ref: ElementRef | null, together = false) {
   // Edit with AI on a specific element is an edit scoped to it, whatever mode the chat was in; opening the chat
   // generically keeps the mode and scope the user chose.
   // Only a specific element is selected for it: the chat opened generically leaves the selection (and the layers
-  // selected with it) as they are.
-  setState({ rightTab: 'chat', dockOpen: true, ...(ref ? { selection: ref, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } } : {}) });
+  // selected with it) as they are. Asked from what stands for the layers selected together (`together`: the shortcut,
+  // the toolbar, the Inspector, the group's menu in Layers), it is about all of them, which stay selected (#2064); a
+  // menu that names one element is about that element alone.
+  const s = getState();
+  const keep = together && !!ref && sameRef(s.selection, ref) && !!liveGroup(s);
+  setState({ rightTab: 'chat', dockOpen: true, ...(ref ? { selection: ref, ...(keep ? { layerSet: s.layerSet } : {}), chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } } : {}) });
   if (ref) saveLocal({ chatMode: 'edit' });
   setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50);
 }

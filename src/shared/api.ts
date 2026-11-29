@@ -853,7 +853,14 @@ export interface ChatContext {
   pageId: string;
   pageTitle: string;
   selection: ElementRef | null;
+  /** How the selection is named: the element's name, or for several layers selected together, "3 sections". */
   selectionLabel: string | null;
+  /**
+   * The other layers selected together with `selection` in Layers (#2064), in their list's order: siblings of it in one
+   * list of the same page or component design, each a whole layer (never a part, an item or a slot). The request is
+   * about all of them, and may change each one and what is inside it. Absent for one element.
+   */
+  additionalSelections?: ElementRef[];
   /**
    * The component the author was editing everywhere when the request was sent. The request is then about that
    * component's design and every placement of it: `selection` is null for the whole design or one of its own nodes,

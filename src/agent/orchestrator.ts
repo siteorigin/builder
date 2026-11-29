@@ -11,7 +11,7 @@ import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceWriteGrant } from '@shared/sources';
 import type { SourceToolHost } from './source-tools';
-import type { AssetRecord, GraphNode, ProjectState } from '@shared/types';
+import type { AssetRecord, ElementRef, GraphNode, ProjectState } from '@shared/types';
 import type { PerformanceStatus } from '@shared/performance';
 import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
 import { autoTitle, byRecentActivity, cleanTitle, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
@@ -41,7 +41,7 @@ import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank,
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { mentionedNow, MENTION_GUIDANCE } from './mentions';
 import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
-import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, widenChoices, type Authority } from './scope';
+import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, selectionGroupProblem, selectionRoots, widenChoices, type Authority } from './scope';
 import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@engine/developer-mode';
@@ -587,6 +587,13 @@ ${rules} Mention anything a tool found that the user needs to act on.`;
     if (mode === 'selection')
       return `You edit one selected element of a small business website; its current content is in <editor_context>. Change only it, and ask first with request_wider_scope when the request needs more.${images ? ' An image is set by its assetId, and one the user attached is in <editor_context>.' : ''}${documents}
 ${rules} Mention anything a tool found that the user needs to act on.`;
+    // Only a run about layers selected together (#2064) is a small model's general one.
+    if (mode === 'general')
+      return `You edit several layers of a small business website that the user selected together: selection and selectedTogether in <editor_context>, each with its nodeId.
+- apply_operations changes them by their IDs: content (node.setContent), look (node.setStyle), names (node.rename), a placement's properties, variant and list items (instance.setProp, instance.setVariant, instance.listInsert, instance.listRemove, instance.listMove), and content inside them (node.insert, node.remove, node.move within them). Change every one the request is about, in one batch when you can. connect_collection_list, when offered, shows a collection's entries in a list in them.
+- inspect_element reads one of them whole; read_component reads a component's properties; read_project reads the site's collections and their fields.
+- request_clarification asks the user one question and waits for the answer. Ask with widenScope: true before changing anything outside them: the app rejects those changes until the user allows them.${images ? ' An image is set by its assetId; you cannot see images, and search_assets lists the library.' : ''}
+${rules} Mention anything a tool found that the user needs to act on.`;
     if (mode === 'page')
       return `You build and edit one page of a small business website, made of ready-made section components.
 - This request may change only the page in <editor_context> currentPage, which lists its sections. Build or rewrite it with upsert_page_with_sections and its route: from a short request, an opening section, the content the page is for, and usually a closing call to action. removeOtherSections: true replaces the sections already there. Internal links use routes such as /contact/.
@@ -621,6 +628,13 @@ ${themeGuidance(theme)}`;
 - An image is set by its assetId; you cannot see images. search_assets lists the library (two images can share a name), an image the user attached is in <editor_context>, and request_clarification with assetIds lets the user choose between images by sight. An image's description is a private note: never write it as alt text (start from altSuggestion).${documents}`
         : ''
     }
+${shared}`;
+  // Only a run about layers selected together (#2064) is a small model's general one.
+  if (mode === 'general')
+    return `You edit several layers of a small business website that the user selected together: selection and selectedTogether in <editor_context>, each with its nodeId.
+- apply_operations changes them by their IDs: content (node.setContent), look (node.setStyle), names (node.rename), a placement's properties, variant and list items (instance.setProp, instance.setVariant, instance.listInsert, instance.listRemove, instance.listMove), and content inside them (node.insert, node.remove, node.move within them). Change every one the request is about, in one batch when you can. connect_collection_list, when offered, shows a collection's entries in a list in them.
+- inspect_element reads one of them whole; read_component reads a component's properties; read_project reads the site's collections and their fields.
+- request_clarification asks the user one question and waits for the answer. Ask with widenScope: true before changing anything outside them: the app rejects those changes until the user allows them.${images ? ' An image is set by its assetId; you cannot see images, and search_assets lists the library.' : ''}
 ${shared}`;
   if (mode === 'definition')
     return `You edit the design of one reusable component of a small business website: editingComponent in <editor_context>, and the node selected in it if there is one. Every placement of the component shows each change.
@@ -1629,6 +1643,16 @@ export class Orchestrator {
       if (context.selection && !Object.hasOwn(def!.tree!.nodes, context.selection.instancePath[0] ?? context.selection.nodeId))
         return { ok: false, message: `${context.selectionLabel || 'The selected element'} is no longer in ${def.name}. Choose what to change, then send again.` };
     }
+    // Layers selected together (#2064) are whole layers beside the selection, in one list of its page or design, as the
+    // author saw them: one gone or moved since is not guessed past, as it would change what the request is about.
+    if (context.additionalSelections !== undefined) {
+      // Bound to what the request is about: the component edited everywhere, or the request's own page.
+      const owner = context.selection?.owner;
+      const bound = context.component ? owner?.kind === 'component' && owner.id === context.component.id : owner?.kind === 'page' && owner.id === context.pageId;
+      const problem = (context.scope !== undefined && context.scope !== 'selection') || !bound ? 'unreadable' : selectionGroupProblem(session.state, context.selection, context.additionalSelections);
+      if (problem === 'unreadable') return { ok: false, message: 'Your message could not be read. Try sending it again.' };
+      if (problem === 'gone') return { ok: false, message: 'Some of the selected layers are no longer where they were. Choose what to change, then send again.' };
+    }
     // A request about a post names it alone: the post the author had open, which its collection still has. It carries no
     // selection, component or scope, so nothing on the page under the writer can be taken for its target.
     if (context.post !== undefined) {
@@ -1974,8 +1998,12 @@ export class Orchestrator {
     // may change: the run lets go of the project and ends before anything is sent. So does a layout (#679).
     const layoutSent = userMsg.context?.template;
     const layoutGone = !!layoutSent && !liveLayout(session.state, { kind: layoutSent.archive ? 'archive' : 'template', id: layoutSent.collectionId });
-    if (!ask && ((userMsg.context?.scope === 'page' && !Object.hasOwn(session.state.pages, userMsg.context.pageId)) || layoutGone)) {
-      const gone = layoutGone ? `The ${typeof layoutSent!.name === 'string' && layoutSent!.name.trim() ? layoutSent!.name.trim() : 'collection'} ${layoutSent!.archive ? 'index layout' : 'layout'} is no longer in the site.` : `${userMsg.context!.pageTitle || 'That page'} is no longer in the site.`;
+    // So do layers selected together (#2064) of which one has gone, or left the others, since the request was checked:
+    // an edit already on its way lands before the lock, and the request is never carried out on only some of them.
+    const sent = userMsg.context;
+    const groupMoved = !!sent?.additionalSelections && selectionGroupProblem(session.state, sent.selection, sent.additionalSelections) !== null;
+    if (!ask && ((userMsg.context?.scope === 'page' && !Object.hasOwn(session.state.pages, userMsg.context.pageId)) || layoutGone || groupMoved)) {
+      const gone = groupMoved ? 'Some of the selected layers are no longer where they were.' : layoutGone ? `The ${typeof layoutSent!.name === 'string' && layoutSent!.name.trim() ? layoutSent!.name.trim() : 'collection'} ${layoutSent!.archive ? 'index layout' : 'layout'} is no longer in the site.` : `${userMsg.context!.pageTitle || 'That page'} is no longer in the site.`;
       try {
         await session.abortRun();
       } catch (e) {
@@ -1984,7 +2012,7 @@ export class Orchestrator {
         await finish('failed', `${gone} The request could not let go of the project (${why}). Reopen the project before going on.`, { error: why });
         return;
       }
-      await finish('failed', `${gone} ${UNCHANGED}`, { error: layoutGone ? 'layout removed' : 'page removed' });
+      await finish('failed', `${gone} ${UNCHANGED}`, { error: groupMoved ? 'layers moved' : layoutGone ? 'layout removed' : 'page removed' });
       return;
     }
     const startState = structuredClone(session.state);
@@ -2167,7 +2195,9 @@ export class Orchestrator {
       toolsForRun({
         editor,
         state: session.state,
-        selection: authority.kind === 'selection' ? selected : null,
+        selection: authority.kind === 'selection' && !authority.others?.length ? selected : null,
+        // Layers selected together are each named by their ID (#2064).
+        group: authority.kind === 'selection' && authority.others?.length ? authority.owner : null,
         // A part of a placement (as the run's authority reads it) never changes its component's design.
         ...(authority.kind === 'selection' ? { selectionPart: !!authority.part } : {}),
         widened: authority.kind === 'site' ? selected : null,
@@ -2318,6 +2348,22 @@ export class Orchestrator {
         current.tools.some((t) => t.name === 'validate_project') ? 'validate_project shows them' : 'the author sees them in Project health',
         indent
       );
+    /**
+     * The layers selected together with the selection (#2064), each described as the selection is while the room a page's
+     * first look would have lasts, and past that by its ID alone, for inspect_element to read: every one is named.
+     */
+    const selectedTogether = (refs: ElementRef[]) => {
+      let room = glanceChars;
+      return refs.map((r) => {
+        const d = describeSelection(readState(), r, { operations: !(constrainedJson && current.focused && !ask) });
+        const size = d ? JSON.stringify(d).length : 0;
+        if (d && size <= room) {
+          room -= size;
+          return d;
+        }
+        return { owner: r.owner, nodeId: r.nodeId, details: 'not shown here: inspect_element reads it' };
+      });
+    };
     /** This request's own message: what a new conversation would still have to send. */
     const requestMessage = () => `${userMsg.text}\n\n<editor_context>\n${JSON.stringify(
         {
@@ -2334,6 +2380,8 @@ export class Orchestrator {
           // Edit everywhere: the request is about this component's design, shown through a placement on currentPage.
           ...(ctx?.component ? { editingComponent: editingComponent(readState(), ctx.component) } : {}),
           selection: selection ? { label: ctx?.selectionLabel, ...selection } : null,
+          // The layers selected together with it in Layers (#2064): the request is about every one of them.
+          ...(selection && ctx?.additionalSelections?.length ? { selectedTogether: selectedTogether(ctx.additionalSelections) } : {}),
           previewWidth: ctx?.viewport,
           // What Undo and Redo would step, by History's labels (#1405): data like the rest, which a guest's edit may
           // have named, so it is never put in the tool's instructions.
@@ -2361,6 +2409,8 @@ export class Orchestrator {
                 ? `only the ${authority.label} component's own design (owner component:${authority.definitionId}): its nodes and its properties, defaults, parts, variants and slots, unless the user approves more via request_clarification with widenScope`
                 : authority.part
                   ? `only the selected part${authority.part.partId ? ` "${authority.part.partId}"` : ''}${authority.part.itemId ? ` of item ${authority.part.itemId}` : ''} of ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}): the content it shows and its styles, nothing else in the component, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
+                  : authority.others?.length
+                    ? `only ${authority.label}, the layers selected together (owner ${authority.owner.kind}:${authority.owner.id}, nodes ${selectionRoots(authority).join(', ')}, which a call's scope targetIds may name several of): each of them and what is inside it, never what holds them, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
                   : `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}) unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`,
           ...(diagnosticsRoom > 0 ? { diagnostics: diagnostics() } : {}),
           // A selection, page or component edit needs that, not the whole site; the rest is one read away if it is widened.
