@@ -1429,7 +1429,8 @@ export class Orchestrator {
    * Admit an image the author is adding as their answer to question `questionId` of request `runId` (#1968), or null
    * when that question is not the one waiting: answered, replaced by another, stopped, or one a picture never answers
    * (about scope or where forms send). Never for a live-session guest's request, whose model the host's library would
-   * reach. `edit` says the request holds the project, so the image is saved beside it as a held edit is.
+   * reach. `edit` says the image is saved beside the request, as a held edit is; otherwise (an Ask, or an edit request
+   * that let the project go with a History step) it is an ordinary import.
    */
   admitAnswerImage(runId: string, questionId: string): { edit: boolean; done: () => void } | null {
     const run = this.run;
@@ -1437,10 +1438,9 @@ export class Orchestrator {
     if (!run || !pending || pending.id !== questionId || run.delegation || run.status !== 'awaiting-input' || run.abort.signal.aborted) return null;
     const q = run.message.questions?.find((x) => x.id === questionId);
     if (!q || q.widen || q.formRouting) return null;
-    // An edit request asking its own question about where forms send is never saved beside (saveable).
-    if (run.mode === 'edit' && !this.saveable(run)) return null;
+    const edit = this.saveable(run);
     const admitted = this.admitted(run);
-    return { edit: run.mode === 'edit', done: () => admitted.done(null) };
+    return { edit, done: () => admitted.done(null) };
   }
 
   /** Hold the answer to `run`'s waiting question until the save admitted now is done. */

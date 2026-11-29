@@ -2174,7 +2174,7 @@ export function Chat() {
             )}
             {!asking && modelButton}
             <span className="grow" />
-            {takesImage(asking) && (
+            {takesImage(asking) && (takesNewImage(asking) || attachable.some((i) => i.kind !== 'document')) && (
               // While a question waits, an image answers it (#1968): one from the library, or one added from the computer.
               <button type="button" className="icon-btn sm composer-attach" title="Answer with an image" aria-label="Answer with an image" {...attachMenu.triggerProps()}
                 onClick={(e) => answerImages(e.currentTarget, asking)}

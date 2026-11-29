@@ -376,6 +376,18 @@ describe('an image added as the answer while the AI waits (#1968)', () => {
     held!.done();
   });
 
+  it('still takes the image as an ordinary import once the request has let the project go with a History step', async () => {
+    const env: Awaited<ReturnType<typeof setup>> = await setup(renameThenAsk(() => env.session));
+    const runId = await env.send('Rename the site');
+    const q = await env.asked();
+    // As a step_history before the question leaves it: nothing is saved beside the request, which no longer holds a checkpoint.
+    (env.orch as unknown as { run: { pendingQuestion: { saveable: boolean } } }).run.pendingQuestion.saveable = false;
+    const admitted = env.orch.admitAnswerImage(runId, q.id!);
+    expect(admitted).toMatchObject({ edit: false });
+    admitted!.done();
+    await env.orch.stopRun(runId);
+  });
+
   it('refuses once the question is answered, and for a live-session guest’s request', async () => {
     const env: Awaited<ReturnType<typeof setup>> = await setup([...renameThenAsk(() => env.session), () => calls(['q2', 'request_clarification', { question: 'And the colours?', choices: ['Bright'] }])]);
     const runId = await env.send('Rename the site');
