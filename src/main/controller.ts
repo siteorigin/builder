@@ -1968,7 +1968,7 @@ export class Controller {
     this.copiesFailed.clear();
     this.session = session;
     this.sourceSyncStatus = syncStatus;
-    this.syncStatusOf = { session, statuses: syncStatus };
+    this.syncStatusOf = { session: new WeakRef(session), statuses: syncStatus };
     this.keptPage = null;
     // In place before the first snapshot, so the editor opens with it.
     if (runtimeError) this.pendingStatus = runtimeError;
@@ -4838,18 +4838,21 @@ export class Controller {
 
   /** The statuses of a project that has closed since its sync began: those it had, kept until the next opening. */
   private closedSyncStatus(s: ProjectSession): Record<string, SourceSyncStatus> | null {
-    return this.syncStatusOf?.session === s ? this.syncStatusOf.statuses : null;
+    return this.syncStatusOf?.session.deref() === s ? this.syncStatusOf.statuses : null;
   }
 
-  /** The project and statuses the editor last showed, so a sync that ends as its project closes still has them. */
-  private syncStatusOf: { session: ProjectSession; statuses: Record<string, SourceSyncStatus> } | null = null;
+  /**
+   * The project and statuses the editor last showed, so a sync that ends as its project closes still has them. The
+   * project is held weakly: once closed, only its own syncs still running keep it (#1039).
+   */
+  private syncStatusOf: { session: WeakRef<ProjectSession>; statuses: Record<string, SourceSyncStatus> } | null = null;
 
   /** Statuses are written one at a time, in the order they were made, so the file always ends as the last one left it. */
   private syncStatusWrites: Promise<unknown> = Promise.resolve();
 
   /** Write `statuses` as project `s`'s, after any write before it, while this app still owns the project. */
   private writeSyncStatus(s: ProjectSession, statuses: Record<string, SourceSyncStatus>): Promise<void> {
-    if (this.session === s) this.syncStatusOf = { session: s, statuses };
+    if (this.session === s) this.syncStatusOf = { session: new WeakRef(s), statuses };
     // An opening whose file could not be read writes none over it: it may hold other sources' statuses.
     if (this.syncStatusUnread.has(s)) return Promise.resolve();
     const write = this.syncStatusWrites.then(() => s.whileOwner(() => writeSourceSyncStatus(s.local(SOURCE_SYNC_FILE), statuses)).catch(() => false));
