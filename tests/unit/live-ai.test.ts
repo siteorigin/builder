@@ -279,7 +279,8 @@ describe('a collaborator’s turn as it is sent', () => {
     expect(liveAiTurn('x', { ...assistant, questions: [{ id: 'q1', text: 'Use /Users/host/site/logo.png?', choices: ['Yes, /Users/host/a', 'No'] }] }, 'awaiting-input', scrub).question).toEqual({ id: 'q1', text: 'Use …/site/logo.png?', choices: ['Yes, …/a', 'No'] });
     // A request the host's AI setup stopped says only that: never the provider, its address, or the error.
     const setup = liveAiTurn('x', { ...assistant, result: { status: 'failed', summary: 'No OpenAI API key is set. Add one in Settings.', changes: [], validation: [], canUndo: false, error: 'sk-… missing', repair: 'key' } }, null, scrub);
-    expect(setup.result).toEqual({ status: 'failed', summary: LIVE_AI_SETUP_PROBLEM, changes: [] });
+    expect(setup.result).toEqual({ status: 'failed', summary: LIVE_AI_SETUP_PROBLEM, changes: [], setupFailure: true });
+    expect(readAiTurnEvent({ kind: 'turn', turn: setup })).toEqual({ kind: 'turn', turn: setup });
     const local = liveAiTurn('x', { ...assistant, activities: [{ id: 'r', label: 'Checked http://localhost:1234/v1 and http://192.168.1.20:8080/v1', status: 'running' }] }, 'running', scrub);
     expect(local.activities[0].label).toBe('Checked … and …');
     // The provider's own words, in a retry or a failure, never reach the guest.
@@ -298,7 +299,8 @@ describe('a collaborator’s turn as it is sent', () => {
     const turn = liveAiTurn('Make it bigger', assistant, 'running', scrub);
     expect(readAiTurnEvent({ kind: 'turn', turn })).toEqual({ kind: 'turn', turn });
     expect(readAiTurnEvent({ kind: 'text', runId: 'run-1', at: 3, text: 'more' })).toEqual({ kind: 'text', runId: 'run-1', at: 3, text: 'more' });
-    for (const bad of [null, {}, { kind: 'turn' }, { kind: 'turn', turn: { ...turn, status: 'exploded' } }, { kind: 'turn', turn: { ...turn, activities: [{ label: 1 }] } }, { kind: 'text', runId: '', at: 0, text: '' }, { kind: 'text', runId: 'r', at: -1, text: '' }])
+    const ended = (result: Record<string, unknown>) => ({ kind: 'turn', turn: { ...turn, status: 'failed', result: { status: 'failed', summary: '', changes: [], ...result } } });
+    for (const bad of [null, {}, { kind: 'turn' }, { kind: 'turn', turn: { ...turn, status: 'exploded' } }, ended({ setupFailure: 'yes' }), ended({ setupFailure: false }), ended({ status: 'completed', setupFailure: true }), { kind: 'turn', turn: { ...turn, activities: [{ label: 1 }] } }, { kind: 'text', runId: '', at: 0, text: '' }, { kind: 'text', runId: 'r', at: -1, text: '' }])
       expect(readAiTurnEvent(bad), JSON.stringify(bad)).toBeNull();
     expect(readAiAccess({ allowed: true, turnsLeft: 3 })).toEqual({ allowed: true, turnsLeft: 3 });
     expect(readAiAccess({ allowed: true, turnsLeft: null })).toEqual({ allowed: true, turnsLeft: null });

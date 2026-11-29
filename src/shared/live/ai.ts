@@ -60,6 +60,11 @@ export interface LiveAiResult {
   summary: string;
   changes: string[];
   error?: string;
+  /**
+   * The host's AI setup stopped it (no provider or key, a key refused), not the request: nothing it changed was kept,
+   * the request it spent is given back, and the guest's words are offered back to send again (#1805).
+   */
+  setupFailure?: true;
 }
 
 /** A collaborator's own request to the host's AI, as the collaborator sees it. */
@@ -105,6 +110,9 @@ const PROVIDER_STEP = 'Waiting for the host’s AI provider…';
 /** The summaries a failed request carries the provider's (or the app's) own error words in. */
 const RAW_FAILURE = /^(?:The AI request failed|Something went wrong)\b/;
 
+/** Whether a run's result is one the host's AI setup stopped, not the request (LiveAiResult.setupFailure). */
+export const liveAiSetupFailure = (result: Pick<NonNullable<ChatMessage['result']>, 'status' | 'repair'>): boolean => result.status === 'failed' && !!result.repair;
+
 /**
  * A run's turn as its collaborator is shown it, from the host's own messages: the request it sent, the reply, the steps
  * and checks in plain words, a question still waiting, and how it ended. `scrub` takes the host's paths out of text.
@@ -127,7 +135,8 @@ export function liveAiTurn(request: string, message: ChatMessage, status: RunSta
       ? {
           status: r.status,
           summary: r.repair ? LIVE_AI_SETUP_PROBLEM : r.status === 'failed' && RAW_FAILURE.test(r.summary) ? LIVE_AI_PROVIDER_PROBLEM : r.summary === message.text ? '' : s(r.summary, SUMMARY_MAX),
-          changes: r.changes.slice(0, CHANGES_MAX).map((c) => s(c.label, SHORT_MAX))
+          changes: r.changes.slice(0, CHANGES_MAX).map((c) => s(c.label, SHORT_MAX)),
+          ...(liveAiSetupFailure(r) ? { setupFailure: true as const } : {})
         }
       : null
   };
@@ -175,8 +184,9 @@ export function readAiTurnEvent(value: unknown): LiveAiTurnEvent | null {
   if (t.result !== null) {
     const r = t.result;
     if (!isRecord(r) || !isStatus(r.status) || !isText(r.summary, SUMMARY_MAX + 1) || !Array.isArray(r.changes) || r.changes.length > CHANGES_MAX || !r.changes.every((c) => isText(c, SHORT_MAX + 1))) return null;
+    if (r.setupFailure !== undefined && (r.setupFailure !== true || r.status !== 'failed')) return null;
     if (r.error !== undefined && !isText(r.error, SHORT_MAX + 1)) return null;
-    result = { status: r.status, summary: r.summary, changes: [...(r.changes as string[])], ...(typeof r.error === 'string' ? { error: r.error } : {}) };
+    result = { status: r.status, summary: r.summary, changes: [...(r.changes as string[])], ...(typeof r.error === 'string' ? { error: r.error } : {}), ...(r.setupFailure ? { setupFailure: true as const } : {}) };
   }
   return { kind: 'turn', turn: { runId: t.runId, request: t.request, reply: t.reply, status: t.status as RunStatus | null, activities, question, result } };
 }

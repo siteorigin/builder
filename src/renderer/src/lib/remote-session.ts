@@ -4,6 +4,7 @@ import type { ApplyResult, EditBatch } from '@shared/ops';
 import type { Presence } from '@shared/live/messages';
 import type { LiveProjectSnapshot } from '@shared/live/snapshot';
 import type { LiveNoteResult, NoteDraft } from '@shared/live/notes';
+import type { LiveAiTurn } from '@shared/live/ai';
 import { LIVE_BATCH_LABEL_MAX } from '@shared/live/limits';
 import { refKey } from '@shared/types';
 import { api, confirmDialog, getState, keepUnsent, SAID_ELSEWHERE, setState, toast, transport, useStore, type State } from '../store';
@@ -511,4 +512,14 @@ export function syncRemotePresence(): () => void {
     if (timer) clearTimeout(timer);
     timer = null;
   };
+}
+
+/**
+ * What becomes of a sent AI request's words as its turn stands (#1805): kept while it runs, or while it was only
+ * stopped (its real ending may still replace that), offered back when the host's AI setup stopped it, and let go once
+ * it ended any other way.
+ */
+export function sentDraftOutcome(turn: LiveAiTurn | undefined): 'wait' | 'restore' | 'drop' {
+  if (!turn?.result || turn.result.status === 'cancelled') return 'wait';
+  return turn.result.setupFailure ? 'restore' : 'drop';
 }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import type { AiEvent, ChatMessage, LiveActivity, LiveAiGrant, LiveCommandResult, LiveHostState, LiveJoinRequest, LivePresence, LiveRun, LiveSpotlight, LiveStartResult, RunStatus } from '@shared/api';
 import type { RunDelegation } from '@agent/orchestrator';
-import { LIVE_AI_REPLY_MAX, LIVE_AI_TERMINAL, LIVE_AI_TURN_LIMIT_MAX, liveAiTurn, NO_AI_ACCESS, scrubPrivateAddresses, type LiveAiAccess, type LiveAiContext, type LiveAiTurn, type LiveAiTurnEvent } from '@shared/live/ai';
+import { LIVE_AI_REPLY_MAX, LIVE_AI_TERMINAL, LIVE_AI_TURN_LIMIT_MAX, liveAiSetupFailure, liveAiTurn, NO_AI_ACCESS, scrubPrivateAddresses, type LiveAiAccess, type LiveAiContext, type LiveAiTurn, type LiveAiTurnEvent } from '@shared/live/ai';
 import { checkRpcRequest, type LiveCall, type LiveEditBatch } from '@shared/live/capabilities';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { generateHostKeyPair, signHostChallenge, type HostKeyPair } from '@shared/live/crypto';
@@ -1632,10 +1632,17 @@ export class LiveHostManager {
     const mine = run?.delegated;
     if (!run || !mine || e.runId !== mine.runId) return;
     const final = e.kind === 'message' && e.message?.role === 'assistant' && !!e.message.result;
-    if (mine.ended) {
-      // Ended for the guest: only how it really ended goes, and only when that is more than the stop it was told of.
-      if (!final) return;
+    // Ended for the guest: only how it really ended goes, and only when that is more than the stop it was told of.
+    if (mine.ended && !final) return;
+    if (final) {
+      // Its last message, with how it ended: nothing more of it is sent, and the guest can no longer stop or answer it.
+      // Let go before anything is sent, so a connection that gives way under it never takes the ending for a stop.
       run.delegated = null;
+      // Stopped by how the host's AI is set up (no provider or key, a key refused), never by the request: nothing it
+      // changed is kept, and the guest has the request it spent back (#1805).
+      if (liveAiSetupFailure(e.message!.result!)) this.giveBackTurn(run, mine);
+    }
+    if (mine.ended) {
       if (e.message!.result!.status === 'cancelled') return;
       mine.message = e.message!;
       return this.sendTurn(run, mine);
@@ -1655,10 +1662,15 @@ export class LiveHostManager {
       if (e.message.role === 'user') mine.request = e.message.text;
       else mine.message = e.message;
     }
-    // Its last message, with how it ended: nothing more of it is sent, and the guest can no longer stop or answer it.
-    // Let go before it is sent, so a connection that gives way under it never takes the ending for a stop.
-    if (final) run.delegated = null;
     this.sendTurn(run, mine);
+  }
+
+  /** Give back the request a guest's run spent, and tell it, when that admission still holds. */
+  private giveBackTurn(run: Run, mine: Delegated): void {
+    if (mine.grant.ai.turnsUsed === 0) return;
+    mine.grant.ai.turnsUsed--;
+    if (run.grants.get(mine.guestId) === mine.grant) this.sendAccess(run, mine.guestId);
+    this.publish();
   }
 
   private sendTurnEvent(run: Run, guestId: string, payload: LiveAiTurnEvent): boolean {
