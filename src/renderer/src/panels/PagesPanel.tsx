@@ -16,7 +16,7 @@ import { DraftInput, Field, SwitchRow, keepRefusedText, openSection, rovingKeys,
 import { isImeComposing } from '../lib/ime';
 import { goToShellPart, openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
 import { visitAddress } from './Canvas';
-import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder } from '@engine/tree';
+import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenus } from '@engine/tree';
 import { pageLanguage } from '@shared/languages';
 import { isDraftPage } from '@generator/index';
 import { isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
@@ -515,6 +515,8 @@ export function PagesPanel() {
   // The shared header's menu: its instance, when it has a navigation list a page link can join.
   const menuOf = findHeaderMenu(st, newLanguage);
   const headerMenu = menuOf ? { id: menuOf.node.id } : null;
+  // Pages > Menu edits the menu of the header the page on screen shows, any language's.
+  const anyHeaderMenu = shellMenus(st, 'header').length > 0;
   // A page inside another joins the menu under that page's link, when the menu groups links and has one.
   const menuItems = (menuOf?.node.props.links ?? menuOf?.schema.default ?? []) as Array<Record<string, unknown>>;
   const slotUnder = parent && menuOf ? headerMenuSlotUnder(st, menuItems, parent.id, menuOf) : null;
@@ -533,11 +535,12 @@ export function PagesPanel() {
   const toFooter = !!footerRoom?.top;
   const navLabel = toHeader ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}` : toFooter || !headerMenu ? 'Add to footer links' : 'Add to header menu';
   /** Select the shared header and land on its navigation list, ready to edit. */
-  const editMenu = () => {
-    // The menu of the header the page on screen shows, in its language (shared/shell-languages.ts).
+  // `chosen`: the menu a new page's link was to join; else the menu of the header the page on screen shows, in its
+  // language (shared/shell-languages.ts).
+  const editMenu = (chosen?: typeof menuOf) => {
     const viewed = getState().pageId;
     const on = viewed && Object.hasOwn(st.pages, viewed) ? st.pages[viewed] : undefined;
-    const menu = findHeaderMenu(st, on ? pageLanguage(st.site, on) : undefined) ?? menuOf;
+    const menu = chosen ?? findHeaderMenu(st, on ? pageLanguage(st.site, on) : undefined) ?? findHeaderMenu(st);
     if (!menu) return;
     // Its menu is edited on a page that shows the header.
     if (!goToShellPart('header', menu.node.id)) return toast('No page shows the shared header. Turn it on in a page’s settings to edit its menu.', 'info');
@@ -571,7 +574,7 @@ export function PagesPanel() {
     // A menu offered that didn't take the link (its rows can't hold the title, say) is named, so the page is not
     // taken to be in it.
     const missed = [nav && toHeader && r?.[0]?.addedToNavigation === false && 'header menu', nav && toFooter && r?.[0]?.addedToFooter === false && 'footer links'].filter(Boolean);
-    if (missed.length) toast(`Added ${t}. Its link couldn’t join the ${missed.join(' or the ')}, so it isn’t there yet.`, 'info', missed.includes('header menu') ? { label: 'Edit menu', run: editMenu } : undefined);
+    if (missed.length) toast(`Added ${t}. Its link couldn’t join the ${missed.join(' or the ')}, so it isn’t there yet.`, 'info', missed.includes('header menu') ? { label: 'Edit menu', run: () => editMenu(menuOf) } : undefined);
     closeForm();
     setQuery('');
     selectPage(id);
@@ -783,8 +786,8 @@ export function PagesPanel() {
     <div className="pages-panel">
       <div className="panel-head">
         <h3>Pages</h3>
-        {headerMenu && (
-          <button className="btn btn-sm btn-ghost pages-head-menu" onClick={editMenu} aria-label="Menu (shared header)" title="Edit the links in the shared header’s menu">
+        {anyHeaderMenu && (
+          <button className="btn btn-sm btn-ghost pages-head-menu" onClick={() => editMenu()} aria-label="Menu (shared header)" title="Edit the links in the shared header’s menu">
             <Menu aria-hidden="true" />
             <span className="pages-head-label">Menu</span>
           </button>
@@ -962,7 +965,7 @@ export function PagesPanel() {
                 {menuFull && (
                   <span className="note" id="pages-add-menu-full">
                     {fullNote}{' '}
-                    <button type="button" className="link-btn" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={editMenu}>
+                    <button type="button" className="link-btn" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={() => editMenu(menuOf)}>
                       Edit menu
                     </button>{' '}
                     to make room.
@@ -1201,7 +1204,7 @@ export function PagesPanel() {
               <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => void followPages()} title="The menu’s links to pages will move with Pages from now on. Other links stay where they are.">
                 Always follow page order
               </button>
-              <button className="btn btn-sm btn-ghost" disabled={matching} onClick={editMenu}>
+              <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => editMenu()}>
                 Edit menu
               </button>
               <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => lastMove && endNote(lastMove.pageId)}>

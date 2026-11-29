@@ -11,6 +11,8 @@ import { canonicalRels, linkRels } from '@shared/link-rel';
 import type { EditOperation } from '@shared/ops';
 import { footerMenuRoom, headerMenu, headerMenuRoom, menuGroups, shellMenu, shellMenus, shownUnder } from '@engine/tree';
 import { englishLanguageName } from '@shared/shell-languages';
+import { pageLanguage } from '@shared/languages';
+import { pagesShowing } from '@shared/page-shell';
 import { headerOrder } from '@engine/header-order';
 import { pageHeadings } from '@generator/checks';
 
@@ -209,7 +211,9 @@ export function footerCopyPlan(state: ProjectState, footerId?: string): FooterCo
   // footer every other language shows, the menu of the header pages in the site's language show.
   const footers = shellMenus(state, 'footer');
   const footer = footerId === undefined ? shellMenu(state, 'footer') : (footers.find((m) => m.node.id === footerId) ?? null);
-  const header = headerMenu(state, footers.find((m) => m.node.id === footer?.node.id)?.language);
+  // The header the first page showing this footer shows beside it, else the one its language shows.
+  const shownWith = footer ? pagesShowing(state, 'footer', footer.node.id)[0] : undefined;
+  const header = headerMenu(state, shownWith ? pageLanguage(state.site, shownWith) : footers.find((m) => m.node.id === footer?.node.id)?.language);
   const from = header && menuItems(header);
   const now = footer && menuItems(footer);
   if (!header || !footer || !from || !now) return null;

@@ -945,7 +945,8 @@ export function siteShowsCode(state: ProjectState, test: (def: ComponentDefiniti
   // Each version of its own a language has only where a published page shows it (src/shared/shell-languages.ts).
   const shell = SHELL_PARTS.flatMap((part) =>
     shellVersions(state, part, pages.filter((p) => showsPart(p, part)))
-      .filter((v, i) => v.pages.length > 0 || (i === 0 && collectionPages))
+      // The first, the site language's, also shows on entries and on the not-found page while any page shows the part.
+      .filter((v, i) => v.pages.length > 0 || (i === 0 && (collectionPages || pages.some((p) => showsPart(p, part)))))
       .map((v) => v.tree)
   );
   const shows = (s: ProjectState, tree: NodeTree) => {
@@ -2899,7 +2900,7 @@ export type ShellIds = Record<ShellPart, Set<string>>;
 export const NO_SHELL_IDS: ShellIds = { header: new Set(), footer: new Set() };
 
 /** The IDs the shared header or the shared footer renders. */
-const partIds = (state: ProjectState, part: ShellPart) => treeIds(state, [state.site.shell[part]]);
+const partIds = (state: ProjectState, part: ShellPart) => treeIds(state, [shellFor(state.site.shell[part], siteLanguage(state.site), siteLanguage(state.site))]);
 
 /** The IDs both shared parts render, worked out once for a check over many pages. */
 const shellIds = (state: ProjectState): ShellIds => ({ header: partIds(state, 'header'), footer: partIds(state, 'footer') });
@@ -2914,7 +2915,8 @@ export function pageIds(state: ProjectState, pageId: string, shell?: ShellIds, k
   if (!page) return out;
   for (const part of partsShown(page)) {
     // A part with a version of its own for some language renders the one in the page's language (src/shared/shell-languages.ts).
-    const ids = shellLanguages(state.site.shell[part]).length ? treeIds(state, [pageShell(state, page, part)], new Set(), kept) : (shell?.[part] ?? treeIds(state, [state.site.shell[part]], new Set(), kept));
+    // NO_SHELL_IDS asks for the page's own IDs alone, whatever the parts hold.
+    const ids = shell !== NO_SHELL_IDS && shellLanguages(state.site.shell[part]).length ? treeIds(state, [pageShell(state, page, part)], new Set(), kept) : (shell?.[part] ?? treeIds(state, [state.site.shell[part]], new Set(), kept));
     for (const id of ids) out.add(id);
   }
   return treeIds(state, [page], out, kept);
@@ -3537,7 +3539,8 @@ export function publicationPlan(state: ProjectState, parts?: CheckParts): Public
     // Each version of its own a language has, where a published page in it shows it (src/shared/shell-languages.ts).
     ...SHELL_PARTS.flatMap((part) =>
       shellVersions(state, part, published.filter((p) => showsPart(p, part)))
-        .filter((v, i) => v.pages.length > 0 || (i === 0 && entryShown))
+        // The first, the site language's, also shows on entries and on the not-found page while any page shows the part.
+        .filter((v, i) => v.pages.length > 0 || (i === 0 && (entryShown || published.some((p) => showsPart(p, part)))))
         .map((v) => ({ owner: { kind: 'shell' as const, id: part }, tree: () => v.tree }))
     ),
     // Each collection's layout, as each published entry shows it: its own words on the layout's buttons, and only the

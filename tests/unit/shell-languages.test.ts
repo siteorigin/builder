@@ -330,6 +330,12 @@ describe('the assistant sees each version', () => {
 });
 
 describe('what the website takes of each version', () => {
+  /** withSpanishHeader() with About's Spanish version a draft and the Spanish Home published. */
+  function draftSpanishBut() {
+    const t = withSpanishHeader();
+    return { ...t, s: apply(t.s, { type: 'page.update', pageId: t.es, draft: true }) };
+  }
+
   /** trilingual() with every Spanish page a draft, and a Spanish header of its own linking to one of them. */
   function draftSpanish() {
     const { s: base, copy, es, esHome } = withSpanishHeader();
@@ -345,6 +351,14 @@ describe('what the website takes of each version', () => {
     expect(s.site.shell.header.rootIds).toContain(copy);
     const { s: shown, copy: kept } = withSpanishHeader();
     expect(publishedState(shown).site.shell.header.rootIds).toContain(kept);
+    // A published page in the language that hides the header shows none of its versions.
+    const { s: half, copy: unseen, esHome } = draftSpanishBut();
+    const hidden = apply(half, { type: 'page.update', pageId: esHome, showHeader: false });
+    expect(publishedState(hidden).site.shell.header.rootIds).not.toContain(unseen);
+    expect(publishedState(half).site.shell.header.rootIds).toContain(unseen);
+    // A footer's own versions go the same way.
+    const footed = apply(s, { type: 'shell.localize', part: 'footer', language: 'es' });
+    expect(publishedState(footed).site.shell.footer.rootIds).toEqual([footed.site.shell.footer.rootIds[0]]);
   });
 
   it("never stops publication for a link no published page shows", () => {
@@ -373,6 +387,9 @@ describe('what the website takes of each version', () => {
     const s = apply(s1, { type: 'node.setContent', owner: header, nodeId: headerOf(s1).id, field: 'anchor', value: 'contact' } as never, { type: 'node.setContent', owner: footer, nodeId: spanishFooter, field: 'anchor', value: 'contact' } as never);
     expect(() => applyOperations(s, [{ type: 'shell.unlocalize', part: 'header', language: 'es' }])).toThrow(/anchor “contact” in both the header and the footer/);
     expect(() => applyOperations(s, [{ type: 'shell.unlocalize', part: 'footer', language: 'es' }])).not.toThrow();
+    // Spanish pages that hide the header never show the two together.
+    const hidden = Object.values(s.pages).filter((p) => p.language === 'es').reduce((st, p) => apply(st, { type: 'page.update', pageId: p.id, showHeader: false }), s);
+    expect(() => applyOperations(hidden, [{ type: 'shell.unlocalize', part: 'header', language: 'es' }])).not.toThrow();
   });
 
   it('says which node each copy is of', () => {

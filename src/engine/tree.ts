@@ -459,7 +459,8 @@ export function liveShell(state: ProjectState, pages: readonly PageDoc[]): Proje
     const tree = state.site.shell[part];
     const marks = shellLanguages(tree);
     if (!marks.length) continue;
-    const shown = new Set([site, ...pages.map((p) => pageLanguage(state.site, p))].map((l) => shellMarkFor(marks, l, site)));
+    // Only the pages that show this part: one that hides it shows none of its versions.
+    const shown = new Set([site, ...pages.filter((p) => (part === 'header' ? p.showHeader !== false : p.showFooter !== false)).map((p) => pageLanguage(state.site, p))].map((l) => shellMarkFor(marks, l, site)));
     const unseen = tree.rootIds.filter((id) => {
       const mark = shellLanguage(Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined);
       return !!mark && !shown.has(mark);

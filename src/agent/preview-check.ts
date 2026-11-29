@@ -2,7 +2,7 @@ import type { ChatCheck } from '@shared/api';
 import { pageArticle } from '@shared/articles';
 import { pageDirection, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
 import { pageShowing, showsPart } from '@shared/page-shell';
-import { shellLanguageMark, shellMarkFor } from '@shared/shell-languages';
+import { shellLanguageMark, shellLanguages, shellMarkFor } from '@shared/shell-languages';
 import type { EditOperation, OperationType } from '@shared/ops';
 import { scopeForWidth } from '@shared/styles';
 import type { ProjectState } from '@shared/types';
@@ -287,8 +287,9 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
         else if (owner?.kind !== 'component' || placed(owner.id)) {
           if (owner?.kind === 'component') reach.components.add(owner.id);
           // A language's own header or footer shows on that language's pages alone: one of them is checked too.
-          if (owner?.kind === 'shell' && 'nodeId' in op && typeof op.nodeId === 'string') {
-            const at = pageShowing(before, owner.id, null, op.nodeId);
+          const node = 'nodeId' in op && typeof op.nodeId === 'string' ? op.nodeId : 'parentId' in op && typeof op.parentId === 'string' ? op.parentId : undefined;
+          if (owner?.kind === 'shell' && node !== undefined) {
+            const at = pageShowing(before, owner.id, null, node);
             if (at) reach.pages.add(at);
           }
           reach.shared = true;
@@ -359,7 +360,9 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     reach.shared = true;
     const mark = shellLanguageMark(op.language);
     const site = siteLanguage(before.site);
-    const page = before.site.pageOrder.find((id) => Object.hasOwn(before.pages, id) && showsPart(before.pages[id], op.part) && shellMarkFor([mark], pageLanguage(before.site, before.pages[id]), site) === mark);
+    // A page that shows that version (or would, once made), beside every other version the part has.
+    const marks = [...new Set([...shellLanguages(before.site.shell[op.part]), mark])];
+    const page = before.site.pageOrder.find((id) => Object.hasOwn(before.pages, id) && showsPart(before.pages[id], op.part) && shellMarkFor(marks, pageLanguage(before.site, before.pages[id]), site) === mark);
     if (page) reach.pages.add(page);
   } else if (op.type === 'collection.create') {
     // A collection made with links to its index shows in the shared menus; one made without them shows nowhere yet.

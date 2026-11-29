@@ -1647,7 +1647,9 @@ function shellUnlocalize(state: ProjectState, op: Op<'shell.unlocalize'>): OpRes
   for (const id of marked) removeNode(tree, id);
   // Its pages show the shared version now, beside the other part they showed: an anchor in both would be one ID twice.
   const site = siteLanguage(state.site);
-  for (const shown of new Set([site, ...Object.values(state.pages).map((p) => pageLanguage(state.site, p))])) {
+  // Only languages with a page that shows both parts; the site's own on an entry's and the not-found page too.
+  const both = Object.values(state.pages).filter((p) => p.showHeader !== false && p.showFooter !== false);
+  for (const shown of new Set([site, ...both.map((p) => pageLanguage(state.site, p))])) {
     const header = new Set(Object.values(shellFor(state.site.shell.header, shown, site).nodes).flatMap((n) => (n.anchor ? [n.anchor] : [])));
     const twice = Object.values(shellFor(state.site.shell.footer, shown, site).nodes).find((n) => n.anchor && header.has(n.anchor));
     if (twice) fail(`${englishLanguageName(shown)} pages would then show the anchor “${twice.anchor}” in both the header and the footer. Give one of them another anchor first.`);
