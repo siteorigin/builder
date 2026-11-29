@@ -16,6 +16,7 @@ import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, upsertToolS
 import { checkAuthority, type Authority } from '@agent/scope';
 import type { ToolHost } from '@agent/tools';
 import { applyOperations } from '@engine/apply';
+import { VISITOR_TEXT_KEYS } from '@shared/visitor-text';
 import type { EditOperation } from '@shared/ops';
 import { compactPropsSchema, hasOpenSchema, propsJsonSchema } from '@agent/propschema';
 import { pageDetail, projectSummary, propSchemaSummary } from '@agent/context';
@@ -1927,6 +1928,24 @@ describe('context budget', () => {
       expect(at(items, 'c2')).toBe(at(kept, 'c2'));
     });
 
+    it('keeps a read of one language’s visitor wording apart from other languages’ and from the summary', () => {
+      const wording = (language: string) => JSON.stringify({ revision: 3, visitorText: { languages: [{ language, custom: {}, defaults: { menu: pad } }] } });
+      const items: CanonicalItem[] = [
+        ...read('p1', {}, project(), 'read_project'),
+        ...read('v1', { sections: ['visitorText'], language: 'fr' }, wording('fr'), 'read_project'),
+        ...read('v2', { sections: ['visitorText'], language: 'ja' }, wording('ja'), 'read_project'),
+        ...read('v3', { sections: ['visitorText'], language: 'FR' }, wording('fr'), 'read_project'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
+      const kept = structuredClone(items);
+      applyContextBudget(items, optsWith(5000));
+      expect(at(items, 'p1')).toBe(at(kept, 'p1'));
+      expect(at(items, 'v2')).toBe(at(kept, 'v2'));
+      expect(at(items, 'v3')).toBe(at(kept, 'v3'));
+      expect(at(items, 'v1')).toContain('[Superseded read_project');
+    });
+
     it('never lets a read cut short by the size limit replace a complete one', () => {
       // A cut result keeps its ok and revision as fields of their own.
       const cut = (s: string) => JSON.stringify({ ok: true, revision: (JSON.parse(s) as { revision?: number }).revision, truncated: true, note: 'Result was long', partial: s.slice(0, 3000) });
@@ -3734,5 +3753,69 @@ describe('search settings on the page and brand tools (#598)', () => {
         expect(req.system, label).toContain('update_page_seo');
         expect(req.system.includes('update_site_seo'), label).toBe(scope === 'site');
       }
+  });
+});
+
+
+describe('read_project visitorText section', () => {
+  const read = async (state: ProjectState, args: Record<string, unknown>) => {
+    const host = { state: () => state, revision: () => 7 } as unknown as ToolHost;
+    return (await executeTool('read_project', JSON.stringify(args), host, 'c1')).content as { revision?: number; error?: { code: string; message: string }; visitorText?: { builtInLanguages: string[]; languages: Array<{ language: string; builtIn: string | null; custom: Record<string, string>; defaults: Record<string, string> }>; notShown?: string[]; note?: string } };
+  };
+  const stateIn = (language: string, ...ops: EditOperation[]) => applyOperations(createStarterState('business', 'Test', false), [{ type: 'site.update', language }, ...ops]).state;
+
+  it('gives the author’s own wording and the defaults for the site’s language, each piece in one of the two', async () => {
+    const state = stateIn('fr-CA', { type: 'site.update', visitorText: { language: 'fr-CA', text: { menu: 'Ouvrir', skipLink: 'Passer' } } }, { type: 'site.update', visitorText: { language: 'fr', text: { mainNav: 'Navigation' } } });
+    const out = await read(state, { sections: ['visitorText'] });
+    expect(out.revision).toBe(7);
+    expect(out.visitorText!.builtInLanguages).toContain('fr');
+    const [fr] = out.visitorText!.languages;
+    expect(fr).toMatchObject({ language: 'fr-CA', builtIn: 'fr', custom: { menu: 'Ouvrir', skipLink: 'Passer' } });
+    // The primary language's wording is what a piece without its own falls back to, before the built-in.
+    expect(fr.defaults.mainNav).toBe('Navigation');
+    expect(fr.defaults.home).toBe('Accueil');
+    expect(Object.keys(fr.custom).filter((k) => k in fr.defaults)).toEqual([]);
+    expect(Object.keys(fr.custom).length + Object.keys(fr.defaults).length).toBe(VISITOR_TEXT_KEYS.length);
+  });
+
+  it('lists every language the site uses or has wording for once, and says where English is the default', async () => {
+    let state = stateIn('en', { type: 'site.update', visitorText: { language: 'sv', text: { menu: 'Meny' } } });
+    const about = Object.values(state.pages).find((p) => p.title === 'About')!;
+    const contact = Object.values(state.pages).find((p) => p.title === 'Contact')!;
+    state = applyOperations(state, [
+      { type: 'page.update', pageId: about.id, language: 'ES' },
+      { type: 'page.update', pageId: contact.id, language: 'en-GB' }
+    ]).state;
+    const langs = (await read(state, { sections: ['visitorText'] })).visitorText!.languages;
+    expect(langs.map((l) => [l.language, l.builtIn])).toEqual([['en', 'en'], ['ES', 'es'], ['en-GB', 'en'], ['sv', null]]);
+    expect(langs.find((l) => l.language === 'sv')).toMatchObject({ custom: { menu: 'Meny' }, defaults: { skipLink: 'Skip to content' } });
+  });
+
+  it('reads one language on request, even one no page uses, and refuses a bad code or a mix with other sections', async () => {
+    const state = stateIn('en');
+    const ja = await read(state, { sections: ['visitorText'], language: 'ja' });
+    expect(ja.visitorText!.languages).toHaveLength(1);
+    expect(ja.visitorText!.languages[0]).toMatchObject({ language: 'ja', builtIn: 'ja', custom: {} });
+    expect(ja.visitorText!.languages[0].defaults.menu).toBe('メニュー');
+    expect((await read(state, { sections: ['visitorText'], language: '__proto__' })).error?.code).toBe('INVALID_ARGUMENT');
+    expect((await read(state, { sections: ['visitorText', 'tokens'] })).error?.code).toBe('INVALID_ARGUMENT');
+    // The summary itself still names the keys, not the words, and points here.
+    expect((await read(state, {})).visitorText).toBeUndefined();
+  });
+
+  it('keeps one result within the size limit by leaving later languages to a read of their own', async () => {
+    const long = Object.fromEntries(VISITOR_TEXT_KEYS.map((k) => [k, 'x'.repeat(300)]));
+    let state = stateIn('en');
+    for (const language of ['ar', 'he', 'fr', 'de']) state = applyOperations(state, [{ type: 'site.update', visitorText: { language, text: long } }]).state;
+    const out = (await read(state, { sections: ['visitorText'] })).visitorText!;
+    expect(out.languages[0].language).toBe('en');
+    expect(out.notShown?.length).toBeGreaterThan(0);
+    expect(out.note).toContain(out.notShown![0]);
+    expect(JSON.stringify(out).length).toBeLessThan(24000);
+    const shown = out.languages.map((l) => l.language);
+    expect([...shown, ...out.notShown!].sort()).toEqual(['ar', 'de', 'en', 'fr', 'he']);
+    // A later read of a left-out language returns it whole.
+    const next = (await read(state, { sections: ['visitorText'], language: out.notShown![0] })).visitorText!;
+    expect(Object.keys(next.languages[0].custom)).toHaveLength(VISITOR_TEXT_KEYS.length);
   });
 });

@@ -189,12 +189,51 @@ describe('not-found page wording', () => {
   });
 });
 
+describe('built-in wording in the major site languages', () => {
+  it.each([
+    ['es-MX', 'Página no encontrada'],
+    ['fr-CA', 'Page introuvable'],
+    ['DE', 'Seite nicht gefunden'],
+    ['pt-BR', 'Página não encontrada'],
+    ['pt-PT', 'Página não encontrada'],
+    ['it', 'Pagina non trovata'],
+    ['nl-BE', 'Pagina niet gevonden'],
+    ['ja-JP', 'ページが見つかりません'],
+    ['zh', '找不到页面'],
+    ['zh-CN', '找不到页面'],
+    ['zh-Hans-HK', '找不到页面'],
+    ['zh-Hant', '找不到頁面'],
+    ['zh-TW', '找不到頁面'],
+    ['zh-HK', '找不到頁面'],
+    ['zh-Hant-CN', '找不到頁面'],
+    ['ko-KR', '페이지를 찾을 수 없습니다'],
+    ['iw', 'הדף לא נמצא']
+  ])('says %s’s heading in the language, with every phrase filled in', (language, heading) => {
+    const copy = notFoundCopy({ language });
+    expect(copy.heading).toBe(heading);
+    expect(copy.message.trim()).not.toBe('');
+    expect(copy.linkLabel.trim()).not.toBe('');
+    expect(copy).not.toEqual(NOT_FOUND_DEFAULTS);
+  });
+
+  it('marks nothing as English on a left-to-right site in a language with wording, and renders the wording', async () => {
+    for (const language of ['fr-CA', 'ja', 'zh-Hant-TW']) {
+      const s = fresh();
+      s.site.language = language;
+      const { body } = await renderNotFound(s);
+      const copy = notFoundCopy(s.site);
+      expect(body).toContain(copy.heading);
+      expect(body).not.toContain('lang="en"');
+    }
+  });
+});
+
 describe('built-in English wording on a page that is not in English', () => {
   /** What the heading, message and link home hold, as the page renders them. */
   const phrases = (body: string) => [/<h1\b[^>]*>(.*?)<\/h1>/, /<p\b[^>]*>(.*?)<\/p>/, /<a\b[^>]*so-btn[^>]*>(.*?)<\/a>/].map((re) => re.exec(body)?.[1]);
   const english = (text: string) => `<span lang="en" dir="ltr">${text}</span>`;
 
-  it.each(['ur-PK', 'fr-CA'])('is marked as English, read left to right, on a %s site, beside the author’s own', async (language) => {
+  it.each(['ur-PK', 'sv-SE'])('is marked as English, read left to right, on a %s site, beside the author’s own', async (language) => {
     const s = fresh();
     s.site.language = language;
     s.site.notFoundHeading = 'Perdu';

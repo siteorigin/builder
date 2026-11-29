@@ -26,8 +26,9 @@ import { teaserFields } from '@shared/page-teasers';
 import { pageParents } from '@shared/page-tree';
 import { notFoundCopy } from '@shared/not-found';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
-import { isLanguageCode, pageLanguage, siteDirection, translationPeers } from '@shared/languages';
-import { ownVisitorTextFor } from '@shared/visitor-text';
+import { isLanguageCode, pageLanguage, siteDirection, siteLanguage, translationPeers } from '@shared/languages';
+import { builtInLanguage } from '@shared/built-in-language';
+import { ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, VISITOR_TEXT_LANGUAGES, type VisitorTextKey } from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
 import { seoText } from '@shared/seo';
 import { themeUpdateNote, themeUpdatesSummary } from './theme-update';
@@ -145,6 +146,45 @@ function visitorTextSummary(state: ProjectState): { visitorTextSet?: Record<stri
   return Object.keys(set).length ? { visitorTextSet: set } : {};
 }
 
+/** How much visitor wording one read_project result holds before it lists the languages it left out. */
+const VISITOR_TEXT_READ_CHARS = 16000;
+
+/**
+ * The wording visitors see from the site itself, by language, for read_project's visitorText section. With no
+ * `language`: the site's language, each page's, and every language the author has wording for. For each: `custom`, the
+ * author's wording stored under exactly that code (what site.update visitorText changes; "" there clears a piece), and
+ * `defaults`, the wording every other piece shows (the author's wording for the primary language, or the built-in
+ * wording). `builtIn` names the wording a language has built in; null means its defaults are English.
+ */
+export function visitorTextRead(state: ProjectState, language?: string): Record<string, unknown> {
+  const site = state.site;
+  const stored = site.visitorText && typeof site.visitorText === 'object' && !Array.isArray(site.visitorText) ? Object.keys(site.visitorText).filter(isLanguageCode) : [];
+  const wanted = language ? [language] : [siteLanguage(site), ...site.pageOrder.map((id) => state.pages[id]).filter(Boolean).map((p) => pageLanguage(site, p)), ...stored];
+  const codes = new Map<string, string>();
+  for (const code of wanted) if (!codes.has(visitorTextLanguage(code))) codes.set(visitorTextLanguage(code), code);
+  const entries: Array<Record<string, unknown>> = [];
+  const left: string[] = [];
+  let size = 0;
+  for (const [key, code] of codes) {
+    const custom = ownVisitorTextFor(site, key);
+    const words = resolveVisitorText(site, key).words;
+    const defaults = Object.fromEntries((Object.keys(words) as VisitorTextKey[]).filter((k) => !(k in custom)).map((k) => [k, words[k]]));
+    const entry = { language: code, builtIn: builtInLanguage(key), custom, defaults };
+    const chars = JSON.stringify(entry).length;
+    // The first language always comes whole; the rest wait for a read of their own when this one is full.
+    if (entries.length && size + chars > VISITOR_TEXT_READ_CHARS) left.push(code);
+    else {
+      entries.push(entry);
+      size += chars;
+    }
+  }
+  return {
+    builtInLanguages: VISITOR_TEXT_LANGUAGES,
+    languages: entries,
+    ...(left.length ? { notShown: left, note: `Too many languages for one result. Read each of these with read_project sections ["visitorText"] and language: ${left.join(', ')}.` } : {})
+  };
+}
+
 /** Whether a site setting names an image the library has, as the website's icon and sharing image must. */
 const libraryHasImage = (state: ProjectState, id: unknown) => typeof id === 'string' && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id]?.kind === 'image';
 
@@ -237,7 +277,7 @@ export function projectSummary(state: ProjectState, revision: number) {
       ...(searchService(state.site) ? { search: { provider: 'searchsocket', ...searchService(state.site) } } : {}),
       // Which crawlers robots.txt keeps out, as the website reads the policy, once it differs from the default (site.update crawlerPolicy).
       ...crawlerPolicySummary(state.site),
-      // Which pieces of visitor text have the author's own wording, by language; their words are not repeated here.
+      // Which pieces of visitor text have the author's own wording, by language; their words are not repeated here (read_project sections ["visitorText"] has them).
       ...visitorTextSummary(state),
       // The site's own head code and CSS, and its integrations (site.update headCode, globalCss, integrations).
       ...siteCodeSummary(state.site)

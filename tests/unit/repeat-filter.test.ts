@@ -24,7 +24,7 @@ import { P, type ComponentSpec } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR, projectDesign } from './fixtures/packs';
 import { MIGRATIONS } from '@shared/migrations';
 import { partReach } from '@agent/scope';
-import { VISITOR_TEXT_GROUPS, visitorTextFor } from '@shared/visitor-text';
+import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_LANGUAGES, visitorTextFor } from '@shared/visitor-text';
 
 const { managed } = FOUNDATION_AUTHOR;
 const fresh = () => createStarterState('business', 'Test Studio', false);
@@ -315,7 +315,7 @@ describe('generated category filters', () => {
   });
 
   it('says what it says in every language with built-in wording, and in Site styles', () => {
-    for (const code of ['en', 'ar', 'he']) {
+    for (const code of VISITOR_TEXT_LANGUAGES) {
       const t = visitorTextFor(fresh().site, code);
       for (const key of ['filterLabel', 'filterAll', 'filterOne', 'filterMany'] as const) expect(t[key], `${code} ${key}`).toBeTruthy();
       expect(t.filterMany).toContain('{count}');
