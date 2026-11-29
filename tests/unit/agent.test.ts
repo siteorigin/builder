@@ -2426,11 +2426,13 @@ describe('library images in the chat (#12)', () => {
 
   it('lists as many whole assets as fit one result, and says how many more matched (#1924)', async () => {
     const docs = Array.from({ length: 50 }, (_, i) => {
-      const name = `${String(i).padStart(2, '0')} ${'Exhibitor information pack for the annual trade fair '.repeat(4)}`;
+      // As long as a name may be (200 characters), and the file it came from as long again.
+      const name = `${String(i).padStart(2, '0')} ${'Exhibitor information pack for the annual trade fair '.repeat(4)}`.slice(0, 196);
       return { id: `a_doc${String(i).padStart(4, '0')}`, name, file: `static/assets/doc-${i}.pdf`, mime: 'application/pdf', bytes: 1000, hash: `d${i}`, kind: 'document' as const, originalName: `${name}.pdf`, createdAt: '2026-01-01T00:00:00Z' };
     });
     const env = await setup([() => [call('s1', 'search_assets', { limit: 50 })], () => finish('Found them.')]);
-    expect((await env.session.apply({ operations: docs.map((asset) => ({ type: 'asset.add' as const, asset })) }, { label: 'Import', source: 'user' })).ok).toBe(true);
+    const imported = await env.session.apply({ operations: docs.map((asset) => ({ type: 'asset.add' as const, asset })) }, { label: 'Import', source: 'user' });
+    expect(imported.ok, JSON.stringify(imported).slice(0, 300)).toBe(true);
     await env.run('Which documents do I have?');
     const found = toolResult(env.adapter.requests[1], 's1');
     expect(Array.isArray(found.assets)).toBe(true);
