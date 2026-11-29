@@ -409,6 +409,11 @@ export function collectionsSummary(state: ProjectState) {
         ...(isSyncedCollection(s) ? { sourceId: s.sourceId, readOnly: true } : {}),
         entries: entries.length,
         published: entries.filter((e) => e?.draft === false).length,
+        // Its entries in an order of their own (reorder_collection_entries sets it), and its index's settings when not the default.
+        ...(Array.isArray(s?.entryOrder) ? { order: 'manual' } : {}),
+        ...(typeof s?.pageSize === 'number' ? { pageSize: s.pageSize } : {}),
+        ...(s?.termArchives === false ? { termArchives: false } : {}),
+        ...(typeof s?.description === 'string' && s.description ? { description: s.description } : {}),
         ...(fields.length ? { fields } : {}),
         // What its entries' pages are about for search engines, and the fields that state each type's facts
         // (define_collection's structuredData replaces it whole).
