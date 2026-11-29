@@ -361,6 +361,9 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     const shown = Object.hasOwn(p.node.props, TAGLINE_PROP) ? p.node.props[TAGLINE_PROP] : p.def.properties[TAGLINE_PROP].default;
     if (following.includes(p) || shown !== args.tagline) ops.push(setTagline(p.node, args.tagline!));
   }
+  // A footer tagline of another kind (rich text) follows nothing: it takes the words as before.
+  const otherTagline = footer && !taglines.some((p) => p.node === footer) && Object.hasOwn(state.components[footer.definitionId]?.properties ?? {}, TAGLINE_PROP);
+  if (args.tagline !== undefined && otherTagline && footer.props[TAGLINE_PROP] !== args.tagline) ops.push(setTagline(footer, args.tagline));
   if (footer) {
 
     const schema = state.components[footer.definitionId]?.properties.contact;
