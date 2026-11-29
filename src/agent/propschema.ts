@@ -31,6 +31,17 @@ export const VIDEO_HELP_MARK = "A library video's assetId";
 /** A video (#1899), written as text: a library video's assetId, or an address. The stored value says which it is. */
 const VIDEO_SCHEMA: JsonSchema = { type: 'string', maxLength: MAX_FILE_URL };
 
+/**
+ * A recording to play (#1945): a library recording's ID from search_assets, or an https:// address of one, never both.
+ * Both keys are always sent, the one not used as null or "", so the shape works for constrained decoding too.
+ */
+export const AUDIO_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: { assetId: { type: ['string', 'null'], description: 'The ID of a library recording from search_assets, or null.' }, url: { type: 'string', maxLength: 2048, description: 'An https:// address of a recording, or "" when assetId is set.' } },
+  required: ['assetId', 'url'],
+  additionalProperties: false
+};
+
 /** A set of choices: `{ label }` adds one, and a saved `{ id, label, value }` keeps it (renamed or not). */
 function choicesSchema(description?: string): JsonSchema {
   return {
@@ -97,6 +108,8 @@ function compactScalarType(s: ScalarPropSchema): JsonSchema {
       return { type: 'string', enum: s.options.map((o) => o.value) };
     case 'image':
       return { $ref: '#/$defs/image' };
+    case 'audio':
+      return AUDIO_SCHEMA;
     default:
       // Text, links, icons and videos are written as strings, and so is a token: its ID.
       return { type: 'string' };
@@ -127,6 +140,8 @@ function scalarType(s: ScalarPropSchema): JsonSchema {
       return { ...IMAGE_SCHEMA, description };
     case 'video':
       return { ...VIDEO_SCHEMA, description: `${description}. ${VIDEO_HELP_MARK} from search_assets, or the address of a YouTube or Vimeo video or an MP4 or WebM file. Never make one up.` };
+    case 'audio':
+      return { ...AUDIO_SCHEMA, description: `${description}. A recording from the library (assetId) or an https:// address (url).` };
     case 'icon':
       return { type: 'string', maxLength: 40, description: `${description}. An icon name such as sparkles, compass, leaf, phone or mail.` };
     case 'choices':

@@ -42,6 +42,7 @@ const COMPONENTS = [
   'content.article',
   'data.table',
   'media.video',
+  'media.audio',
   'media.carousel',
   'tabs.showcase',
   'pricing.toggle',
@@ -51,6 +52,7 @@ const COMPONENTS = [
   'block.callout',
   'block.signup',
   'block.video',
+  'block.audio',
   'contact.form',
   'site.search'
 ] as const;
@@ -282,6 +284,55 @@ describe('the blocks (#664)', () => {
     expect(out).not.toMatch(/<iframe|youtube\.com|youtube-nocookie|ytimg/);
     expect(out).not.toContain('<figcaption');
     expect(tags(authoredHtml('block.video', { caption: 'Our studio, filmed in spring' }), 'figcaption')).toEqual(['Our studio, filmed in spring']);
+  });
+});
+
+describe('the audio player (#1945)', () => {
+  const recording = { id: 'a_rec', name: 'Interview', file: 'static/assets/interview-1a2b3c4d.m4a', mime: 'audio/mp4', bytes: 5729, hash: 'h', kind: 'audio' as const, duration: 1.5, originalName: 'Interview.m4a', createdAt: '' };
+  /** As authoredHtml, in a project whose library holds the recording. */
+  const played = (componentId: 'media.audio' | 'block.audio', props: Record<string, unknown>) => {
+    const def = bundle.defs[componentId];
+    const state = { ...bundle.state, assets: { ...bundle.state.assets, assets: { ...bundle.state.assets.assets, a_rec: recording } } };
+    return html(componentId, resolveInstanceProps(def, { id: 'n_test', kind: 'instance', definitionId: def.id, props }, { state }));
+  };
+
+  it('plays a library recording in the browser’s own player, which loads only its length before Play, named by its title', () => {
+    for (const id of ['media.audio', 'block.audio'] as const) {
+      const out = played(id, { audio: { assetId: 'a_rec' }, title: 'Oral history: the mill', artist: 'Told by Ada Lee' });
+      const player = /<audio\b[^>]*>/.exec(out)?.[0] ?? '';
+      expect(player, id).toMatch(/\bcontrols\b/);
+      expect(player, id).toContain('preload="metadata"');
+      expect(player, id).toContain('src="/assets/interview-1a2b3c4d.m4a"');
+      expect(player, id).toContain('aria-label="Oral history: the mill"');
+      expect(tags(out, 'figcaption')[0], id).toMatch(/Oral history: the mill[\s\S]*Told by Ada Lee/);
+      // No transcript and no download unless asked for.
+      expect(out, id).not.toContain('<details');
+      expect(out, id).not.toContain('download=');
+    }
+  });
+
+  it('plays an https:// address as it is, and shows no player, in the site, for nothing to play or an address it cannot', () => {
+    expect(played('block.audio', { audio: { url: 'https://cdn.example.org/ep-12.mp3?dl=0' } })).toContain('src="https://cdn.example.org/ep-12.mp3?dl=0"');
+    for (const audio of [{ url: '' }, { url: 'http://cdn.example.org/ep.mp3' }, { assetId: 'a_gone' }]) {
+      const out = played('media.audio', { audio });
+      expect(out, JSON.stringify(audio)).not.toContain('<audio');
+      // The note that says where the player goes is the editor's: the site says nothing.
+      expect(out, JSON.stringify(audio)).not.toContain('Choose a recording');
+    }
+  });
+
+  it('opens a transcript under the player, and offers a download of a library recording under its own file name', () => {
+    const transcript = [{ type: 'p', spans: [{ text: 'We started at the mill in 1952.' }] }];
+    const out = played('media.audio', { audio: { assetId: 'a_rec' }, transcript, showDownload: true, downloadLabel: 'Save the episode' });
+    const details = tags(out, 'details')[0];
+    expect(details).toMatch(/<summary\b[^>]*>[\s\S]*Transcript[\s\S]*<\/summary>/);
+    expect(details).toContain('We started at the mill in 1952.');
+    const link = /<a\b[^>]*>[\s\S]*?<\/a>/.exec(out)?.[0] ?? '';
+    expect(link).toContain('href="/assets/interview-1a2b3c4d.m4a"');
+    expect(link).toContain('download="Interview.m4a"');
+    expect(link).toContain('Save the episode');
+    // An address on the web has no file name of the site's to save it under: no download link.
+    expect(played('media.audio', { audio: { url: 'https://cdn.example.org/ep.mp3' }, showDownload: true })).not.toContain('download=');
   });
 });
 

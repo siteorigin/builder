@@ -8,6 +8,7 @@ import { isPictureAsset } from '@shared/background-image';
 import { overPixelLimit } from '@shared/picture-formats';
 import { isVideoValue } from '@shared/video';
 import { VIDEO_LARGE_BYTES, largeVideoMessage } from '@shared/video-files';
+import { audioValuesIn } from '@shared/audio';
 import type { BackgroundImageValue, ComponentDefinition, GraphNode, ImageValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, StyleTokenRef, StyleValue } from '@shared/types';
 import { STYLE_PROP_MAP, containerStyleError, isStateStyleProp, isStylePropRef, linkShapeError, stateStyleError, styleBindingProblem, validateStyleValue } from '@shared/styles';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
@@ -574,10 +575,20 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
   // References inside literal values
   // A computed list's stored items are never shown (the site's pages fill it), so what they hold is not a picture.
   let ignored = new Set<unknown>();
+  // An audio property's values (#1945), by reference: a recording, never a picture, and with nothing to describe.
+  let recordings = new Set<unknown>();
   const walk = (v: unknown, nodeId: string, shown = true) => {
     if (Array.isArray(v)) return v.forEach((x) => walk(x, nodeId, shown && !ignored.has(v)));
     if (!v || typeof v !== 'object' || isBinding(v)) return;
     const o = v as Record<string, unknown>;
+    if (recordings.has(v)) {
+      const id = typeof o.assetId === 'string' ? o.assetId : undefined;
+      const a = id !== undefined && Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
+      if (id !== undefined && !a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${label}: an audio player plays a recording that is no longer in Assets. Choose another recording for it.`, owner, nodeId });
+      else if (a && a.kind !== 'audio' && shown)
+        out.push({ severity: 'error', code: 'ASSET_NOT_AUDIO', message: `${label}: an audio player plays “${a.name}”, which is a ${a.kind}, not a recording. Choose a recording instead.`, owner, nodeId, site: `${nodeId}|${a.id}` });
+      return;
+    }
     if (o.type === 'page' && typeof o.target === 'string' && !state.pages[o.target])
       out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link points to a page that no longer exists.`, owner, nodeId });
     if (o.type === 'collection' && typeof o.target === 'string' && !Object.hasOwn(state.collections ?? {}, o.target))
@@ -607,6 +618,8 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
   for (const n of Object.values(tree.nodes)) {
     const props = n.kind === 'instance' ? state.components[n.definitionId]?.properties : undefined;
     ignored = new Set(Object.entries(props ?? {}).flatMap(([k, sch]) => (sch.type === 'list' && sch.feed && n.kind === 'instance' && Array.isArray(n.props[k]) ? [n.props[k]] : [])));
+    recordings = new Set();
+    if (n.kind === 'instance') for (const [k, sch] of Object.entries(props ?? {})) if (Object.hasOwn(n.props, k)) audioValuesIn(sch, n.props[k], recordings);
     // Style rules hold no content: a background image in one is checked with the other styles, and describes nothing.
     const { styles: _styles, overrides: _overrides, itemOverrides: _items, ...content } = n as GraphNode & { overrides?: unknown; itemOverrides?: unknown };
     walk(content, n.id);
@@ -681,7 +694,15 @@ function defaultDiagnostics(state: ProjectState): Diagnostic[] {
         for (const id of duplicateItemIds(schema.default))
           out.push({ severity: 'error', code: 'LIST_ITEM_DUPLICATE', message: `${def.name}: ${duplicateItemMessage('its default content', schema, id)}`, owner, site: `default|${k}|${id}` });
       if (def.owner === 'theme') continue;
-      for (const a of nonImageAssets(state, schema.type === 'image' || (schema.type === 'list' && !schema.feed) ? schema.default : undefined))
+      // A recording a default plays is checked as one; it is no picture.
+      const recordings = audioValuesIn(schema, schema.default);
+      for (const r of recordings) {
+        const id = (r as { assetId?: unknown }).assetId;
+        const a = typeof id === 'string' && Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
+        if (typeof id === 'string' && !a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${def.name}: the default of “${schema.label}” plays a recording that is no longer in Assets. Choose another recording for it.`, owner, site: `default|${k}|${id}` });
+        else if (a && a.kind !== 'audio') out.push({ severity: 'error', code: 'ASSET_NOT_AUDIO', message: `${def.name}: the default of “${schema.label}” plays “${a.name}”, which is a ${a.kind}, not a recording. Choose a recording instead.`, owner, site: `default|${k}|${a.id}` });
+      }
+      for (const a of nonImageAssets(state, schema.type === 'image' || (schema.type === 'list' && !schema.feed) ? schema.default : undefined, [], recordings))
         out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${def.name}: the default of “${schema.label}” shows “${a.name}”, which is a ${a.kind}, not a picture. Choose an image instead.`, owner, site: `default|${k}|${a.id}` });
     }
   }
@@ -710,7 +731,7 @@ function assetSizeDiagnostics(state: ProjectState): Diagnostic[] {
     // A video loads only as far as a visitor plays it, but a long or full-quality clip still costs every visitor who does.
     else if (a.kind === 'video' && a.bytes > VIDEO_LARGE_BYTES) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: largeVideoMessage(a) });
     // A download is the size it is; only what pages load and show is worth making smaller.
-    else if (a.kind !== 'document' && a.kind !== 'video' && a.bytes > 1_500_000) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: `${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB. Consider a smaller image for faster pages.` });
+    else if (a.kind !== 'document' && a.kind !== 'video' && a.kind !== 'audio' && a.bytes > 1_500_000) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: `${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB. Consider a smaller image for faster pages.` });
   }
   return out;
 }
@@ -1183,14 +1204,14 @@ function componentRootProblem(tree: NodeTree): { message: string; renders: boole
 }
 
 /** Library records other than images that a value shows as pictures (`{ assetId }`, at any depth). */
-function nonImageAssets(state: ProjectState, v: unknown, out: ProjectState['assets']['assets'][string][] = []) {
-  if (Array.isArray(v)) v.forEach((x) => nonImageAssets(state, x, out));
-  else if (v && typeof v === 'object' && !isBinding(v)) {
+function nonImageAssets(state: ProjectState, v: unknown, out: ProjectState['assets']['assets'][string][] = [], recordings: Set<unknown> = new Set()) {
+  if (Array.isArray(v)) v.forEach((x) => nonImageAssets(state, x, out, recordings));
+  else if (v && typeof v === 'object' && !isBinding(v) && !recordings.has(v)) {
     const id = (v as { assetId?: unknown }).assetId;
     const a = typeof id === 'string' && Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
     // A list item's video field holds a library video: no picture there.
     if (a && a.kind !== 'image' && !(a.kind === 'video' && isVideoValue(v))) out.push(a);
-    Object.values(v).forEach((x) => nonImageAssets(state, x, out));
+    Object.values(v).forEach((x) => nonImageAssets(state, x, out, recordings));
   }
   return out;
 }

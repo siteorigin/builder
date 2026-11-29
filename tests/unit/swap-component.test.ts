@@ -408,6 +408,7 @@ describe('instance.swapComponent', () => {
       ['Other blocks', 'block.facts'],
       ['Other blocks', 'block.signup'],
       ['Other blocks', 'block.video'],
+      ['Other blocks', 'block.audio'],
       ['Other blocks', 'block.map'],
       ['Other blocks', 'block.embed']
     ]);

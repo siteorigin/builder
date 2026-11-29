@@ -35,17 +35,17 @@ export function documentDetails(a: AssetRecord): string {
  * Names for a list of documents: each document's name, with its file name added when another document has the
  * same name, and its ID when the file names match too (two versions of "Exhibitor guide.pdf").
  */
-export function documentLabels(docs: AssetRecord[]): Map<string, string> {
+export function documentLabels(docs: AssetRecord[], nameOf: (a: AssetRecord) => string = documentName): Map<string, string> {
   const count = (key: (a: AssetRecord) => string) => {
     const m = new Map<string, number>();
     for (const a of docs) m.set(key(a), (m.get(key(a)) ?? 0) + 1);
     return m;
   };
-  const byName = count((a) => documentName(a).toLowerCase());
-  const byFile = count((a) => `${documentName(a).toLowerCase()}\n${documentFileName(a).toLowerCase()}`);
+  const byName = count((a) => nameOf(a).toLowerCase());
+  const byFile = count((a) => `${nameOf(a).toLowerCase()}\n${documentFileName(a).toLowerCase()}`);
   const out = new Map<string, string>();
   for (const a of docs) {
-    const name = documentName(a);
+    const name = nameOf(a);
     if ((byName.get(name.toLowerCase()) ?? 0) < 2) out.set(a.id, name);
     else if ((byFile.get(`${name.toLowerCase()}\n${documentFileName(a).toLowerCase()}`) ?? 0) < 2) out.set(a.id, `${name} (${documentFileName(a)})`);
     else out.set(a.id, `${name} (${documentFileName(a)}, ${a.id})`);

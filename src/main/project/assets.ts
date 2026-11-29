@@ -11,6 +11,8 @@ import { FONT_FILE_RE } from '@shared/fonts';
 import { slugify } from '@shared/routes';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS, documentFormat } from '@shared/document-files';
 import { VIDEO_EXTENSIONS, VIDEO_FORMATS, videoFormat } from '@shared/video-files';
+import { AUDIO_EXTENSIONS, AUDIO_FORMATS, audioFormat } from '@shared/audio-files';
+import { audioInfo } from './audio';
 import { COPY_EXTENSIONS, copyMime, isCopyMime, overPixelLimit, type CopyMime } from '@shared/picture-formats';
 import { atomicWrite, safeJoin, sha } from './fsutil';
 import { damagedCopy, IMPORTED_MEDIA_FILE } from './asset-files';
@@ -39,7 +41,8 @@ const MIME: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
   ...Object.fromEntries(DOCUMENT_EXTENSIONS.map((ext) => [`.${ext}`, DOCUMENT_FORMATS[ext].mime])),
-  ...Object.fromEntries(VIDEO_EXTENSIONS.map((ext) => [`.${ext}`, VIDEO_FORMATS[ext].mime]))
+  ...Object.fromEntries(VIDEO_EXTENSIONS.map((ext) => [`.${ext}`, VIDEO_FORMATS[ext].mime])),
+  ...Object.fromEntries(AUDIO_EXTENSIONS.map((ext) => [`.${ext}`, AUDIO_FORMATS[ext].mime]))
 };
 const MAX_BYTES = 25 * 1024 * 1024;
 /** File extensions of the images the library stores (for file pickers that need one as it is). */
@@ -66,10 +69,36 @@ const CONVERT_MAX_BYTES = 64 * 1024 * 1024;
 const TOO_MANY_PIXELS = 'it is over 100 megapixels, too large to make web-sized copies of. Save a smaller copy of it in an image editor, then add that.';
 
 const isPhotoToConvert = (path: string) => PHOTO_EXTENSIONS.includes(extname(path).slice(1).toLowerCase());
-export { DOCUMENT_EXTENSIONS, VIDEO_EXTENSIONS };
+export { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, VIDEO_EXTENSIONS };
 
 export type AssetKind = AssetRecord['kind'];
-const kindOfMime = (mime: string): AssetKind => (mime.startsWith('font/') ? 'font' : mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : 'document');
+const kindOfMime = (mime: string): AssetKind => (mime.startsWith('font/') ? 'font' : mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : 'document');
+
+/** "{file} is larger than 25 MB…": what to do with a recording too large for the library (#1945). */
+const largeAudioReason = (sourcePath: string) =>
+  `it is larger than 25 MB, the most a recording in Assets can be. ${extname(sourcePath).toLowerCase() === '.wav' ? 'Export it as MP3 or M4A, which is a tenth of the size' : 'Export a shorter clip, or one at a lower bitrate'}, or put the recording on a file host and paste its address instead.`;
+const largeAudio = (sourcePath: string) => new Error(`${basename(sourcePath)} ${largeAudioReason(sourcePath).slice('it '.length)}`);
+
+/**
+ * What an import of a recording would do, for the import review (#1945): its size, and the reason it can't be added
+ * when it can't, said before anything is added, as a picture's is. The bytes are read here, as the import reads them.
+ */
+export async function reviewAudioFile(sourcePath: string): Promise<ImportReviewRow> {
+  const name = basename(sourcePath);
+  const stat = await fs.stat(sourcePath).catch(() => null);
+  if (!stat?.isFile()) return { path: sourcePath, name, bytes: 0, action: 'import' };
+  const row: ImportReviewRow = { path: sourcePath, name, bytes: stat.size, action: 'import' };
+  const format = audioFormat(sourcePath)?.label;
+  if (stat.size > MAX_BYTES) return { ...row, action: 'refuse', ...(format ? { format } : {}), reason: largeAudioReason(sourcePath) };
+  const buf = await fs.readFile(sourcePath).catch(() => null);
+  if (!buf) return row;
+  countMediaRead(buf.length);
+  const fingerprint = sha(buf);
+  const refused = (reason: string): ImportReviewRow => ({ ...row, bytes: buf.length, action: 'refuse', ...(format ? { format } : {}), fingerprint, reason });
+  if (!buf.length) return refused('the file is empty. Choose the original file, or export or download it again.');
+  const info = audioInfo(buf, extname(sourcePath).slice(1));
+  return info.ok ? { ...row, bytes: buf.length, ...(format ? { format } : {}) } : refused(info.problem);
+}
 
 /** Conservative SVG check: reject anything executable or externally referenced. */
 export function svgProblem(text: string): string | null {
@@ -394,6 +423,8 @@ interface PreparedFile {
   fontJoins?: string[];
   /** The bytes are a picture this app just made (a web-sized copy, a converted photo), so they need no check that they decode. */
   made?: true;
+  /** For a recording: how long it plays, in seconds, when its headers say. */
+  duration?: number;
 }
 
 /** "{file} was not imported because …", or "{file} can't be used because …" when locating a library file. */
@@ -405,9 +436,9 @@ async function prepareFile(sourcePath: string, refuse: Refusal): Promise<Prepare
   const ext = extname(sourcePath).toLowerCase();
   if (isDesktopFont(sourcePath)) return prepareDesktopFont(sourcePath, refuse);
   const mime = MIME[ext];
-  if (!mime) throw new Error(`${basename(sourcePath)}: only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, and MP4 or WebM videos can be imported.`);
+  if (!mime) throw new Error(`${basename(sourcePath)}: only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg or WAV audio can be imported.`);
   const stat = await fs.stat(sourcePath);
-  if (stat.size > MAX_BYTES) throw kindOfMime(mime) === 'video' ? largeVideo(sourcePath) : new Error(`${basename(sourcePath)} is larger than 25 MB.`);
+  if (stat.size > MAX_BYTES) throw kindOfMime(mime) === 'video' ? largeVideo(sourcePath) : kindOfMime(mime) === 'audio' ? largeAudio(sourcePath) : new Error(`${basename(sourcePath)} is larger than 25 MB.`);
   const bytes = await fs.readFile(sourcePath);
   countMediaRead(bytes.length);
   return prepareBytes(sourcePath, bytes, mime, ext, refuse);
@@ -460,6 +491,14 @@ async function prepareBytes(sourcePath: string, bytes: Buffer, mime: string, ext
     const problem = videoProblem(buf, videoFormat(sourcePath)!.ext);
     if (problem) throw refuse(problem);
     return { source: sourcePath, stem: basename(sourcePath, extname(sourcePath)), ext, mime, buf, hash: sha(buf) };
+  }
+  // A recording is copied as it is too, once it is the kind of file its name says, with how long it plays.
+  if (kindOfMime(mime) === 'audio') {
+    if (buf.length > MAX_BYTES) throw largeAudio(sourcePath);
+    if (!buf.length) throw refuse('the file is empty. Choose the original file, or export or download it again.');
+    const info = audioInfo(buf, ext.slice(1));
+    if (!info.ok) throw refuse(info.problem);
+    return { source: sourcePath, stem: basename(sourcePath, extname(sourcePath)), ext, mime, buf, hash: sha(buf), ...(info.duration !== undefined ? { duration: info.duration } : {}) };
   }
   // A picture no browser can show never becomes a library image an author could choose.
   const problem = mime.startsWith('image/') ? imageProblem(buf, mime) : buf.length ? null : 'empty';
@@ -694,7 +733,7 @@ export function checkPixels(buf: Buffer, mime: string, info: { width: number; he
 }
 
 /** Where a library file lives and what it is: the part of an asset record a new file replaces. */
-export type StoredFile = Pick<AssetRecord, 'file' | 'mime' | 'bytes' | 'hash' | 'width' | 'height' | 'variants' | 'originalName'>;
+export type StoredFile = Pick<AssetRecord, 'file' | 'mime' | 'bytes' | 'hash' | 'width' | 'height' | 'variants' | 'originalName' | 'duration'>;
 
 /** A file to put in the project, made (checked, decoded, resized) before anything is written. */
 interface PendingFile {
@@ -734,13 +773,13 @@ async function writeFiles(projectDir: string, files: PendingFile[], onlyMissing 
 }
 
 /**
- * Write a planned import. A document's or a video's name holds only eight characters of its hash, which another file can share:
+ * Write a planned import. A document's, a video's or a recording's name holds only eight characters of its hash, which another file can share:
  * when a different file already has the name (one kept for undo, say), or another library record claims it (its
  * file moved away for now), this one takes the next free numbered name, so a link never starts serving other bytes.
  * Pictures and fonts keep the name they were planned with. `library` is the records already in the project.
  */
 async function writePlanned(projectDir: string, stored: StoredFile, files: PendingFile[], library: AssetRecord[] = []): Promise<void> {
-  if (files.length === 1 && (kindOfMime(stored.mime) === 'document' || kindOfMime(stored.mime) === 'video')) {
+  if (files.length === 1 && (kindOfMime(stored.mime) === 'document' || kindOfMime(stored.mime) === 'video' || kindOfMime(stored.mime) === 'audio')) {
     const data = files[0].data;
     const claimed = new Map(library.filter((a) => typeof a?.file === 'string').map((a) => [a.file, a.hash]));
     for (let n = 1; ; n++) {
@@ -771,9 +810,9 @@ async function writePlanned(projectDir: string, stored: StoredFile, files: Pendi
  */
 async function planStore(p: PreparedFile, refuse: Refusal, later = false): Promise<{ stored: StoredFile; files: PendingFile[]; copiesPending?: true }> {
   const kind = kindOfMime(p.mime);
-  if (kind === 'document' || kind === 'video') {
+  if (kind === 'document' || kind === 'video' || kind === 'audio') {
     const file = `static/assets/${slugify(p.stem) || kind}-${p.hash.slice(0, 8)}${p.ext}`;
-    return { stored: { file, mime: p.mime, bytes: p.buf.length, hash: p.hash }, files: [{ rel: file, data: p.buf }] };
+    return { stored: { file, mime: p.mime, bytes: p.buf.length, hash: p.hash, ...(p.duration !== undefined ? { duration: p.duration } : {}) }, files: [{ rel: file, data: p.buf }] };
   }
   const isFont = kind === 'font';
   const info = isFont ? null : imageInfo(p.buf, p.mime);
@@ -892,7 +931,7 @@ async function storePrepared(projectDir: string, sourcePath: string, p: Prepared
   if (!(await fence(() => writePlanned(projectDir, stored, files, existing)))) throw refuse(`${NOT_WRITTEN}.`);
   const record: AssetRecord = {
     id: newId('a'),
-    name: kind === 'font' ? fontName(p.font!) : p.stem.replace(/[-_]+/g, ' ').trim().slice(0, 200) || (kind === 'document' ? 'Document' : kind === 'video' ? 'Video' : 'Image'),
+    name: kind === 'font' ? fontName(p.font!) : p.stem.replace(/[-_]+/g, ' ').trim().slice(0, 200) || (kind === 'document' ? 'Document' : kind === 'video' ? 'Video' : kind === 'audio' ? 'Recording' : 'Image'),
     file: stored.file,
     mime: stored.mime,
     bytes: stored.bytes,
@@ -902,6 +941,7 @@ async function storePrepared(projectDir: string, sourcePath: string, p: Prepared
     createdAt: opts.createdAt ?? new Date().toISOString(),
     ...(stored.width !== undefined ? { width: stored.width, height: stored.height } : {}),
     ...(stored.variants ? { variants: stored.variants } : {}),
+    ...(stored.duration !== undefined ? { duration: stored.duration } : {}),
     ...(copiesPending ? { copiesPending } : {}),
     ...(p.font ? { font: p.font } : {})
   };
@@ -1095,8 +1135,8 @@ export async function importPackageImage(
   return { record, existing: false };
 }
 
-/** A file the importer named, inside static/assets/: the only kind a library image, document or video may be restored to. */
-const LIBRARY_FILE = new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS].join('|')})$`);
+/** A file the importer named, inside static/assets/: the only kind a library image, document, video or recording may be restored to. */
+const LIBRARY_FILE = new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS].join('|')})$`);
 
 /**
  * Put back what a library image is missing in the project folder: its original, from `original` when that is
@@ -1106,9 +1146,9 @@ const LIBRARY_FILE = new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|we
  * Returns the files written and the copies that could not be made.
  */
 export async function restoreAssetFiles(projectDir: string, record: AssetRecord, original?: Buffer, fence: WriteFence = unfenced): Promise<{ written: string[]; failed: string[] }> {
-  // A document's or a video's file is the whole of it: it has no copies to make again.
-  const document = record.kind === 'document' || record.kind === 'video';
-  const noun = record.kind === 'video' ? 'video' : 'document';
+  // A document's, a video's or a recording's file is the whole of it: it has no copies to make again.
+  const document = record.kind === 'document' || record.kind === 'video' || record.kind === 'audio';
+  const noun = record.kind === 'video' ? 'video' : record.kind === 'audio' ? 'recording' : 'document';
   const name = record.name.trim() || (document ? `This ${noun}` : 'This image');
   if (!LIBRARY_FILE.test(record.file)) throw new Error(`${name} has a file name SiteOrigin Builder did not give it, so it cannot be restored. Choose another ${document ? 'file' : 'image'} instead.`);
   const at = safeJoin(projectDir, record.file);
@@ -1161,8 +1201,8 @@ export async function restoreAssetFiles(projectDir: string, record: AssetRecord,
 /**
  * The file an author located for a library image whose original is missing. The same picture goes back where the
  * library expects it, with its copies, and nothing else changes. A different picture is stored as an import would
- * store it, and what the image record should now say is returned for asset.relink. A document takes any document; a
- * font only its very file.
+ * store it, and what the image record should now say is returned for asset.relink. A document takes any document, a
+ * recording any recording, and a font only its very file.
  */
 export async function locateAssetFile(projectDir: string, record: AssetRecord, sourcePath: string, fence: WriteFence = unfenced, library: AssetRecord[] = []): Promise<{ same: true; written: string[]; failed: string[] } | { same: false; stored: StoredFile }> {
   const refuse = refusal(sourcePath, "can't be used");
@@ -1173,9 +1213,10 @@ export async function locateAssetFile(projectDir: string, record: AssetRecord, s
     if (p.hash !== record.hash || p.mime !== record.mime) throw refuse(`it is not the file of ${record.name.trim() || 'this font'}. Choose the file the font was added from, or add this one with Add fonts.`);
     return { same: true, written: (await restoreFontFile(projectDir, record, p.buf, fence)) ? [record.file] : [], failed: [] };
   }
-  const document = record.kind === 'document' || record.kind === 'video';
+  const document = record.kind === 'document' || record.kind === 'video' || record.kind === 'audio';
   if (record.kind === 'document' && !isAssetOfKind(sourcePath, 'document')) throw refuse('it is not a document. Choose a PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP file.');
   if (record.kind === 'video' && !isAssetOfKind(sourcePath, 'video')) throw refuse('it is not a video. Choose an MP4 or WebM file.');
+  if (record.kind === 'audio' && !isAssetOfKind(sourcePath, 'audio')) throw refuse('it is not a recording. Choose an MP3, M4A, Ogg or WAV file.');
   if (!document && isPhotoToConvert(sourcePath)) throw refuse('it is a HEIC photo, which browsers can’t show. Add it to Assets with Add images, which makes a JPEG copy, then use Replace everywhere.');
   if (!document && !isAssetOfKind(sourcePath, 'image')) throw refuse('it is not an image. Choose a JPEG, PNG, WebP, GIF, AVIF or SVG file.');
   const p = await prepareFile(sourcePath, refuse);

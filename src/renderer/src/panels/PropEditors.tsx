@@ -54,6 +54,8 @@ import { isShellPart, type ShellPart } from '@shared/page-shell';
 import { documentDetails, documentLabels, isLibraryDocument, libraryDocuments } from '../lib/documents';
 import { isLibraryVideo, libraryVideos, videoDetails, videoLabels } from '../lib/videos';
 import { MAX_FILE_URL, videoAddress, videoAssetId } from '@shared/video';
+import { audioFacts, audioName, isLibraryAudio, libraryAudio } from '../lib/audio';
+import { audioUrlProblem, isAudioValue } from '@shared/audio';
 import { assetArrived } from '../lib/import-review';
 
 export { groupFields };
@@ -418,6 +420,128 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, 
       <button type="button" className="btn btn-sm insp-link-import" disabled={importing} aria-label={`Import a video for ${label}`} onClick={() => void importOne()}>
         <FilePlus />
         {importing ? 'Importing…' : 'Import a video…'}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The recording an audio property plays (#1945): one from the library, chosen or imported here, or an https://
+ * address of one on the web. Choosing one replaces the other; "No recording" clears it. An import that finishes after
+ * the field moved on (another selection, another project) changes nothing.
+ */
+export function AudioEditor({ value, onChange, state, title, id, describedBy, invalid }: { value: unknown; onChange: (v: unknown) => unknown; state: ProjectState; title: string; id?: string; describedBy?: string; invalid?: boolean }) {
+  const recordings = libraryAudio(state);
+  const labels = documentLabels(recordings, audioName);
+  const v = isAudioValue(value) ? value : { url: '' };
+  const assetId = 'assetId' in v ? v.assetId : '';
+  const chosen = assetId && Object.hasOwn(state.assets.assets, assetId) && isLibraryAudio(state.assets.assets[assetId]) ? state.assets.assets[assetId] : undefined;
+  const url = 'url' in v ? v.url : '';
+  // "Web address" is a choice of its own until an address is typed: an empty one is no recording yet. A recording or
+  // an address arriving (an undo, another selection) ends it.
+  const [typing, setTyping] = useState(false);
+  const valueKey = JSON.stringify(value ?? null);
+  useEffect(() => {
+    if (assetId || url) setTyping(false);
+  }, [valueKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Choosing "Web address" keeps the recording until an address replaces it.
+  const mode = typing ? 'url' : assetId ? 'asset' : url ? 'url' : 'none';
+  // What is wrong with an address typed here, shown beside the field, which keeps it unsent until it is corrected.
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => setProblem(null), [valueKey, mode]);
+  const problemId = useId();
+  const [importing, setImporting] = useState(false);
+  const turn = useRef(0);
+  useEffect(() => () => void turn.current++, []);
+  useEffect(() => void turn.current++, [valueKey]);
+  const importOne = async () => {
+    if (importing) return;
+    const mine = ++turn.current;
+    const at = getState();
+    const opening = at.snapshot?.workspaceKey;
+    const selection = JSON.stringify(at.selection ?? null);
+    setImporting(true);
+    try {
+      const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(undefined, 'audio').catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The recording couldn’t be added: ${e.message}` }));
+      const said = [r.note, r.message].filter(Boolean).join(' ');
+      if (said) toast(said, r.message && !r.ok ? 'error' : 'info');
+      const added = r.assetIds[0];
+      // The new record reaches this window with the next snapshot, which may come after the reply.
+      if (!added || !opening || !(await assetArrived(added, opening))) return;
+      const now = getState();
+      if (mine !== turn.current || now.snapshot?.workspaceKey !== opening || JSON.stringify(now.selection ?? null) !== selection) return;
+      if (isLibraryAudio(now.snapshot?.state.assets.assets[added])) onChange({ assetId: added });
+    } finally {
+      setImporting(false);
+    }
+  };
+  return (
+    <div className="insp-audio">
+      <select
+        id={id}
+        className="select sm"
+        value={mode === 'asset' ? (chosen ? assetId : 'missing') : mode}
+        aria-label={id ? undefined : title}
+        aria-invalid={invalid || !!problem || undefined}
+        aria-describedby={[describedBy, problem ? problemId : ''].filter(Boolean).join(' ') || undefined}
+        onChange={(e) => {
+          const next = e.target.value;
+          turn.current++;
+          if (next === 'none') {
+            setTyping(false);
+            if (assetId || url) onChange({ url: '' });
+          } else if (next === 'url') setTyping(true);
+          else if (next !== 'missing') {
+            setTyping(false);
+            if (next !== assetId) onChange({ assetId: next });
+          }
+        }}
+      >
+        <option value="none">No recording</option>
+        {mode === 'asset' && !chosen && (
+          <option value="missing" disabled>
+            Missing recording
+          </option>
+        )}
+        {recordings.length > 0 && (
+          <optgroup label="From Assets">
+            {recordings.map((a) => (
+              <option key={a.id} value={a.id}>
+                {labels.get(a.id)}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        <option value="url">Web address…</option>
+      </select>
+      {chosen && mode === 'asset' && <p className="insp-link-file">{audioFacts(chosen)}</p>}
+      {mode === 'url' && (
+        <DraftInput
+          className="input sm"
+          value={url}
+          ariaLabel={`${title} address`}
+          placeholder="https://…/episode.mp3"
+          // Typing here wins over an import still on its way.
+          onLive={() => void turn.current++}
+          onCommit={(t) => {
+            const next = t.replace(/\s+/g, ' ').trim();
+            const wrong = audioUrlProblem(next);
+            setProblem(wrong);
+            if (wrong) return false;
+            if (next !== url) onChange({ url: next });
+          }}
+        />
+      )}
+      {problem && (
+        <div className="field-error" id={problemId} role="alert">
+          {problem}
+        </div>
+      )}
+      {!recordings.length && mode === 'none' && <p className="insp-link-file">Import an MP3, M4A, Ogg or WAV recording, or paste the https:// address of one.</p>}
+      {/* Importing plays the new recording here as well as adding it to Assets, and the button says so. */}
+      <button type="button" className="btn btn-sm insp-link-import" disabled={importing} aria-label={`Import a recording for ${title}`} onClick={() => void importOne()}>
+        <FilePlus />
+        {importing ? 'Importing…' : 'Import recording…'}
       </button>
     </div>
   );
@@ -2058,6 +2182,8 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
       return <ImageEditor value={value as ImageValue} onChange={onChange} state={state} title={label ?? schema.label} />;
     case 'video':
       return <VideoEditor value={value} onChange={onChange} state={state} label={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} required={schema.required} />;
+    case 'audio':
+      return <AudioEditor value={value} onChange={onChange} state={state} title={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} />;
     case 'icon':
       return <IconPicker id={id} describedBy={describedBy} value={String(value ?? schema.default)} onChange={onChange} label={label ?? schema.label} />;
     case 'choices':

@@ -45,6 +45,7 @@ import type {
 } from '@shared/types';
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { CODE_TEXT_HOOK, CODE_TEXT_HOOK_JS } from '@shared/code-text';
+import { audioAssetPath, audioUrlProblem, isAudioValue, type ResolvedAudio } from '@shared/audio';
 import { isCollectionLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearPreset, isBinding, isBindingRef, isComparison, isContainerScope, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
 import { INTERACTION_GROUP_CLASS, groupLookup, isInteractionGroup, partInInteractionGroup } from '@shared/interaction-groups';
 import {
@@ -422,16 +423,39 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
 }
 
 /**
- * The name a visitor's download is saved under: the file the document was imported from, else its library name, with
- * the stored file's extension. Characters file systems refuse are left out.
+ * An audio property's value as a code component takes it (#1945): the address its player plays and, for a library
+ * recording, the name a download of it is saved under. A library recording is its file in the site, root-relative
+ * ("/assets/interview-1a2b3c4d.m4a", which the component puts under the site's base path), while it is a recording
+ * in Assets; one that has gone plays nothing. A pasted address reaches the code only when it is an https:// one.
+ * Nothing to play is null.
+ */
+export function resolveAudio(value: unknown, ctx: Pick<ResolveContext, 'state'>): ResolvedAudio | null {
+  if (!isAudioValue(value)) return null;
+  if ('assetId' in value) {
+    const a = Object.hasOwn(ctx.state.assets.assets, value.assetId) ? ctx.state.assets.assets[value.assetId] : undefined;
+    const src = audioAssetPath(a);
+    return src ? { src, download: downloadName(a!) } : null;
+  }
+  const url = value.url.trim();
+  return url && !audioUrlProblem(url) ? { src: url } : null;
+}
+
+/**
+ * The name a visitor's download is saved under: the file the document (or recording) was imported from, else its
+ * library name, with the stored file's extension. Characters file systems refuse are left out.
  */
 export function downloadName(doc: AssetRecord): string {
   const ext = /\.[a-z0-9]+$/i.exec(doc.file)?.[0] ?? '';
   const clean = (s: unknown) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').trim() : '');
-  let base = clean(doc.originalName).replace(/\.[a-z0-9]+$/i, '') || clean(doc.name) || 'document';
+  const noun = doc.kind === 'audio' ? 'recording' : 'document';
+  // Cut to length first, so the end of a cut name is checked as the rest is.
+  let base = (clean(doc.originalName).replace(/\.[a-z0-9]+$/i, '') || clean(doc.name) || noun).slice(0, 120);
   // A name shaped like a stored file's ("guide-1a2b3c4d") would make the website build keep that file for it.
   if (/^[a-z0-9-]*-[a-f0-9]{8}$/i.test(base)) base = base.replace(/-/g, ' ');
-  return `${base.slice(0, 120).replace(/[. ]+$/, '') || 'document'}${ext.toLowerCase()}`;
+  // Nor may one hold a stored file's name inside it ("interview-1a2b3c4d.mp3 (edited)"): a page names its download
+  // even where the download is not offered.
+  base = base.replace(/(?<=[a-z0-9])-(?=[a-f0-9]{8}(?![a-z0-9]))/gi, ' ');
+  return `${base.replace(/[. ]+$/, '') || noun}${ext.toLowerCase()}`;
 }
 
 /** A WebP or AVIF set of a picture's copies, as a page's <picture> offers it before the picture's own format. */
@@ -578,6 +602,8 @@ export function resolveValue(schema: PropSchema | undefined, value: unknown, ctx
       return resolveImage((value as ImageValue) ?? schema.default, ctx);
     case 'video':
       return resolveVideo(value ?? schema.default, ctx);
+    case 'audio':
+      return resolveAudio(value ?? schema.default, ctx);
     case 'richtext':
       return ctx.forCode && !codeTakesBlocks(schema)
         ? richTextToParagraphs(toRichText(value ?? schema.default, schema.plainAs))

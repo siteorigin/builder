@@ -51,6 +51,7 @@ export const TYPES: Array<[PropType, string]> = [
   ['link', 'Link'],
   ['image', 'Image'],
   ['video', 'Video'],
+  ['audio', 'Audio'],
   ['icon', 'Icon'],
   ['list', 'List'],
   ['table', 'Table']

@@ -1,5 +1,5 @@
 /**
- * Library images, documents, videos and fonts whose files are no longer in the project folder (moved, deleted or never copied
+ * Library images, documents, videos, recordings and fonts whose files are no longer in the project folder (moved, deleted or never copied
  * along). The library entry and every use of it stay as they are, so the author can locate the file or choose another.
  */
 import { constants, promises as fs } from 'node:fs';
@@ -9,16 +9,17 @@ import type { AssetRecord, ProjectState } from '@shared/types';
 import { assetUsages } from '@engine/apply';
 import { DOCUMENT_EXTENSIONS } from '@shared/document-files';
 import { VIDEO_EXTENSIONS } from '@shared/video-files';
+import { AUDIO_EXTENSIONS } from '@shared/audio-files';
 import { copyMime } from '@shared/picture-formats';
 import { heifHasImageData, imageProblem } from './media';
 
 /** A picture or font as the asset importer names it in static/assets/: a slug, eight hash characters, `-480w` for a responsive copy. */
 export const IMPORTED_MEDIA_FILE = /^[a-z0-9][a-z0-9-]*-[a-f0-9]{8}(-\d+w)?\.(jpg|png|webp|gif|avif|svg|woff2?)$/;
 /**
- * A document or a video as the asset importer names it: a slug and the first eight characters of the SHA-256 of its
- * bytes, which it keeps as they are.
+ * A document, a video or a recording as the asset importer names it: a slug and the first eight characters of the
+ * SHA-256 of its bytes, which it keeps as they are.
  */
-export const IMPORTED_WHOLE_FILE = new RegExp(`^[a-z0-9][a-z0-9-]*-[a-f0-9]{8}\\.(${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS].join('|')})$`);
+export const IMPORTED_WHOLE_FILE = new RegExp(`^[a-z0-9][a-z0-9-]*-[a-f0-9]{8}\\.(${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS].join('|')})$`);
 
 /**
  * What each library image, document, video or font is missing: its original, and which of the smaller copies it lists (only
@@ -49,7 +50,7 @@ export async function findMissingAssetFiles(projectDir: string, assets: Record<s
   };
   const out: MissingAssetFiles[] = [];
   for (const a of Object.values(assets)) {
-    if ((a?.kind !== 'image' && a?.kind !== 'document' && a?.kind !== 'video' && a?.kind !== 'font') || typeof a.file !== 'string') continue;
+    if ((a?.kind !== 'image' && a?.kind !== 'document' && a?.kind !== 'video' && a?.kind !== 'audio' && a?.kind !== 'font') || typeof a.file !== 'string') continue;
     const original = !(await present(a.file));
     const variants: string[] = [];
     const hurt: string[] = [];
@@ -141,7 +142,7 @@ export function fileTrouble(a: AssetRecord | undefined, m: Pick<MissingAssetFile
 
 /** A library file's name, or what it is when it has none. */
 export function libraryName(a: AssetRecord | undefined): string {
-  return (typeof a?.name === 'string' && a.name.trim()) || (a?.kind === 'document' ? 'A document' : a?.kind === 'video' ? 'A video' : a?.kind === 'font' ? 'A font' : 'An image');
+  return (typeof a?.name === 'string' && a.name.trim()) || (a?.kind === 'document' ? 'A document' : a?.kind === 'video' ? 'A video' : a?.kind === 'audio' ? 'A recording' : a?.kind === 'font' ? 'A font' : 'An image');
 }
 
 /**
@@ -161,6 +162,8 @@ export function missingFileDiagnostics(state: ProjectState, missing: MissingAsse
         ? 'Locate its file in Assets, or link to something else.'
         : a.kind === 'video'
           ? 'Locate its file in Assets, or choose another video where it plays.'
+        : a.kind === 'audio'
+          ? 'Locate its file in Assets, or choose another recording where it plays.'
           : a.kind === 'font' ? 'Locate the file in Assets, or remove the font.' : m.original ? 'Locate the file or choose another image in Assets.' : 'Make the copies again in Assets.';
     out.push({
       severity: used[a.id] ? 'error' : 'warning',

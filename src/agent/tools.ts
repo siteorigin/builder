@@ -12,6 +12,7 @@ import { ICONS } from '@shared/icons';
 import { sourceHash, assetUsages } from '@engine/apply';
 import { documentTypeLabel } from '@shared/document-files';
 import { videoTypeLabel } from '@shared/video-files';
+import { audioTypeLabel } from '@shared/audio-files';
 import { LINK_HELP_MARK, VIDEO_HELP_MARK } from './propschema';
 import type { Diagnostic } from '@engine/validate';
 import type { ModelCapabilities, ToolDefinition } from './types';
@@ -361,7 +362,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   search_components:
     "Search the theme catalog, project components and the author's personal library (components they saved to reuse in every project) by keywords. Returns componentIds or definitionIds you can insert with node.insert; a saved component (savedComponent: true) has a savedId and digest instead, and goes in with insert_saved_component, which brings it into this project.",
   read_component: `${CONTRACT_READ} structure adds how its design is built.`,
-  search_assets: 'List images, downloadable documents and font files by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
+  search_assets: 'List images, documents to download, recordings and font files by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
   search_site_content: SEARCH_CONTENT_DESCRIPTION,
   replace_site_text: REPLACE_TEXT_DESCRIPTION,
   apply_operations:
@@ -1518,7 +1519,7 @@ function libraryRecord(state: ProjectState, assetId: unknown, kinds: readonly As
 export const libraryAttachment = (state: ProjectState, assetId: unknown): AssetRecord | null => libraryRecord(state, assetId, ['image', 'document', 'font']);
 
 /** What search_assets lists: whatever a message can attach, and the library's videos (#1899), which play in a video property. */
-const librarySearchable = (state: ProjectState, assetId: unknown): AssetRecord | null => libraryRecord(state, assetId, ['image', 'document', 'font', 'video']);
+const librarySearchable = (state: ProjectState, assetId: unknown): AssetRecord | null => libraryRecord(state, assetId, ['image', 'document', 'font', 'video', 'audio']);
 
 /** An image in the project's library, or null for an unknown ID, a font or a document. */
 export function libraryImage(state: ProjectState, assetId: unknown): AssetRecord | null {
@@ -1537,6 +1538,8 @@ export function assetSummary(a: AssetRecord) {
   if (a.kind === 'document') return { kind: 'document' as const, assetId: a.id, name: a.name, ...originalName, format: documentLabel(a), description: a.description };
   // A video plays where a video property chooses it: its format and the file it came from tell videos apart.
   if (a.kind === 'video') return { kind: 'video' as const, assetId: a.id, name: a.name, ...originalName, format: videoTypeLabel(a.mime, a.file), description: a.description };
+  // A recording (#1945) plays in an audio property: what it is and how long it plays, in seconds.
+  if (a.kind === 'audio') return { kind: 'audio' as const, assetId: a.id, name: a.name, ...originalName, format: audioTypeLabel(a.mime, a.file), ...(typeof a.duration === 'number' ? { seconds: Math.round(a.duration) } : {}), description: a.description };
   // A font file is one face of a family: the family name is what a font token or style names.
   if (a.kind === 'font') return { kind: 'font' as const, assetId: a.id, name: a.name, ...originalName, family: a.font?.family, weight: a.font?.weight, style: a.font?.style, description: a.description };
   return { kind: 'image' as const, assetId: a.id, name: a.name, ...originalName, width: a.width, height: a.height, description: a.description, altSuggestion: a.altSuggestion };
@@ -1960,7 +1963,7 @@ function fitAssets(list: AssetSummary[]): { assets: AssetSummary[]; omitted: num
   const fits = (l: unknown[]) => JSON.stringify(l).length <= room;
   if (fits(list)) return { assets: list, omitted: 0 };
   const cut = (t: string | undefined) => (t && t.length > 80 ? `${t.slice(0, 80)}…` : t);
-  const short = list.map((x): AssetSummary => (x.kind === 'document' || x.kind === 'font' || x.kind === 'video' ? { ...x, description: cut(x.description) } : { ...x, description: cut(x.description), altSuggestion: cut(x.altSuggestion) }));
+  const short = list.map((x): AssetSummary => (x.kind === 'document' || x.kind === 'font' || x.kind === 'video' || x.kind === 'audio' ? { ...x, description: cut(x.description) } : { ...x, description: cut(x.description), altSuggestion: cut(x.altSuggestion) }));
   if (fits(short)) return { assets: short, omitted: 0 };
   const bare = list.map((x): AssetSummary => ({ ...x, description: undefined, ...(x.kind === 'image' ? { altSuggestion: undefined } : {}) }));
   let n = bare.length;
@@ -2274,7 +2277,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         .filter((x) => !!x && librarySearchable(state, x.id) === x)
         .map((x): AssetSummary => ({ ...assetSummary(x), uses: usage[x.id] ?? 0 }))
         .filter((x) => !a.unusedOnly || x.uses === 0)
-        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' || x.kind === 'video' ? x.format : x.kind === 'font' ? x.family : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q));
+        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' || x.kind === 'video' || x.kind === 'audio' ? x.format : x.kind === 'font' ? x.family : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q));
       // Font files go after the images and documents, so a library of many faces never crowds them out of a search.
       matched.sort((x, y) => Number(x.kind === 'font') - Number(y.kind === 'font'));
       const list = matched.slice(0, a.limit ?? 20);
@@ -2282,10 +2285,11 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const { assets, omitted } = fitAssets(list);
       const documents = list.some((x) => x.kind === 'document') ? ' A document is a file visitors download: link a button, a menu item or another link field to it with { type: "document", target: assetId } (written as text: "document:<assetId>"). Text links cannot go to a document.' : '';
       const videos = list.some((x) => x.kind === 'video') ? ' A video is an MP4 or WebM file the site plays: set a video property (the url of a Video section or a Compact video) to its assetId. It is never an image or an attachment.' : '';
+      const recordings = list.some((x) => x.kind === 'audio') ? ' A recording (kind audio) plays in an audio property, such as an Audio player section’s: set it to { "assetId": assetId, "url": "" }. Nothing else can show it.' : '';
       const fonts = list.some((x) => x.kind === 'font') ? ' A font is a file of a family (weight and style): use it by its family name in a font token or style (update_site_brand, or token.set on font.body / font.display), never by assetId.' : '';
       const left = omitted ? ` ${omitted} more matched but did not fit: search with narrower words, or a lower limit.` : '';
       const past = beyond ? ` ${beyond} more matched beyond the limit: raise it (up to 50) or search with narrower words.` : '';
-      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${videos}${fonts}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}${past}` } };
+      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${videos}${recordings}${fonts}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}${past}` } };
     }
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;

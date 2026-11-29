@@ -1,7 +1,7 @@
 /** Videos in the library (#1899), as a video field and Assets show and import them. */
 import type { AssetRecord, ProjectState } from '@shared/types';
 import { videoTypeLabel } from '@shared/video-files';
-import { documentFileName } from './documents';
+import { documentFileName, documentLabels } from './documents';
 import { formatBytes } from './storage';
 
 /** A library video a video field can play: one with a file (a record edited by hand may lack one). */
@@ -31,20 +31,4 @@ export const videoDetails = (a: AssetRecord): string => [documentFileName(a), vi
  * Names for a list of videos: each video's name, with its file name added when another video has the same name, and
  * its ID when the file names match too.
  */
-export function videoLabels(videos: AssetRecord[]): Map<string, string> {
-  const count = (key: (a: AssetRecord) => string) => {
-    const m = new Map<string, number>();
-    for (const a of videos) m.set(key(a), (m.get(key(a)) ?? 0) + 1);
-    return m;
-  };
-  const byName = count((a) => videoName(a).toLowerCase());
-  const byFile = count((a) => `${videoName(a).toLowerCase()}\n${documentFileName(a).toLowerCase()}`);
-  const out = new Map<string, string>();
-  for (const a of videos) {
-    const name = videoName(a);
-    if ((byName.get(name.toLowerCase()) ?? 0) < 2) out.set(a.id, name);
-    else if ((byFile.get(`${name.toLowerCase()}\n${documentFileName(a).toLowerCase()}`) ?? 0) < 2) out.set(a.id, `${name} (${documentFileName(a)})`);
-    else out.set(a.id, `${name} (${documentFileName(a)}, ${a.id})`);
-  }
-  return out;
-}
+export const videoLabels = (videos: AssetRecord[]): Map<string, string> => documentLabels(videos, videoName);
