@@ -184,7 +184,10 @@ describe('the SearchSocket note (#1903)', () => {
     });
     expect(destinationLabel(note.destination!)).toBe('Go to Site search');
     expect(noteState(s, note, [])).toBe('open');
-    // Fixed by an address that works, or by the site's own index.
+    // An address that can't be used fixes nothing; one that works does, as does the site's own index.
+    const unusable = structuredClone(s);
+    unusable.site.search = { provider: 'searchsocket', endpoint: 'http://search.example.com/api/search' };
+    expect(noteState(unusable, note, [])).toBe('open');
     expect(noteState(socket(s, { endpoint: ENDPOINT }), note, [])).toBe('fixed');
     expect(noteState(apply(s, [{ type: 'site.update', search: { provider: 'builtin' } } as Parameters<typeof applyOperations>[1][number]]), note, [])).toBe('fixed');
     // Gone once the website shows no Site search: its page made a draft, or the box removed.
