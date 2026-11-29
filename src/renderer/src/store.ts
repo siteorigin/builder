@@ -13,11 +13,11 @@ import { panelAfterSeo, rememberPanelBeforeSeo } from './lib/workspace';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
-import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages } from './lib/chatDrafts';
+import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages, type ChatTextFiles } from './lib/chatDrafts';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, sendTyped, setDraft, trackApply, type ApplyOutcome } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
-import { checkHeld, fieldKey, placeOf, readFields, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
+import { checkHeld, fieldKey, placeOf, readFields, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
 import type { RevealedItem } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -33,6 +33,7 @@ import type { DefinitionMode } from './lib/studio';
 import type { ChatFocusRequest } from './lib/page-start';
 import type { RelayClock } from './lib/live-session';
 import { createTransport } from './lib/transport';
+import { createMemoryRelease } from './lib/release-memory';
 
 /**
  * Words of a post's text: the paragraph or list item they are in (by block and item, as the writer draws them), where
@@ -52,6 +53,8 @@ export interface PostTextAt {
  */
 export const transport = createTransport(() => window.builder);
 export const api = transport.api;
+/** What a closed project left in this renderer, given back once Welcome has stood a while (lib/release-memory.ts, #1941). */
+export const memoryRelease = createMemoryRelease(() => api.app.releaseMemory());
 
 export type LeftTab = 'pages' | 'posts' | 'layers' | 'insert' | 'assets' | 'seo';
 const LEFT_TABS: readonly LeftTab[] = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo'];
@@ -439,10 +442,14 @@ export interface State {
    * question the AI asked, not the app's own about where forms send.
    */
   runSaveable: boolean;
+  /** The request running is capturing the client review edition it asked for, its changes kept (#1984): Stop undoes nothing. */
+  runCapturing: boolean;
   /** Unsent messages per conversation of the open project (see lib/chatDrafts). */
   chatDrafts: ChatDrafts;
   /** Library images attached to those unsent messages, by asset ID (see lib/chatDrafts). */
   chatImages: ChatImages;
+  /** Text files attached to those unsent messages as source copy (#1925), kept whole (see lib/chatDrafts). */
+  chatTextFiles: ChatTextFiles;
   /** The answer being typed to the waiting question (by its run and question), so leaving the project can keep it. */
   chatAnswer: { key: string; text: string };
   /**
@@ -629,8 +636,10 @@ const live = create<State>((set) => ({
   runMode: null,
   runConversationId: null,
   runSaveable: false,
+  runCapturing: false,
   chatDrafts: {},
   chatImages: {},
+  chatTextFiles: {},
   chatAnswer: { key: '', text: '' },
   chatRequest: null,
   chatContextEnabled: { page: true, scope: 'selection' },
@@ -1170,8 +1179,8 @@ export function attachToChat(opening: string, assetId: string) {
 /** Save drafts and the open conversation to the project they belong to, as they change. */
 export function persistChatState(s: State, prev: State) {
   const out = chatStatePatch(
-    { key: prev.snapshot?.workspaceKey ?? null, drafts: prev.chatDrafts, images: prev.chatImages, conversationId: prev.conversation?.id ?? null, grants: prev.chatSiteGrants },
-    { key: s.snapshot?.workspaceKey ?? null, drafts: s.chatDrafts, images: s.chatImages, conversationId: s.conversation?.id ?? null, grants: s.chatSiteGrants }
+    { key: prev.snapshot?.workspaceKey ?? null, drafts: prev.chatDrafts, images: prev.chatImages, files: prev.chatTextFiles, conversationId: prev.conversation?.id ?? null, grants: prev.chatSiteGrants },
+    { key: s.snapshot?.workspaceKey ?? null, drafts: s.chatDrafts, images: s.chatImages, files: s.chatTextFiles, conversationId: s.conversation?.id ?? null, grants: s.chatSiteGrants }
   );
   if (out) void api.project.saveLocalState(out.patch, out.key);
 }
@@ -1522,7 +1531,7 @@ async function writeTyped(
       const rowNameSave = rowName ? ownSaves.get(fieldOf(base.workspaceKey, [rowName])) : undefined;
       const ownRowName =
         rowName && rowNameSave && rowNameSave.revision > base.revision && rowNameSave.revision <= snap.revision &&
-        rowNameSave.text === typedText(rowName);
+        savedRowName(rowNameSave.text, rowName, snap.state);
       // Typed over text the page showed before it caught up: written only while the field holds just that text.
       const words = (t: string) => t.replace(/\s+/g, ' ').trim();
       const now = operations.length === 1 ? shownField(operations[0], current[0]) : null;
@@ -2063,8 +2072,8 @@ export function applyAiEvent(e: AiEvent) {
     const ended = terminal && !ask && s.heldEdits.some((h) => h.waitsForEnd) ? { heldEdits: s.heldEdits.map((h) => (h.waitsForEnd ? { ...h, waitsForEnd: undefined, note: undefined } : h)) } : {};
     setState(
       terminal
-        ? { runStatus: null, activeRunId: null, runMode: null, runConversationId: null, runSaveable: false, ...ended, ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
-        : { runStatus: e.status!, activeRunId: e.runId, runMode: ask ? 'ask' : 'edit', runConversationId: detached ? '' : e.conversationId, runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable }
+        ? { runStatus: null, activeRunId: null, runMode: null, runConversationId: null, runSaveable: false, runCapturing: false, ...ended, ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
+        : { runStatus: e.status!, activeRunId: e.runId, runMode: ask ? 'ask' : 'edit', runConversationId: detached ? '' : e.conversationId, runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable, runCapturing: !ask && !!e.capturing }
     );
     // What the request learned about a local server (it answered, or it is down) is what Chat shows next.
     if (terminal && getState().settings?.ai.provider === 'local') void refreshProviders();
@@ -2165,7 +2174,7 @@ export async function showConversation(fallback: Conversation, opening: string, 
   // and where it is answered and stopped (#1125).
   const run = read?.conversation.id === id ? read.run : null;
   // A status that arrived while it was read is newer than the one read (the run may have ended meanwhile).
-  const status = run && statusSeen === seen ? { runStatus: run.status, activeRunId: run.runId, runMode: run.mode, runConversationId: run.conversationId, runSaveable: run.mode !== 'ask' && run.status === 'awaiting-input' && !!run.saveable } : {};
+  const status = run && statusSeen === seen ? { runStatus: run.status, activeRunId: run.runId, runMode: run.mode, runConversationId: run.conversationId, runSaveable: run.mode !== 'ask' && run.status === 'awaiting-input' && !!run.saveable, runCapturing: run.mode !== 'ask' && !!run.capturing } : {};
   if (run && statusSeen === seen && run.mode !== 'ask') aiEpoch++;
   setState({ conversation: read?.conversation.id === id ? read.conversation : fallback, ...extra(), ...status });
   if (mine.missed) catchUpConversation(id, opening);

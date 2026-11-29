@@ -5,18 +5,22 @@
  * index loads as a script of its own the first time a visitor searches, so a page that never searches never loads
  * it, and the static build names it after its content, so no browser keeps reading an old copy after a new export.
  *
- * The index lists the site's pages in page order, then its published collection entries (blog posts and the like), less
- * drafts and those the author hides from site search, each with its current address, its title, the browser title the
- * author gave it, its description, and the words it shows: the content the page itself renders (never the shared
- * header and footer, which every page has), or an entry's excerpt and text. Old addresses kept for renamed pages and
- * posts only send visitors on, so they are never results; a page found always links to where it is now.
+ * The index lists the site's pages in page order, then each collection's landing page (the first page of its index),
+ * then its published collection entries (blog posts and the like), less drafts and those the author hides from site
+ * search, each with its current address, its title, the browser title the author gave it, its description, and the
+ * words it shows: the content the page itself renders (never the shared header and footer, which every page has), or
+ * an entry's excerpt and text. A landing page is found by its heading and the collection's own description alone: what
+ * it lists is the entries', each found, or hidden, by its own settings. Old addresses kept for renamed pages and posts
+ * only send visitors on, so they are never results; a page found always links to where it is now.
  */
 import type { Collection, ComponentDefinition, EntryDoc, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState, ResponsiveStyles, TableValue } from '@shared/types';
 import { isBinding, isEntryBinding, slotChildren } from '@shared/types';
 import { richTextToPlain, toRichText } from '@shared/richtext';
+import { cellWords } from '@shared/table-cells';
 import { codePartsHidden, entryArticle, evaluate, hiddenInDesignEverywhere, renderedContent, shippedCode, walkRendered, type RenderedContent } from './checks';
 import { showsBody } from './entry-template';
 import { collectionKind, siteEntries } from '@shared/collections';
+import { archiveWords, collectionIndexRoutes } from '@shared/archives';
 import { isDraftPage, publishedState, resolveLink } from './index';
 import { shippedOutline } from './shipped-outlines';
 import { rendersAsShipped } from '@engine/shipped-copy';
@@ -98,8 +102,9 @@ export function pageText(state: ProjectState, page: PageDoc): string {
   const shown = shownWords(state, page, hidden);
   const content: Array<{ layer: string; line: string }> = [];
   for (const c of renderedContent(state, page)) {
-    // Where a link goes is not something the visitor reads, and what custom code shows of a setting is unknown.
-    if (c.kind !== 'text' || c.custom || hidden.has(c.nodeId)) continue;
+    // Where a link goes is not something the visitor reads, and what custom code shows of a setting is unknown. A
+    // table's words come from shownWords, which leaves out a table a design hides.
+    if (c.kind !== 'text' || c.custom || hidden.has(c.nodeId) || tableWord(c)) continue;
     const line = oneLine(textOf(c.value, c.rich));
     if (line) content.push({ layer: c.nodeId, line });
   }
@@ -136,6 +141,9 @@ export function pageText(state: ProjectState, page: PageDoc): string {
   return [...out].join('\n');
 }
 
+/** A table's column name or cell, which search reads with the table (shownWords), never as a field of its own. */
+const tableWord = (c: RenderedContent) => !!c.inTable;
+
 /** A field's words as plain text: rich text as its words, a number as written. */
 function textOf(value: unknown, rich: boolean | undefined): string {
   if (typeof value === 'string' || typeof value === 'number') return rich && typeof value === 'string' ? plain(value) : String(value);
@@ -148,7 +156,7 @@ function treeText(state: ProjectState, tree: NodeTree, skip?: (c: RenderedConten
   const hidden = hiddenLayers(tree);
   for (const c of renderedContent(state, tree)) {
     // Where a link goes is not something the visitor reads, and what custom code shows of a setting is unknown.
-    if (c.kind !== 'text' || c.custom || hidden.has(c.nodeId) || skip?.(c)) continue;
+    if (c.kind !== 'text' || c.custom || hidden.has(c.nodeId) || tableWord(c) || skip?.(c)) continue;
     const line = oneLine(textOf(c.value, c.rich));
     if (line) lines.push(line);
   }
@@ -213,7 +221,8 @@ function tableWords(value: unknown): unknown[] {
   const columns = Array.isArray(table?.columns) ? table.columns.filter((c) => c && typeof c === 'object' && typeof c.id === 'string') : [];
   const rows = (Array.isArray(table?.rows) ? table.rows : []).filter((r) => r && typeof r === 'object' && r.cells && typeof r.cells === 'object');
   const out: unknown[] = columns.map((c) => c.label);
-  for (const r of rows) for (const c of columns) out.push(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : '');
+  // A cell's words, as visitors read them: never its marks or where its links go.
+  for (const r of rows) for (const c of columns) out.push(cellWords(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []));
   return out;
 }
 
@@ -282,7 +291,7 @@ function readsEntry(template: NodeTree | undefined, c: RenderedContent): string 
   const node = template?.nodes && Object.hasOwn(template.nodes, c.nodeId) ? (template.nodes[c.nodeId] as unknown as Record<string, unknown>) : undefined;
   if (!node || !c.source) return undefined;
   const props = node.props as Record<string, unknown> | undefined;
-  const binding = c.source.kind === 'node' ? node[c.source.field] : !c.source.itemId && props && Object.hasOwn(props, c.source.prop) ? props[c.source.prop] : undefined;
+  const binding = c.source.kind === 'node' ? node[c.source.field] : !('itemId' in c.source && c.source.itemId) && props && Object.hasOwn(props, c.source.prop) ? props[c.source.prop] : undefined;
   return isEntryBinding(binding) ? binding.$entry : undefined;
 }
 
@@ -309,8 +318,9 @@ export function entryText(state: ProjectState, collection: Collection, entry: En
 }
 
 /**
- * Every page visitors can find, in page order, then every published entry: the collections by ID, each one's entries
- * in its own order. A search that matches a page and a post equally lists the page first.
+ * Every page visitors can find, in page order, then every collection's landing page, by collection ID, then every
+ * published entry: the collections by ID, each one's entries in its own order. A search that matches two of them equally
+ * lists them in this order. Category and tag archives, and an index's later pages, are never results.
  */
 export function buildSearchIndex(state: ProjectState): SearchEntry[] {
   const out: SearchEntry[] = [];
@@ -329,6 +339,15 @@ export function buildSearchIndex(state: ProjectState): SearchEntry[] {
   }
   // Drafts leave before addresses are shared out, so a post whose address a draft held first is found where it is.
   const live = publishedState(state);
+  for (const [collectionId, route] of Object.entries(collectionIndexRoutes(live))) {
+    // Named by the heading it shows. Its description is the author's own only: the one written for search engines in
+    // its absence is the site's, which would find every collection by the same words.
+    const title = oneLine(archiveWords(live, { collectionId, page: 1, pages: 1 }).heading) || route;
+    const found: SearchEntry = { route, title, text: '' };
+    const description = oneLine(live.collections[collectionId].settings.description);
+    if (description) found.description = description;
+    out.push(found);
+  }
   for (const { collection, entry, route } of siteEntries(live)) {
     if (entrySearchHidden(entry)) continue;
     const alias = oneLine(entry.seo?.title);
@@ -376,7 +395,7 @@ export function searchesFromAddress(def: ComponentDefinition | undefined): boole
 /** The index as a module: the same pages always give the same bytes. */
 export function generateSearchIndex(state: ProjectState): string {
   const data = JSON.stringify(buildSearchIndex(state)).replace(/</g, '\\u003c');
-  return `// Generated by SiteOrigin Builder from the pages in siteorigin/pages/ and the posts in siteorigin/collections/. Do not edit: changes are overwritten.\n// The pages Site search finds, in page order, then the posts.\nexport default ${data};\n`;
+  return `// Generated by SiteOrigin Builder from the pages in siteorigin/pages/ and the collections in siteorigin/collections/. Do not edit: changes are overwritten.\n// The pages Site search finds, in page order, then the collections' landing pages, then the posts.\nexport default ${data};\n`;
 }
 
 /** The search code's line naming the SearchSocket service it asks: none, for the site's own index. */

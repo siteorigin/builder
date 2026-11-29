@@ -89,6 +89,9 @@ describe('activity labels', () => {
     expect(label('open_in_editor', { view: 'constructor' }, { state })).toBe('Opening the editor view');
     expect(label('inspect_layout', { viewport: '__proto__' }, { state })).toBe('Checking the page at desktop width');
     expect(label('set_preview', { viewport: 'constructor', scheme: 'toString' }, { state })).toBe('Changing the preview');
+    // Component Studio's bar, in its own words (#1980).
+    expect(label('set_preview', { studio: { sample: 'long', variants: [{ axis: 'tone', option: 'muted' }], states: [{ name: 'a', value: true }, { name: 'b', value: 1 }] } }, { state })).toBe('Switching the preview to Long copy, another variant, other UI states');
+    expect(label('set_preview', { studio: { sample: 'toString' } }, { state })).toBe('Changing the preview');
   });
 
   it('names pages by title whether the call gives an ID, a route or a title', () => {
@@ -129,6 +132,18 @@ describe('activity labels', () => {
     // A page named in the call is where the section is looked for; a page the tool cannot find opens nothing.
     expect(label('open_in_editor', { view: 'section', target: hero, page: 'Home' }, { state, shownPageId: about.id })).toBe(`Showing "${displayName(state, home.nodes[hero])}"`);
     for (const page of ['pg_missing', ' ']) expect(label('open_in_editor', { view: 'section', target: hero, page }, ctx), page).toBe('Showing a section');
+    // The places #1937 added, named as the tool finds them (#1929): never by an ID.
+    expect(label('open_in_editor', { view: 'outline' }, ctx)).toBe('Showing the page outline');
+    expect(label('open_in_editor', { view: 'outline', page: about.id }, ctx)).toBe('Showing the outline of About');
+    expect(label('open_in_editor', { view: 'component_studio', target: DESIGN }, ctx)).toBe('Opening the Price card component in Component Studio');
+    expect(label('open_in_editor', { view: 'component_studio', target: 'proj.gone-abcde' }, ctx)).toBe('Opening a component in Component Studio');
+    expect(label('open_in_editor', { view: 'entry_layout', collection: 'posts' }, ctx)).toBe('Opening the Posts layout');
+    // Posts' index shows the ready-made cards: the tool opens no index layout for it, so none is named.
+    expect(label('open_in_editor', { view: 'archive_layout', collection: 'posts' }, ctx)).toBe("Opening a collection's index layout");
+    expect(label('open_in_editor', { view: 'page_seo', page: '/about/' }, ctx)).toBe('Opening Search & sharing for About');
+    expect(label('open_in_editor', { view: 'page_settings', page: 'pg_missing' }, ctx)).toBe('Opening the settings of a page');
+    for (const view of ['find_replace', 'insert', 'redirects', 'client_review', 'code_workspace']) expect(label('open_in_editor', { view }, ctx), view).not.toMatch(RAW);
+    expect(label('open_in_editor', { view: 'find_replace', query: 'Acme' }, ctx)).toBe('Opening Find and replace');
     expect(label('read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' }, ctx)).toBe('Reading "Spring open studio"');
     expect(label('upsert_collection_entry', { collectionId: 'posts', title: 'Summer fair' }, ctx)).toBe('Adding "Summer fair" to Posts');
     expect(label('list_collection_entries', { collectionId: 'posts' }, ctx)).toBe('Listing the Posts entries');
@@ -154,6 +169,10 @@ describe('activity labels', () => {
     expect(label('insert_definition_node', { parentId: 'n_root', primitive: 'button' }, ctx)).toBe('Adding a button to "Card"');
     expect(label('manage_component_prop', { change: { action: 'remove', prop: 'price' } }, ctx)).toBe('Removing "Price" from the Price card component');
     expect(label('manage_component_prop', { change: { action: 'remove', prop: 'gone' } }, ctx)).toBe('Removing a property from the Price card component');
+    // Reordering and the placement role (#1980).
+    expect(label('manage_component_prop', { change: { action: 'order', order: ['price'] } }, ctx)).toBe('Reordering the properties of the Price card component');
+    expect(label('set_component_placement', { insertAs: 'element' }, ctx)).toBe('Setting the Price card component to insert as an element');
+    expect(label('set_component_placement', { insertAs: null }, ctx)).toBe('Letting the editor choose where the Price card component inserts');
     expect(label('style_definition_element', { partId: 'title', scope: 'base', styles: [] }, ctx)).toBe('Styling "Plan name" in the Price card component');
     expect(label('manage_component_state', { change: { action: 'on_click', nodeId: 'n_root', op: 'toggle' } }, ctx)).toBe('Setting what "Card" does when clicked');
     // Without the run's design, the same calls name nothing by ID.

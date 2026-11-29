@@ -31,13 +31,13 @@ export interface LiveProjectSnapshot {
 }
 
 /**
- * The project's documents, less what stays the author's: the private brief and external sources' settings (which
+ * The project's documents, less what stays the author's: the private brief and to-do list, and external sources' settings (which
  * name the secrets they sign in with). The manifest leaves out the author's own name for this working copy,
  * components their code and where it is (guests never edit code, and a project's copy of a theme's code may hold
  * the author's own changes), library files the name they had on the author's computer, and a synced entry where it
  * was synced from, which can name a file anywhere on the host's computer.
  */
-export type LiveProjectState = Omit<ProjectState, 'brief' | 'sources' | 'manifest' | 'components' | 'collections' | 'assets'> & {
+export type LiveProjectState = Omit<ProjectState, 'brief' | 'tasks' | 'sources' | 'manifest' | 'components' | 'collections' | 'assets'> & {
   manifest: Omit<ProjectManifest, 'workingCopyName'>;
   components: Record<string, Omit<ComponentDefinition, 'sourcePath' | 'source'>>;
   collections: Record<string, Omit<Collection, 'entries'> & { entries: Record<string, Omit<EntryDoc, 'source'>> }>;
@@ -222,7 +222,7 @@ const shareCollection = (c: Collection): LiveProjectState['collections'][string]
  * one where it should not, never sends it over the relay.
  */
 export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly string[]): LiveProjectSnapshot {
-  const { brief: _brief, sources: _sources, manifest, components, collections, assets, ...documents } = source.state;
+  const { brief: _brief, tasks: _tasks, sources: _sources, manifest, components, collections, assets, ...documents } = source.state;
   const { workingCopyName: _name, ...sharedManifest } = manifest;
   const state: LiveProjectState = {
     ...documents,

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { ArrowRight, CircleAlert, Folder, FolderOpen, Moon, Pin, Plus, Search, Settings, Sun, Users, X } from 'lucide-react';
 import type { RecentProject, TrustRequest } from '@shared/api';
-import { api, errorText, getState, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
+import { api, errorText, getState, memoryRelease, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { Disclosure, openDialogs, Spinner } from './components/ui';
 import { NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
@@ -259,6 +259,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     if (openingRef.current) return;
     openingRef.current = true;
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
+    // Nothing a closed project left is given back from here on: this open may need it (lib/release-memory.ts).
+    memoryRelease.forgone();
     // A preview started for the project pointed at is this open's to take (or stop, for any other): nothing more is sent.
     intent.current?.opening();
     // The editor's code loads while the main process opens the project, so it is here when the project is.

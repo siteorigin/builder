@@ -1,7 +1,7 @@
 import './ProjectBrief.css';
 /**
  * The Project tab (#518): the project's private brief, a description and working notes that say what the site is
- * for. They belong to the project, are kept in its folder and edited like everything else (undo, History), and
+ * for, and its to-do list (#1927, ProjectTasks). They belong to the project, are kept in its folder and edited like everything else (undo, History), and
  * never reach visitors: the website and every export leave them out. The AI reads them as background on every request
  * (agent/brief.ts), the description whole and only the start of long notes. Site details' description is the
  * visitor-facing one, and stays where it is.
@@ -13,6 +13,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOps, useStore } from '../store';
 import { BlockedNote, BlockedStatus, readOnlyBlock } from '../components/BlockedNote';
 import { DraftInput, Field } from '../components/ui';
+import { ProjectTasks } from './ProjectTasks';
 
 /** One line under each field: where the description shows, and the one rule for notes worth knowing before writing them. */
 const HINTS = {
@@ -88,6 +89,8 @@ function BriefFields() {
           </>
         )}
       </div>
+      {/* The project's to-do list (#1927), as private as the brief. */}
+      <ProjectTasks />
     </div>
   );
 }

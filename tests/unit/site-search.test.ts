@@ -13,6 +13,8 @@ import { catalogueEntries } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { RUNTIME_DIR, defFile, generateProject } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
+import { archiveMetadata } from '@generator/seo-metadata';
+import { archivePages } from '@shared/archives';
 import { SEARCH_HELPER_FILE, SEARCH_INDEX_FILE, SEARCH_JS, buildSearchIndex, pageText, usesSiteSearch, type SearchEntry } from '@generator/search';
 import { readField } from '../../src/renderer/src/lib/held';
 import { describeOps } from '@agent/report';
@@ -758,5 +760,67 @@ describe('Hide from site search setting', () => {
     const ops: EditOperation[] = [{ type: 'page.update', pageId: start.site.homePageId, searchHidden: true, noindex: true }];
     const r = applyOperations(start, ops);
     expect(describeOps(ops, start, r.state, r.results).map((c) => c.label)).toEqual(['Changed the search visibility and site search visibility of page Home']);
+  });
+});
+
+describe('collection landing pages in site search (#1842)', () => {
+  const observations = (s: ProjectState = withSearch()) =>
+    apply(s, [
+      { type: 'collection.create', collectionId: 'observations', name: 'Estuary observations', kind: 'structured', pages: { detail: true, archive: true }, route: '/observations/' } as EditOperation,
+      { type: 'entry.create', collectionId: 'observations', entryId: 'en_bird', title: 'Rarest shorebird this season', draft: false, publishedAt: '2026-10-20' } as EditOperation
+    ]);
+
+  it('finds a published collection’s landing page by its exact title', async () => {
+    const { loadPages, searchPages } = await runtime(generateProject(observations()).get(INDEX)!);
+    const pages = await loadPages();
+    expect(searchPages(pages, 'Estuary observations').results.map((r) => r.route)).toEqual(['/observations/']);
+    expect(searchPages(pages, 'Rarest shorebird').results.map((r) => r.route)).toEqual(['/observations/rarest-shorebird-this-season/']);
+  });
+
+  it('lists the first page of each index alone, by its own description, and nothing its cards show', () => {
+    let s = apply(observations(), [
+      { type: 'collection.update', collectionId: 'observations', description: 'Counts from the mudflats.', pageSize: 1 } as EditOperation,
+      { type: 'collection.createTerm', collectionId: 'observations', taxonomyId: 'categories', label: 'Waders', termId: 'waders' },
+      { type: 'collection.createTerm', collectionId: 'observations', taxonomyId: 'tags', label: 'Winter', termId: 'winter' },
+      { type: 'entry.create', collectionId: 'observations', entryId: 'en_hidden', title: 'Nesting site', draft: false, publishedAt: '2026-10-21', terms: { categories: ['waders'], tags: ['winter'] } } as EditOperation,
+      { type: 'entry.update', collectionId: 'observations', entryId: 'en_hidden', searchHidden: true } as EditOperation
+    ]);
+    s = apply(s, [{ type: 'site.update', description: 'A trust that watches the river.' } as EditOperation]);
+    const index = buildSearchIndex(s);
+    expect(index.filter((e) => e.route.startsWith('/observations/')).map((e) => e.route)).toEqual(['/observations/', '/observations/rarest-shorebird-this-season/']);
+    expect(index.find((e) => e.route === '/observations/')).toEqual({ route: '/observations/', title: 'Estuary observations', description: 'Counts from the mudflats.', text: '' });
+    // Without a description of its own it has none: the site's, which its search engine listing borrows, is not its words.
+    const plain = apply(s, [{ type: 'collection.update', collectionId: 'observations', description: '' } as EditOperation]);
+    expect(buildSearchIndex(plain).find((e) => e.route === '/observations/')).toEqual({ route: '/observations/', title: 'Estuary observations', text: '' });
+  });
+
+  it('follows the collection’s address, keeps an empty index and leaves out a collection without one', () => {
+    const s = observations();
+    const found = (state: ProjectState) => buildSearchIndex(state).filter((e) => e.title === 'Estuary observations').map((e) => e.route);
+    expect(found(apply(s, [{ type: 'collection.update', collectionId: 'observations', route: '/sightings/' } as EditOperation]))).toEqual(['/sightings/']);
+    expect(found(apply(s, [{ type: 'entry.update', collectionId: 'observations', entryId: 'en_bird', draft: true } as EditOperation]))).toEqual(['/observations/']);
+    expect(found(apply(s, [{ type: 'collection.update', collectionId: 'observations', pages: { detail: true, archive: false } } as EditOperation]))).toEqual([]);
+    expect(found(apply(s, [{ type: 'entry.remove', collectionId: 'observations', entryId: 'en_bird' } as EditOperation]))).toEqual(['/observations/']);
+  });
+
+  it('lists the landing pages by collection ID, after the pages and before the entries', () => {
+    const s = apply(observations(), [{ type: 'collection.create', collectionId: 'journal', name: 'Journal', pages: { detail: true, archive: true }, route: '/journal/' } as EditOperation]);
+    const after = buildSearchIndex(s).slice(s.site.pageOrder.length);
+    expect(after.map((e) => e.route)).toEqual(['/journal/', '/observations/', '/observations/rarest-shorebird-this-season/']);
+  });
+
+  it('says in the page’s details which archive pages Site search may find', () => {
+    const s = apply(observations(), [
+      { type: 'collection.update', collectionId: 'observations', pageSize: 1 } as EditOperation,
+      { type: 'collection.createTerm', collectionId: 'observations', taxonomyId: 'categories', label: 'Waders', termId: 'waders' },
+      { type: 'entry.create', collectionId: 'observations', entryId: 'en_wader', title: 'A dunlin', draft: false, publishedAt: '2026-10-21', terms: { categories: ['waders'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'observations', entryId: 'en_knot', title: 'A knot', draft: false, publishedAt: '2026-10-19' } as EditOperation
+    ]);
+    expect(archivePages(s).map((a) => [a.route, archiveMetadata(s, a).visibility.siteSearch])).toEqual([
+      ['/observations/', true],
+      ['/observations/page/2/', false],
+      ['/observations/page/3/', false],
+      ['/observations/category/waders/', false]
+    ]);
   });
 });

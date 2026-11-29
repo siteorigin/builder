@@ -7,6 +7,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import type { PreviewControlRequest, PreviewControlResult } from '@shared/preview-control';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { splitHero } from './fixtures/definition-tools-designs';
 
 const sent: Array<[string, PreviewControlResult]> = [];
 const saved: unknown[] = [];
@@ -96,5 +97,104 @@ describe('applyPreviewControl', () => {
     runPreviewControl({ requestId: 'r2', viewport: 'phone', deadline: Date.now() - 1 });
     expect(sent).toEqual([['r2', { error: 'The editor answered too late.' }]]);
     expect(store.getState().viewport).toBe(1280);
+  });
+});
+
+describe("Component Studio's preview bar (#1980)", () => {
+  /** The Split hero open in Component Studio, with a yes/no, a choice and an item UI state declared. */
+  function studio() {
+    open(true);
+    const s = store.getState().snapshot.state as ProjectState;
+    const def = splitHero();
+    def.properties.slides = { type: 'list', label: 'Slides', itemLabel: 'Slide', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [{ id: 'i1', title: 'One' }, { id: 'i2', title: 'Two' }] } as never;
+    def.state = {
+      open: { type: 'boolean', label: 'Open', initial: false },
+      tab: { type: 'enum', label: 'Tab', options: [{ value: 'first', label: 'First' }, { value: 'second', label: 'Second' }], initial: 'first' },
+      slide: { type: 'item', label: 'Slide', list: 'slides', initial: 0 }
+    } as never;
+    s.components[def.id] = def;
+    store.setState({ definitionMode: { definitionId: def.id, returnPageId: s.site.homePageId, studio: { variants: {}, sample: 'defaults' } } });
+    return def;
+  }
+  const view = () => store.getState().definitionMode.studio;
+
+  it('switches the sample, variant options and UI states, and says what the bar shows', () => {
+    const def = studio();
+    const r = applyPreviewControl({ studio: { definitionId: def.id, sample: 'long', variants: [{ axis: 'tone', option: 'inverse' }], states: [{ name: 'open', value: true }, { name: 'tab', value: 'second' }] } });
+    expect(r).toMatchObject({
+      changed: ['studio'],
+      refused: [],
+      now: { studio: { component: 'Split hero', content: 'long', variants: { tone: 'inverse', layout: 'default' }, states: { open: true, tab: 'second', slide: 0 } } }
+    });
+    expect(view()).toMatchObject({ sample: 'long', variants: { tone: 'inverse' }, states: { open: true, tab: 'second' } });
+    // Already as asked: nothing changed. null puts a state back where visitors start.
+    expect(applyPreviewControl({ studio: { sample: 'long' } })).toMatchObject({ changed: [], refused: [] });
+    expect(applyPreviewControl({ studio: { states: [{ name: 'open', value: null }] } })).toMatchObject({ changed: ['studio'], now: { studio: { states: { open: false } } } });
+  });
+
+  it('shows a sample in place of a placement, and lets go of the look styled on an axis it moves', () => {
+    const def = studio();
+    store.setState({ definitionMode: { ...store.getState().definitionMode, studio: { variants: {}, sample: 'defaults', placement: { owner: { kind: 'page', id: 'p' }, nodeId: 'n' } } }, variantStyle: { definitionId: def.id, axis: 'tone', variant: 'muted' } });
+    expect(applyPreviewControl({ studio: { sample: 'empty' } })).toMatchObject({ changed: ['studio'], now: { studio: { content: 'empty' } } });
+    expect(view().placement).toBeUndefined();
+    // Styling Muted while the bar shows Dark on its axis: another axis keeps it, another tone option lets it go, as the bar does.
+    store.setState({ definitionMode: { ...store.getState().definitionMode, studio: { ...view(), variants: { tone: 'inverse' } } } });
+    applyPreviewControl({ studio: { variants: [{ axis: 'layout', option: 'media-start' }] } });
+    expect(store.getState().variantStyle).toMatchObject({ axis: 'tone', variant: 'muted' });
+    expect(view().variants).toEqual({ tone: 'inverse', layout: 'media-start' });
+    applyPreviewControl({ studio: { variants: [{ axis: 'tone', option: 'default' }] } });
+    expect(store.getState().variantStyle).toBeNull();
+    expect(view().variants).toEqual({ tone: 'default', layout: 'media-start' });
+  });
+
+  it('takes an item state at a position the content shows, and refuses the whole bar change for one bad part', () => {
+    const def = studio();
+    expect(applyPreviewControl({ studio: { states: [{ name: 'slide', value: 1 }] } })).toMatchObject({ changed: ['studio'], now: { studio: { states: { slide: 1 } } } });
+    // A position among the items the sample asked for with it shows: Long copy has four slides to the design's two.
+    expect(applyPreviewControl({ studio: { states: [{ name: 'slide', value: 3 }] } })).toMatchObject({ changed: [], refused: [{ setting: 'studio', reason: expect.stringMatching(/position: 0, 1\.$/) }] });
+    expect(applyPreviewControl({ studio: { sample: 'long', states: [{ name: 'slide', value: 3 }] } })).toMatchObject({ changed: ['studio'], now: { studio: { content: 'long', states: { slide: 3 } } } });
+    // Back on the starting content, the slide previewed now is still offered, as the bar offers it.
+    expect(applyPreviewControl({ studio: { sample: 'defaults', states: [{ name: 'slide', value: 3 }] } })).toMatchObject({ changed: ['studio'], refused: [] });
+    store.setState({ definitionMode: { ...store.getState().definitionMode, studio: { variants: {}, sample: 'defaults', states: { slide: 1 } } } });
+    const before = structuredClone(view());
+    for (const studio of [
+      { sample: 'long' as const, variants: [{ axis: 'size', option: 'big' }] },
+      { variants: [{ axis: 'tone', option: 'neon' }] },
+      { states: [{ name: 'slide', value: 9 }] },
+      { states: [{ name: 'open', value: 'yes' }] },
+      { states: [{ name: 'tab', value: 'third' }] },
+      { states: [{ name: 'nothing', value: true }] }
+    ]) {
+      const r = applyPreviewControl({ studio });
+      expect(r, JSON.stringify(studio)).toMatchObject({ changed: [], refused: [{ setting: 'studio' }] });
+    }
+    expect(view()).toEqual(before);
+    expect(def.id).toBeTruthy();
+  });
+
+  it("refuses with no studio open, another component's studio, or Preview, and still changes the rest", () => {
+    open(true);
+    expect(applyPreviewControl({ viewport: 'phone', studio: { sample: 'long' } })).toMatchObject({ changed: ['viewport'], refused: [{ setting: 'studio', reason: expect.stringMatching(/not open/) }] });
+    const def = studio();
+    expect(applyPreviewControl({ studio: { definitionId: 'proj.other', sample: 'long' } })).toMatchObject({ changed: [], refused: [{ setting: 'studio', reason: expect.stringMatching(/now shows Split hero/) }] });
+    // A workspace in front of the canvas keeps the bar as it is.
+    store.setState({ leftTab: 'seo' });
+    expect(applyPreviewControl({ studio: { sample: 'long' } })).toMatchObject({ changed: [], refused: [{ setting: 'studio', reason: expect.stringMatching(/SEO view/) }] });
+    store.setState({ leftTab: 'pages' });
+    expect(view().sample).toBe('defaults');
+    // Preview ends the studio: the sample is never reported as shown on a studio that has gone.
+    const r = applyPreviewControl({ mode: 'preview', studio: { definitionId: def.id, sample: 'long' } });
+    expect(r).toMatchObject({ changed: ['mode'], refused: [{ setting: 'studio' }] });
+    expect(r).not.toHaveProperty('now.studio');
+  });
+
+  it('offers the samples the bar offers: one that differs from the starting content, or the one it shows', () => {
+    const def = studio();
+    // A design with no fields: no sample differs from its starting content.
+    def.properties = {};
+    def.state = undefined as never;
+    store.setState({ definitionMode: { ...store.getState().definitionMode, studio: { variants: {}, sample: 'long' } } });
+    expect(applyPreviewControl({ studio: { sample: 'long' } })).toMatchObject({ changed: [], refused: [] });
+    expect(applyPreviewControl({ studio: { sample: 'empty' } })).toMatchObject({ changed: [], refused: [{ setting: 'studio', reason: expect.stringMatching(/no sample "empty"/) }] });
   });
 });

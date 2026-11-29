@@ -62,7 +62,7 @@ function markdownFolder(): string {
 
 const site = (): ProjectState => createStarterState('business', 'Riverside Bakery', false);
 const pages = (s: ProjectState) => Object.fromEntries(Object.values(s.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
-const text = (body: RichText) => body.map((b) => ('spans' in b ? b.spans.map((s) => s.text).join('') : 'items' in b ? b.items.map((i) => i.map((s) => s.text).join('')).join(' | ') : `[${b.assetId}]`));
+const text = (body: RichText) => body.map((b) => ('spans' in b ? b.spans.map((s) => s.text).join('') : 'items' in b ? b.items.map((i) => i.map((s) => s.text).join('')).join(' | ') : 'rows' in b ? b.rows.map((r) => r.map((c) => c.map((s) => s.text).join('')).join(' · ')).join(' / ') : 'assetId' in b ? `[${b.assetId}]` : '---'));
 
 /** Apply a plan as the commit does, each picture standing in as a library image of its own. */
 let pictures = 0;
@@ -263,7 +263,7 @@ describe('reading a folder of Markdown posts', () => {
 
   it('reads the Markdown posts use', () => {
     expect(markdownToHtml('Para *em* and __strong__ and snake_case_name.\n\n- a\n  - nested\n- b\n\n```\n<b>code</b>\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |')).toBe(
-      '<p>Para <em>em</em> and <strong>strong</strong> and snake_case_name.</p>\n<ul><li>a\n<ul><li>nested</li></ul></li><li>b</li></ul>\n<pre>&lt;b&gt;code&lt;/b&gt;</pre>\n<table><tr><td>A</td><td>B</td></tr><tr><td>1</td><td>2</td></tr></table>'
+      '<p>Para <em>em</em> and <strong>strong</strong> and snake_case_name.</p>\n<ul><li>a\n<ul><li>nested</li></ul></li><li>b</li></ul>\n<pre>&lt;b&gt;code&lt;/b&gt;</pre>\n<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>'
     );
     expect(markdownToHtml('[ref link][r]\n\n[r]: https://example.com/r')).toBe('<p><a href="https://example.com/r">ref link</a></p>');
   });
@@ -830,7 +830,8 @@ describe('reading footnotes (#1505)', () => {
   it('puts the footnotes at the post’s end when it has a footnotes block, never for one its words or code only mention', async () => {
     const body = `<div title="<!-- wp:footnotes /-->"><p>Intro<sup data-fn="fn-a" class="fn"><a href="#fn-a" id="fn-a-link">1</a></sup>.</p></div><pre>Code <!-- wp:footnotes /--> shown</pre><!-- wp:footnotes /--><p>After.</p>`;
     const source = await readWordPress(wxr([item(5, published, `<!-- wp:paragraph -->${body}`) + meta('footnotes', JSON.stringify([{ id: 'fn-a', content: 'A note.' }]))]), {});
-    expect(text(source.posts[0].body)).toEqual(['Intro[1].', 'Code shown', 'After.', 'Footnotes', 'A note.']);
+    // A block of code keeps its spaces as written (#1880).
+    expect(text(source.posts[0].body)).toEqual(['Intro[1].', 'Code  shown', 'After.', 'Footnotes', 'A note.']);
     // Only a real block shows them: a post that mentions one in code and never numbers its notes shows none.
     const code = await readWordPress(wxr([item(10, published, `<!-- wp:paragraph --><pre><!-- wp:footnotes /--></pre>`) + meta('footnotes', JSON.stringify([{ id: 'fn-a', content: 'A note.' }]))]), {});
     expect(text(code.posts[0].body)).toEqual([]);

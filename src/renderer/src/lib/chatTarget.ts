@@ -5,7 +5,7 @@
  * the page under the writer. While a collection's layout is open on the canvas: that layout, never the page behind it.
  * The chips show it and the message is sent with it, from one place.
  */
-import { CHAT_EDIT_SCOPES, type ChatContext, type ChatEditScope, type ChatMessage, type ChatSeoView } from '@shared/api';
+import { CHAT_EDIT_SCOPES, type ChatContext, type ChatEditScope, type ChatMessage, type ChatSeoView, type ChatTextFile } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { inDefinition, placementsOn, refExists, refLabel, studioRef, withoutSlot } from './model';
 import { NEW_STUDIO, type DefinitionMode } from './studio';
@@ -94,8 +94,11 @@ export function composerScope(state: ProjectState, view: { pageId: string | null
   if (code) return { page, component: { id: code.id, name: code.name }, selection: null, selectionLabel: null };
   const def = editableDesign(state, view.definitionMode?.definitionId);
   if (def) {
-    // Only the design's own nodes: anything else (a pick the canvas has yet to convert) is not offered.
-    const selection = view.selection && inDefinition(view.selection, def.id) && resolves(state, view.selection) ? view.selection : null;
+    // Only the design's own nodes: anything else (a pick the canvas has yet to convert) is not offered. In Component
+    // Studio its root node is the component itself, which the studio selects on entry: the request is about all of the
+    // component, and only a node inside it narrows it (#1980).
+    const root = !!view.definitionMode?.studio && !view.selection?.instancePath.length && view.selection?.nodeId === def.tree?.rootIds[0];
+    const selection = view.selection && !root && inDefinition(view.selection, def.id) && resolves(state, view.selection) ? view.selection : null;
     return { page, component: { id: def.id, name: def.name }, selection, selectionLabel: selection ? refLabel(state, selection) : null };
   }
   // A collection's layout open on the canvas covers the page behind it: the layout is what the message is about.
@@ -146,7 +149,7 @@ export function withGrant(ctx: ChatContext, wholeSite: boolean): ChatContext {
 /** The page on screen, sent when the request names another (its page context left out), for a section it asks to go to (#1406). */
 const shown = (scope: ComposerScope, sent: string) => (scope.page && scope.page.id !== sent ? { shownPageId: scope.page.id } : {});
 
-export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: { enabled: { page: boolean; scope: ChatEditScope }; viewport: number; assetIds?: string[]; ask?: boolean }): ChatContext {
+export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: { enabled: { page: boolean; scope: ChatEditScope }; viewport: number; assetIds?: string[]; textFiles?: ChatTextFile[]; ask?: boolean }): ChatContext {
   const home = state.site.homePageId;
   const page = opts.enabled.page ? scope.page : null;
   // A post names itself: no selection, component or scope, so nothing on the page under the writer is its target.
@@ -160,6 +163,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       ...shown(scope, page ? page.id : home),
       viewport: opts.viewport,
       ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
+      ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
       ...(opts.ask ? { mode: 'ask' as const } : {})
     };
   // A layout names itself too: no selection, component or scope, so the page behind it is never its target.
@@ -173,6 +177,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       ...shown(scope, page ? page.id : home),
       viewport: opts.viewport,
       ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
+      ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
       ...(opts.ask ? { mode: 'ask' as const } : {})
     };
   const chosen = editScope(scope, opts.enabled.scope);
@@ -192,6 +197,8 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
     viewport: opts.viewport,
     // The images go by asset ID only; the app checks they are still in Assets before anything is sent.
     ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
+    // Text files go whole (#1925): nothing else holds them.
+    ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
     ...(opts.ask ? { mode: 'ask' as const } : {})
   };
 }

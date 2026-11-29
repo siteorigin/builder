@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const env = vi.hoisted(() => ({ userData: '', documents: '', builds: 0, duringBuild: null as null | (() => Promise<void>), saveAs: null as null | string, saveDialogs: [] as Array<{ defaultPath?: string; filters?: unknown }>, revealed: [] as string[], dialogHold: null as null | Promise<void> }));
+const env = vi.hoisted(() => ({ userData: '', documents: '', builds: 0, duringBuild: null as null | ((signal?: AbortSignal) => Promise<void>), saveAs: null as null | string, saveDialogs: [] as Array<{ defaultPath?: string; filters?: unknown }>, revealed: [] as string[], dialogHold: null as null | Promise<void> }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: (name: string) => (name === 'documents' ? env.documents || env.userData : env.userData), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -37,9 +37,11 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
   ...(await original<typeof import('../../src/main/runtime/manager')>()),
   // The project's website tools are set up, so the website is built (#1395).
   dependenciesReady: async () => true,
-  buildProject: async (dir: string) => {
+  buildProject: async (dir: string, signal?: AbortSignal) => {
     env.builds++;
-    await env.duringBuild?.();
+    await env.duringBuild?.(signal);
+    // Called off, the real worker is stopped and the build ends at once (runtime.test.ts).
+    if (signal?.aborted) return { ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true };
     const out = join(dir, 'build');
     if (existsSync(join(dir, 'static'))) cpSync(join(dir, 'static'), out, { recursive: true });
     for (const f of filesIn(join(dir, 'src/routes')).filter((f) => f.endsWith('+page.svelte'))) {
@@ -347,6 +349,44 @@ describe('capturing a review edition', () => {
     expect((await c.reviewEditions()).length).toBe(2);
   });
 
+  it('captures for the AI request running only, through every export check but the wait for that request, and stops with it (#1984)', async () => {
+    const { c, dir } = await bookshop();
+    c.reviewShoot = fakeShooter().shoot;
+    let running: string | null = 'run_a';
+    c.aiBusy = () => running !== null;
+    c.aiRunId = () => running;
+    // Asked by hand, or for another request, it waits for the AI as an export does.
+    expect(await c.captureReviewEdition({ routes: ['/'] })).toEqual({ ok: false, message: 'Wait for the AI to finish before exporting.' });
+    expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_b', signal: new AbortController().signal })).toEqual({ ok: false, message: 'The AI request that asked for the review edition has ended.' });
+    expect(await c.stageReviewBuild(join(temp('out'), 'review'))).toMatchObject({ ok: false, message: 'Wait for the AI to finish before exporting.' });
+    // Nor does History move under it: a notification's Undo waits too.
+    expect(await c.undoEntry('any', c.snapshot()!.workspaceKey)).toMatchObject({ ok: false, error: { code: 'BUSY' } });
+    // For the request running, the build and its snapshot under the project's lock go ahead.
+    const r = await c.captureReviewEdition({ routes: ['/', '/about/'] }, { runId: 'run_a', signal: new AbortController().signal });
+    expect(r).toMatchObject({ ok: true, message: 'Captured 4 pictures.' });
+    // A stopped request captures nothing, and Stop part way through keeps nothing of it.
+    const stopped = new AbortController();
+    stopped.abort();
+    expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_a', signal: stopped.signal })).toMatchObject({ ok: false, stopped: true });
+    let release!: () => void;
+    const held = new Promise<void>((res) => (release = res));
+    const { shoot, asked } = fakeShooter({ hold: held, holdAt: 1 });
+    c.reviewShoot = shoot;
+    const stop = new AbortController();
+    const capturing = c.captureReviewEdition({ routes: ['/', '/about/'] }, { runId: 'run_a', signal: stop.signal });
+    await vi.waitFor(() => expect(asked.length).toBe(1), { timeout: 10000 });
+    stop.abort();
+    release();
+    expect(await capturing).toEqual({ ok: false, stopped: true, message: 'The capture was stopped. No edition was kept; the editions captured before are unchanged.' });
+    expect(asked.length).toBe(1);
+    expect((await c.reviewEditions()).map((m) => m.editionId)).toEqual([r.ok && r.edition.editionId]);
+    expect(filesIn(join(dir, REVIEWS_DIR)).filter((f) => f.endsWith('manifest.json'))).toHaveLength(1);
+    // Once that request has ended, its word captures nothing more.
+    running = null;
+    c.aiBusy = () => true;
+    expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_a', signal: new AbortController().signal })).toEqual({ ok: false, message: 'The AI request that asked for the review edition has ended.' });
+  });
+
   it('builds nothing when stopped before the website build begins (#1413)', async () => {
     const { c, dir } = await bookshop();
     const { shoot, asked } = fakeShooter();
@@ -372,6 +412,24 @@ describe('capturing a review edition', () => {
     };
     expect(await c.captureReviewEdition({ routes: ['/'], id: 'late' })).toMatchObject({ ok: false, stopped: true });
     expect(env.builds).toBe(0);
+    expect(asked).toEqual([]);
+    expect(await listReviewEditions(dir)).toEqual([]);
+    expect(stagingLeft()).toEqual([]);
+  });
+
+  it('stops the website build under way when stopped while it builds, rather than waiting for it (#1891)', async () => {
+    const { c, dir } = await bookshop();
+    const { shoot, asked } = fakeShooter();
+    c.reviewShoot = shoot;
+    let stoppedWhileBuilding: boolean | undefined;
+    // Stopped as the build runs; a build that is not stopped by it would run on to its end.
+    env.duringBuild = async (signal) => {
+      c.stopReviewCapture('building');
+      stoppedWhileBuilding = signal?.aborted;
+    };
+    expect(await c.captureReviewEdition({ routes: ['/'], id: 'building' })).toMatchObject({ ok: false, stopped: true });
+    expect(env.builds).toBe(1);
+    expect(stoppedWhileBuilding).toBe(true);
     expect(asked).toEqual([]);
     expect(await listReviewEditions(dir)).toEqual([]);
     expect(stagingLeft()).toEqual([]);

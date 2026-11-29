@@ -20,7 +20,11 @@ export const TEXT_LIMITS = {
   /** The project brief's description (#518): what the site is and who it is for, in a line or two. */
   projectDescription: 320,
   /** The project brief's working notes. */
-  projectNotes: 20000
+  projectNotes: 20000,
+  /** A project task's title (#1927): one line saying what is left to do. */
+  taskTitle: 200,
+  /** A project task's note. */
+  taskNote: 2000
 } as const;
 
 /** Why text over a limit was refused: its length and the limit, for the author and for a model to repair from. */

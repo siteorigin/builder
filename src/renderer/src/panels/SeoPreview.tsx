@@ -438,13 +438,14 @@ function StructuredData({ structured, noAddress, onEditType }: { structured: Str
 }
 
 /**
- * Optimize with AI for one document (#599): it opens the AI panel with an edit of a page's search title and
- * description, or for a post, which the AI can't change yet, a question that suggests them, from what is typed in its
- * fields now (`typed`, laid over the project as `overlay`). `from` says where it is pressed: beside the document's own
+ * Optimize with AI for one document (#599): it opens the AI panel with an edit of its search title and description,
+ * a page's or an entry's (a live session's guest, whose host takes no edit of an entry, asks for suggestions), with
+ * what is typed in its fields now (`typed`, laid over the project as `overlay`). `from` says where it is pressed: beside the document's own
  * settings (the Inspector, the post writer), or in the SEO view on the document chosen there.
  */
 export function SeoAiAction({ subject, overlay, typed, from, hint = true }: { subject: SeoSubject; overlay: ProjectState; typed: TypedSeo; from: 'inline' | 'view'; hint?: boolean }) {
   const offered = useStore(aiHandoffOffered);
+  const guest = useStore(isRemoteShell);
   if (!offered) return null;
   return (
     <div className="seo-preview-ai">
@@ -452,12 +453,12 @@ export function SeoAiAction({ subject, overlay, typed, from, hint = true }: { su
         label="Optimize with AI"
         request={() =>
           // A page's request names the page alone. A post's other fields (its excerpt, its text) are saved first when
-          // the writer holds it, so the question quotes them as typed; its search title and description are what its
-          // fields show, typed or saved.
+          // the writer holds it, so the AI reads them as typed; its search title and description are what its fields
+          // show, typed or saved.
           subject.kind === 'page' ? previewHandoff(overlay, subject) : postPreviewHandoff(subject, typed, from === 'view' ? 'view' : 'writer')
         }
       />
-      {hint && subject.kind === 'entry' && <span className="field-hint">Suggests a title and description for you to paste in.</span>}
+      {hint && guest && subject.kind === 'entry' && <span className="field-hint">Suggests a title and description for you to paste in.</span>}
     </div>
   );
 }

@@ -906,6 +906,30 @@ describe('saved versions in Git (#1153)', () => {
     expect(objects(dir)).toEqual([]);
   });
 
+  it('keeps the to-do list beside a Git version’s tree, never in it, and brings it back with a restore (#1927)', async () => {
+    git.enabled = true;
+    const { dir, s } = await make();
+    const TASKS = 'siteorigin/tasks.json';
+    await ok(s.apply({ operations: [{ type: 'task.add', taskId: 'task_aaaa1111', title: 'Chase the client’s deposit', note: 'Private' }] as EditOperation[] }, { label: 'Add project task' }));
+    writeFileSync(join(dir, 'siteorigin', 'tasks.json~'), 'An editor’s backup');
+    const saved = await ok(s.saveVersion('With a task'));
+    const [row] = catalogue(dir);
+    expect(row.git).toBeDefined();
+    const tree = await treeFiles(dir, row.git!.tree);
+    expect(tree).not.toContain(TASKS);
+    expect(tree.filter((p) => /tasks/i.test(p))).toEqual([]);
+    expect(readFileSync(join(dir, '.siteorigin/versions/objects', row.docs[TASKS]), 'utf8')).toContain('Chase the client’s deposit');
+    await ok(s.apply({ operations: [{ type: 'task.remove', taskId: 'task_aaaa1111' }] as EditOperation[] }, { label: 'Remove project task' }));
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    expect(review).toMatchObject({ tasks: true, unchanged: false, site: false });
+    expect(describeReview(review!)).toEqual(['Replaces the project’s to-do list with the one it saved']);
+    await ok(s.restoreVersion(saved.id!, review!.revision));
+    expect(s.state.tasks?.items.map((t) => t.title)).toEqual(['Chase the client’s deposit']);
+    // The way back the restore saved holds the list it replaced (none), so it is a version of its own.
+    const back = catalogue(dir).find((v) => v.id !== saved.id && !v.docs[TASKS]);
+    expect(back).toBeDefined();
+  });
+
   it('lists and restores versions in Git after the setting is turned off, beside versions saved before it was on', async () => {
     const { dir, s } = await make();
     await describe1(s, 'Plain', 'Plain');
@@ -1903,7 +1927,7 @@ describe('restoring with Git snapshots on (#1155)', () => {
 });
 
 describe('the saved version wording', () => {
-  const base: VersionReview = { revision: 1, pages: { back: [], gone: [], changed: [] }, entries: { back: [], gone: [], changed: [] }, collections: { back: [], gone: [], changed: [] }, site: false, styles: false, components: 0, library: false, files: [], replaced: [], left: [], others: [], missing: [], unchanged: false };
+  const base: VersionReview = { revision: 1, pages: { back: [], gone: [], changed: [] }, entries: { back: [], gone: [], changed: [] }, collections: { back: [], gone: [], changed: [] }, site: false, styles: false, components: 0, library: false, tasks: false, files: [], replaced: [], left: [], others: [], missing: [], unchanged: false };
 
   it('names pages first, at most four a line, then what else changes', () => {
     const lines = describeReview({

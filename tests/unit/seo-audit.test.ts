@@ -154,7 +154,7 @@ describe('baseline rules', () => {
     expect([49, 50, 160, 161].map(lengths)).toEqual([1, 0, 0, 1]);
     // An entry's is changed in its excerpt, in the editor: the AI changes no collection entry yet (#599).
     const entryless = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: 'Short.' });
-    expect(only(entryless, 'SEO_DESCRIPTION_LENGTH')).toEqual([expect.objectContaining({ owner: { kind: 'entry', id: 'en_spring' }, aiFixable: false, destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'excerpt' } })]);
+    expect(only(entryless, 'SEO_DESCRIPTION_LENGTH')).toEqual([expect.objectContaining({ owner: { kind: 'entry', id: 'en_spring' }, aiFixable: true, destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'excerpt' } })]);
     // A page's the AI can set.
     expect(only(run(state, { type: 'page.update', pageId: services, description: x(10) }), 'SEO_DESCRIPTION_LENGTH')).toEqual([expect.objectContaining({ owner: { kind: 'page', id: services }, aiFixable: true })]);
   });
@@ -286,7 +286,7 @@ describe('baseline rules', () => {
     ]);
     const text = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: [...POST_BODY, { type: 'p', spans: [{ text: 'For dates, ' }, { text: 'read more', link: { type: 'page', target: 'pg_services' } }] }] });
     // A post's text is changed in the editor: the AI changes no collection entry yet (#599).
-    expect(runSeoAudit(text)).toEqual([expect.objectContaining({ code: 'SEO_LINK_TEXT_GENERIC', owner: { kind: 'entry', id: 'en_spring' }, site: 'link|body:0', aiFixable: false, destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body' } })]);
+    expect(runSeoAudit(text)).toEqual([expect.objectContaining({ code: 'SEO_LINK_TEXT_GENERIC', owner: { kind: 'entry', id: 'en_spring' }, site: 'link|body:0', aiFixable: true, destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body' } })]);
     // Words that name the destination are fine, however they start.
     const named = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: [...POST_BODY, { type: 'p', spans: [{ text: 'Read more about our classes', link: { type: 'page', target: 'pg_services' } }] }] });
     expect(runSeoAudit(named)).toEqual([]);
@@ -377,10 +377,10 @@ describe('baseline rules', () => {
     const { state } = auditSite();
     const skipped = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: [{ type: 'h2', spans: [{ text: 'Classes' }] }, { type: 'h4', spans: [{ text: 'Fees' }] }, { type: 'h2', spans: [{ text: 'Dates' }] }] });
     expect(runSeoAudit(skipped)).toEqual([
-      expect.objectContaining({ code: 'SEO_ENTRY_HEADING_SKIP', severity: 'warning', pillar: 'agentic', message: expect.stringContaining('“Fees” is a Heading 4 after a Heading 2'), site: 'body|heading|1', aiFixable: false, destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body' } })
+      expect.objectContaining({ code: 'SEO_ENTRY_HEADING_SKIP', severity: 'warning', pillar: 'agentic', message: expect.stringContaining('“Fees” is a Heading 4 after a Heading 2'), site: 'body|heading|1', aiFixable: true, destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'body' } })
     ]);
     const deeper = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: [{ type: 'h2', spans: [{ text: 'Classes' }] }, { type: 'h3', spans: [{ text: 'Fees' }] }, { type: 'h2', spans: [{ text: 'Dates' }] }, { type: 'h4', spans: [{ text: 'Spring' }] }] });
-    expect(only(deeper, 'SEO_ENTRY_HEADING_SKIP').map((f) => [f.site, f.aiFixable])).toEqual([['body|heading|3', false]]);
+    expect(only(deeper, 'SEO_ENTRY_HEADING_SKIP').map((f) => [f.site, f.aiFixable])).toEqual([['body|heading|3', true]]);
     // Its first heading follows whatever its layout shows above the text, so it is not judged.
     const first = run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', body: [{ type: 'h4', spans: [{ text: 'Fees' }] }, { type: 'p', spans: [{ text: 'Twenty a class.' }] }] });
     expect(only(first, 'SEO_ENTRY_HEADING_SKIP')).toEqual([]);
@@ -548,7 +548,7 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
     const unlinked = copy(state);
     const header = headerOf(unlinked);
     header.props.links = (header.props.links as Array<{ id: string }>).filter((i) => i.id !== 'i_journal');
-    expect(only(unlinked, 'SEO_ARCHIVE_UNLINKED')).toEqual([expect.objectContaining({ severity: 'warning', owner: { kind: 'collection', id: 'posts' }, site: 'incoming-links', message: expect.stringMatching(/^No link on the rest of the site leads to “.+”: neither its index at \/blog\/ nor any of its entries\.$/) })]);
+    expect(only(unlinked, 'SEO_ARCHIVE_UNLINKED')).toEqual([expect.objectContaining({ severity: 'warning', owner: { kind: 'collection', id: 'posts' }, site: 'incoming-links', aiFixable: true, message: expect.stringMatching(/^No link on the rest of the site leads to “.+”: neither its index at \/blog\/ nor any of its entries\.$/) })]);
     expect(codes(withLink(unlinked, { type: 'collection', target: 'posts' }))).toContain('SEO_ARCHIVE_UNLINKED');
     // A link from a page to one of its entries, to its index, or to its index's address does.
     for (const link of [{ type: 'entry', target: 'en_spring' }, { type: 'collection', target: 'posts' }, { type: 'url', target: `${SITE}/blog/` }, { type: 'url', target: `${SITE}/blog/spring-pottery-classes/` }]) {
