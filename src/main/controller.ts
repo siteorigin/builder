@@ -7161,6 +7161,9 @@ export class Controller {
     if (off) return off;
     // A review build that shows drafts (#1848) is checked and built as the site with them published: links to them
     // lead there, their pictures are kept, and nothing is withheld at their addresses.
+    // A draft asked for and not shown (moved, published or gone meanwhile) is said as the pages having changed, before
+    // anything the build would say about the site without it.
+    if (opts.review && opts.reviewDrafts?.size && (snap.review?.shown.size ?? 0) < opts.reviewDrafts.size) return { ok: false, message: REVIEW_DRAFTS_CHANGED, warnings: [] };
     const { revision } = snap;
     const state = snap.review?.state ?? snap.state;
     // The library's size, beside the bytes the export reads (scripts/perf/README.md).

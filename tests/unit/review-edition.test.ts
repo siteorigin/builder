@@ -593,6 +593,29 @@ describe('capturing a draft page (#1848)', () => {
     };
     expect(await c.captureReviewEdition({ routes: ['/secret-plans/', '/other-plans/'], drafts: ['pg_draft', 'pg_other'] })).toEqual({ ok: false, message: 'The pages to capture changed. Check them, then capture again.' });
     expect(await c.reviewEditions()).toEqual([]);
+    // Asked for again where they are now, both are captured, each under its own title.
+    const r = await c.captureReviewEdition({ routes: ['/secret-plans/', '/other-plans/'], drafts: ['pg_other', 'pg_draft'] });
+    expect(r.ok && r.edition.routes).toEqual([
+      { route: '/secret-plans/', title: 'Other plans', draft: true },
+      { route: '/other-plans/', title: 'Secret plans', draft: true }
+    ]);
+  });
+
+  it('says the pages changed, not that a link leads to a draft, when a linked draft moves while the build is prepared', async () => {
+    const { c } = await bookshop({ aboutDraft: true });
+    c.reviewShoot = fakeShooter().shoot;
+    const about = Object.values(c.snapshot()!.state.pages).find((p) => p.route === '/about/')!.id;
+    const ctl = c as unknown as { snapshotSource: (...args: unknown[]) => Promise<unknown> };
+    const sitting = ctl.snapshotSource.bind(c);
+    let once = true;
+    ctl.snapshotSource = async (...args: unknown[]) => {
+      if (once) {
+        once = false;
+        expect((await c.apply({ operations: [{ type: 'page.update', pageId: about, route: '/about-us/' }] })).ok).toBe(true);
+      }
+      return sitting(...args);
+    };
+    expect(await c.captureReviewEdition({ routes: ['/', '/about/'], drafts: [about] })).toEqual({ ok: false, message: 'The pages to capture changed. Check them, then capture again.' });
   });
 
   it('builds the review with the links to a chosen draft leading there, and stops over a link to a draft not chosen', async () => {
