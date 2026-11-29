@@ -5454,7 +5454,8 @@ function publishedVersions(state: ProjectState, page: PageDoc): Array<{ language
 /**
  * The sets of versions the visitor's language selector lists (generator/language-selector.ts), while the site shows
  * it: each published translation set once, in page order, its versions as translationVersions has them. None while
- * the site does not show it, and none for a set whose versions cannot name each other.
+ * the site does not show it, none for a set whose versions cannot name each other, and none for one whose versions
+ * all hide the shared header, which the bar is shown with (a version that hides it is still listed on the others').
  */
 export function languageSelectorSets(state: ProjectState): LanguageChoice[][] {
   if (state.site.languageSelector !== true) return [];
@@ -5467,7 +5468,8 @@ export function languageSelectorSets(state: ProjectState): LanguageChoice[][] {
     if (!page || !group || seen.has(group) || isDraftPage(state, page)) continue;
     seen.add(group);
     const versions = translationVersions(state, page);
-    if (versions.length) sets.push(versions.map((v) => languageChoice(v, routeId(v.route))));
+    // A set none of whose versions shows the shared header shows the bar nowhere.
+    if (versions.some((v) => showsPart(state.pages[v.pageId], 'header'))) sets.push(versions.map((v) => languageChoice(v, routeId(v.route))));
   }
   return sets;
 }

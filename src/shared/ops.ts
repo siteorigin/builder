@@ -834,7 +834,7 @@ export const OPERATION_SCHEMAS = {
       .boolean()
       .optional()
       .describe("Language switcher: the shared header's menu ends with a link to each of the site's other languages, from each page to its translation (page.update linkTranslationTo), else to that language's Home. Shown only while the site has pages in more than one language. Default false."),
-    languageSelector: z.boolean().optional().describe('A language selector above the shared header on each page with linked translations (page.update linkTranslationTo): the page\'s published versions, each named in its own language, the one shown marked. Default false.'),
+    languageSelector: z.boolean().optional().describe('A bar above the header leading to each page\'s linked translations. Default false.'),
     webmcp: z.boolean().optional().describe('WebMCP: declare each contact and signup form, and site search, as tools AI agents in visitors\' browsers can use. Default false.'),
     search: z
       .object({

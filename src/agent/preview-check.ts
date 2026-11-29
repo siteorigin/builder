@@ -1,6 +1,6 @@
 import type { ChatCheck } from '@shared/api';
 import { pageArticle } from '@shared/articles';
-import { pageDirection, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
+import { pageDirection, pageLanguage, siteDirection, siteLanguage, translationPeers } from '@shared/languages';
 import { pageShowing, showsPart } from '@shared/page-shell';
 import { shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import type { EditOperation, OperationType } from '@shared/ops';
@@ -186,8 +186,8 @@ const PAGE_METADATA = new Set(['type', 'pageId', 'preferStaticHtml', 'seoTitle',
 const PAGE_LISTED = new Set(['description', 'socialImage']);
 /** page.update fields other pages show too: navigation, links to the page and News lists. */
 const PAGE_ELSEWHERE = new Set(['title', 'route', 'navLabel', 'articleDate', 'byline', 'excerpt', 'article', 'newsHidden']);
-/** site.update fields every page shows: the site's name, what the site says itself (a language counts once it turns the text) and its own CSS. */
-const SITE_SHOWN = new Set(['name', 'visitorText', 'globalCss', 'languageSwitcher']);
+/** site.update fields every page shows: the site's name, what the site says itself (a language counts once it turns the text), its own CSS, the header's language switcher and the visitors' language selector. */
+const SITE_SHOWN = new Set(['name', 'visitorText', 'globalCss', 'languageSwitcher', 'languageSelector']);
 /** site.update fields of the not-found page's ways on (its search box and recovery links), which no page check reaches. */
 const NOT_FOUND = new Set(['notFoundSearch', 'notFoundLinks', 'notFoundLinkText']);
 
@@ -324,6 +324,10 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     // A language written the other way round turns the page's text and layout; another code (en-AU) changes no pixel.
     const turned = op.language !== undefined && !!page && pageDirection(before.site, page) !== pageDirection(before.site, { language: op.language });
     const fields = [...set(op).filter((k) => !PAGE_METADATA.has(k) && !same(k)), ...(turned ? ['language'] : [])];
+    // While the site shows visitors a language selector, a version linked or unlinked, published or not, or put in
+    // another language changes the bar on its other versions too (generator/language-selector.ts).
+    const versions = !!page && (op.linkTranslationTo !== undefined || translationPeers(before, page).length > 0);
+    if (before.site.languageSelector === true && versions && (op.linkTranslationTo !== undefined || (op.language !== undefined && !same('language')) || (op.draft !== undefined && !same('draft')))) reach.shared = true;
     if (fields.some((k) => PAGE_LISTED.has(k))) reach.lists = true;
     const shown = fields.filter((k) => !PAGE_LISTED.has(k));
     if (!shown.length) return;

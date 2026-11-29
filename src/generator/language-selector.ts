@@ -1,4 +1,4 @@
-import { languageDirection, type TextDirection } from '@shared/languages';
+import { languageDirection, languageKey, type TextDirection } from '@shared/languages';
 
 /**
  * The visitor's language selector, for a site set to show one (`SiteDoc.languageSelector`): on a page that has
@@ -25,14 +25,19 @@ export interface LanguageChoice {
 
 /**
  * A language's name in that language, capitalized as a choice in a list is ("Français", not "français"): what a
- * reader of that language looks for. The code as written when the platform knows no name for it in that language (an
- * ancient or private-use language), rather than its name in some other language.
+ * reader of that language looks for. A code the platform knows by another (an old or extended one, "iw", "zh-yue") is
+ * named as the one that replaced it. The code as written when the platform knows no name for it in that language and
+ * script (an ancient or private-use language, Arabic written in Latin letters), rather than its name in another.
  */
 export function ownLanguageName(code: string): string {
   try {
-    const [locale] = Intl.getCanonicalLocales(code);
+    const [locale] = Intl.getCanonicalLocales(languageKey(code));
     if (!locale || !Intl.DisplayNames.supportedLocalesOf([locale]).length) return code;
-    const name = new Intl.DisplayNames([locale], { type: 'language', fallback: 'none' }).of(locale);
+    const names = new Intl.DisplayNames([locale], { type: 'language', fallback: 'none' });
+    // A language the platform has wording for in another script only, which would name it in that script.
+    const script = (tag: string) => new Intl.Locale(tag).maximize().script;
+    if (script(names.resolvedOptions().locale) !== script(locale)) return code;
+    const name = names.of(locale);
     if (!name) return code;
     const [first = '', ...rest] = [...name];
     return first.toLocaleUpperCase(locale) + rest.join('');
@@ -44,17 +49,20 @@ export function ownLanguageName(code: string): string {
 
 /** A version of a page as the selector lists it. */
 export function languageChoice(version: { language: string; route: string }, id: string): LanguageChoice {
-  return { language: version.language, name: ownLanguageName(version.language), dir: languageDirection(version.language), id, route: version.route };
+  const name = ownLanguageName(version.language);
+  // A language named by its code reads left to right, as the code is written.
+  return { language: version.language, name, dir: name === version.language ? 'ltr' : languageDirection(version.language), id, route: version.route };
 }
 
 /**
  * The bar's rules, appended to site.css while some page shows it: a wrapping row of small links in the page's text
  * colour, the current language marked by its weight and an underline as well as by colour, with the theme's focus
- * outline. They add no weight (`:where`), so a theme's own rules for the bar win. Print leaves it out.
+ * outline. They add no weight (`:where`), so a theme's own rules for the bar win; the list's weighs as much as a theme's
+ * reset of every list (`ul, ol`), which it follows, so the reset never takes its spacing. Print leaves it out.
  */
 export const LANGUAGE_SELECTOR_CSS = `/* The visitor's language selector, above the shared header (Site details > Language and direction). */
 :where(.so-language-selector) { background: var(--so-color-surface-alt, transparent); color: var(--so-color-text, inherit); border-block-end: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 14%, transparent)); font-size: var(--so-text-small-size, 0.875rem); line-height: 1.4; }
-:where(.so-language-selector__list) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; max-width: var(--so-container-content, 1200px); margin: 0 auto; padding: 4px var(--so-container-gutter, 16px); list-style: none; }
+ul:where(.so-language-selector__list) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; max-width: var(--so-container-content, 1200px); margin: 0 auto; padding: 4px var(--so-container-gutter, 16px); list-style: none; }
 :where(.so-language-selector__list > li) { margin: 0; }
 :where(.so-language-selector a, .so-language-selector__current) { display: inline-flex; align-items: center; min-height: 32px; padding: 0 8px; border-radius: var(--so-radius-sm, 4px); color: inherit; text-decoration: none; }
 :where(.so-language-selector a:hover) { background: color-mix(in srgb, currentColor 8%, transparent); text-decoration: underline; }

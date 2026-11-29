@@ -30,6 +30,7 @@ const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
   language: 'site-settings',
   direction: 'site-settings',
   languageSwitcher: 'site-settings',
+  languageSelector: 'site-settings',
   description: 'site-settings',
   baseUrl: 'site-settings',
   favicon: 'site-settings',

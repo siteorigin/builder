@@ -7,9 +7,11 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateOperation } from '@shared/ops';
-import { STYLES_DIR, generateProject, languageSelectorSets } from '@generator/index';
+import { RUNTIME_DIR, STYLES_DIR, generateProject, languageSelectorSets } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
-import { ownLanguageName } from '@generator/language-selector';
+import { languageChoice, ownLanguageName } from '@generator/language-selector';
+import { visibleReach } from '@agent/preview-check';
+import { describeOps } from '@agent/report';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
@@ -48,20 +50,27 @@ describe('the language selector setting', () => {
     s = apply(s, { type: 'site.update', languageSelector: false });
     expect('languageSelector' in s.site).toBe(false);
     expect(validateOperation({ type: 'site.update', languageSelector: true }).ok).toBe(true);
-    expect(validateOperation({ type: 'site.update', languageSelector: 'yes' }).ok).toBe(false);
+    for (const value of ['yes', null, 1]) expect(validateOperation({ type: 'site.update', languageSelector: value }).ok, String(value)).toBe(false);
   });
 });
 
 describe('what the selector calls each language', () => {
   it('names each in its own language, as a choice in a list is capitalized', () => {
-    expect(['en', 'ar', 'ur', 'fr', 'es', 'de', 'ja'].map(ownLanguageName)).toEqual(['English', 'العربية', 'اردو', 'Français', 'Español', 'Deutsch', '日本語']);
+    expect(['en', 'ar', 'ur', 'fr', 'es', 'de', 'ja', 'ru'].map(ownLanguageName)).toEqual(['English', 'العربية', 'اردو', 'Français', 'Español', 'Deutsch', '日本語', 'Русский']);
+    // A code the platform knows by the one that replaced it is named as that one.
+    expect([ownLanguageName('iw'), ownLanguageName('zh-yue')]).toEqual([ownLanguageName('he'), ownLanguageName('yue')]);
+    expect(ownLanguageName('zh-yue')).not.toBe('zh-yue');
     // A regional code is named as its readers say it, in its own case.
     expect(ownLanguageName('pt-BR')).toBe('Português (Brasil)');
   });
 
   it('shows the code as written when the platform has no name for it in that language', () => {
     // Old English has no wording of its own here: never its name in some other language.
-    for (const code of ['ang', 'en-12', 'x-private']) expect(ownLanguageName(code)).toBe(code);
+    for (const code of ['ang', 'Ang', 'en-12', 'x-private']) expect(ownLanguageName(code)).toBe(code);
+    // Arabic in Latin letters has no name in that script here: never its name in Arabic script, read left to right.
+    expect(ownLanguageName('ar-Latn')).toBe('ar-Latn');
+    expect(languageChoice({ language: 'ar-Latn', route: '/ar-latn/' }, '/ar-latn')).toMatchObject({ name: 'ar-Latn', dir: 'ltr' });
+    expect(languageChoice({ language: 'ar', route: '/ar/' }, '/ar')).toMatchObject({ name: 'العربية', dir: 'rtl' });
   });
 });
 
@@ -77,6 +86,34 @@ describe('the versions the selector lists', () => {
     ]);
     // None while the site does not show it.
     expect(languageSelectorSets(apply(s, { type: 'site.update', languageSelector: false }))).toEqual([]);
+  });
+
+  it('orders the sets by where their first published version is in page order', () => {
+    const { s: made, about } = sessions();
+    const res = applyOperations(made, [{ type: 'page.duplicate', pageId: byTitle(made, 'Contact').id, title: 'Kontakt' }]);
+    const de = (res.results[0] as { pageId: string }).pageId;
+    let s = apply(res.state, { type: 'page.update', pageId: de, route: '/de/kontakt/', language: 'de', linkTranslationTo: byTitle(made, 'Contact').id });
+    const contact = byTitle(s, 'Contact').id;
+    const order = (first: string, second: string) => [first, second, ...s.site.pageOrder.filter((id) => id !== first && id !== second)];
+    s = apply(s, { type: 'page.reorder', pageIds: order(contact, about) });
+    expect(languages(s)[0]).toEqual(['en', 'de']);
+    s = apply(s, { type: 'page.reorder', pageIds: order(about, contact) });
+    expect(languages(s)[0]).toEqual(['en', 'ur', 'ar']);
+    expect(languages(s)).toHaveLength(2);
+  });
+
+  it('lists none for a set whose versions all hide the shared header, and still lists a hidden one on the others', () => {
+    const { s: made, about, ar, ur } = sessions();
+    let s = apply(made, { type: 'page.update', pageId: ur, showHeader: false }, { type: 'page.update', pageId: ar, showHeader: false });
+    expect(languages(s)).toEqual([['en', 'ur', 'ar']]);
+    s = apply(s, { type: 'page.update', pageId: about, showHeader: false });
+    expect(languages(s)).toEqual([]);
+    const files = generateProject(s);
+    expect(files.get(LAYOUT)).not.toContain('so-language-selector');
+    expect(files.get(`${STYLES_DIR}/site.css`)).not.toContain('so-language-selector');
+    // A draft whose header is hidden is left out as any draft is.
+    s = apply(s, { type: 'page.update', pageId: about, showHeader: true }, { type: 'page.update', pageId: ur, draft: true });
+    expect(languages(s)).toEqual([['en', 'ar']]);
   });
 
   it('still lists the published versions when a draft of the set comes first in page order', () => {
@@ -99,6 +136,11 @@ describe('the versions the selector lists', () => {
     expect(languages(clash)).toEqual([]);
     const alone = apply(made, { type: 'page.update', pageId: ar, linkTranslationTo: null }, { type: 'page.update', pageId: ur, linkTranslationTo: null });
     expect(languages(alone)).toEqual([]);
+    // Two regions of one language are two versions.
+    const regional = structuredClone(made);
+    regional.pages[ar].language = 'en-GB';
+    regional.pages[ur].language = 'en-US';
+    expect(languages(regional)).toEqual([['en', 'en-US', 'en-GB']]);
   });
 
   it('lists a version search engines are told not to list, which visitors can still read', () => {
@@ -131,6 +173,8 @@ describe('the layout and stylesheet the export writes', () => {
         const plain = generateProject(s, { instrument });
         expect(cached.get(LAYOUT)).toBe(plain.get(LAYOUT));
         expect(cached.get(`${STYLES_DIR}/site.css`)).toBe(plain.get(`${STYLES_DIR}/site.css`));
+        expect(cached.get(`${RUNTIME_DIR}/visitor-text.js`)).toContain('const TEXT');
+        expect(cached.get(`${RUNTIME_DIR}/visitor-text.js`)).toBe(plain.get(`${RUNTIME_DIR}/visitor-text.js`));
       }
       return generateProject(s, {}, cache).get(LAYOUT)!;
     };
@@ -147,5 +191,30 @@ describe('the layout and stylesheet the export writes', () => {
     expect(run(s)).not.toContain('"/ur/sessions/"');
     s = apply(s, { type: 'page.update', pageId: ar, linkTranslationTo: null });
     expect(run(s)).not.toContain('so-language-selector');
+  });
+});
+
+describe('what the AI is told the selector changed', () => {
+  it('re-checks every page when it is turned on or off, or when a version changes while it shows', () => {
+    const { s, about, ar } = sessions();
+    const shared = (state: ProjectState, op: Parameters<typeof applyOperations>[1][number]) => visibleReach([op], state).shared;
+    expect(shared(s, { type: 'site.update', languageSelector: false })).toBe(true);
+    expect(shared(s, { type: 'page.update', pageId: ar, linkTranslationTo: null })).toBe(true);
+    expect(shared(s, { type: 'page.update', pageId: ar, language: 'ar-EG' })).toBe(true);
+    expect(shared(s, { type: 'page.update', pageId: ar, draft: true })).toBe(true);
+    // A search detail, or the same language again, shows on no other page.
+    expect(shared(s, { type: 'page.update', pageId: ar, noindex: true })).toBe(false);
+    expect(shared(s, { type: 'page.update', pageId: ar, language: 'ar' })).toBe(false);
+    // Without the selector, a version's language and links are search details alone.
+    const off = apply(s, { type: 'site.update', languageSelector: false });
+    expect(shared(off, { type: 'page.update', pageId: ar, linkTranslationTo: null })).toBe(false);
+    expect(shared(off, { type: 'page.update', pageId: about, language: 'en-AU' })).toBe(false);
+  });
+
+  it('links the change to Site details', () => {
+    const { s } = sessions();
+    const op = { type: 'site.update', languageSelector: false } as const;
+    const after = applyOperations(s, [op]);
+    expect(describeOps([op], s, after.state, after.results)).toEqual([expect.objectContaining({ label: 'Changed the site language selector', view: { kind: 'siteStyles', section: 'site-settings' } })]);
   });
 });
