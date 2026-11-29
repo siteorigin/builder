@@ -230,7 +230,10 @@ describe('agent orchestrator', () => {
       () => [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id: 'u3', name: 'update_site_brand', arguments: JSON.stringify({ brandColor: '#1f4e79', headingFont: 'Georgia' }) }] }],
       () => [step('u4', 'upsert_page_with_sections', { slug: 'visits', title: 'Visits', sections: [{ componentId: 'hero.split' }, { componentId: 'features.grid' }] }, used(42_600, 42_300, 300))],
       () => [{ type: 'text', delta: 'Done.' }, { type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [], usage: { inputTokens: 43_000, outputTokens: 5, cachedInputTokens: 42_600, cacheWriteTokens: 400 } }]
-    ]);
+    ],
+      // Room enough that the budget never collapses a read: this is about what stays the same, not about the budget.
+      { capabilities: { contextWindowTokens: 130_000 } }
+    );
     session = env.session;
     const { result } = await env.run('Change the hero heading and the brand, and add a Visits page');
     expect(result?.status).toBe('completed');

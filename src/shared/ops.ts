@@ -329,22 +329,29 @@ const COLLECTION_SETTINGS = {
  * decides what is saved, so nothing it takes is refused first.
  */
 const loose = (limit: number) => z.string().max(limit * 2 + 40);
-const STRUCTURED_DATA_PATCH = z
+const structuredDataPatch = (described: boolean) => {
+  /** The fact's own words are left out where the tool's description already lists the facts. */
+  const note = <T extends z.ZodType>(schema: T, text: string): T => (described ? schema.describe(text) : schema);
+  return z
   .object({
-    type: z.enum(PAGE_STRUCTURED_TYPES).optional().describe('What the page is. "WebPage" removes the type and its facts; another type drops the facts of the one before.'),
-    serviceType: loose(STRUCTURED_LIMITS.text).optional().describe('Service: what kind of service, e.g. "Pottery classes".'),
-    areaServed: loose(STRUCTURED_LIMITS.text).optional().describe('Service: where it is offered, e.g. "Cape Town".'),
-    price: loose(STRUCTURED_LIMITS.price).optional().describe('Product: a number, e.g. "129.50".'),
-    currency: loose(3).optional().describe('Product: ISO 4217 code, e.g. "ZAR".'),
-    availability: z.enum(['', ...PRODUCT_AVAILABILITY] as const).optional().describe('Product.'),
-    offerUrl: loose(STRUCTURED_LIMITS.url).optional().describe('Product: where to buy it (https://…).'),
-    startDate: loose(25).optional().describe('Event: YYYY-MM-DD, or YYYY-MM-DDThh:mm with an optional +hh:mm offset.'),
-    endDate: loose(25).optional().describe('Event: as startDate.'),
-    venue: loose(STRUCTURED_LIMITS.text).optional().describe('Event: the venue\'s name.'),
-    address: loose(STRUCTURED_LIMITS.address).optional().describe('Event: the venue\'s address on one line.'),
-    steps: z.array(loose(STRUCTURED_LIMITS.step)).max(STRUCTURED_LIMITS.steps * 4).optional().describe('HowTo: every step in order. Replaces the list.')
+    type: note(z.enum(PAGE_STRUCTURED_TYPES), 'What the page is. "WebPage" removes the type and its facts; another type drops the facts of the one before.').optional(),
+    serviceType: note(loose(STRUCTURED_LIMITS.text), 'Service: what kind of service, e.g. "Pottery classes".').optional(),
+    areaServed: note(loose(STRUCTURED_LIMITS.text), 'Service: where it is offered, e.g. "Cape Town".').optional(),
+    price: note(loose(STRUCTURED_LIMITS.price), 'Product: a number, e.g. "129.50".').optional(),
+    currency: note(loose(3), 'Product: ISO 4217 code, e.g. "ZAR".').optional(),
+    availability: note(z.enum(['', ...PRODUCT_AVAILABILITY] as const), 'Product.').optional(),
+    offerUrl: note(loose(STRUCTURED_LIMITS.url), 'Product: where to buy it (https://…).').optional(),
+    startDate: note(loose(25), 'Event: YYYY-MM-DD, or YYYY-MM-DDThh:mm with an optional +hh:mm offset.').optional(),
+    endDate: note(loose(25), 'Event: as startDate.').optional(),
+    venue: note(loose(STRUCTURED_LIMITS.text), 'Event: the venue\'s name.').optional(),
+    address: note(loose(STRUCTURED_LIMITS.address), 'Event: the venue\'s address on one line.').optional(),
+    steps: note(z.array(loose(STRUCTURED_LIMITS.step)).max(STRUCTURED_LIMITS.steps * 4), 'HowTo: every step in order. Replaces the list.').optional()
   })
   .strict();
+};
+export const STRUCTURED_DATA_PATCH = structuredDataPatch(true);
+/** The same patch without a description for each fact, for tools whose description lists them. */
+export const STRUCTURED_DATA_PATCH_BRIEF = structuredDataPatch(false);
 
 const CANONICAL_DESCRIPTION = 'The full address (https://…) search engines are told is the original, when it is published elsewhere first. "" uses its own public URL.';
 
@@ -428,7 +435,7 @@ export const OPERATION_SCHEMAS = {
     ...ARTICLE_FIELDS,
     article: z.literal(false).optional().describe('false makes a dated article an ordinary page again: its date, byline and excerpt are removed and News lists no longer show it.'),
     newsHidden: z.boolean().optional().describe('Articles only. true leaves this article out of every News list while the page stays published; false lists it again.'),
-    structuredData: STRUCTURED_DATA_PATCH.optional().describe('What the page is for search engines: one of the publisher\'s own services, products, events or guides, with its facts. Only the fields given change; "" (or [] for steps) clears one.')
+    structuredData: STRUCTURED_DATA_PATCH.optional().describe('What the page is for search engines: one of the publisher\'s own services, products, events or guides, with its facts. Only from facts the author gave or the page shows, never invented. Only the fields given change; "" (or [] for steps) clears one.')
   }),
   'page.duplicate': z.object({ type: z.literal('page.duplicate'), pageId: z.string(), title: z.string().optional(), draft: z.boolean().optional() }),
   'page.reorder': z.object({ type: z.literal('page.reorder'), pageIds: z.array(z.string()) }),
