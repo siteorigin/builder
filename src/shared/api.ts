@@ -928,6 +928,11 @@ export interface ChatMessage {
     canUndo: boolean;
     /** Versions of the site the request saved when the author asked (#1406), by name: kept however it ended, and no change to Undo. */
     versionsSaved?: string[];
+    /**
+     * The client review edition the request captured once its changes were kept (#1984): offered on the card as "Save
+     * HTML review sheet…", which saves that edition by its ID. Kept however the turn's changes end, as the edition is.
+     */
+    reviewEdition?: ChatReviewEdition;
     error?: string;
     /** The run's tokens in all, and each answered model turn's in order: null where the provider did not report them. */
     usage?: TokenUsage & { turns?: Array<TokenUsage | null> };
@@ -976,6 +981,14 @@ export interface ChatMessage {
    * the admission it came under (a guest's later requests hear that admission's turns alone).
    */
   guest?: { name: string; id: string };
+}
+
+/** A client review edition an AI request captured (#1984): its ID, when it was made, and how many of its pictures were taken. */
+export interface ChatReviewEdition {
+  editionId: string;
+  createdAt: string;
+  captured: number;
+  total: number;
 }
 
 /** A version of a code component's source that an AI run wrote, kept after the project let it go. */

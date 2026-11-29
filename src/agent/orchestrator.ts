@@ -3,7 +3,7 @@ import { installedFonts } from '@catalogue/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatMode, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
+import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
@@ -26,7 +26,8 @@ import { narrowedInspection } from './layout-targets';
 import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, updateBriefTool, withoutBriefAsks } from './brief-tools';
 import type { BriefWriteGrant } from '@shared/brief';
 import { activityLabel } from './activity-label';
-import { asksForThisPage, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
+import { asksForReviewEdition, asksForThisPage, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
+import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
 import { libraryAttachment, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
@@ -211,6 +212,13 @@ export interface OrchestratorDeps {
   perf?: AgentPerf;
   /** Learning mode's recorder (#1566), asked as each request is admitted: null or absent while it is off. */
   learning?: () => ChatRecorder | null;
+  /** The open project's client review editions, newest first (#1984); without it and captureReviewEdition, neither review tool is offered. */
+  reviewEditions?(): Promise<ReviewEditionManifest[]>;
+  /**
+   * Capture a client review edition for run `runId` (#1984), once the run's changes are kept and while it still holds
+   * the app: the export checks apply, except the one that waits for the AI to finish. `signal` (the run's Stop) stops it.
+   */
+  captureReviewEdition?(runId: string, request: { routes: string[]; widths: ReviewWidth[] }, signal: AbortSignal): Promise<ReviewEditionResult>;
 }
 
 /** The little of the main process's timing marks a run uses: a span, ended once with what was learned meanwhile. */
@@ -812,7 +820,7 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '');
+  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : '');
 }
 
 /** Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the site. */
@@ -820,6 +828,9 @@ const OPEN_EDITOR_GUIDANCE =
   "\n\nWhen the author asks to open, go to, show or select an entry of a collection, a section on a page, a page's outline of headings, Find and replace, one of the project's components in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, or one of the editor's views (Site styles, the SEO view, Content, Pages, Layers, Insert, Assets, Settings, Project health, History, Versions, the Project brief, Export, Client review pages, Share, Redirects or the code workspace), call open_in_editor for it, and confirm in one short sentence what is open. The page outline is view outline, never layers; Search & sharing for one page is page_seo, the SEO view is seo. Asked for several, open each in the order they named them; asked for one or another, open the first that exists. The panel that lists a site's collections and their entries is called Content. Export, Client review pages and Share only open their controls: never say the site was exported, published, captured or shared; Find and replace only opens, replacing nothing. If nothing matches, say so; if more than one could, ask which. Never call open_in_editor for a request that only asks to change something.";
 
 /** Saving a named version the author asked for (#1406): no change to the site, and nothing to undo. */
+const REVIEW_EDITION_GUIDANCE =
+  '\n\nWhen the author asks which client review editions the project has, call list_review_editions and answer from it. When they ask to capture a client review edition (sign-off snapshots, pictures of pages for a client), call capture_review_edition once, with the route of every page they named (find each in read_project; ask if a name could be more than one page) and the widths they asked for (leave widths out for desktop and mobile). Make any changes they asked for in the same request as usual: the edition is captured after your reply, once those changes are kept, and the card then offers "Save HTML review sheet…". Say it will be captured once the changes are kept; never say it was captured or saved.';
+
 const SAVE_VERSION_GUIDANCE =
   '\n\nWhen the author asks to save a version or snapshot of the site, call save_version with the name they gave, and once it succeeds say it was saved under that name. If they gave no name, ask for one. It saves the site as it is before this request changes anything: when they ask for it before their changes, or with none, save it first. When they ask for it after changes this request makes ("then save a version"), do not call it: make the changes, then tell them to save the version from History, Versions, once they are done. Never say a version was saved unless save_version succeeded.';
 
@@ -1749,6 +1760,8 @@ export class Orchestrator {
     const endRun = perf ? perf.span('ai.run', { mode: run.mode }) : NO_SPAN;
     /** The versions this request saved (#1406), by name: the same one asked for twice is saved once. */
     const savedVersions = new Map<string, { ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>();
+    /** The client review edition this request queued (capture_review_edition, #1984): captured once its changes are kept. */
+    let reviewQueued: { pages: ReviewPage[]; widths: ReviewWidth[] } | null = null;
     const finish = async (status: RunStatus, summary: string, extra: Partial<NonNullable<ChatMessage['result']>> = {}) => {
       endRun({ status });
       if (!drafts.reverted && drafts.applied.length) {
@@ -1781,7 +1794,8 @@ export class Orchestrator {
         ...(extra.locations?.length ? { locations: extra.locations } : {}),
         ...(extra.repair ? { repair: extra.repair } : {}),
         ...(extra.needs ? { needs: extra.needs } : {}),
-        ...(sourceDrafts.length ? { sourceDrafts } : {})
+        ...(sourceDrafts.length ? { sourceDrafts } : {}),
+        ...(extra.reviewEdition ? { reviewEdition: extra.reviewEdition } : {})
       };
       for (const a of activities) if (a.status === 'running') a.status = status === 'completed' || status === 'partial' || status === 'no-changes' ? 'done' : 'error';
       this.setStatus(status);
@@ -1900,6 +1914,8 @@ export class Orchestrator {
     /** The author asks to open an entry, a section or an editor view, or to save a version (#1406): the same, for those tools. */
     const openAsked = !run.delegation && asksToOpenInEditor(userMsg.text, session.state);
     const versionAsked = !run.delegation && asksToSaveVersion(userMsg.text);
+    /** The author asks about client review editions (#1984): only their own request that may change the site lists or captures one. */
+    const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(userMsg.text);
     // Stopped while preparing: the run is ending, not running.
     if (!signal.aborted) this.setStatus('running');
     /** The build's errors as an edit starts (a question compiles nothing). */
@@ -2006,6 +2022,7 @@ export class Orchestrator {
         ...(pageAsked ? { pageRequest: true } : {}),
         ...(openAsked ? { openRequest: true } : {}),
         ...(versionAsked && !!session.saveVersionForRun ? { versionRequest: true } : {}),
+        ...(reviewAsked ? { reviewRequest: true } : {}),
         attachedImages: !!userMsg.images?.length,
         ask,
         focused: onlyFocused,
@@ -2380,6 +2397,18 @@ export class Orchestrator {
             }
           }
         : {}),
+      ...(reviewAsked && !delegation && !ask
+        ? {
+            reviewEditions: () => this.deps.reviewEditions!(),
+            queueReviewEdition: (pages: ReviewPage[], widths: ReviewWidth[]) => {
+              const asked = { pages, widths };
+              if (!reviewQueued) reviewQueued = asked;
+              else if (JSON.stringify(reviewQueued) !== JSON.stringify(asked))
+                return { ok: false as const, message: `This request already queued a client review edition of ${reviewQueued.pages.map((p) => p.route).join(', ')}: one edition per request. Tell the author they can ask for another once it is captured.` };
+              return { ok: true as const, ...reviewQueued };
+            }
+          }
+        : {}),
       ...(editor.history
         ? {
             stepHistory: async (direction: 'undo' | 'redo', count: number) => {
@@ -2572,6 +2601,36 @@ export class Orchestrator {
     };
     const notCreated = (w: MissingPage) => `The page ${describePage(w)} was not created.`;
     /** After a History step, the pages the request also asked for that it could not make: the step was its one change. */
+    /**
+     * Capture the client review edition this request queued (#1984), now that its changes are kept: never for a request
+     * left unfinished, whose edition would show pages it never made, nor once it was stopped. What came of it is said
+     * as checks; `outcome` says whether it was captured, stopped or not captured, for a request that changed nothing.
+     */
+    const captureReview = async (unfinished: boolean): Promise<{ checks: ChatCheck[]; reviewEdition?: ChatReviewEdition; outcome: 'none' | 'captured' | 'stopped' | 'failed' }> => {
+      const asked = reviewQueued;
+      reviewQueued = null;
+      if (!asked || !this.deps.captureReviewEdition) return { checks: [], outcome: 'none' };
+      const not = (why: string): ChatCheck[] => [{ status: 'issue', text: `The client review edition was not captured: ${why}` }];
+      if (unfinished) return { checks: not('this request is not finished. Ask for it again once the pages are as the client should see them.'), outcome: 'failed' };
+      if (signal.aborted) return { checks: not('the request was stopped.'), outcome: 'stopped' };
+      const step = addActivity('Capturing the client review edition', REVIEW_CAPTURE_STEP);
+      const r = await this.deps.captureReviewEdition(runId, { routes: asked.pages.map((p) => p.route), widths: asked.widths }, signal).catch((e: unknown): ReviewEditionResult => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
+      step.status = r.ok ? 'done' : 'error';
+      this.emitMessage(msg, runId);
+      if (!r.ok) return r.stopped ? { checks: [{ status: 'issue', text: 'The client review edition was stopped: nothing of it was kept.' }], outcome: 'stopped' } : { checks: not(r.message), outcome: 'failed' };
+      const m = r.edition;
+      const captured = m.captures.filter((c) => c.status === 'captured').length;
+      const pages = m.routes.map((p) => p.title || p.route).join(', ');
+      const widths = m.widths.map((w) => w.label).join(' and ');
+      return {
+        checks: [{ status: 'pass', text: `Captured a client review edition of ${pages} at ${widths}. ${r.message}` }, ...reviewMissingPictures(m).map((p): ChatCheck => ({ status: 'issue', text: `Not pictured in the review edition: ${missingPictureWords(p)}` }))],
+        reviewEdition: { editionId: m.editionId, createdAt: m.createdAt, captured, total: m.captures.length },
+        outcome: 'captured'
+      };
+    };
+    /** captureReview's result as the fields a result takes. */
+    const reviewFields = (review: Awaited<ReturnType<typeof captureReview>>, checks: ChatCheck[] = []) =>
+      review.outcome === 'none' ? (checks.length ? { checks } : {}) : { checks: [...checks, ...review.checks], ...(review.reviewEdition ? { reviewEdition: review.reviewEdition } : {}) };
     const notMade = (): ChatCheck[] => [...[...macros.drafts.keys()].map((r) => `The page ${r} was not built.`), ...missing().map(notCreated)].map((text) => ({ status: 'issue', text }));
     /** Links an earlier request left on other pages, which a run limited to one page may not connect. */
     const leftWaiting = (route: string) =>
@@ -3184,29 +3243,34 @@ export class Orchestrator {
             const kept = unfinished.length ? (committed ? `The changes made so far are checked and kept.${again}` : `Nothing was changed.${again ? ' Press Continue, or reply "continue", to try again.' : ''}`) : '';
             const summary = unfinished.length ? `This request is not finished yet. ${unfinished.join(' ')} ${kept}` : finalText || 'Done.';
             const status = !unfinished.length ? 'completed' : committed ? 'partial' : 'no-changes';
-            await finish(status, summary, { changes: unfinished.length && !committed ? [] : changes, checks, canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...needs(finalText, !committed) });
+            const review = await captureReview(unfinished.length > 0);
+            await finish(status, summary, { changes: unfinished.length && !committed ? [] : changes, ...reviewFields(review, checks), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...needs(finalText, !committed) });
           } else if (stepped) {
             // The request's change was the History step it took (#1405): the author's own step, which Undo and Redo
             // in the toolbar take back, never this turn's. The run already let go of the project for it.
             msg.text = finalText;
             const said = steppedText(stepped);
             const left = notMade();
-            await finish('completed', finalText || `${said}.`, { usage, changes: [{ label: said }], ...(left.length ? { checks: left } : {}) });
+            const review = await captureReview(left.length > 0);
+            await finish('completed', finalText || `${said}.`, { usage, changes: [{ label: said }], ...reviewFields(review, left) });
           } else {
             await completeRun('AI (no changes)');
             msg.text = finalText;
             // Nothing landed, but the request asked for pages that a rejected or skipped change never made.
             const unfinished = [...[...macros.drafts.keys()].map((r) => `The page ${r} was not built.`), ...waiting.map((r) => `Links to ${r} do not go anywhere yet.`), ...(carried?.deferred ?? []).map(leftWaiting), ...missing().map(notCreated)];
+            const review = await captureReview(unfinished.length > 0);
             if (unfinished.length)
               await finish('no-changes', `This request is not finished: nothing was changed. ${unfinished.join(' ')}${carried?.deferred.length ? '' : ' Press Continue, or reply "continue", to try again.'}`, {
                 usage,
-                checks: [...inspections.checks(session.state), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))],
+                checks: [...inspections.checks(session.state), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text })), ...review.checks],
                 incomplete: true,
                 unfinished: unfinishedPages(),
                 pendingLinks: macros.pendingLinks,
                 ...needs(finalText, true)
               });
-            else await finish('no-changes', finalText || 'No changes were needed.', { usage, checks: inspections.checks(session.state), ...needs(finalText, true) });
+            // A request that only captured an edition changed nothing: stopped, it was stopped; not captured, it failed.
+            else if (review.outcome === 'stopped' || review.outcome === 'failed') await finish(review.outcome === 'stopped' ? 'cancelled' : 'failed', finalText || 'The client review edition was not captured.', { usage, checks: [...inspections.checks(session.state), ...review.checks] });
+            else await finish('no-changes', finalText || 'No changes were needed.', { usage, ...reviewFields(review, inspections.checks(session.state)), ...needs(finalText, true) });
           }
           return;
         }

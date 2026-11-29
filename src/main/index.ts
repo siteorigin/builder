@@ -569,6 +569,8 @@ const orchestrator = new Orchestrator({
   controlPreview,
   fileDiagnostics: () => controller.fileDiagnostics(),
   performance: () => controller.performanceStatus(),
+  reviewEditions: () => controller.reviewEditions(),
+  captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
   inspectComponent: (steps, signal, scheme) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) }, signal),
   sources: (signal) => controller.agentSources(signal),
   onBusyChange: (busy) => {

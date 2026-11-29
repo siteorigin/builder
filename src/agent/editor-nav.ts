@@ -110,6 +110,8 @@ function clauseAsks(clause: string): boolean {
  */
 export function asksToSaveVersion(text: string): boolean {
   if (HOW_TO.test(text)) return false;
+  // A client's sign-off snapshot is a review edition (#1984), never a version of the site.
+  text = text.replace(new RegExp(REVIEW_EDITION.source, 'giu'), ' ');
   // A snapshot is always the site's; a version is when it is saved or kept ("save a version"), or named as the site's
   // ("create a version of the website"). Making a version of something else ("a mobile version") is an edit.
   // "Of" something other than the site is a copy of that part ("a backup of the hero"), never a saved version.
@@ -120,6 +122,22 @@ export function asksToSaveVersion(text: string): boolean {
     // Made, a version is the site's when nothing describes it ("create a version called Launch", never "a mobile version").
     new RegExp(String.raw`\b(?:create|make|add)\s+(?:(?:a|an|another|one)\s+)?(?:(?:new|named|saved|fresh|quick)\s+){0,2}versions?\b` + site, 'iu').test(text)
   );
+}
+
+/**
+ * A client review edition named (#1984): "a review edition", "the client review", "sign-off snapshots", "screenshots for
+ * the client". Pictures of pages for a client to approve, kept in the project.
+ */
+const REVIEW_EDITION =
+  /\breview\s+(?:editions?|sheets?|snapshots?|screenshots?)\b|\b(?:client|sign[\s-]?off|approval)\b[^.?!\n]{0,40}?\b(?:reviews?|editions?|snapshots?|screenshots?|captures?)\b|\b(?:editions?|snapshots?|screenshots?)\b[^.?!\n]{0,40}?\b(?:for|to)\s+(?:the\s+|my\s+|our\s+|a\s+)?client\b/iu;
+
+/**
+ * Whether a request asks about the project's client review editions (#1984): to capture one ("capture a client review
+ * edition of Home at desktop and mobile", "prepare client sign-off snapshots") or to list those it has ("which review
+ * editions do I have?"). Asking how to make one is a question, answered in words.
+ */
+export function asksForReviewEdition(text: string): boolean {
+  return !HOW_TO.test(text) && REVIEW_EDITION.test(text);
 }
 
 /** "On this page", "here": a section the author asks for is on the page they are on, and only there (#1406). */

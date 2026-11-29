@@ -159,6 +159,8 @@ interface SnapshotOptions {
   /** The name of the version the export is listed as once delivered; its capture's release goes in `held`. */
   milestone?: string;
   held?: Array<() => void>;
+  /** The AI request a review edition is captured for (#1984): the snapshot does not wait for that request to finish (exportBlocked). */
+  aiRun?: string;
 }
 /** A snapshot for the editable project carries `drafts`: the text the drafts add to its generated files (leaveOutDrafts). */
 type SourceSnapshot = { ok: true; revision: number; epoch: number; state: ProjectState; milestone?: ExportedVersion; unsaved?: string; drafts?: Map<string, string> } | { ok: false; message: string };
@@ -5777,12 +5779,16 @@ export class Controller {
     return signal.reason === STOPPED ? { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] } : { ok: false, message: EXPORT_CLOSED, warnings: [] };
   }
 
-  private exportBlocked(): ExportResult | null {
+  /**
+   * Why the open project cannot be exported now, if it cannot. `aiRun`: the AI request a review edition is captured for
+   * (#1984), once its changes are kept: while it is still the request running, it does not wait for itself to finish.
+   */
+  private exportBlocked(aiRun?: string): ExportResult | null {
     const s = this.session;
     if (!s) return { ok: false, message: 'No project open.', warnings: [] };
     // Export builds from the project folder and needs the writer lock (spec 20).
     if (s.readOnly) return { ok: false, message: s.readOnly.reason, warnings: [] };
-    if (this.aiBusy()) return { ok: false, message: 'Wait for the AI to finish before exporting.', warnings: [] };
+    if (this.aiBusy() && !(aiRun && this.aiRunId() === aiRun)) return { ok: false, message: 'Wait for the AI to finish before exporting.', warnings: [] };
     // A code component whose file is gone is named (#1540): the build would only name the page that imports it.
     const owned = (c: (typeof s.conflicts)[number]) => (c.deletedCode && Object.hasOwn(s.state.components, c.deletedCode.definitionId) && s.state.components[c.deletedCode.definitionId].sourcePath === c.path ? s.state.components[c.deletedCode.definitionId] : undefined);
     const deleted = s.conflicts.find((c) => owned(c));
@@ -5989,8 +5995,8 @@ export class Controller {
    * address to visitors, so the project's record of published addresses, its redirects, revision, saved versions and
    * History stay exactly as they were, and the folder is neither listed among the exports nor previewed.
    */
-  async stageReviewBuild(dest: string, signal?: AbortSignal): Promise<ExportResult> {
-    const blocked = this.exportBlocked();
+  async stageReviewBuild(dest: string, signal?: AbortSignal, aiRun?: string): Promise<ExportResult> {
+    const blocked = this.exportBlocked(aiRun);
     if (blocked) return blocked;
     const s = this.session!;
     const bad = this.badExportTarget(s, dest, 'folder');
@@ -6002,7 +6008,7 @@ export class Controller {
     if (signal?.aborted) return { ok: false, message: BUILD_CALLED_OFF, warnings: [] };
     // A review says no stages of its own here: its capture says them (review:progress).
     const job: SiteExportJob | undefined = signal && { signal, stage: () => undefined, commit: () => undefined };
-    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(job ? { job } : {}) }));
+    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(job ? { job } : {}), ...(aiRun ? { aiRun } : {}) }));
   }
 
   /** Photographs one page of a served review build at one width; set by the app (main/review-capture). */
@@ -6027,10 +6033,14 @@ export class Controller {
    * be pictured faithfully at a width is recorded as unavailable there; the edition is kept all the same. Nothing is
    * kept when the build fails, the project closes or changes hands, or the edition cannot be written.
    */
-  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown }): Promise<ReviewEditionResult> {
+  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown }, run?: { runId: string; signal: AbortSignal }): Promise<ReviewEditionResult> {
     const shoot = this.reviewShoot;
     if (!shoot) return { ok: false, message: 'Review pages cannot be captured here.' };
-    const blocked = this.exportBlocked();
+    // The AI request it is captured for (#1984): only while that request is the one running.
+    const aiRun = run && this.aiRunId() === run.runId ? run.runId : undefined;
+    if (run && !aiRun) return { ok: false, message: 'The AI request that asked for the review edition has ended.' };
+    if (run?.signal.aborted) return { ok: false, stopped: true, message: REVIEW_STOPPED };
+    const blocked = this.exportBlocked(aiRun);
     if (blocked) return { ok: false, message: blocked.message };
     const s = this.session!;
     const widths = reviewWidths(request.widths);
@@ -6046,6 +6056,9 @@ export class Controller {
     if (this.reviewCapture && !this.reviewCapture.signal.aborted) return { ok: false, message: 'A review edition is already being captured. Wait for it to finish.' };
     const job = new AbortController();
     this.reviewCapture = job;
+    // The request's Stop stops this capture, as the dialog's Stop does (#1413); this one alone.
+    const stopForRun = () => job.abort(STOPPED);
+    run?.signal.addEventListener('abort', stopForRun, { once: true });
     const id = typeof request.id === 'string' ? request.id.slice(0, 64) : '';
     this.reviewCaptureId = id;
     const siteName = s.state.site.name;
@@ -6065,7 +6078,7 @@ export class Controller {
         if (gone()) return closed();
         progress({ phase: 'build' });
         const site = join(staging, 'site');
-        const built = await this.stageReviewBuild(site, job.signal);
+        const built = await this.stageReviewBuild(site, job.signal, aiRun);
         if (gone()) return closed();
         if (!built.ok) return { ok: false, message: built.message, ...(built.details ? { details: built.details } : {}) };
         const pages = pickReviewPages(built.pages ?? [], routes);
@@ -6113,6 +6126,7 @@ export class Controller {
       if (gone()) return closed();
       return { ok: false, message: `The review edition could not be saved: ${e instanceof Error ? e.message : String(e)}` };
     } finally {
+      run?.signal.removeEventListener('abort', stopForRun);
       if (this.reviewCapture === job) this.reviewCapture = null;
     }
   }
@@ -6590,7 +6604,7 @@ export class Controller {
     return s.exclusive(timed('export.lockHeld', async () => {
       // The native dialog and the queue for the lock both give the project time to change.
       if (this.session !== s) return stop('The project was closed before the export started.');
-      const blocked = this.exportBlocked();
+      const blocked = this.exportBlocked(opts.aiRun);
       if (blocked) return stop(blocked.message);
       // Another app may have taken the project over meanwhile: only the lock's owner exports it (spec 20).
       if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
@@ -6678,7 +6692,7 @@ export class Controller {
     };
   }
 
-  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; held?: Array<() => void>; job?: SiteExportJob } = {}): Promise<ExportResult> {
+  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string } = {}): Promise<ExportResult> {
     const project = join(staging, 'project');
     const { job } = opts;
     // Called off (#1413, #1891): looked at between the stages, each of which stops at once or runs a moment at most.
@@ -6687,7 +6701,7 @@ export class Controller {
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
-    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }) });
+    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     await settleServerHook(project);
     await settlePageModules(project);
