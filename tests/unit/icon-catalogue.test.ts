@@ -84,6 +84,12 @@ describe('icon picker search', () => {
     expect(searchIcons('vet')).toContain('paw-print');
   });
 
+  it('finds an icon by either spelling of a word', () => {
+    for (const word of ['defense', 'defence']) expect(searchIcons(word)).toContain('shield');
+    for (const word of ['license', 'licence']) expect(searchIcons(word)).toContain('id-card');
+    for (const word of ['call center', 'call centre']) expect(searchIcons(word)).toContain('headset');
+  });
+
   it('finds an icon from the symbol it draws', () => {
     expect(searchIcons('$')).toEqual(['dollar-sign']);
     expect(searchIcons('£')).toEqual(['pound-sterling']);
