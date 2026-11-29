@@ -19,7 +19,7 @@ import { draftCount, HELD_DRAFT, refusedDraftCount, sendTyped, setDraft, trackAp
 import { sendHeldPicks } from './lib/pick-gate';
 import { checkHeld, fieldKey, placeOf, readFields, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
 import type { RevealedItem } from './lib/reveal';
-import type { AltReviewRecord } from './lib/alt-review-saved';
+import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
 import type { LayerSet } from './lib/layer-set';
 import { slotTargetHolds, type SlotTarget } from './lib/slot-target';
@@ -908,15 +908,14 @@ export function keepSamples(values: string[], keep: boolean) {
 export function keepAltReview(review: SavedAltReview, made: { workspaceKey: string; revision: number }) {
   const s = getState();
   if (s.snapshot?.workspaceKey !== made.workspaceKey) return;
-  // A Locate file that put back a picture already being checked starts that picture's check afresh.
-  const kept = s.altReviews.filter((r) => r.entryId !== review.entryId && !(review.picture !== undefined && r.withId === review.withId && r.picture === review.picture));
-  saveAltReviews([...kept, { ...review, arrivesAt: made.revision }]);
+  saveAltReviews([...s.altReviews.filter((r) => r.entryId !== review.entryId), { ...review, arrivesAt: made.revision }]);
 }
 
-/** Done with a replacement's alt text check: it is not offered again. */
+/** Done with a replacement's alt text check: it is not offered again (see withoutAltReview). */
 export function dropAltReview(entryId: string) {
   const s = getState();
-  if (s.altReviews.some((r) => r.entryId === entryId)) saveAltReviews(s.altReviews.filter((r) => r.entryId !== entryId));
+  const next = withoutAltReview(s.altReviews, entryId);
+  if (next.length !== s.altReviews.length) saveAltReviews(next);
 }
 
 function saveAltReviews(next: AltReviewRecord[]) {

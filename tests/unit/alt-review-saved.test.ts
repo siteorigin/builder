@@ -7,7 +7,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import type { HistoryInfo } from '@shared/api';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
-import { readAltReviews } from '../../src/renderer/src/lib/alt-review-saved';
+import { readAltReviews, withoutAltReview } from '../../src/renderer/src/lib/alt-review-saved';
 import { altNotes } from '../../src/renderer/src/lib/alt-review';
 
 const OWN = 'The shelf at low water';
@@ -117,6 +117,14 @@ describe('the checks an image’s details show', () => {
     expect(ids(first.state, history([['e1', true], ['e2', false]]), [older, newer])).toEqual(['e1']);
     // Both undone, and their Redo discarded: the uses still match the image and its words, but neither picture shows.
     expect(ids(after, history(), [older, newer])).toEqual([]);
+  });
+
+  it('ends, with Done on a Locate file check, an older check of the same picture, and nothing else', () => {
+    const r = (entryId: string, withId: string, picture?: string) => ({ entryId, assetId: withId, withId, review: [], ...(picture ? { picture } : {}) });
+    const reviews = [r('e1', 'a_mussels', 'pool'), r('e2', 'a_mussels', 'kelp'), r('e3', 'a_tide', 'pool'), r('e4', 'a_mussels'), r('e5', 'a_mussels', 'pool')];
+    expect(withoutAltReview(reviews, 'e5').map((x) => x.entryId)).toEqual(['e2', 'e3', 'e4']);
+    expect(withoutAltReview(reviews, 'e4').map((x) => x.entryId)).toEqual(['e1', 'e2', 'e3', 'e5']);
+    expect(withoutAltReview(reviews, 'e9')).toEqual(reviews);
   });
 
   it('lists a use two checks of the same picture both list with the newer only', () => {

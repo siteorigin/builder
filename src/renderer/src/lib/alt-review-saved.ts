@@ -23,6 +23,16 @@ export function altReviewStands(r: AltReviewRecord, snap: HistorySnap): boolean 
   return !snap.history.entries.some((e) => e.id === r.entryId && !e.applied);
 }
 
+/**
+ * The checks left once the author is done with `entryId`'s. Done with a Locate file check, they have checked those
+ * words against its picture: an older check of the same picture (one put back again) goes with it.
+ */
+export function withoutAltReview<T extends SavedAltReview>(reviews: readonly T[], entryId: string): T[] {
+  const done = reviews.find((r) => r.entryId === entryId);
+  if (!done) return [...reviews];
+  return reviews.filter((r) => r.entryId !== entryId && !(done.picture !== undefined && r.withId === done.withId && r.picture === done.picture));
+}
+
 /** Where a use is, whatever alt text it was left with. */
 export const placeKey = ({ reason: _reason, alt: _alt, ...place }: AltReview) => JSON.stringify(place);
 

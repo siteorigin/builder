@@ -666,6 +666,11 @@ export class Controller {
   /** Each project's last performance report (#1488), with the change count of the snapshot it was built from. */
   private performanceReports = new WeakMap<ProjectSession, { report: PerformanceReport; epoch: number }>();
   private localState: LocalWorkspaceState = {};
+  /**
+   * Alt text checks Locate file kept with the workspace that no save from the editor has named yet (#1864): a save it
+   * sent before hearing of one never drops it.
+   */
+  private locatedChecks = new Map<string, SavedAltReview>();
   /** Names this opening of the project in workspace saves; null while none is open or the open one is closing. */
   private workspaceKey: string | null = null;
   private openings = 0;
@@ -1899,6 +1904,7 @@ export class Controller {
     // In place before the first snapshot, so the editor opens with it.
     if (runtimeError) this.pendingStatus = runtimeError;
     this.localState = workspace;
+    this.locatedChecks.clear();
     this.localDirty = false;
     session.keepSamples(workspace.keptSampleContent, workspace.sampleFixtures);
     // A live session belongs to the opening it was started in, never the next one (closing has already ended it).
@@ -3514,6 +3520,7 @@ export class Controller {
       // The next project loads its own workspace state, or starts empty. Nothing of this one is kept for guests (the
       // live session has ended, which let go of it too).
       this.localState = {};
+      this.locatedChecks.clear();
       this.keptPage = null;
       this.keptClosing = null;
       this.kept?.stop(s.dir);
@@ -3673,6 +3680,10 @@ export class Controller {
     // Hiding Get started (or undoing that) is also the author's choice for the projects made after this one.
     const hidden = state.firstSteps?.hidden;
     if (hidden !== undefined && hidden !== !!this.localState.firstSteps?.hidden) void rememberGetStartedHidden(hidden).catch(() => undefined);
+    if (Array.isArray(state.altReviews)) {
+      for (const r of state.altReviews) if (typeof r?.entryId === 'string') this.locatedChecks.delete(r.entryId);
+      if (this.locatedChecks.size) state = { ...state, altReviews: [...state.altReviews, ...this.locatedChecks.values()] };
+    }
     this.localState = { ...this.localState, ...state };
     this.localDirty = true;
     if (this.localTimer) clearTimeout(this.localTimer);
@@ -5185,10 +5196,17 @@ export class Controller {
         const altReview = (r.results?.[0]?.altReview ?? []) as AltReview[];
         // Kept with the workspace as soon as the picture is, so a project closed before the editor hears of it still
         // offers the check when it reopens (#1864); the editor's own save of it follows (renderer store keepAltReview).
-        if (altReview.length && r.entryId && this.session === s && this.workspaceKey) {
+        if (altReview.length && r.entryId && this.session === s) {
           const check: SavedAltReview = { entryId: r.entryId, assetId, withId: assetId, review: altReview, picture: found.stored.hash };
-          const kept = (this.localState.altReviews ?? []).filter((x) => x.entryId !== check.entryId && !(x.withId === assetId && x.picture === check.picture));
-          this.saveLocalState({ altReviews: [...kept, check] }, this.workspaceKey);
+          this.locatedChecks.set(check.entryId, check);
+          // Those the editor hasn't named yet, this one among them, are added back by saveLocalState.
+          const was = Array.isArray(this.localState.altReviews) ? this.localState.altReviews.filter((x) => !this.locatedChecks.has(x?.entryId)) : [];
+          if (this.workspaceKey) this.saveLocalState({ altReviews: was }, this.workspaceKey);
+          // Closing has begun but not yet written the workspace: it writes this with it.
+          else if (!s.readOnly) {
+            this.localState = { ...this.localState, altReviews: [...was, ...this.locatedChecks.values()] };
+            this.localDirty = true;
+          }
         }
         return { ok: true, message: `${basename(file)} now shows wherever ${name} is used.`, entryId: r.entryId, revision: r.revision, altReview, hash: found.stored.hash };
       } catch (e) {
