@@ -4822,11 +4822,12 @@ export class Controller {
   /**
    * Keep how a sync of source `sourceId` ended (#1859), in the project's local state and the next snapshot, while the
    * source is still the one it synced (`binding`: its settings as the sync began, never a replacement saved meanwhile).
-   * A sync that landed is kept even when the project began closing since, while this app still holds the folder; one
-   * the closing or a stop ended keeps nothing. A status that cannot be written is still shown in this opening.
+   * A sync that landed is kept even when the project began closing since, while this app still holds the folder; a
+   * failure only while the sync is still wanted (`current`), as the closing or a stop may be what ended it. A status
+   * that cannot be written is still shown in this opening.
    */
-  private async keepSyncStatus(s: ProjectSession, sourceId: string, binding: SourceDoc | undefined, r: SourceSyncResult): Promise<void> {
-    if (!binding || !keptSyncResult(r) || s.readOnly || s.state.sources?.[sourceId] !== binding) return;
+  private async keepSyncStatus(s: ProjectSession, sourceId: string, binding: SourceDoc | undefined, r: SourceSyncResult, current: () => boolean): Promise<void> {
+    if (!binding || !keptSyncResult(r) || (!r.ok && !current()) || s.readOnly || s.state.sources?.[sourceId] !== binding) return;
     const statuses = this.session === s ? this.sourceSyncStatus : this.closedSyncStatus(s);
     if (!statuses) return;
     const next = withSyncResult(statuses, new Set(Object.keys(s.state.sources ?? {})), sourceId, r, new Date().toISOString());
@@ -4866,13 +4867,16 @@ export class Controller {
    * same turn as the save, so no sync of the new settings can end before it.
    */
   private syncStatusAfterSave(s: ProjectSession, sourceId: string, was: SourceDoc | null): Promise<void> {
-    if (this.session !== s || !Object.hasOwn(this.sourceSyncStatus, sourceId)) return Promise.resolve();
+    // Also for a project that began closing as the save landed, while this app still holds its folder.
+    const statuses = this.session === s ? this.sourceSyncStatus : this.closedSyncStatus(s);
+    if (!statuses || !Object.hasOwn(statuses, sourceId)) return Promise.resolve();
     const saved = s.state.sources?.[sourceId];
-    const { [sourceId]: status, ...rest } = this.sourceSyncStatus;
+    const { [sourceId]: status, ...rest } = statuses;
     const same = !!was && !!saved && sourceFingerprint(was) === sourceFingerprint(saved);
-    this.sourceSyncStatus = same && status.lastSuccessAt ? { ...rest, [sourceId]: { lastSuccessAt: status.lastSuccessAt } } : rest;
-    const written = this.writeSyncStatus(s, this.sourceSyncStatus);
-    if (!this.closing) this.sendSnapshot();
+    const next = same && status.lastSuccessAt ? { ...rest, [sourceId]: { lastSuccessAt: status.lastSuccessAt } } : rest;
+    if (this.session === s) this.sourceSyncStatus = next;
+    const written = this.writeSyncStatus(s, next);
+    if (this.session === s && !this.closing) this.sendSnapshot();
     return written;
   }
 
@@ -4913,7 +4917,7 @@ export class Controller {
           sourceId
         );
         // Kept before the next import's turn, so two syncs one after another are kept in the order they ended.
-        await this.keepSyncStatus(s, sourceId, binding, r);
+        await this.keepSyncStatus(s, sourceId, binding, r, current);
         return r;
       }));
     } finally {

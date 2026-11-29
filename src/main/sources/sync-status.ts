@@ -40,6 +40,8 @@ export async function readSourceSyncStatus(path: string): Promise<{ statuses: Re
     text = (await readRegularFile(path, MAX_FILE_BYTES)).toString('utf8');
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
+    // Replaced while it was read: what is there now may be a file of statuses, so it is never written over.
+    if (!code && /changed while/.test((e as Error).message)) return { statuses: {}, unread: true };
     // None yet, or not a file of statuses at all (a link, a folder, too large): the next sync writes a new one.
     return code && code !== 'ENOENT' && code !== 'ELOOP' ? { statuses: {}, unread: true } : { statuses: {} };
   }

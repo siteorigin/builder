@@ -75,7 +75,7 @@ export function SourceSyncNote({
   return (
     <div className="posts-source-note">
       <Plug aria-hidden="true" />
-      <span>
+      <span className="posts-source-text">
         {!attached ? (
           `Connected to ${name ?? 'an external source'}. Its entries come in with its first sync.`
         ) : success ? (
