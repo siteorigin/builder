@@ -923,15 +923,15 @@ export interface FieldLocation {
 }
 
 /**
- * A library image, or a downloadable document attached to a message (#1924), named in a conversation as it was then:
+ * A library image, a downloadable document (#1924) or a font file (#2021) attached to a message, named in a conversation as it was then:
  * its asset ID tells same-named ones apart. A question's choices are only ever images.
  */
 export interface ChatImageRef {
   assetId: string;
   name: string;
   /** Absent for an image. */
-  kind?: 'document';
-  /** What a document is ("PDF", "Excel spreadsheet"). */
+  kind?: 'document' | 'font';
+  /** What a document is ("PDF", "Excel spreadsheet"), or the family a font file belongs to. */
   format?: string;
 }
 

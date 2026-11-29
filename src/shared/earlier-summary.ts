@@ -65,7 +65,7 @@ function brief(raw: unknown, max: number): string {
 }
 
 function attachedNames(raw: unknown): string[] {
-  return Array.isArray(raw) ? raw.filter((i) => !!i && typeof i.name === 'string' && i.name.trim()).map((i) => brief(i.name, 60)) : [];
+  return Array.isArray(raw) ? raw.filter((i) => !!i && typeof i.name === 'string' && i.name.trim()).map((i) => (i.kind === 'font' && typeof i.format === 'string' && i.format.trim() ? `${brief(i.name, 60)} (font family ${brief(i.format, 60)}, assetId: ${brief(i.assetId, 40)})` : brief(i.name, 60))) : [];
 }
 
 /**

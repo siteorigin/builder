@@ -181,8 +181,13 @@ describe('continuing an unfinished request (#88)', () => {
     // With both gone, the first is named.
     const { state: neither } = applyOperations(noKitchen, [{ type: 'asset.remove', assetId: nook.id }]);
     expect(continueContext(request, neither, 1280)).toEqual({ error: 'The image “Reading nook” is no longer in Assets. Attach the images you want, then send "Continue".' });
-    // A font, or an ID the library never had, is not an image either.
-    expect(continueContext(user('u', { ...ctx, assetIds: [nook.id, font.id] }), both, 1280)).toEqual({ error: 'An image attached to that request is no longer in Assets. Attach the images you want, then send "Continue".' });
+    // An attached font goes with it too (#2021), and one removed since is named as a font.
+    const fontCtx = { ...ctx, assetIds: [nook.id, font.id] };
+    const fontRequest = { ...user('u', fontCtx), images: [{ assetId: nook.id, name: 'Reading nook' }, { assetId: font.id, name: 'Brand Sans', kind: 'font' as const }] };
+    expect(continueContext(fontRequest, both, 1280)).toEqual({ ctx: fontCtx });
+    const { state: noFont } = applyOperations(both, [{ type: 'asset.remove', assetId: font.id }]);
+    expect(continueContext(fontRequest, noFont, 1280)).toEqual({ error: 'The font “Brand Sans” is no longer in Assets. Attach the files you want, then send "Continue".' });
+    // An ID the library never had is not an image either.
     expect(continueContext(user('u', { ...ctx, assetIds: ['a_unknown'] }), both, 1280)).toEqual({ error: 'An image attached to that request is no longer in Assets. Attach the images you want, then send "Continue".' });
     // A downloadable document goes with it too (#1924), and one removed since is named as a document.
     const guide = { id: 'a_guide', name: 'Guide', file: 'static/assets/guide.pdf', mime: 'application/pdf', bytes: 1000, hash: 'g', kind: 'document' as const, createdAt: '2026-01-01T00:00:00Z' };

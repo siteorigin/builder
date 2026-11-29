@@ -21,6 +21,7 @@ import { TABLE_LIMITS } from '@engine/table';
 import { effectiveTokens, isDraftPage, notFoundLanguageSections } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict } from '@generator/static-pages';
 import { hasDarkPalette } from '@shared/color-scheme';
+import { familyUses, projectFontFamilies } from '@shared/fonts';
 import { catalogueEntries, getTheme } from '@catalogue/index';
 import { hasCollections } from '@shared/entry-feed';
 import { collectionHasBody, collectionKind, hasArchivePages, hasDetailPages, inSiteFeed, isSyncedCollection, keptPublishedAddresses, pagesPrefix } from '@shared/collections';
@@ -291,6 +292,30 @@ function crawlerPolicySummary(site: ProjectState['site']): { crawlerPolicy?: Ret
   return policy ? { crawlerPolicy: policy } : {};
 }
 
+/**
+ * The fonts uploaded to the project (#2021), by family: each file's asset ID, weight and style, and the font tokens
+ * and text styles that use the family now (an empty list: none does yet). Absent while the project has none.
+ */
+export function projectFontsSummary(state: ProjectState) {
+  const families = projectFontFamilies(state);
+  if (!families.length) return {};
+  const fontTokens = new Set(getTheme(state.site.themeId).tokens.filter((t) => t.group === 'font').map((t) => t.id));
+  return {
+    projectFonts: families.map(({ family, faces, category }) => {
+      const uses = familyUses(state, family, fontTokens);
+      const tokens = uses.flatMap((u) => (u.kind === 'token' ? [u.tokenId] : []));
+      return {
+        family,
+        ...(category ? { category } : {}),
+        faces: faces.map((a) => ({ assetId: a.id, weight: a.font!.weight, style: a.font!.style })),
+        used: uses.length > 0,
+        ...(tokens.length ? { usedByTokens: tokens } : {}),
+        ...(uses.length > tokens.length ? { otherUses: uses.length - tokens.length } : {})
+      };
+    })
+  };
+}
+
 export function projectSummary(state: ProjectState, revision: number) {
   const theme = getTheme(state.site.themeId);
   // The page each page is inside, by route (see shared/page-tree.ts).
@@ -338,6 +363,8 @@ export function projectSummary(state: ProjectState, revision: number) {
       .map((d) => ({ definitionId: d.id, name: d.name, kind: d.kind, description: d.description })),
     // Installed theme components the theme has a newer version of: what each adds, and whether this project can take it.
     ...withThemeUpdates(state),
+    // The fonts uploaded to Assets, beside the theme's: which families they are and whether a style uses them (#2021).
+    ...projectFontsSummary(state),
     // What each collection holds and how it is shaped: what a post section, a connected list or a loop can name.
     ...(hasCollections(state) ? { collections: collectionsSummary(state) } : {}),
     // The external sources the author connected, by ID: what the source tools read and write (#680).

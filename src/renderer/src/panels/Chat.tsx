@@ -966,10 +966,10 @@ export function Chat() {
   // waits, when the composer's answer box has no model to show; otherwise the composer names both, and the model menu
   // says what the running request went to.
   const runModelShown = !!inFlight && (!next || !sameRecipient(inFlight, next) || !!asking);
-  // What a message can attach from Assets: its images and downloadable documents (#1924), never its fonts.
+  // What a message can attach from Assets: its images and downloadable documents (#1924). A font file is attached by dropping it, not picked here.
   const attachable = Object.values(st.assets.assets)
     .flatMap((a) => {
-      const ref = typeof a?.name === 'string' ? attachableRef(a) : null;
+      const ref = typeof a?.name === 'string' && a.kind !== 'font' ? attachableRef(a) : null;
       return ref ? [{ ...ref, name: a.name }] : [];
     })
     .sort((a, b) => a.name.localeCompare(b.name));

@@ -22,11 +22,11 @@ export function useLibraryImage(assetId: string): AssetRecord | null {
   });
 }
 
-/** A library document as the project has it now: null once it has been removed (or for anything else). */
+/** A library document or font file as the project has it now: null once it has been removed (or for anything else). */
 function useLibraryDocument(assetId: string): AssetRecord | null {
   return useStore((s) => {
     const a = s.snapshot && Object.hasOwn(s.snapshot.state.assets.assets, assetId) ? s.snapshot.state.assets.assets[assetId] : null;
-    return a?.kind === 'document' ? a : null;
+    return a?.kind === 'document' || a?.kind === 'font' ? a : null;
   });
 }
 
@@ -75,17 +75,17 @@ const sizeOf = (a: AssetRecord | null) => (a?.width && a.height ? `${a.width} ×
  * with its size and description, so those are never only in a tooltip. One no longer in Assets says so in words.
  */
 export function ImageChip({ image, label, sharedName, onRemove }: { image: ChatImageRef; label: string; sharedName: boolean; onRemove?: () => void }) {
-  if (image.kind === 'document') return <DocumentChip image={image} label={label} sharedName={sharedName} onRemove={onRemove} />;
+  if (image.kind === 'document' || image.kind === 'font') return <DocumentChip image={image} label={label} sharedName={sharedName} onRemove={onRemove} />;
   return <PictureChip image={image} label={label} sharedName={sharedName} onRemove={onRemove} />;
 }
 
 /**
- * A downloadable document named in a message (#1924): a file glyph, its name and format, the asset ID when another
+ * A downloadable document (#1924) or a font file (#2021, its family in place of a format) named in a message: a file glyph, its name and format, the asset ID when another
  * shown with it has the same name, and the remove button. It has nothing to show larger.
  */
 function DocumentChip({ image, label, sharedName, onRemove }: { image: ChatImageRef; label: string; sharedName: boolean; onRemove?: () => void }) {
   const live = useLibraryDocument(image.assetId);
-  const format = (live ? attachableRef(live)?.format : image.format) || 'Document';
+  const format = (live ? attachableRef(live)?.format : image.format) || (image.kind === 'font' ? 'Font' : 'Document');
   return (
     <span className={`image-chip document-chip${live ? '' : ' missing'}${onRemove ? ' removable' : ''}`} data-asset-id={image.assetId}>
       <span className="image-chip-open" title={live ? `${image.name} (${format})` : `${image.name} is no longer in Assets`}>
