@@ -7465,9 +7465,10 @@ describe('a change to where a contact form sends (#1128)', () => {
     }
     expect(asked).toBe(false);
     expect(told.ok).toBe(true);
+    expect([...env.events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result?.status).toBe('completed');
     const page = Object.values(env.session.state.pages).find((p) => p.route === '/summit/')!;
     const form = Object.values(page.nodes).find((n): n is InstanceNode => n.kind === 'instance' && env.session.state.components[n.definitionId].componentId === 'contact.form')!;
-    expect(form.props).toMatchObject({ provider: 'endpoint', formName: 'kestrel-summit-2026' });
+    expect(form.props).toMatchObject({ provider: 'endpoint', endpoint: '', formName: 'kestrel-summit-2026' });
   });
 
   it('asks the user in the app’s own words, and lands the change once they allow it', async () => {

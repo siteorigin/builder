@@ -300,6 +300,12 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
     const provider = resolved(state, n, 'provider');
     return typeof provider === 'string' && provider !== 'netlify' && Object.hasOwn(FORM_SERVICES, provider) ? provider : undefined;
   };
+  /**
+   * A placement's setting as a copy is compared (valueOf), with a Netlify form name nothing reads left out, so a form
+   * copied from one placement sends where that one did whatever name it is given. Its service is compared beside it.
+   */
+  const copyValue = (state: ProjectState, tree: NodeTree, scope: string, n: Instance, p: string, copy: boolean): string =>
+    p === NETLIFY_NAME && namesNothing(state, n) ? '\u0001unread' : valueOf(state, tree, scope, n, p, copy);
   // The designs that place a form at all, a setting of their own or not, worked out only if something needs them.
   let bearing: { before: Set<string>; after: Set<string> } | undefined;
   const bears = () => (bearing ??= { before: formBearing(before, was), after: formBearing(after, is) });
@@ -343,7 +349,7 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
       const ps = props(n.definitionId);
       if (!ps.length) continue;
       const tuples = copies.get(n.definitionId) ?? new Map<string, Set<string>>();
-      const tuple = ps.map((p) => valueOf(before, tree, scope, n, p, !wraps(n.definitionId))).join('\u0001');
+      const tuple = ps.map((p) => copyValue(before, tree, scope, n, p, !wraps(n.definitionId))).join('\u0001');
       tuples.set(tuple, (tuples.get(tuple) ?? new Set<string>()).add(scope));
       copies.set(n.definitionId, tuples);
     }
@@ -422,7 +428,7 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
       }
       // Code may pick an item by its ID, so a copy of a placement of it is the same only with the same IDs.
       const loose = !wraps(n.definitionId);
-      const now = ps.map((p) => valueOf(after, tree, scope, n, p, loose));
+      const now = ps.map((p) => copyValue(after, tree, scope, n, p, loose));
       const copied = copies.get(n.definitionId)?.get(now.join('\u0001'));
       if (copied && (made || copied.has(scope))) continue;
       const fresh = defaults.get(n.definitionId);

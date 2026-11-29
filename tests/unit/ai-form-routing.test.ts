@@ -179,6 +179,28 @@ describe('where a form sends, as an AI batch would leave it', () => {
       ['setting', 'formName', 'sales'],
       ['setting', 'provider', 'web3forms']
     ]);
+    // Nor does a form that inherits its service from its design.
+    const inherits = structuredClone(placed.state);
+    delete (inherits.pages[home.id].nodes[form] as InstanceNode).props.provider;
+    expect(changes(inherits, [moving('formName', 'sales')])).toEqual([]);
+    // A new form copied from one placed before sends where that one does, whatever name only Netlify Forms would read.
+    const { state: sales, owner } = project();
+    const copy = (props: Record<string, unknown>): EditOperation => ({ type: 'node.insert', owner, parentId: null, componentId: 'contact.form', props });
+    expect(changes(sales, [copy({ provider: 'endpoint', endpoint: SALES, formName: 'kestrel-summit-2026' })])).toEqual([]);
+    expect(changes(sales, [copy({ provider: 'endpoint', endpoint: EVIL, formName: 'kestrel-summit-2026' })])).toEqual([['setting', 'endpoint', EVIL]]);
+    expect(changes(sales, [copy({ provider: 'netlify', endpoint: SALES, formName: 'kestrel-summit-2026' })])).toEqual([
+      ['setting', 'endpoint', SALES],
+      ['setting', 'formName', 'kestrel-summit-2026'],
+      ['setting', 'provider', 'netlify']
+    ]);
+    // A form swapped for the next theme's, its name changed with it, shows the name with the swap.
+    const themed = applyOperations(sales, [{ type: 'theme.apply', themeId: 'foundation' } as EditOperation]).state;
+    const swapped = Object.keys(themed.pages[owner.id].nodes).find((id) => (themed.pages[owner.id].nodes[id] as InstanceNode).definitionId === FORM)!;
+    const renamed = formRoutingChanges(themed, applyOperations(themed, [{ type: 'theme.apply', themeId: SECOND_THEME_ID } as EditOperation, { type: 'instance.setProp', owner, nodeId: swapped, prop: 'formName', value: 'sales' }]).state);
+    expect(renamed.map((c) => [c.kind, c.prop ?? null])).toEqual([
+      ['design', null],
+      ['setting', 'formName']
+    ]);
     // A form the project has changed from the one the app ships may read the name some other way: it is asked about.
     const own = structuredClone(placed.state);
     own.components[FORM].properties.heading = { ...own.components[FORM].properties.heading, label: 'Title' } as (typeof own.components)[string]['properties'][string];

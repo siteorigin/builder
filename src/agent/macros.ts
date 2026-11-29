@@ -1056,15 +1056,16 @@ function structuredDataSchema(): JsonSchema {
 }
 
 /**
- * A contact form's props with each service's setting named for the one `provider` that reads it (#2018): a model
+ * The theme's contact form's props with each service's setting named for the one `provider` that reads it (#2018): a model
  * otherwise takes the Netlify form name for the form's own name, and sets it on a form that sends with something else.
  */
 function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSchema {
-  if (!readsFormServices(def)) return props;
+  // A project's own copy may read them some other way: only the theme's form is described.
+  if (def.owner !== 'theme' || !readsFormServices(def)) return props;
   const properties = { ...(props.properties as Record<string, JsonSchema>) };
   for (const [provider, service] of Object.entries(FORM_SERVICES)) {
     if (!Object.hasOwn(properties, service.prop)) continue;
-    properties[service.prop] = { ...properties[service.prop], description: `Read only when provider is "${provider}"; leave it out otherwise.` };
+    properties[service.prop] = { ...properties[service.prop], description: `Set only when provider is "${provider}"; leave it out otherwise.` };
   }
   return { ...props, properties };
 }
