@@ -964,6 +964,23 @@ describe('update_site_brand', () => {
     expect(session.state.tokens.overrides['font.body']).toBe("'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace");
   });
 
+  it('lists the uploaded font families with their faces and whether a style uses them, and names them in the system prompt (#2021)', async () => {
+    const face = (id: string, family: string, weight: string) => ({ id, name: `${family} ${weight}`, file: `static/assets/${id}-1a2b3c4d.woff2`, mime: 'font/woff2', bytes: 1000, hash: `hash-${id}`, kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family, weight, style: 'normal' as const } });
+    const { adapter, run } = await setup([() => [call('p1', 'read_project', {})], () => finish()], {}, 'business', (s) => {
+      s.assets.assets.reg = face('reg', 'Brand Sans', '400');
+      s.assets.assets.bold = face('bold', 'Brand Sans', '700');
+      s.assets.assets.idle = face('idle', 'Idle Serif', '400');
+      s.tokens.overrides['font.display'] = "'Brand Sans', system-ui, sans-serif";
+    });
+    await run('Which fonts did I upload?');
+    const fonts = lastResult(adapter.requests[1]).projectFonts;
+    expect(fonts).toEqual([
+      { family: 'Brand Sans', faces: [{ assetId: 'reg', weight: '400', style: 'normal' }, { assetId: 'bold', weight: '700', style: 'normal' }], used: true, usedByTokens: ['font.display'] },
+      { family: 'Idle Serif', faces: [{ assetId: 'idle', weight: '400', style: 'normal' }], used: false }
+    ]);
+    expect(adapter.requests[0].system).toMatch(/only these font families are installed: [^.]*Brand Sans, Idle Serif/);
+  });
+
   it("keeps the fallback an author chose for an imported font the brand names again (#1490)", async () => {
     const lora = { id: 'lora', name: 'Lora', file: 'static/assets/lora-1a2b3c4d.woff2', mime: 'font/woff2', bytes: 1000, hash: 'hash-lora', kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family: 'Lora', weight: '400', style: 'normal' as const } };
     const { session, run } = await setup([() => [call('b1', 'update_site_brand', { siteName: 'Renamed', bodyFont: 'Lora' })], () => finish()], {}, 'business', (s) => {

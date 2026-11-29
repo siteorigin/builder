@@ -6,18 +6,23 @@ import { newId } from '@shared/ids';
 import { plural } from './storage';
 
 /**
- * A library record as a message attaches it (#1924): an image, or a downloadable document with what it is ("PDF"), by
- * name and asset ID. Null for a font, or anything that is not a library record (a hand-edited library's odd entry).
+ * A library record as a message attaches it (#1924): an image, a downloadable document with what it is ("PDF"), or a
+ * font file with the family it belongs to (#2021), by name and asset ID. Null for anything that is not a library
+ * record (a hand-edited library's odd entry).
  */
 export function attachableRef(a: AssetRecord | null | undefined): ChatImageRef | null {
-  if (!a || typeof a.id !== 'string' || (a.kind !== 'image' && a.kind !== 'document')) return null;
+  if (!a || typeof a.id !== 'string' || (a.kind !== 'image' && a.kind !== 'document' && a.kind !== 'font')) return null;
   const name = typeof a.name === 'string' ? a.name.trim() : '';
   if (a.kind === 'image') return { assetId: a.id, name: name || 'Untitled image' };
+  if (a.kind === 'font') return { assetId: a.id, name: name || 'Untitled font', kind: 'font', format: typeof a.font?.family === 'string' ? a.font.family : undefined };
   return { assetId: a.id, name: name || 'Untitled document', kind: 'document', format: documentTypeLabel(a.mime, typeof a.originalName === 'string' ? a.originalName : a.file) };
 }
 
 /** Text files are documents in Assets, but a dropped one is never imported as one: it could be anything. */
 const TEXT_DOCUMENTS = new Set(['txt', 'csv']);
+
+/** Whether a dropped file is a web font the composer imports as one (#2021): .woff2, .woff, .ttf or .otf. */
+export const isDroppedFont = (path: string): boolean => /\.(woff2?|ttf|otf)$/i.test(path);
 
 /** Whether a dropped file is a downloadable document the composer imports as one (#1924): a PDF, an Office file, a ZIP. */
 export const isDroppedDocument = (path: string): boolean => {
@@ -239,11 +244,11 @@ export interface PastedData<F> {
  * What to say once the dropped images (or, with documents among them, files) are in Assets: how many were attached,
  * and why any were not.
  */
-export function droppedImagesNote(r: { added: number; already: number; full: number }, noun: 'image' | 'file' = 'image'): string {
+export function droppedImagesNote(r: { added: number; already: number; full: number }, noun: 'image' | 'file' | 'font' = 'image'): string {
   const parts = [
     r.added ? `Attached ${plural(r.added, noun, `${noun}s`)} to your message. ${r.added === 1 ? 'It is' : 'They are'} in Assets too.` : '',
     r.already ? `${plural(r.already, `${noun} is`, `${noun}s are`)} already in your message.` : '',
-    r.full ? `${plural(r.full, `${noun} is`, `${noun}s are`)} in Assets but not in your message: a message carries at most ${MAX_CHAT_IMAGES} ${noun === 'image' ? 'images' : 'images and documents'}.` : ''
+    r.full ? `${plural(r.full, `${noun} is`, `${noun}s are`)} in Assets but not in your message: a message carries at most ${MAX_CHAT_IMAGES} ${noun === 'image' ? 'images' : 'images, documents and fonts'}.` : ''
   ];
   return parts.filter(Boolean).join(' ');
 }

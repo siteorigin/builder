@@ -6,7 +6,7 @@
  */
 import { api, getState, setState, toast } from '../store';
 import { assetArrived, reviewImport } from './import-review';
-import { attachImages, droppedImagesNote, isDroppedDocument } from './chatDrafts';
+import { attachImages, droppedImagesNote, isDroppedDocument, isDroppedFont } from './chatDrafts';
 import { plural } from './storage';
 
 export { isFileDrag, pastedImageFiles } from './chatDrafts';
@@ -105,8 +105,8 @@ export async function importPastedIntoChat(files: File[], conversationId: string
 }
 
 /** One kind of dropped file imported through the verified importer, after its review: null when nothing was imported. */
-async function importDropped(paths: string[], kind: 'image' | 'document'): Promise<{ opening: string; assetIds: string[]; message?: string; note?: string } | null> {
-  const what = kind === 'image' ? 'images' : 'documents';
+async function importDropped(paths: string[], kind: 'image' | 'document' | 'font'): Promise<{ opening: string; assetIds: string[]; message?: string; note?: string } | null> {
+  const what = kind === 'image' ? 'images' : kind === 'font' ? 'fonts' : 'documents';
   const plan = await reviewImport(paths, kind).catch((e: Error) => (toast(`The ${what} couldn’t be added: ${e.message}`, 'error'), null));
   if (!plan) return null;
   const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(plan.paths, kind, plan.choices).catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The ${what} couldn’t be added: ${e.message}` }));
@@ -115,13 +115,14 @@ async function importDropped(paths: string[], kind: 'image' | 'document'): Promi
 
 async function attachDropped(paths: string[], target: () => string | null, takesDocuments = true): Promise<string[]> {
   if (!paths.length) return [];
-  // Downloadable documents (a PDF, a spreadsheet) are imported as documents (#1924); everything else as images, which
-  // says why a file that is neither can't be added.
+  // Downloadable documents (a PDF, a spreadsheet) are imported as documents (#1924) and web fonts as fonts (#2021);
+  // everything else as images, which says why a file that is none of them can't be added.
   const documents = takesDocuments ? paths.filter(isDroppedDocument) : [];
-  const pictures = paths.filter((p) => !documents.includes(p));
+  const fonts = takesDocuments ? paths.filter(isDroppedFont) : [];
+  const pictures = paths.filter((p) => !documents.includes(p) && !fonts.includes(p));
   const started = getState().snapshot?.workspaceKey;
   const results = [];
-  for (const [kind, list] of [['image', pictures], ['document', documents]] as const) {
+  for (const [kind, list] of [['image', pictures], ['document', documents], ['font', fonts]] as const) {
     if (!list.length) continue;
     // Another project opened while the first kind was imported: the rest of the drop was for this one, never that one.
     if (!started || getState().snapshot?.workspaceKey !== started) return [];
@@ -135,12 +136,12 @@ async function attachDropped(paths: string[], target: () => string | null, takes
   const message = results.flatMap((r) => (r.message ? [r.message] : [])).join(' ');
   const note = results.flatMap((r) => (r.note ? [r.note] : [])).join(' ');
   const assetIds = results.flatMap((r) => r.assetIds);
-  const noun = documents.length ? 'file' : 'image';
+  const noun = fonts.length && !documents.length && !pictures.length ? 'font' : documents.length || fonts.length ? 'file' : 'image';
   if (!assetIds.length) {
     if (message || note) toast([note, message].filter(Boolean).join(' '), message ? 'error' : 'info');
     return [];
   }
-  // Only images and documents were imported, so every ID returned is one. The new records reach this window with the
+  // Only images, documents and fonts were imported, so every ID returned is one. The new records reach this window with the
   // next snapshot, which the chips wait for to name them; one that has not arrived by then is looked for in the project
   // itself, and one it does not have either is never attached (the message would be refused for it).
   const arrived = await Promise.all(assetIds.map((id) => assetArrived(id, opening)));

@@ -71,6 +71,25 @@ describe('documents dropped on the composer (#1924)', () => {
     expect(r.ids).toEqual(['a_heropng', 'a_notestxt', 'a_Pricesxlsx', 'a_BrochurePDF']);
   });
 
+  it('imports dropped font files through the font importer and attaches them (#2021)', async () => {
+    const r = await importIntoChat(['/d/Brand-Bold.woff2', '/d/Brand.TTF'], 'c_home');
+    expect(h.reviews).toEqual([{ paths: ['/d/Brand-Bold.woff2', '/d/Brand.TTF'], kind: 'font' }]);
+    expect(h.imports).toEqual([{ paths: ['/d/Brand-Bold.woff2', '/d/Brand.TTF'], kind: 'font' }]);
+    expect(r.ids).toEqual(['a_BrandBoldwoff2', 'a_BrandTTF']);
+    expect(h.state.chatImages).toEqual({ c_home: r.ids });
+    expect(h.toasts).toEqual([{ text: 'Attached 2 fonts to your message. They are in Assets too.', tone: 'info' }]);
+  });
+
+  it('imports fonts beside images and documents dropped together, each as its kind', async () => {
+    const r = await importIntoChat(['/d/hero.png', '/d/Brand.otf', '/d/Guide.pdf'], 'c_home');
+    expect(h.imports).toEqual([
+      { paths: ['/d/hero.png'], kind: 'image' },
+      { paths: ['/d/Guide.pdf'], kind: 'document' },
+      { paths: ['/d/Brand.otf'], kind: 'font' }
+    ]);
+    expect(r.ids).toHaveLength(3);
+  });
+
   it('keeps dropped images to the image import alone, as before', async () => {
     await importIntoChat(['/d/hero.png'], 'c_home');
     expect(h.imports).toEqual([{ paths: ['/d/hero.png'], kind: 'image' }]);
