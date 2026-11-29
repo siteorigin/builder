@@ -281,6 +281,8 @@ describe('a collaborator’s turn as it is sent', () => {
     const setup = liveAiTurn('x', { ...assistant, result: { status: 'failed', summary: 'No OpenAI API key is set. Add one in Settings.', changes: [], validation: [], canUndo: false, error: 'sk-… missing', repair: 'key' } }, null, scrub);
     expect(setup.result).toEqual({ status: 'failed', summary: LIVE_AI_SETUP_PROBLEM, changes: [], setupFailure: true });
     expect(readAiTurnEvent({ kind: 'turn', turn: setup })).toEqual({ kind: 'turn', turn: setup });
+    // No provider chosen at all is the host's setup too.
+    expect(liveAiTurn('x', { ...assistant, result: { status: 'failed', summary: 'Choose an AI provider in Settings to use the assistant.', changes: [], validation: [], canUndo: false, repair: 'settings' } }, null, scrub).result).toMatchObject({ summary: LIVE_AI_SETUP_PROBLEM, setupFailure: true });
     const local = liveAiTurn('x', { ...assistant, activities: [{ id: 'r', label: 'Checked http://localhost:1234/v1 and http://192.168.1.20:8080/v1', status: 'running' }] }, 'running', scrub);
     expect(local.activities[0].label).toBe('Checked … and …');
     // The provider's own words, in a retry or a failure, never reach the guest.
@@ -288,6 +290,8 @@ describe('a collaborator’s turn as it is sent', () => {
     expect(retry.activities[0].label).not.toContain('gpt-secret');
     const failed = liveAiTurn('x', { ...assistant, result: { status: 'failed', summary: 'The AI request failed: model gpt-secret not found on the server', changes: [], validation: [], canUndo: false } }, null, scrub);
     expect(failed.result!.summary).not.toContain('gpt-secret');
+    // A request that failed for any reason but the host's setup is never offered back as one.
+    expect(failed.result).not.toHaveProperty('setupFailure');
     expect(liveAiTurn('x', { ...assistant, activities: [{ id: 'r', label: 'Linked https://example.org/menu', status: 'done' }] }, 'running', scrub).activities[0].label).toBe('Linked https://example.org/menu');
     // A summary that only repeats the reply is sent once.
     const same = 'Made it bigger. '.repeat(400);
@@ -300,7 +304,7 @@ describe('a collaborator’s turn as it is sent', () => {
     expect(readAiTurnEvent({ kind: 'turn', turn })).toEqual({ kind: 'turn', turn });
     expect(readAiTurnEvent({ kind: 'text', runId: 'run-1', at: 3, text: 'more' })).toEqual({ kind: 'text', runId: 'run-1', at: 3, text: 'more' });
     const ended = (result: Record<string, unknown>) => ({ kind: 'turn', turn: { ...turn, status: 'failed', result: { status: 'failed', summary: '', changes: [], ...result } } });
-    for (const bad of [null, {}, { kind: 'turn' }, { kind: 'turn', turn: { ...turn, status: 'exploded' } }, ended({ setupFailure: 'yes' }), ended({ setupFailure: false }), ended({ status: 'completed', setupFailure: true }), { kind: 'turn', turn: { ...turn, activities: [{ label: 1 }] } }, { kind: 'text', runId: '', at: 0, text: '' }, { kind: 'text', runId: 'r', at: -1, text: '' }])
+    for (const bad of [null, {}, { kind: 'turn' }, { kind: 'turn', turn: { ...turn, status: 'exploded' } }, ended({ setupFailure: 'yes' }), ended({ setupFailure: false }), ended({ status: 'completed', setupFailure: true }), ended({ status: 'partial', setupFailure: true }), ended({ status: 'cancelled', setupFailure: true }), ended({ changes: ['Heading'], setupFailure: true }), { kind: 'turn', turn: { ...turn, activities: [{ label: 1 }] } }, { kind: 'text', runId: '', at: 0, text: '' }, { kind: 'text', runId: 'r', at: -1, text: '' }])
       expect(readAiTurnEvent(bad), JSON.stringify(bad)).toBeNull();
     expect(readAiAccess({ allowed: true, turnsLeft: 3 })).toEqual({ allowed: true, turnsLeft: 3 });
     expect(readAiAccess({ allowed: true, turnsLeft: null })).toEqual({ allowed: true, turnsLeft: null });

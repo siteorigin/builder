@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { LiveHostState, LiveJoinRequest, LiveRun, LiveStartResult, ProjectSnapshot } from '@shared/api';
+import type { LiveHostState, LiveJoinRequest, LiveRun, LiveStartResult, ProjectSnapshot, ProviderStatus } from '@shared/api';
 import type { Presence } from '@shared/live/messages';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -35,6 +35,7 @@ interface JoinModule {
 const STORE_PATH = '../../src/renderer/src/store';
 const LIVE_PATH = '../../src/renderer/src/lib/live-host';
 const JOIN_PATH = '../../src/renderer/src/components/JoinRequests';
+const SHARE_PATH = '../../src/renderer/src/panels/SharePopover';
 
 type Handler = (payload: unknown) => void;
 const handlers = new Map<string, Set<Handler>>();
@@ -543,23 +544,25 @@ describe('the others on the canvas (#768)', () => {
 });
 
 describe('the host’s AI for a collaborator (#1805)', () => {
-  const openai = (configured: boolean) => ({ id: 'openai', label: 'OpenAI', configured, source: configured ? 'stored' : null, storage: 'local-file', models: [] }) as const;
-  const local = (ok: boolean) => ({ id: 'local', label: 'Local', configured: true, source: null, storage: 'local-file', models: [], check: { ok, at: 1 } }) as never;
+  const openai = (configured: boolean): ProviderStatus => ({ id: 'openai', label: 'OpenAI', configured, source: configured ? 'stored' : null, storage: 'local-file', models: [] });
+  const local = (ok: boolean, stage?: string) => ({ id: 'local', label: 'Local', configured: true, source: null, storage: 'local-file', models: [], check: { ok, at: 1, ...(stage ? { stage } : {}) } }) as never;
   const chosen = (provider: string | null) => ({ ai: { provider } }) as never;
 
-  it('says why this computer’s AI can’t take a collaborator’s requests, blocking only what would fail every time', () => {
+  it('says why this computer’s AI can’t take a collaborator’s requests, as Chat would', () => {
     // Still loading: nothing is said yet.
     expect(hostAiProblem([], chosen('openai'))).toBeNull();
     expect(hostAiProblem([openai(true)], null)).toBeNull();
     expect(hostAiProblem([openai(true)], chosen('openai'))).toBeNull();
-    expect(hostAiProblem([openai(false)], chosen('openai'))).toMatchObject({ blocks: true, text: expect.stringContaining('Connect an AI provider') });
-    expect(hostAiProblem([openai(true)], chosen(null))).toMatchObject({ blocks: true });
-    expect(hostAiProblem([openai(true), local(false)], chosen('local'))).toMatchObject({ blocks: false, text: expect.stringContaining('local AI server') });
+    expect(hostAiProblem([openai(false)], chosen('openai'))).toContain('Connect an AI provider');
+    expect(hostAiProblem([openai(true)], chosen(null))).toContain('Connect an AI provider');
+    // A local server that failed its last check, however it failed (its model list, or a request's first word).
+    expect(hostAiProblem([openai(true), local(false)], chosen('local'))).toContain('local AI server');
+    expect(hostAiProblem([openai(true), local(false, 'chat')], chosen('local'))).toContain('local AI server');
     expect(hostAiProblem([local(true)], chosen('local'))).toBeNull();
   });
 
   it('can’t be turned on while no AI provider is set up here, and points to Settings; one already on can still be turned off', async () => {
-    const { GuestAi } = (await import(/* @vite-ignore */ '../../src/renderer/src/panels/SharePopover')) as { GuestAi: (props: Record<string, unknown>) => unknown };
+    const { GuestAi } = (await import(/* @vite-ignore */ SHARE_PATH)) as { GuestAi: (props: Record<string, unknown>) => unknown };
     const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
     const guest = { guestId: 'g1', displayName: 'Ann', status: 'admitted', role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true };
     const render = (allowed: boolean) =>
@@ -578,6 +581,12 @@ describe('the host’s AI for a collaborator (#1805)', () => {
     const on = render(true);
     expect(switchOf(on)).not.toContain('disabled=""');
     expect(on).toContain('Connect an AI provider in Settings');
+    // A local server that failed its last check can't take it either.
+    store.setState({ providers: [local(false)], settings: chosen('local') });
+    const local_ = render(false);
+    expect(switchOf(local_)).toContain('disabled=""');
+    expect(local_).toContain('local AI server');
+    store.setState({ settings: chosen('openai') });
     // Set up: nothing to say, and it can be turned on.
     store.setState({ providers: [openai(true)] });
     const ready = render(false);

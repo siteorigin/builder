@@ -886,10 +886,10 @@ export function GuestAi({ run, live, guest, disabled, go }: { run: LiveRun; live
   const grant = live.ai[guest.guestId] ?? { allowed: false, turnLimit: null, turnsUsed: 0 };
   const providers = useStore((s) => s.providers);
   const settings = useStore((s) => s.settings);
-  // With no AI set up here, a collaborator's every request would fail (#1805): it can't be turned on, and the row says
+  // With no AI ready here, a collaborator's every request would fail (#1805): it can't be turned on, and the row says
   // why. Turned on already, it can still be turned off and its limit changed.
   const problem = hostAiProblem(providers, settings);
-  const blocked = !!problem?.blocks && !grant.allowed;
+  const blocked = !!problem && !grant.allowed;
   const openSettings = () => setState({ shareOpen: false, modal: { kind: 'settings', tab: 'ai' } });
   const set = (allowed: boolean, turnLimit: number | null) => void go('ai', () => liveCommand(run, (r) => api.live.setAi(r, guest.guestId, { allowed, turnLimit })));
   const limits: Array<number | null> = [null, ...LIVE_AI_TURN_LIMITS];
@@ -905,7 +905,7 @@ export function GuestAi({ run, live, guest, disabled, go }: { run: LiveRun; live
       />
       {problem && (
         <p className="share-note live-ai-problem" role="status">
-          {problem.text}{' '}
+          {problem}{' '}
           <button type="button" className="link-btn" onClick={openSettings}>
             Open AI settings
           </button>

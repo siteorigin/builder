@@ -108,8 +108,11 @@ export function RemoteChat() {
         const outcome = sentDraftOutcome(early);
         if (outcome !== 'restore') {
           sentDraft.current = outcome === 'wait' ? { joinId: remote.joinId, runId: sent.runId, text, pinned: pinned ?? { scope: target, pageId, selection: target === 'selection' ? selectionKey : null } } : null;
-          setText('');
-          setPinned(null);
+          // Words written while it was on its way are not the request sent, and stay in the box.
+          if (unsentText.current.text === text) {
+            setText('');
+            setPinned(null);
+          }
         }
       }
       else toast(sent.message, 'error');

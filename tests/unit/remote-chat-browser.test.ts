@@ -93,17 +93,20 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     result: { status: 'failed', summary, changes: [], ...(setupFailure ? { setupFailure: true } : {}) }
   });
   /** The host's turn as the guest's main process would hand it on: ended, so nothing is running. */
-  const ended = (turn: unknown) => page!.evaluate((t) => (window as never as { __store: { setState(p: unknown): void; getState(): { remoteAi: object } } }).__store.setState({ remoteAi: { ...(window as never as { __store: { getState(): { remoteAi: object } } }).__store.getState().remoteAi, turns: [t], activeRunId: null } }), turn);
-  const running = (runId: string) => page!.evaluate((id) => {
-    const store = (window as never as { __store: { setState(p: unknown): void; getState(): { remoteAi: object } } }).__store;
-    store.setState({ remoteAi: { ...store.getState().remoteAi, turns: [{ runId: id, request: 'Make the heading bigger', reply: '', status: 'preparing', activities: [], question: null, result: null }], activeRunId: id } });
-  }, runId);
-  const answerSend = (runId: string) => page!.evaluate((id) => (window as never as { __sent: Array<{ answer(v: unknown): void }> }).__sent.at(-1)!.answer({ ok: true, runId: id }), runId);
+  const ended = (turn: unknown) => page!.evaluate(`(() => { const s = window.__store; s.setState({ remoteAi: { ...s.getState().remoteAi, turns: [${JSON.stringify(turn)}], activeRunId: null } }); })()`);
+  /** The guest's request as its main process holds it once the host took it: running. */
+  const running = (runId: string) =>
+    page!.evaluate(`(() => { const s = window.__store; s.setState({ remoteAi: { ...s.getState().remoteAi, turns: [{ runId: ${JSON.stringify(runId)}, request: 'Make the heading bigger', reply: '', status: 'preparing', activities: [], question: null, result: null }], activeRunId: ${JSON.stringify(runId)} } }); })()`);
+  /** The host's answer to the request last sent: taken, as this run. */
+  const answerSend = (runId: string) => page!.evaluate(`window.__sent.at(-1).answer({ ok: true, runId: ${JSON.stringify(runId)} })`);
+  /** Select the home page's first element, as clicking it on the canvas would. */
+  const select = () =>
+    page!.evaluate(`(() => { const p = window.__project; const home = p.site.homePageId; window.__store.setState({ selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: Object.keys(p.pages[home].nodes)[0] } }); })()`);
   const sendDraft = async (text: string) => {
     await box().fill(text);
     await page!.getByRole('radio', { name: /This page/ }).check();
-    await page!.locator('.remote-chat-composer').evaluate((f) => (f as HTMLFormElement).requestSubmit());
-    await page!.waitForFunction(() => (window as never as { __sent: unknown[] }).__sent.length > 0);
+    await page!.evaluate(`document.querySelector('.remote-chat-composer').requestSubmit()`);
+    await page!.waitForFunction(`window.__sent.length > 0`);
   };
 
   beforeAll(async () => {
@@ -139,9 +142,12 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     await answerSend('run-1');
     await running('run-1');
     await expect.poll(() => box().inputValue()).toBe('');
+    // An element is selected meanwhile: a fresh request would be about it.
+    await select();
+    await expect.poll(() => page!.getByRole('radio', { name: /Selection/ }).isChecked()).toBe(true);
     await ended(failed('run-1', LIVE_AI_SETUP_PROBLEM, true));
     await expect.poll(() => box().inputValue()).toBe('Make the heading bigger');
-    // About what it was about when it was sent.
+    // About what it was about when it was sent, not the element selected since.
     expect(await page!.getByRole('radio', { name: /This page/ }).isChecked()).toBe(true);
     expect(await box().isDisabled()).toBe(false);
   });
@@ -154,6 +160,26 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     // Given a moment to take the answer in, it never empties the box.
     await page!.waitForTimeout(100);
     expect(await box().inputValue()).toBe('Make the heading bigger');
+  });
+
+  it('never takes or replaces words written while the request was on its way', async () => {
+    await open();
+    await sendDraft('Make the heading bigger');
+    await box().fill('Also make it red');
+    await answerSend('run-1');
+    await running('run-1');
+    expect(await box().inputValue()).toBe('Also make it red');
+    await ended(failed('run-1', LIVE_AI_SETUP_PROBLEM, true));
+    await page!.waitForTimeout(100);
+    expect(await box().inputValue()).toBe('Also make it red');
+  });
+
+  it('empties the box for a request that ended another way before the host’s answer came', async () => {
+    await open();
+    await sendDraft('Make the heading bigger');
+    await ended(failed('run-1', 'The host’s AI provider couldn’t finish this request.', false));
+    await answerSend('run-1');
+    await expect.poll(() => box().inputValue()).toBe('');
   });
 
   it('leaves the box empty when the request ended any other way', async () => {

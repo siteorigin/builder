@@ -1523,6 +1523,11 @@ describe('the host’s AI for collaborators (#769)', () => {
     expect(h.manager.state).toMatchObject({ ai: { g1: { turnsUsed: 1 } } });
     expect(ai.stops).toEqual([]);
     expect(sent.delegation.grantId).toBeTruthy();
+    // One that changed something is still spent, whatever stopped it.
+    const changed = await running({ turnLimit: 3 });
+    changed.h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { result: { ...failed, changes: [{ label: 'Heading' }] } }) }));
+    expect(changed.h.manager.state).toMatchObject({ ai: { g1: { turnsUsed: 1 } } });
+    expect(aiEvents(changed.socket, 'ai:turn').at(-1)!.payload).not.toMatchObject({ turn: { result: { setupFailure: true } } });
     // A request that failed for any other reason is still spent.
     const other = await running({ turnLimit: 3 });
     other.h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { result: { status: 'failed', summary: 'The AI request failed: overloaded', changes: [], validation: [], canUndo: false } }) }));
@@ -1530,7 +1535,8 @@ describe('the host’s AI for collaborators (#769)', () => {
     // One the host took AI away from as it failed on the setup is given back too, and the guest told it is still off.
     const revoked = await running({ turnLimit: 3 });
     expect(revoked.h.manager.setAi(revoked.run, 'g1', { allowed: false, turnLimit: 3 })).toEqual({ ok: true });
-    revoked.h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { result: failed }) }));
+    // No provider chosen at all is the host's setup too.
+    revoked.h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { result: { ...failed, summary: 'Choose an AI provider in Settings to use the assistant.', repair: 'settings' } }) }));
     expect(revoked.h.manager.state).toMatchObject({ ai: { g1: { allowed: false, turnsUsed: 0 } } });
     expect(aiEvents(revoked.socket, 'ai:access').at(-1)!.payload).toEqual({ allowed: false, turnsLeft: null });
     expect(aiEvents(revoked.socket, 'ai:turn').at(-1)!.payload).toMatchObject({ turn: { runId: 'run-1', result: { setupFailure: true } } });

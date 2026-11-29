@@ -110,8 +110,11 @@ const PROVIDER_STEP = 'Waiting for the host’s AI provider…';
 /** The summaries a failed request carries the provider's (or the app's) own error words in. */
 const RAW_FAILURE = /^(?:The AI request failed|Something went wrong)\b/;
 
-/** Whether a run's result is one the host's AI setup stopped, not the request (LiveAiResult.setupFailure). */
-export const liveAiSetupFailure = (result: Pick<NonNullable<ChatMessage['result']>, 'status' | 'repair'>): boolean => result.status === 'failed' && !!result.repair;
+/**
+ * Whether a run's result is one the host's AI setup stopped, not the request (LiveAiResult.setupFailure): failed, with
+ * where to fix it (repair, which the assistant drops when what it changed could not be put back), and nothing changed.
+ */
+export const liveAiSetupFailure = (result: Pick<NonNullable<ChatMessage['result']>, 'status' | 'repair' | 'changes'>): boolean => result.status === 'failed' && !!result.repair && result.changes.length === 0;
 
 /**
  * A run's turn as its collaborator is shown it, from the host's own messages: the request it sent, the reply, the steps
@@ -184,7 +187,8 @@ export function readAiTurnEvent(value: unknown): LiveAiTurnEvent | null {
   if (t.result !== null) {
     const r = t.result;
     if (!isRecord(r) || !isStatus(r.status) || !isText(r.summary, SUMMARY_MAX + 1) || !Array.isArray(r.changes) || r.changes.length > CHANGES_MAX || !r.changes.every((c) => isText(c, SHORT_MAX + 1))) return null;
-    if (r.setupFailure !== undefined && (r.setupFailure !== true || r.status !== 'failed')) return null;
+    // The host's setup stopped it before it kept anything: a request that failed, with nothing changed.
+    if (r.setupFailure !== undefined && (r.setupFailure !== true || r.status !== 'failed' || r.changes.length > 0)) return null;
     if (r.error !== undefined && !isText(r.error, SHORT_MAX + 1)) return null;
     result = { status: r.status, summary: r.summary, changes: [...(r.changes as string[])], ...(typeof r.error === 'string' ? { error: r.error } : {}), ...(r.setupFailure ? { setupFailure: true as const } : {}) };
   }
