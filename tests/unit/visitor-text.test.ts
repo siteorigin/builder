@@ -624,3 +624,71 @@ describe('English wording on a page in French or Urdu, as the export prerenders 
     expect((await prerender(s2))('/')).toContain('<a class="so-skip-link" href="#main" lang="en" data-search-ignore="">Skip to content</a>');
   });
 });
+
+/**
+ * A site in English whose Home page has an Arabic and an Urdu translation, with an inner page in each of those
+ * languages and one in French, which has no Home of its own (issue #1845).
+ */
+function translatedHomeSite() {
+  let s = fresh();
+  const home = s.site.homePageId;
+  const copy = (title: string, pageId = home) => {
+    const res = applyOperations(s, [{ type: 'page.duplicate', pageId, title }]);
+    s = res.state;
+    return (res.results[0] as { pageId: string }).pageId;
+  };
+  const ar = copy('الرئيسية');
+  const ur = copy('صفحہ اول');
+  const fr = copy('Équipe', byTitle(s, 'About').id);
+  s = apply(
+    s,
+    { type: 'page.update', pageId: ar, route: '/ar/', language: 'ar', linkTranslationTo: home },
+    { type: 'page.update', pageId: ur, route: '/ur/', language: 'ur', linkTranslationTo: home },
+    { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'ar' },
+    { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'ur' },
+    { type: 'page.update', pageId: fr, route: '/fr/equipe/', language: 'fr' }
+  );
+  const files = generateProject(s);
+  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  const route = (title: string) => routeId(byTitle(s, title).route);
+  return { s, files, css, routes: { home: '/', ar: route('About'), ur: route('Contact'), fr: route('Équipe'), arHome: '/ar', urHome: '/ur' } };
+}
+
+describe.skipIf(!browserInstalled)('the site name on a translated page, in a browser', () => {
+  let browser: Browser;
+  let script: string;
+  let site: ReturnType<typeof translatedHomeSite>;
+
+  beforeAll(async () => {
+    site = translatedHomeSite();
+    const [bundled, launched] = await Promise.allSettled([bundleSite(site.files), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    if (launched.status === 'fulfilled') browser = launched.value;
+    if (bundled.status === 'rejected') throw bundled.reason;
+    if (launched.status === 'rejected') throw launched.reason;
+    script = bundled.value;
+  });
+  afterAll(() => browser?.close());
+
+  it('leads to Home in the page’s language when it has one, and to the default Home otherwise, without a reload', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    try {
+      await page.setContent(`<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>`);
+      await page.addScriptTag({ content: script });
+      const steps: Array<[string, string]> = [
+        [site.routes.home, '/'],
+        [site.routes.ar, '/ar/'],
+        [site.routes.ur, '/ur/'],
+        [site.routes.arHome, '/ar/'],
+        // French has no Home of its own: the default Home it is.
+        [site.routes.fr, '/'],
+        [site.routes.home, '/']
+      ];
+      for (const [route, href] of steps) {
+        await page.evaluate((id) => (globalThis as unknown as { go: (id: string) => void }).go(id), route);
+        expect([route, await page.locator('a.so-header__brand').getAttribute('href')]).toEqual([route, href]);
+      }
+    } finally {
+      await page.close();
+    }
+  });
+});
