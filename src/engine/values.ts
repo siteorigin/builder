@@ -76,7 +76,11 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     : false;
   if (internal) {
     const r = normalizeLink(target, state, label, scope);
-    return l.newTab && r.type !== 'document' ? { ...r, newTab: true } : r;
+    // A page link points at a page: an address that turns out to be anything else is not one.
+    if (type === 'page' && r.type !== 'page') fail(`${label}: page "${target.slice(0, 60)}" does not exist.`);
+    // The explicit anchor field fills in a section the address did not name.
+    if (r.type === 'page' && !r.anchor && l.anchor) r.anchor = anchorOf(String(l.anchor).replace(/^#/, ''), label);
+    return l.newTab ? { ...r, newTab: true } : r;
   }
   switch (type) {
     case 'none':

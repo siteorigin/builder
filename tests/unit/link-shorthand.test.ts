@@ -47,6 +47,9 @@ describe('page links written as text', () => {
     expect(normalizeLink({ type: 'url', target: '#classes' }, s, 'Link')).toEqual({ type: 'anchor', target: 'classes' });
     expect(normalizeLink({ type: 'page', target: '/about/#team', newTab: true }, s, 'Link')).toEqual({ ...team, newTab: true });
     expect(() => normalizeLink({ type: 'page', target: `${about.id}#9x` }, s, 'Link')).toThrow('is not a valid anchor');
+    expect(normalizeLink({ type: 'page', target: '/about/', anchor: 'team' }, s, 'Link')).toEqual(team);
+    expect(() => normalizeLink({ type: 'page', target: '/about/', anchor: '9x' }, s, 'Link')).toThrow('is not a valid anchor');
+    expect(() => normalizeLink({ type: 'page', target: 'https://example.com/#x' }, s, 'Link')).toThrow('does not exist');
     expect(() => normalizeLink({ type: 'url', target: '//evil.com' }, s, 'Link')).toThrow('full http(s) URLs');
   });
 
