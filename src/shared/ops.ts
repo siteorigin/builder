@@ -389,7 +389,7 @@ const REDIRECT_PATH_MAX = 2000;
 const REDIRECT_TARGET = {
   pageId: z.string().optional().describe('A page, by ID: the redirect follows it to wherever it moves.'),
   entryId: z.string().optional().describe('A collection entry (a post), by ID: the redirect follows it to wherever it moves.'),
-  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then.')
+  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
 };
 
 export const OPERATION_SCHEMAS = {

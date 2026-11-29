@@ -41,7 +41,7 @@ import { LANGUAGE_CODE_ERROR, isLanguageCode, linkedGroup, siteLanguageProblem, 
 import { newId } from '@shared/ids';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
-import { checkPublicUrl } from '@shared/public-url';
+import { checkPublicUrl, publicUrl } from '@shared/public-url';
 import { patchIdentity } from '@shared/site-identity';
 import { patchPageStructuredData } from '@shared/page-structured-data';
 import { patchCrawlerPolicy } from '@shared/crawler-policy';
@@ -55,7 +55,7 @@ import { feedRowFields } from '@shared/entry-feed';
 import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRouteOwner, findEntry, hasArchivePages, keptPublishedAddresses, siteEntries } from '@shared/collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 import { collectionIndexRoutes } from '@shared/archives';
-import { loopText, redirectSourceProblem, redirectTargetProblem, resolveRedirects } from '@shared/redirects';
+import { externalRedirectProblem, isExternalRedirect, loopText, normalizeExternalRedirect, redirectSourceProblem, redirectTargetProblem, resolveRedirects } from '@shared/redirects';
 import { type AddressOwner, publishedOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { planPageAddress } from '@shared/page-address';
 import { finishSourceSync, sourceRemove, sourceUpsert, type SourceSyncGrant } from './sources';
@@ -1036,7 +1036,7 @@ function typedSitePath(input: string, what: string): string {
 /** Where a redirect from `from` sends visitors, as `op` names it: exactly one page, collection entry or address. */
 function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redirect.update'>, from: string): Pick<SiteRedirect, 'pageId' | 'entryId' | 'to'> {
   const given = [op.pageId, op.entryId, op.to].filter((v) => v !== undefined);
-  if (given.length !== 1) fail('Choose where the old address sends visitors: a page, a post, or another address of the site.');
+  if (given.length !== 1) fail('Choose where the old address sends visitors: a page, a post, or an address (of the site, or another site’s https:// address).');
   if (op.pageId !== undefined) {
     own(state.pages, op.pageId) ?? fail('The page to send visitors to does not exist.');
     return { pageId: op.pageId };
@@ -1045,6 +1045,19 @@ function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redire
     if (!siteEntries(state).some((e) => e.entry.id === op.entryId)) fail(findEntry(state, op.entryId) ? 'That post has no page on the website, so nothing can be sent to it.' : 'The post to send visitors to does not exist.');
     return { entryId: op.entryId };
   }
+  const typed = op.to!.trim();
+  if (isExternalRedirect(typed)) {
+    const bad = externalRedirectProblem(typed);
+    if (bad) fail(`${typed}: ${bad}`);
+    const kept = normalizeExternalRedirect(typed);
+    // The site's own published address is an address of the site: a loop could not be told from there.
+    const own = publicUrl(state.site);
+    const ownUrl = own ? new URL(own) : null;
+    const under = ownUrl && ownUrl.origin === new URL(kept).origin && (ownUrl.pathname === '/' || new URL(kept).pathname.startsWith(ownUrl.pathname.replace(/\/?$/, '/')));
+    if (under) fail(`${typed}: That is an address of this site. Type it as an address starting with "/", such as /services/.`);
+    return { to: kept };
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(typed)) fail(`${typed}: Another site’s address must start with https://, such as https://shop.example.com/.`);
   const to = typedSitePath(op.to!, 'Where it goes');
   const err = redirectTargetProblem(to);
   if (err) fail(`${to}: ${err}`);
