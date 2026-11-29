@@ -294,7 +294,10 @@ describe('where Image focus is offered', () => {
         for (const [part, p] of Object.entries(c.parts ?? {})) {
           if (!p.styleControls?.includes('aspectRatio')) continue;
           seen++;
-          expect(c.source ?? '', `${file} ${c.id}: ${part}`).toMatch(new RegExp(`<SoImage\\b[^>]*so_o\\?\\.${part}\\b`, 's'));
+          const at = `${file} ${c.id}: ${part}`;
+          const cls = new RegExp(`<SoImage\\b[^>]*\\bclass=\\{\\['([\\w-]+)', so_o\\?\\.${part}\\b`, 's').exec(c.source ?? '')?.[1];
+          expect(cls, at).toBeDefined();
+          expect(new RegExp(`:global\\(\\.${cls}\\) \\{[^}]*object-fit: cover;`).test(c.source!), at).toBe(true);
         }
       }
       expect(seen, file).toBeGreaterThan(5);
@@ -305,6 +308,28 @@ describe('where Image focus is offered', () => {
     const s = fresh();
     const hero = Object.values(s.components).find((d) => d.componentId === 'hero.split')!;
     expect(partStyleControls({ ...hero, owner: 'project' }, 'media')).toEqual(['aspectRatio', 'radius', 'shadow']);
+  });
+
+  it('still offers a background image on a release photo section whose root also names an aspect ratio', () => {
+    const hero = Object.values(fresh().components).find((d) => d.componentId === 'hero.split')!;
+    const root = { ...hero.parts.root, styleControls: ['aspectRatio', 'background'] };
+    const section = { ...hero, componentId: 'layout.section', parts: { ...hero.parts, root } };
+    expect(partStyleControls(section, 'root')).toEqual(['aspectRatio', 'objectPosition', 'background', 'backgroundImage']);
+  });
+
+  it('keeps it on a copy Make unique takes of a release section, so its picture can still be framed', () => {
+    const s = fresh();
+    const hero = instanceOf(s, 'Home', 'hero.split');
+    const made = applyOperations(s, [{ type: 'component.makeUnique', owner: ownerOf(s, 'Home'), nodeId: hero.id, name: 'Our hero' }]);
+    const copy = Object.values(made.state.components).find((d) => d.provenance?.forkedFrom === hero.definitionId)!;
+    expect(copy.owner).toBe('project');
+    expect(copy.kind).toBe('code');
+    expect(partStyleControls(copy, 'media')).toEqual(['aspectRatio', 'objectPosition', 'radius', 'shadow']);
+    // The other parts keep the lists the release gave them.
+    expect(partStyleControls(copy, 'heading')).toEqual(s.components[hero.definitionId].parts.heading.styleControls);
+    const placed = instanceOf(made.state, 'Home', copy.componentId);
+    const out = applyOperations(made.state, [setStyle(made.state, 'Home', placed, 'media', 'base', 'objectPosition', '20% 30%')]);
+    expect((out.state.pages[pageOf(out.state, 'Home').id].nodes[placed.id] as InstanceNode).overrides?.media?.base?.objectPosition).toBe('20% 30%');
   });
 
   it('leaves other parts as they are', () => {

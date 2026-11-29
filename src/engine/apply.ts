@@ -3622,6 +3622,14 @@ function copyDefinition(state: ProjectState, def: ComponentDefinition, name: str
     copy.sourcePath = `${CUSTOM_DIR}/${pascal(name)}-${copy.id.slice(-5).replace(/[^A-Za-z0-9]/g, '')}.svelte`;
     // The copy starts from what the theme's code renders, which gives links their relationships (see withAuthoredRel).
     copy.source = def.owner === 'theme' ? withAuthoredRel(copy.source ?? '') : (copy.source ?? '');
+    // The controls a release part offers are partly derived from its being the release's (partStyleControls): the copy
+    // keeps them, written into its parts, since no tree says what its code draws.
+    if (def.owner === 'theme') {
+      for (const [k, part] of Object.entries(copy.parts)) {
+        const offered = partStyleControls(def, k);
+        if (offered) part.styleControls = offered;
+      }
+    }
   }
   state.components[copy.id] = copy;
   return copy;

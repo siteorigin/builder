@@ -308,10 +308,10 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
     return at < 0 || list.includes(add) ? list : [...list.slice(0, at + 1), add, ...list.slice(at + 1)];
   };
   const release = def.kind === 'code' && def.owner === 'theme';
-  if (node?.kind === 'image' || (release && !node && list.includes('aspectRatio'))) return after(list, 'aspectRatio', 'objectPosition');
+  const image = node?.kind === 'image' || (release && !node);
   const photoSection = partId === 'root' && release && CODE_PHOTO_SECTIONS.includes(def.componentId ?? '');
-  if (node?.kind === 'element' || photoSection) return after(list, 'background', 'backgroundImage');
-  return list;
+  const cropped = image ? after(list, 'aspectRatio', 'objectPosition') : list;
+  return node?.kind === 'element' || photoSection ? after(cropped, 'background', 'backgroundImage') : cropped;
 }
 
 /** What a code component's part offers when it names no controls of its own. */
