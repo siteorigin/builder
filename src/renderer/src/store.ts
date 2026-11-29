@@ -33,6 +33,14 @@ import type { ChatFocusRequest } from './lib/page-start';
 import type { RelayClock } from './lib/live-session';
 import { createTransport } from './lib/transport';
 
+/** Words of a post's text: the paragraph or list item they are in (by block and item, as the writer draws them) and where in it. */
+export interface PostTextAt {
+  block: number;
+  item?: number;
+  start: number;
+  end: number;
+}
+
 /**
  * The editor's API: this computer's own, or, while the editor shows another computer's project as a guest in its
  * live session, that project's (lib/transport.ts, lib/remote-session.ts).
@@ -274,8 +282,11 @@ export interface State {
    * link went on from the post; null until it reports (the post is on its way). Never saved (see lib/posts postShown).
    */
   postPreviewAt: string | null;
-  /** A picture of the open post's text to bring into view once the writer shows it (Show in Assets). */
-  postReveal: { entryId: string; picture: number; seq: number } | null;
+  /**
+   * What of the open post's text to bring into view once the writer shows it: a picture (Show in Assets, counted from
+   * 1), or words of a paragraph or list item to select (a Find and Replace match, see lib/find-content entryTextAt).
+   */
+  postReveal: { entryId: string; seq: number; picture?: number; text?: PostTextAt } | null;
   /**
    * An entry the Content panel is making or copying, to open in the writer once it is (#1394). Until then the writer
    * still shows the entry open before it: that one takes nothing typed, and the writer says what it is waiting for

@@ -8,7 +8,8 @@ import { applyOperations } from '@engine/apply';
 import { FOUNDATION_OBJECT_TEXT, labelKeyFor, missingSectionLinks, renderedContent, shippedCode, siteLinks } from '@generator/checks';
 import { pageText } from '@generator/search';
 import { findTheme } from '@catalogue/index';
-import { contentFields, contentTarget, entryTarget, findContent, placedSections, planReplace, sampleContactMatches, sectionMatches, type ContentMatch } from '../../src/renderer/src/lib/find-content';
+import { contentFields, contentTarget, entryTarget, entryTextAt, findContent, placedSections, planReplace, sampleContactMatches, sectionMatches, type ContentMatch } from '../../src/renderer/src/lib/find-content';
+import { entryRoute } from '@shared/collections';
 import { ProjectSession } from '../../src/main/project/session';
 import { P, item as dslItem, prop } from '@catalogue/dsl';
 import { projectDesign, restorePacks } from './fixtures/packs';
@@ -1353,6 +1354,57 @@ describe('collection entries (#1121)', () => {
     const { after } = apply(s, findContent(s, 'our plans'), 'the plan');
     const [para] = after.collections.posts.entries.en_launch.body as Array<{ spans: Array<{ text: string; link?: LinkValue }> }>;
     expect(para.spans.find((sp) => sp.text === 'the plan')?.link).toMatchObject({ type: 'entry', target: 'en_plans' });
+  });
+
+  it('never writes back text that reading would tidy, and still finds words beside a damaged span (#1850)', () => {
+    const s = structuredClone(withEntries());
+    // A picture with no file the writer shows, but reading the text would drop it (and its caption) on the way back.
+    s.collections.posts.entries.en_launch.body = [{ type: 'p', spans: [{ text: 'Driftglass Register notes.' }] }, { type: 'image', assetId: '', caption: 'Kept' }] as unknown as RichText;
+    // Damaged words in one paragraph do not hide another paragraph's.
+    s.collections.posts.entries.en_plans.body = [{ type: 'p', spans: [{ text: 5 }] }, { type: 'ul', items: [[{ text: 'A Driftglass Register' }]] }] as unknown as RichText;
+    const ms = findContent(s, 'driftglass register');
+    expect(ms.map((m) => [m.field.where, m.blocked])).toEqual([
+      ['Launching Acme Kilns', 'Replacing here would change more of this text than the match. Change it in the writer.'],
+      ['Plans for Acme', expect.stringMatching(/holds something the writer cannot show/)]
+    ]);
+    expect(planReplace(s, ms, 'Tide Log')).toMatchObject({ operations: [], skipped: 2 });
+    // Neither opens at the words: the writer is not given that text as it is stored.
+    expect(ms.map((m) => entryTextAt(m))).toEqual([undefined, undefined]);
+    // A synced source says so first.
+    s.collections.posts.settings.sourceId = 'airtable';
+    expect(findContent(s, 'driftglass register').every((m) => /synced from an external source/.test(m.blocked ?? ''))).toBe(true);
+  });
+
+  it('opens a match in entry text at its words, by paragraph or list item (#1850)', () => {
+    const s = applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: ['Intro.', '- one', '- Two Driftglass [link](https://example.com/driftglass)'] }]).state;
+    const [words, dest] = [findContent(s, 'driftglass')[0], findContent(s, 'example.com/driftglass')[0]];
+    expect(entryTextAt(words)).toEqual({ block: 1, item: 1, start: 4, end: 14 });
+    // A destination opens at the start of its paragraph or item.
+    expect(entryTextAt(dest)).toEqual({ block: 1, item: 1, start: 0, end: 0 });
+    // A title opens at the field, not at words.
+    expect(entryTarget(s, findContent(s, 'launching')[0].field)).toMatchObject({ field: 'title' });
+    expect(entryTextAt(findContent(s, 'launching')[0])).toBeUndefined();
+  });
+
+  it('changes where a link in entry text goes, keeping its words (#1850)', () => {
+    const s = applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'See [the pier](https://old.example.com/pier).' }]).state;
+    const { after } = apply(s, findContent(s, 'old.example.com'), 'new.example.com');
+    expect(after.collections.posts.entries.en_launch.body).toEqual([{ type: 'p', spans: [{ text: 'See ' }, { text: 'the pier', link: { type: 'url', target: 'https://new.example.com/pier' } }, { text: '.' }] }]);
+  });
+
+  it('finds an entry link by the whole address visitors use, its query too (#1850)', () => {
+    const s = applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Read [our plans](entry:en_plans).' }]).state;
+    const link = structuredClone(s);
+    const [para] = link.collections.posts.entries.en_launch.body as Array<{ spans: Array<{ link?: LinkValue }> }>;
+    para.spans.find((sp) => sp.link)!.link!.query = '?from=home';
+    const route = entryRoute(link.collections.posts, link.collections.posts.entries.en_plans)!;
+    expect(findContent(link, `${route}?from=home`).map((m) => m.kind)).toEqual(['link']);
+  });
+
+  it('finds entry text in a collection without entry pages (#1850)', () => {
+    const s = structuredClone(applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Unpaged Driftglass words.' }]).state);
+    s.collections.posts.settings.pages = { ...s.collections.posts.settings.pages, detail: false };
+    expect(findContent(s, 'unpaged driftglass').map((m) => m.field.label)).toEqual(['Text']);
   });
 
   it('leaves out the text of entries whose collection shows none (#1850)', () => {

@@ -6,7 +6,7 @@
 import type { EditorDestination } from '@shared/api';
 import type { ElementRef, GraphNode, InstanceNode, LinkValue, ListItem, NodeTree, OwnerRef, ProjectState, RichListType, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
-import { cleanBlocks, cleanSpans, isImageBlock, isListBlock, toRichText } from '@shared/richtext';
+import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isListBlock, toRichText } from '@shared/richtext';
 import { collectionIndexRoutes } from '@shared/archives';
 import { renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@engine/apply';
@@ -18,7 +18,6 @@ import { SAMPLE_CONTACT, SAMPLE_CONTACT_VALUES, SAMPLE_PATTERNS, type SampleCont
 import { dialString } from '@shared/contact-links';
 import { publishedState } from '@generator/index';
 import { collectionHasBody, entryRoute, findEntry, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
-import { articleProblem } from './post-dom';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 
@@ -302,8 +301,7 @@ function entryFields(state: ProjectState): ContentField[] {
         // The text is rich, as a page's is: its words, formatting and links, read and changed block by block.
         const rich = field === 'body';
         if (rich ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim()) : typeof value !== 'string' || !value.trim()) continue;
-        // Text the writer cannot show (damaged by a hand edit) is still found, but never written back, which would lose what it cannot read.
-        const problem = rich ? articleProblem(value) : null;
+        const problem = rich ? textProblem(value) : null;
         out.push({
           key: JSON.stringify(['entry', c.settings.id, e.id, 'text', field]),
           owner: { kind: 'entry', id: e.id, collectionId: c.settings.id },
@@ -322,6 +320,36 @@ function entryFields(state: ProjectState): ContentField[] {
     }
   }
   return out;
+}
+
+/**
+ * Why an entry's text is found but never written back from here: the writer cannot show it (damaged by a hand edit), or
+ * reading it would tidy away part of it (an empty picture, say), so writing it back would change more than the match.
+ */
+function textProblem(body: unknown): string | null {
+  const problem = articleProblem(body);
+  if (problem) return problem;
+  let read: RichText;
+  try {
+    read = toRichText(body);
+  } catch {
+    read = [];
+  }
+  return JSON.stringify(read) === JSON.stringify(body) ? null : 'Replacing here would change more of this text than the match. Change it in the writer.';
+}
+
+/**
+ * Text read as far as it can be, for text that is never written back (see textProblem): each paragraph's or list
+ * item's words, whatever else it holds, so its matches are listed with why they are changed elsewhere.
+ */
+function looseText(v: unknown): RichText {
+  if (typeof v === 'string') return [{ type: 'p', spans: [{ text: v }] }];
+  if (!Array.isArray(v)) return [];
+  const words = (spans: unknown) => ({ text: Array.isArray(spans) ? spans.map((sp) => (sp && typeof sp === 'object' && typeof (sp as RichSpan).text === 'string' ? (sp as RichSpan).text : '')).join('') : '' });
+  return v.flatMap((b): RichText => {
+    const x = (b && typeof b === 'object' ? b : {}) as { items?: unknown; spans?: unknown };
+    return Array.isArray(x.items) ? [{ type: 'ul', items: x.items.map((it) => [words(it)]) }] : [{ type: 'p', spans: [words(x.spans)] }];
+  });
 }
 
 /** Names the page, shared part, entry or site details a field belongs to: one result group's worth. */
@@ -387,7 +415,7 @@ function linkPart(state: ProjectState, link: LinkValue, path: string): Part | nu
       // Found by the entry's address, while it has one; the entry is chosen in the inspector (or a post's writer).
       const found = findEntry(state, link.target);
       const route = found && entryRoute(found.collection, found.entry);
-      return route ? { path, kind: 'link', text: route + (link.query ? `?${link.query}` : ''), blocked: 'This goes to an entry of the site. Choose another destination for it in the inspector.' } : null;
+      return route ? { path, kind: 'link', text: route + (link.query ?? ''), blocked: 'This goes to an entry of the site. Choose another destination for it in the inspector.' } : null;
     }
     case 'collection': {
       // Found by the index's address, while the website has one; the collection is chosen in the inspector.
@@ -436,6 +464,7 @@ export function describeLink(state: ProjectState, link: unknown): string {
 }
 
 function richOf(f: ContentField): RichText {
+  if (f.entry?.problem) return looseText(f.value);
   try {
     return toRichText(f.value, f.plainAs);
   } catch {
@@ -1090,6 +1119,19 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
   if (!s) return { pageId, selection, section: 'content' };
   if (!s.itemId) return { pageId, selection, section: 'content', focus: s.prop };
   return { pageId, selection, section: 'content', reveal: { prop: s.prop, itemId: s.itemId, ...(s.field ? { field: s.field } : {}) } };
+}
+
+/**
+ * Where a match in an entry's text is in the writer: its paragraph or list item (by block and item, as the writer draws
+ * them) and the words in it, to select there. None for text the writer is not given as it is stored (see textProblem).
+ */
+export function entryTextAt(m: ContentMatch): { block: number; item?: number; start: number; end: number } | undefined {
+  if (m.field.entry?.field !== 'body' || m.field.entry.problem) return undefined;
+  const at = /^b(\d+)(?:\.(\d+))?(?:@\d+)?$/.exec(m.part);
+  if (!at) return undefined;
+  // A destination selects the words it is on: they are what the writer edits it from.
+  const words = m.kind === 'text' ? { start: m.start, end: m.end } : { start: 0, end: 0 };
+  return { block: Number(at[1]), ...(at[2] !== undefined ? { item: Number(at[2]) } : {}), ...words };
 }
 
 /** Where an entry's title, excerpt or text opens: the entry in the writer, at that field. Null when the entry has gone. */
