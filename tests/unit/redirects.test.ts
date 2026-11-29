@@ -15,7 +15,7 @@ import { validateState } from '@engine/validate';
 import { generateProject, generateRedirect, liveRedirects, publishedState, redirectFile } from '@generator/index';
 import { publicationPlan } from '@generator/checks';
 import { GenerationCache } from '@generator/cache';
-import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { resolveRedirects } from '@shared/redirects';
 import { archivePages } from '@shared/archives';
 import { validateRoute } from '@shared/routes';
@@ -302,6 +302,7 @@ describe('host redirect rules', () => {
     expect(validateRoute('/vercel.json/')).not.toBeNull();
     expect(heldAsMedia('static/_redirects')).toBe(false);
     expect(heldAsMedia('static/_headers')).toBe(false);
+    expect(heldAsMedia(NOJEKYLL_FILE)).toBe(false);
   });
 });
 
@@ -694,9 +695,12 @@ describe('the author’s own host files (#1487)', () => {
     const vercel = join(dir, VERCEL_CONFIG_FILE);
     const manifestPath = join(dir, 'siteorigin/generated-manifest.json');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    const nojekyll = join(dir, NOJEKYLL_FILE);
     delete manifest.files[HOST_HEADERS_FILE];
+    delete manifest.files[NOJEKYLL_FILE];
     writeFileSync(manifestPath, JSON.stringify(manifest));
     writeFileSync(headers, '/*\n  X-Frame-Options: DENY\n');
+    writeFileSync(nojekyll, 'kept by hand\n');
     writeFileSync(vercel, '{"cleanUrls":true}\n');
     const s = await ProjectSession.open(dir, 'test');
     s.settleMs = 0;
@@ -704,7 +708,8 @@ describe('the author’s own host files (#1487)', () => {
     await ok([{ type: 'site.update', redirectHost: 'vercel' }]);
     expect(readFileSync(headers, 'utf8')).toBe('/*\n  X-Frame-Options: DENY\n');
     expect(readFileSync(vercel, 'utf8')).toBe('{"cleanUrls":true}\n');
-    expect(s.conflicts.filter((c) => c.path === HOST_HEADERS_FILE || c.path === VERCEL_CONFIG_FILE)).toEqual([]);
+    expect(readFileSync(nojekyll, 'utf8')).toBe('kept by hand\n');
+    expect(s.conflicts.filter((c) => c.path === HOST_HEADERS_FILE || c.path === VERCEL_CONFIG_FILE || c.path === NOJEKYLL_FILE)).toEqual([]);
     // With a redirect, vercel.json carries rules the website needs: the author's file is named, never replaced.
     await ok([{ type: 'redirect.add', from: '/team/', to: '/about/' }]);
     expect(readFileSync(vercel, 'utf8')).toBe('{"cleanUrls":true}\n');
