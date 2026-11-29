@@ -681,6 +681,11 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       const fields = authoredFields({ provider: 'netlify', formName: 'contact' });
       expect(netlifyFormMarkup(render(serverForm, { props: { provider: 'netlify', formName: 'contact', fields } }).body)).toBe(true);
       expect(netlifyFormMarkup(render(serverForm, { props: { provider: 'endpoint', endpoint: ENDPOINT, fields } }).body)).toBe(false);
+      // A form name the server writes before the attribute, with a ">" in it, is still inside the form's tag.
+      expect(netlifyFormMarkup(render(serverForm, { props: { provider: 'netlify', formName: 'Sales > Enterprise', fields } }).body)).toBe(true);
+      // Markup written another way: single quotes, an attribute without a value, and the word only as some other value.
+      expect(netlifyFormMarkup(`<form novalidate class='a > b' data-netlify='true'>`)).toBe(true);
+      expect(netlifyFormMarkup(`<form title="data-netlify=true" data-netlify="false"><p data-netlify="true">`)).toBe(false);
     });
 
     /**

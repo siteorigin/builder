@@ -1955,7 +1955,8 @@ export function sectionLinkWarnings(state: ProjectState): string[] {
  * HTML it is deployed with, and only receives their messages there, never from the export's own preview (#1875).
  */
 export function netlifyFormMarkup(html: string): boolean {
-  return /<form\b[^>]*\sdata-netlify\s*=\s*(["']?)true\1[\s/>]/i.test(html);
+  // Attribute by attribute, so a quoted value with a ">" in it (a form named "Sales > Enterprise") stays in the tag.
+  return /<form(?:\s+(?!data-netlify\b)[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*\s+data-netlify\s*=\s*(?:"true"|'true'|true(?=[\s/>]))/i.test(html);
 }
 
 export function formNameWarnings(state: ProjectState): string[] {
