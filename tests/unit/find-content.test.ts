@@ -1494,3 +1494,104 @@ describe('replacing in a session', () => {
     expect(keep(session.state)).toEqual(done);
   });
 });
+
+describe('structured records and collection layouts (#1906)', () => {
+  /** A dealers collection with custom fields, a published record holding the words, and the words on both of its layouts. */
+  function withDealers(): ProjectState {
+    const s = structuredClone(
+      applyOperations(fresh(), [
+        {
+          type: 'collection.create',
+          collectionId: 'dealers',
+          name: 'Authorized Dealers',
+          kind: 'structured',
+          fields: {
+            showroom: { type: 'string', label: 'Showroom Address' },
+            notes: { type: 'richtext', label: 'Listening Room Notes' },
+            site: { type: 'link', label: 'Website' },
+            seats: { type: 'number', label: 'Seats' }
+          }
+        },
+        { type: 'entry.create', collectionId: 'dealers', entryId: 'en_north', title: 'North Dealer', draft: false }
+      ]).state
+    );
+    const c = s.collections.dealers;
+    c.entries.en_north.values = {
+      showroom: 'LegacyBrand Showroom, 1 High St',
+      notes: [{ type: 'p', spans: [{ text: 'Visit the LegacyBrand Showroom today.' }] }],
+      site: { type: 'url', target: 'https://legacybrand.example/showroom' },
+      seats: 12
+    };
+    c.settings.template.nodes.n_cta = { id: 'n_cta', kind: 'text', tag: 'p', text: 'Call the LegacyBrand Showroom.' };
+    c.settings.template.rootIds.push('n_cta');
+    c.settings.archiveTemplate = { rootIds: ['n_idx'], nodes: { n_idx: { id: 'n_idx', kind: 'text', tag: 'p', text: 'All LegacyBrand Showroom dealers.' } } };
+    return s;
+  }
+
+  it('finds custom string, richtext and link fields of an entry, labelled by the field', () => {
+    const s = withDealers();
+    const ms = findContent(s, 'legacybrand').filter((m) => m.field.entry);
+    expect(ms.map((m) => [m.field.label, m.field.entry!.field, m.field.entry!.valueName, m.kind])).toEqual([
+      ['Showroom Address', 'value', 'showroom', 'text'],
+      ['Listening Room Notes', 'value', 'notes', 'text'],
+      ['Website', 'value', 'site', 'link']
+    ]);
+    expect(ms.every((m) => !m.blocked)).toBe(true);
+    // It opens its entry at that field.
+    expect(entryTarget(s, ms[1].field)).toEqual({ collectionId: 'dealers', entryId: 'en_north', field: 'body', valueName: 'notes' });
+    // A number field holds no words.
+    expect(contentFields(s).some((f) => f.entry?.valueName === 'seats')).toBe(false);
+  });
+
+  it('finds the words on a collection’s entry layout and archive layout, and opens them on the element', () => {
+    const s = withDealers();
+    const ms = findContent(s, 'legacybrand showroom').filter((m) => m.field.owner.kind === 'template' || m.field.owner.kind === 'archive');
+    expect(ms.map((m) => [m.field.owner.kind, m.field.where, m.field.destination, m.blocked])).toEqual([
+      ['template', 'Authorized Dealers layout', { kind: 'element', owner: { kind: 'template', id: 'dealers' }, nodeId: 'n_cta' }, undefined],
+      ['archive', 'Authorized Dealers archive layout', { kind: 'element', owner: { kind: 'archive', id: 'dealers' }, nodeId: 'n_idx' }, undefined]
+    ]);
+    // A collection with no pages shows its layouts nowhere.
+    s.collections.dealers.settings.pages = { detail: false, archive: false };
+    expect(findContent(s, 'legacybrand').filter((m) => m.field.owner.kind === 'template' || m.field.owner.kind === 'archive')).toEqual([]);
+  });
+
+  it('replaces across the entry’s fields and both layouts in one batch', () => {
+    const s = withDealers();
+    const { plan, after } = apply(s, findContent(s, 'legacybrand'), 'Modern');
+    expect(plan.operations.filter((o) => o.type === 'entry.update')).toHaveLength(1);
+    expect(plan.operations.filter((o) => o.type === 'node.setContent').map((o) => (o as { owner: { kind: string } }).owner.kind).sort()).toEqual(['archive', 'template']);
+    const e = after.collections.dealers.entries.en_north;
+    // The search is case-insensitive, so the address keeps its own spelling around the replaced words.
+    expect(e.values).toMatchObject({ showroom: 'Modern Showroom, 1 High St', site: { type: 'url', target: 'https://Modern.example/showroom' }, seats: 12 });
+    expect(JSON.stringify(e.values.notes)).toContain('Visit the Modern Showroom today.');
+    expect(after.collections.dealers.settings.template.nodes.n_cta).toMatchObject({ text: 'Call the Modern Showroom.' });
+    expect(after.collections.dealers.settings.archiveTemplate!.nodes.n_idx).toMatchObject({ text: 'All Modern Showroom dealers.' });
+    expect(findContent(after, 'legacybrand')).toEqual([]);
+  });
+
+  it('finds the default a custom field shows when the entry leaves it unset', () => {
+    const s = withDealers();
+    s.collections.dealers.settings.fields!.hours = { type: 'string', label: 'Opening hours', default: 'Open daily at LegacyBrand HQ' };
+    const ms = findContent(s, 'legacybrand hq');
+    expect(ms.map((m) => [m.field.label, m.field.entry?.valueName])).toEqual([['Opening hours', 'hours']]);
+    const { after } = apply(s, ms, 'Modern HQ');
+    expect(after.collections.dealers.entries.en_north.values.hours).toBe('Open daily at Modern HQ');
+  });
+
+  it('holds a synced collection’s custom fields as read-only', () => {
+    const s = withDealers();
+    s.collections.dealers.settings.sourceId = 'airtable';
+    const ms = findContent(s, 'legacybrand').filter((m) => m.field.entry);
+    expect(ms).toHaveLength(3);
+    expect(ms.every((m) => /synced from an external source/.test(m.blocked ?? ''))).toBe(true);
+  });
+
+  it('leaves collection layouts out of the sample-contact audit, which reads what published pages show', () => {
+    const s = withDealers();
+    s.collections.dealers.settings.template.nodes.n_cta = { id: 'n_cta', kind: 'text', tag: 'p', text: 'Write to hello@example.com.' } as GraphNode;
+    const before = sampleContactMatches(fresh());
+    const withLayout = sampleContactMatches(s);
+    expect(withLayout.flatMap((g) => g.matches).filter((m) => m.field.owner.kind === 'template')).toEqual([]);
+    expect(withLayout.length).toBe(before.length);
+  });
+});

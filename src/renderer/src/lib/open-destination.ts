@@ -120,8 +120,9 @@ export function openEditorDestination(dest: EditorDestination) {
  * focused once it shows. False when the post open now has text that could not be saved, which keeps it open (and the
  * dialog that asked).
  */
-export async function openEntryField(collectionId: string, entryId: string, field: Extract<EditorDestination, { kind: 'entry' }>['field'], picture?: number, text?: PostTextAt): Promise<boolean> {
-  const writer = field !== 'body' && Object.hasOwn(POST_FIELDS, field) ? POST_FIELDS[field] : undefined;
+export async function openEntryField(collectionId: string, entryId: string, field: Extract<EditorDestination, { kind: 'entry' }>['field'], picture?: number, text?: PostTextAt, valueName?: string): Promise<boolean> {
+  // A custom field is found by its own marker (see EntryValueFields).
+  const writer = valueName ? `[data-entry-value="${CSS.escape(valueName)}"] :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])` : field !== 'body' && Object.hasOwn(POST_FIELDS, field) ? POST_FIELDS[field] : undefined;
   const ok = await openPost(collectionId, entryId, field === 'body' ? picture : undefined, field === 'body' ? text : undefined);
   if (ok && writer && getState().post?.entryId === entryId) revealInWriter(writer);
   return ok;
