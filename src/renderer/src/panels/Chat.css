@@ -46,6 +46,14 @@
   .md li > :is(ul, ol, pre, p, blockquote, hr, .md-table) { margin-top: 4px; }
   /* Code keeps its own lines and indent, and scrolls sideways rather than wrapping or widening the panel. */
   .md pre { margin: 0; padding: 8px 10px; overflow-x: auto; border-radius: var(--r-sm); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--border); font-family: var(--mono); font-size: 12px; font-weight: 400; line-height: 1.5; white-space: pre; overflow-wrap: normal; tab-size: 2; user-select: text; }
+  .md-code-block { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; }
+  .md li > .md-code-block { margin-top: 4px; }
+  /* Copy sits quietly above the block, at its right edge, so it never covers the code. */
+  .copy-text.md-copy, .copy-text.reply-copy, .copy-text.result-copy { gap: 4px; min-height: 22px; padding: 0 6px; font-size: 11.5px; font-weight: 500; color: var(--text-3); }
+  .copy-text.md-copy { align-self: flex-end; }
+  .copy-text.result-copy { align-self: flex-start; margin: 2px 0 0 -6px; }
+  .copy-text.md-copy:hover, .copy-text.reply-copy:hover, .copy-text.result-copy:hover { color: var(--text); }
+  .copy-text.md-copy svg, .copy-text.reply-copy svg, .copy-text.result-copy svg { width: 12px; height: 12px; }
   .md blockquote { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--border-strong); color: var(--text-2); }
   .md hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--border-strong); }
   /* A wide table scrolls inside its own box; its words wrap, but never in the middle of one. */
