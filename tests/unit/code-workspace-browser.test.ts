@@ -354,7 +354,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
   });
 
   const shown = async (pane: 'Files' | 'Preview') => {
-    const on = (await page.locator(pane === 'Files' ? '.cw-files' : '.cw-preview').count()) > 0;
+    const on = await page.locator(pane === 'Files' ? '.cw-files' : '.cw-preview').isVisible();
     // The toggle says what shows.
     expect(await page.getByRole('button', { name: pane, exact: true }).getAttribute('aria-pressed')).toBe(String(on));
     return on;
@@ -373,6 +373,8 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await resize(900, 800);
     expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
     expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(360);
+    // The narrower files fitPanes counts are the ones drawn.
+    expect((await box('.cw-files')).width).toBe(190);
     // Asked for, it takes the files' room; and the files take it back the same way.
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     expect([await shown('Files'), await shown('Preview')]).toEqual([false, true]);
@@ -386,6 +388,25 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await resize(900, 800);
     await resize(1400, 900);
     expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
+  });
+
+  it('keeps the preview while the room puts it away, and gives the row to a pane asked for where it would crush the editor (#1897)', async () => {
+    await open({ styles: true, viewport: { width: 1400, height: 900 }, start: { kind: 'file', path: 'src/lib/Card.svelte' } });
+    await page.locator('.cw-preview iframe').waitFor();
+    await page.evaluate(`document.querySelector('.cw-preview iframe').dataset.kept = 'yes'`);
+    await resize(640, 400);
+    expect([await shown('Files'), await shown('Preview')]).toEqual([false, false]);
+    expect(await page.locator('.cw-editor').isVisible()).toBe(true);
+    // Asked for, the files take the row, and opening a file there gives it back to the editor.
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    expect(await shown('Files')).toBe(true);
+    expect(await page.locator('.cw-editor').isVisible()).toBe(false);
+    await openFile('util.js');
+    expect(await page.locator('.cw-editor').isVisible()).toBe(true);
+    expect(await shown('Files')).toBe(false);
+    await resize(1400, 900);
+    expect(await shown('Preview')).toBe(true);
+    expect(await page.locator('.cw-preview iframe').getAttribute('data-kept')).toBe('yes');
   });
 
   it('keeps the editor usable at 200% on a 1280x800 window, with the checks below it (#1897)', async () => {
@@ -404,5 +425,15 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     // The editor's tabs stay above the checks' own.
     const tabs = await box('.cw-editor .tabs');
     expect(tabs.y + tabs.height).toBeLessThanOrEqual(checks.y);
+    // Nor do the tab bars reach out of their panes here.
+    const editor = await box('.cw-editor');
+    expect(tabs.x).toBeGreaterThanOrEqual(editor.x - 0.5);
+    expect(tabs.x + tabs.width).toBeLessThanOrEqual(editor.x + editor.width + 0.5);
+    // The checks' output keeps a few readable lines, scrolled to in its panel.
+    await page.getByRole('button', { name: 'Check Svelte files' }).click();
+    await page.waitForFunction(`window.__calls.some((c) => c[0] === 'run' && c[1] === 'svelte')`);
+    await page.evaluate(`window.__emit('project-check:update', { runId: 'r1', task: 'svelte', opening: 'w1', status: 'failed', lines: [], problems: [{ file: 'src/lib/Card.svelte', line: 1, message: 'Unexpected token' }], summary: '1 of 9 Svelte files did not compile.', startedAt: 1, endedAt: 2 })`);
+    await page.locator('.cw-check-problems').waitFor();
+    expect((await box('.cw-check-problems')).height).toBeGreaterThanOrEqual(64);
   });
 });

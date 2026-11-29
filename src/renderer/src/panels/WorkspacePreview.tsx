@@ -41,7 +41,7 @@ export function sitePath(typed: string): string | null {
   }
 }
 
-export function WorkspacePreview({ file, saves, onIssues }: { file: WorkspaceFile | null; saves: number; onIssues: (issues: PreviewIssue[]) => void }) {
+export function WorkspacePreview({ file, saves, onIssues, hidden = false }: { file: WorkspaceFile | null; saves: number; onIssues: (issues: PreviewIssue[]) => void; hidden?: boolean }) {
   const runtime = useStore((s) => s.runtime);
   const def = useStore((s) => (file?.kind === 'component' ? s.snapshot?.state.components[file.definitionId] : undefined));
   // What the canvas shows (a page, or a collection's entry or index layout), where the page preview starts.
@@ -191,7 +191,7 @@ export function WorkspacePreview({ file, saves, onIssues }: { file: WorkspaceFil
   const where = shownPath ?? pageRoute ?? '/';
   const heading = component ? `${component.name}, on its own` : where;
   return (
-    <section className="cw-preview" aria-label="Preview">
+    <section className="cw-preview" aria-label="Preview" hidden={hidden}>
       <div className="cw-preview-head">
         {component ? (
           <span className="cw-preview-what grow" title={heading}>
