@@ -692,8 +692,9 @@ export function heldSummary(state: ProjectState, operations: EditOperation[], la
   };
   const writes = operations.map((op) => {
     const o = op as Record<string, unknown>;
-    const target = Object.keys(o).filter((k) => TARGET_KEYS.has(k) && (typeof o[k] === 'string' || typeof o[k] === 'number')).map((k) => `${k} ${JSON.stringify(o[k])}`);
-    // The to-do list is the author's alone (#1927): the AI is told which of a task's fields changed, never what they say.
+    // The to-do list is the author's alone (#1927): the AI is told which of a task's fields changed, never what they say
+    // or which task it was (an ID written by hand can say something too).
+    const target = isTaskOp(op) ? [] : Object.keys(o).filter((k) => TARGET_KEYS.has(k) && (typeof o[k] === 'string' || typeof o[k] === 'number')).map((k) => `${k} ${JSON.stringify(o[k])}`);
     const fields = Object.keys(o).filter((k) => k !== 'type' && !TARGET_KEYS.has(k) && o[k] !== undefined).map((k) => (isTaskOp(op) ? k : `${k} = ${shown(o[k])}`));
     return `${op.type}${target.length ? ` ${target.join(' ')}` : ''}: ${fields.join(', ')}`;
   });

@@ -46,10 +46,19 @@ function TaskList() {
   const { open, done } = taskGroups(items);
   const menu = useMenu();
   const [noteFor, setNoteFor] = useState<string | null>(null);
+  // Why a task's title as typed can't be saved (it is empty), shown under it.
+  const [titleProblem, setTitleProblem] = useState<{ id: string; message: string } | null>(null);
   const titleId = useId();
 
+  /**
+   * Focus a task's checkbox (or the field for a new task) once a change to the list has landed: the row it was on has
+   * moved to the other group, or gone. Only while focus is still in the list or was dropped with the row, never taken
+   * back from somewhere the author went meanwhile.
+   */
   const focusTask = (id: string | undefined) =>
     requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body && !at.closest('[data-tasks]')) return;
       const el = id ? document.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"] .task-check`) : null;
       (el ?? document.getElementById(TASK_COMPOSER_ID))?.focus();
     });
@@ -123,7 +132,8 @@ function TaskList() {
           aria-describedby={held}
           onChange={(e) => {
             const value = e.currentTarget.checked;
-            gesture(() => change([{ type: 'task.setDone', taskId: task.id, done: value }], value ? 'Complete project task' : 'Reopen project task'));
+            // The row moves to the other group: its checkbox there keeps the focus.
+            gesture(async () => (await change([{ type: 'task.setDone', taskId: task.id, done: value }], value ? 'Complete project task' : 'Reopen project task')) && focusTask(task.id));
           }}
         />
         <div className="task-body">
@@ -136,10 +146,17 @@ function TaskList() {
             keep={`task:${task.id}:title`}
             keepWhile={() => projectTasks(useStore.getState().snapshot?.state ?? {}).some((t) => t.id === task.id)}
             readOnly={locked}
-            aria-describedby={held}
+            aria-describedby={[titleProblem?.id === task.id ? `${titleId}-${task.id}-problem` : '', held ?? ''].filter(Boolean).join(' ') || undefined}
+            aria-invalid={titleProblem?.id === task.id || undefined}
             check={(v) => (v.trim() ? null : { message: 'A task needs a title. To take it off the list, remove it.' })}
+            onProblem={(p) => setTitleProblem((cur) => (p ? { id: task.id, message: p.message } : cur?.id === task.id ? null : cur))}
             onCommit={(v) => change([{ type: 'task.update', taskId: task.id, title: v.trim() }], 'Edit project task')}
           />
+          {titleProblem?.id === task.id && (
+            <p id={`${titleId}-${task.id}-problem`} className="field-error">
+              {titleProblem.message}
+            </p>
+          )}
           {showNote && (
             <div className="task-note">
               <DraftInput
@@ -233,8 +250,8 @@ function Composer({ full, hold, held, linkMenu, triggerProps }: { full: boolean;
   const state = useStore((s) => s.snapshot?.state);
   const [text, setText] = useState('');
   const [target, setTarget] = useState<ProjectTaskTarget | undefined>(undefined);
-  const latest = useRef(text);
-  latest.current = text;
+  const latest = useRef({ text, target });
+  latest.current = { text, target };
   const pending = useRef(false);
   const [problem, setProblem] = useState<string | null>(null);
   const problemId = useId();
@@ -247,14 +264,17 @@ function Composer({ full, hold, held, linkMenu, triggerProps }: { full: boolean;
     if (full) return setProblem(`The to-do list holds at most ${MAX_TASKS} tasks. Clear completed ones or remove some first.`);
     if (title.length > TEXT_LIMITS.taskTitle) return setProblem(tooLongMessage(title.length, TEXT_LIMITS.taskTitle));
     pending.current = true;
-    const sent = text;
+    const sent = { text, target };
     const r = await applyOps([{ type: 'task.add', taskId: newTaskId(), title, ...(target ? { target } : {}) }], 'Add project task');
     pending.current = false;
     if (!r) return;
-    // Only what was sent is cleared: anything typed while it was being added stays.
-    if (latest.current === sent) setText('');
-    setTarget(undefined);
+    // Only what was sent is cleared: a task typed, or a link chosen, while it was being added stays.
+    if (latest.current.text === sent.text) setText('');
+    if (latest.current.target === sent.target) setTarget(undefined);
     setProblem(null);
+    // Added with the Add button: the field takes focus for the next task, as Enter leaves it there.
+    const at = document.activeElement;
+    if (!at || at === document.body || at.closest('.task-composer')) document.getElementById(TASK_COMPOSER_ID)?.focus();
   };
 
   return (

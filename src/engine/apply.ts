@@ -3500,10 +3500,17 @@ function taskOp(state: ProjectState, op: Op<'task.add' | 'task.update' | 'task.s
       break;
     }
     case 'task.move': {
+      // Within its group (to do, or completed), in the places that group holds in the list: the other group's tasks
+      // keep theirs, so moving a task down and back up leaves the list as it was.
       if (op.anchorId === op.taskId) fail('A task cannot move beside itself.');
-      const [task] = items.splice(at(op.taskId), 1);
-      const anchor = at(op.anchorId);
-      items.splice(op.side === 'before' ? anchor : anchor + 1, 0, task);
+      const done = items[at(op.taskId)].done;
+      if (items[at(op.anchorId)].done !== done) fail('A task moves among the tasks to do, or among the completed ones, not from one to the other.');
+      const slots = items.flatMap((t, i) => (t.done === done ? [i] : []));
+      const group = slots.map((i) => items[i]);
+      const [task] = group.splice(group.findIndex((t) => t.id === op.taskId), 1);
+      const anchor = group.findIndex((t) => t.id === op.anchorId);
+      group.splice(op.side === 'before' ? anchor : anchor + 1, 0, task);
+      slots.forEach((slot, k) => (items[slot] = group[k]));
       break;
     }
     case 'task.remove':

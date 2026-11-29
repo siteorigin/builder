@@ -108,7 +108,9 @@ describe.skipIf(!browserInstalled)('the Project tab’s to-do list (#1927)', { t
   const fresh = () => createStarterState('business', 'Test Studio', false);
   const withTasks = (ops: EditOperation[]) => applyOperations(fresh(), ops).state;
   const sent = () => page.evaluate<Array<{ operations: Array<Record<string, unknown>>; label: string }>>('window.sent');
-  const titles = (group: 'To do' | 'Completed') => page.locator(`ul[aria-label="${group}"] .task-title`).evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  const titles = (group: 'To do' | 'Completed') => page.evaluate<string[]>(`[...document.querySelectorAll('ul[aria-label="${group}"] .task-title')].map((e) => e.value)`);
+  /** What has keyboard focus: its accessible name, and the task its row is. */
+  const focused = () => page.evaluate<{ label: string | null; task: string | null }>(`({ label: document.activeElement?.getAttribute('aria-label') ?? null, task: document.activeElement?.closest('[data-task]')?.dataset.task ?? null })`);
 
   it('adds a task with Enter and stays in the field for the next, ignoring an empty one', async () => {
     await open(fresh());
@@ -120,7 +122,7 @@ describe.skipIf(!browserInstalled)('the Project tab’s to-do list (#1927)', { t
     await field.press('Enter');
     await expect.poll(() => titles('To do')).toEqual(['Replace the placeholder quotes', 'Wire the contact form']);
     expect(await field.inputValue()).toBe('');
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('New task');
+    expect((await focused()).label).toBe('New task');
     await field.press('Enter');
     const batches = await sent();
     expect(batches).toHaveLength(2);
@@ -132,9 +134,12 @@ describe.skipIf(!browserInstalled)('the Project tab’s to-do list (#1927)', { t
     await open(withTasks([{ type: 'task.add', taskId: A, title: 'First' }, { type: 'task.add', taskId: B, title: 'Second' }, { type: 'task.add', taskId: C, title: 'Third' }]));
     await page.locator(`[data-task="${A}"] .task-title`).press('Alt+ArrowDown');
     await expect.poll(() => titles('To do')).toEqual(['Second', 'First', 'Third']);
-    await page.locator(`[data-task="${C}"] .task-check`).check();
+    await page.locator(`[data-task="${C}"] .task-check`).focus();
+    await page.keyboard.press('Space');
     await expect.poll(() => titles('Completed')).toEqual(['Third']);
     expect(await titles('To do')).toEqual(['Second', 'First']);
+    // The row moved to Completed, and its checkbox there kept the keyboard focus.
+    await expect.poll(focused).toEqual({ label: 'Done: Third', task: C });
     // The last of its group moves no further down.
     await page.locator(`[data-task="${A}"] .task-title`).press('Alt+ArrowDown');
     await page.getByRole('button', { name: 'Clear completed' }).click();
@@ -153,6 +158,20 @@ describe.skipIf(!browserInstalled)('the Project tab’s to-do list (#1927)', { t
     await title.press('Enter');
     await expect.poll(async () => (await sent()).at(-1)?.operations).toEqual([{ type: 'task.update', taskId: A, title: 'Check the new page' }]);
     expect((await sent()).at(-1)?.label).toBe('Edit project task');
+  });
+
+  it('keeps what is being typed, and the field it is typed in, when the project becomes read-only meanwhile', async () => {
+    await open(withTasks([{ type: 'task.add', taskId: A, title: 'Finish the privacy page' }]));
+    const field = page.getByLabel('New task', { exact: true });
+    await field.fill('Half a thought');
+    await page.evaluate(`window.store.setState({ snapshot: { ...window.store.getState().snapshot, readOnly: { reason: 'Another window has this project open.' } } })`);
+    await page.locator('.blocked-note').waitFor();
+    expect(await field.inputValue()).toBe('Half a thought');
+    expect(await page.locator(`[data-task="${A}"] .task-title`).getAttribute('readonly')).toBeNull();
+    // Enter adds nothing while it is held, and says why.
+    await field.press('Enter');
+    expect(await field.inputValue()).toBe('Half a thought');
+    expect(await sent()).toEqual([]);
   });
 
   it('shows the tasks of a project opened read-only with no way to change them', async () => {

@@ -78,8 +78,9 @@ export interface TaskLinkChoice {
 }
 
 /**
- * The places a task can be linked to from where the author is: the post open in the writer, else the page in view and
- * the section selected on it; then each site setting a task can lead to.
+ * The places a task can be linked to from where the author is: the post open in the writer, else the page in view (never
+ * one under the writer, the SEO view, a post's preview, a collection's layout or Component Studio) and the section the
+ * selection is in on it; then each site setting a task can lead to.
  */
 export function taskLinkChoices(): { here: TaskLinkChoice[]; site: TaskLinkChoice[] } {
   const s = getState();
@@ -87,14 +88,16 @@ export function taskLinkChoices(): { here: TaskLinkChoice[]; site: TaskLinkChoic
   const here: TaskLinkChoice[] = [];
   if (state) {
     const workspace = activeWorkspace(s);
-    const post = s.post && (workspace === 'write' || workspace === 'preview') ? findEntry(state, s.post.entryId) : undefined;
+    // A post's preview can have followed a link elsewhere: only the writer says which post is in front.
+    const post = s.post && workspace === 'write' ? findEntry(state, s.post.entryId) : undefined;
     if (post) here.push({ label: `This entry: ${post.entry.title?.trim() || 'Untitled entry'}`, target: { kind: 'entry', entryId: post.entry.id } });
-    else if (workspace !== 'seo' && !s.definitionMode && s.pageId && Object.hasOwn(state.pages, s.pageId)) {
+    else if (workspace === null && !s.definitionMode && !s.templateMode && s.pageId && Object.hasOwn(state.pages, s.pageId)) {
       const page = state.pages[s.pageId];
       here.push({ label: `This page: ${page.title?.trim() || 'Untitled page'}`, target: { kind: 'page', pageId: s.pageId } });
       const sel = s.selection;
-      if (sel && sel.owner.kind === 'page' && sel.owner.id === s.pageId && !sel.instancePath.length) {
-        const nodeId = sectionOf(state, s.pageId, sel.nodeId);
+      if (sel && sel.owner.kind === 'page' && sel.owner.id === s.pageId) {
+        // A part inside a placed component is in the section its placement is in.
+        const nodeId = sectionOf(state, s.pageId, sel.instancePath[0] ?? sel.nodeId);
         if (nodeId) here.push({ label: `Selected section: ${displayName(state, page.nodes[nodeId])}`, target: { kind: 'section', pageId: s.pageId, nodeId } });
       }
     }
@@ -120,8 +123,9 @@ export function showProjectTasks(add: boolean): void {
     if (list && (!add || field)) {
       (field ?? list).scrollIntoView({ block: 'nearest' });
       if (!field) return;
+      // Refused while a closing dialog still holds the window: tried again next frame, and never again once it lands.
       field.focus();
-      if (document.activeElement === field && tries >= 2) return;
+      if (document.activeElement === field) return;
     }
     if (++tries < 12) requestAnimationFrame(go);
   };

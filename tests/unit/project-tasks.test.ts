@@ -28,7 +28,7 @@ const { createPreviewStage, removePreviewStage, syncPreviewStage } = await impor
 const { previewFsPolicy } = await import('../../src/runtime/policy');
 const { publicationState } = await import('../../src/main/publication');
 const { liveSnapshot } = await import('../../src/shared/live/snapshot');
-const { canEditOperation } = await import('../../src/shared/live/capabilities');
+const { canEditOperation, checkEditBatch } = await import('../../src/shared/live/capabilities');
 const { checkHeld, heldSummary, placeOf, readFields, shownField, typedText } = await import('../../src/renderer/src/lib/held');
 const { describeReview } = await import('../../src/renderer/src/lib/versions');
 
@@ -62,6 +62,7 @@ describe('the task operations', () => {
     expect(validateOperation(add(A, 'Wire the form', { note: 'x'.repeat(TEXT_LIMITS.taskNote + 1) })).ok).toBe(false);
     expect(validateOperation(add(A, '   ')).ok).toBe(false);
     expect(validateOperation(add(A, 'Two\nlines')).ok).toBe(false);
+    expect(validateOperation(add(A, 'Two\rlines')).ok).toBe(false);
     expect(validateOperation(add('n_abcdefgh', 'Wrong kind of ID')).ok).toBe(false);
     expect(validateOperation(add(A, 'Bad link', { target: { kind: 'site', field: 'globalCss' } as never })).ok).toBe(false);
     // An entry is found by its ID alone, which is unique across the project.
@@ -80,8 +81,9 @@ describe('the task operations', () => {
     expect(s.tasks).toBeUndefined();
     const one = apply(s, [add(A, 'Replace the placeholder quotes', { note: '', target: { kind: 'page', pageId: 'home' } })]);
     expect(one.tasks).toEqual({ schemaVersion: SCHEMA_VERSION, items: [{ id: A, title: 'Replace the placeholder quotes', done: false, target: { kind: 'page', pageId: 'home' } }] });
-    const three = apply(one, [add(B, 'Second'), add(C, 'First', { beforeId: A })]);
+    const three = apply(one, [add(B, 'Second', { note: 'Ask Ana' }), add(C, 'First', { beforeId: A })]);
     expect(ids(three)).toEqual([C, A, B]);
+    expect(three.tasks?.items[2]).toEqual({ id: B, title: 'Second', done: false, note: 'Ask Ana' });
     expect(() => apply(three, [add(A, 'Again')])).toThrow(/already has a task/);
     expect(() => apply(three, [add('task_dddd4444', 'Lost', { beforeId: 'task_zzzz9999' })])).toThrow(/no task task_zzzz9999/);
     // Removing the last task leaves no list at all, as for a project that never had one.
@@ -92,11 +94,15 @@ describe('the task operations', () => {
     expect(rest).toEqual(s);
   });
 
-  it('hold at most MAX_TASKS tasks', () => {
-    const ops = Array.from({ length: MAX_TASKS }, (_, i) => add(`task_${String(i).padStart(8, '0')}`, `Task ${i}`));
-    const full = apply(fresh(), ops);
+  it('hold at most MAX_TASKS tasks, completed ones included', () => {
+    const taskIds = Array.from({ length: MAX_TASKS }, (_, i) => `task_${String(i).padStart(8, '0')}`);
+    const full = apply(fresh(), taskIds.map((id, i) => add(id, `Task ${i}`)));
     expect(full.tasks?.items).toHaveLength(MAX_TASKS);
     expect(() => apply(full, [add('task_overflow1', 'One more')])).toThrow(new RegExp(`at most ${MAX_TASKS}`));
+    const allDone = apply(full, taskIds.map((taskId) => ({ type: 'task.setDone', taskId, done: true }) as EditOperation));
+    expect(() => apply(allDone, [add('task_overflow1', 'One more')])).toThrow(new RegExp(`at most ${MAX_TASKS}`));
+    // A stored list over the limit is not read.
+    expect(tasksDocProblem({ schemaVersion: SCHEMA_VERSION, items: [...full.tasks!.items, { id: 'task_overflow1', title: 'One more', done: false }] })).toMatch(/items/);
   });
 
   it('edit a title, a note and a link, each only when given, taking a note or link away with null', () => {
@@ -108,6 +114,7 @@ describe('the task operations', () => {
     expect(cleared.tasks?.items[0]).not.toHaveProperty('target');
     expect(cleared.tasks?.items[1]).not.toHaveProperty('note');
     expect(apply(s, [{ type: 'task.update', taskId: B, note: '' }]).tasks?.items[1]).not.toHaveProperty('note');
+    expect(apply(s, [{ type: 'task.update', taskId: A, note: 'Use the ones from the survey' }]).tasks?.items[0].note).toBe('Use the ones from the survey');
     expect(() => apply(s, [{ type: 'task.update', taskId: A }])).toThrow(/needs a title, note or link/);
     expect(() => apply(s, [{ type: 'task.update', taskId: 'task_zzzz9999', title: 'Gone' }])).toThrow(/no task/);
   });
@@ -124,15 +131,25 @@ describe('the task operations', () => {
     expect(ids(apply(s, [{ type: 'task.move', taskId: A, anchorId: B, side: 'after' }]))).toEqual([B, A, C]);
     expect(() => apply(s, [{ type: 'task.move', taskId: A, anchorId: A, side: 'after' }])).toThrow(/beside itself/);
     expect(() => apply(s, [{ type: 'task.move', taskId: A, anchorId: 'task_zzzz9999', side: 'after' }])).toThrow(/no task/);
-    const cleared = apply(apply(s, [{ type: 'task.setDone', taskId: A, done: true }, { type: 'task.setDone', taskId: C, done: true }]), [{ type: 'task.clearCompleted' }]);
-    expect(ids(cleared)).toEqual([B]);
+    // A task moves among its own group, in the places that group holds: a completed task between them keeps its place,
+    // so a move down and back up leaves the list as it was.
+    const D = 'task_dddd4444';
+    const mixed = apply(apply(s, [add(D, 'Done already', { beforeId: B })]), [{ type: 'task.setDone', taskId: D, done: true }]);
+    expect(ids(mixed)).toEqual([A, D, B, C]);
+    const up = apply(mixed, [{ type: 'task.move', taskId: B, anchorId: A, side: 'before' }]);
+    expect(ids(up)).toEqual([B, D, A, C]);
+    expect(ids(apply(up, [{ type: 'task.move', taskId: B, anchorId: A, side: 'after' }]))).toEqual([A, D, B, C]);
+    expect(() => apply(mixed, [{ type: 'task.move', taskId: B, anchorId: D, side: 'before' }])).toThrow(/among the tasks to do, or among the completed ones/);
+    const cleared = apply(apply(s, [{ type: 'task.setDone', taskId: B, done: true }]), [{ type: 'task.clearCompleted' }]);
+    expect(ids(cleared)).toEqual([A, C]);
     // With nothing completed, clearing changes nothing; with everything completed, it leaves no list.
     expect(applyOperations(s, [{ type: 'task.clearCompleted' }]).state.tasks).toBe(s.tasks);
     expect(apply(apply(s, [A, B, C].map((taskId) => ({ type: 'task.setDone', taskId, done: true }) as EditOperation)), [{ type: 'task.clearCompleted' }]).tasks).toBeUndefined();
   });
 
   it('say whether the place a task leads to is still there', () => {
-    const s = fresh();
+    const s = apply(fresh(), [{ type: 'collection.create', collectionId: 'news', name: 'News' } as EditOperation, { type: 'entry.create', collectionId: 'news', entryId: 'en_launch1', title: 'Launch' } as EditOperation]);
+    expect(taskTargetFound(s, { kind: 'entry', entryId: 'en_launch1' })).toBe(true);
     const pageId = s.site.homePageId!;
     const nodeId = s.pages[pageId].rootIds[0];
     expect(taskTargetFound(s, { kind: 'page', pageId })).toBe(true);
@@ -155,9 +172,14 @@ describe('the to-do list on disk', () => {
   it('is a canonical document, written only while it holds a task, and read back as it was', async () => {
     expect(isCanonicalPath(TASKS_FILE)).toBe(true);
     expect(stateToDocs(fresh()).has(TASKS_FILE)).toBe(false);
-    const s = listed();
+    const s = apply(listed(), [{ type: 'task.setDone', taskId: C, done: true }, { type: 'task.update', taskId: A, target: { kind: 'site', field: 'favicon' } }]);
     const docs = stateToDocs(s);
     expect(JSON.parse(docs.get(TASKS_FILE)!)).toEqual(s.tasks);
+    expect(s.tasks?.items.map((t) => [t.done, !!t.note, !!t.target])).toEqual([
+      [false, false, true],
+      [false, true, false],
+      [true, false, false]
+    ]);
     const dir = temp('disk');
     write(dir, docs);
     expect((await readState(dir)).tasks).toEqual(s.tasks);
@@ -202,16 +224,23 @@ describe('the to-do list in a project session', () => {
     expect((await s.apply({ operations: [{ type: 'task.setDone', taskId: A, done: true }] }, { label: 'Complete project task' })).ok).toBe(true);
     expect(onDisk(dir)).toEqual({ schemaVersion: SCHEMA_VERSION, items: [{ id: A, title: 'Replace the placeholder quotes', done: true }] });
     expect(s.historyInfo().entries.slice(-2).map((e) => e.label)).toEqual(['Add project task', 'Complete project task']);
-    // Clearing with nothing left to clear makes no step.
+    // A change that changes nothing (ticking a done task, clearing with nothing to clear) makes no step.
     const steps = s.historyInfo().entries.length;
     expect((await s.apply({ operations: [{ type: 'task.setDone', taskId: A, done: true }] }, { label: 'Complete project task' })).ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'task.setDone', taskId: A, done: false }, { type: 'task.setDone', taskId: A, done: true }] }, { label: 'Complete project task' })).ok).toBe(true);
     expect(s.historyInfo().entries.length).toBe(steps);
+    expect((await s.apply({ operations: [{ type: 'task.update', taskId: A, title: 'Replace the quotes' }] }, { label: 'Edit project task' })).ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'task.update', taskId: A, title: 'Replace the placeholder quotes' }] }, { label: 'Edit project task' })).ok).toBe(true);
+    expect(s.historyInfo().entries.slice(-2).map((e) => e.label)).toEqual(['Edit project task', 'Edit project task']);
+    expect(s.historyInfo().entries.length).toBe(steps + 2);
+    await s.undo();
+    await s.undo();
     await s.close();
 
     const again = await ProjectSession.open(dir, 'test');
     expect(again.state.tasks?.items[0].done).toBe(true);
     expect((await again.undo()).ok).toBe(true);
-    expect(again.state.tasks?.items[0].done).toBe(false);
+    expect(again.state.tasks?.items).toEqual([{ id: A, title: 'Replace the placeholder quotes', done: false }]);
     expect((await again.undo()).ok).toBe(true);
     // The first task made the file: undoing it removes the file, rather than keeping the list that was there.
     expect(again.state.tasks).toBeUndefined();
@@ -225,7 +254,7 @@ describe('the to-do list in a project session', () => {
 
   it('is never changed by the AI, alone or beside another change', async () => {
     const { dir, s } = await session();
-    for (const ops of [[add(A, 'Written by a model')], [{ type: 'site.update', name: 'Elsewhere' }, add(A, 'Slipped in')]] as EditOperation[][]) {
+    for (const ops of [[add(A, 'Written by a model')], [{ type: 'site.update', name: 'Elsewhere' }, add(A, 'Slipped in')], [{ type: 'task.setDone', taskId: A, done: true }], [{ type: 'task.clearCompleted' }], [{ type: 'task.remove', taskId: A }]] as EditOperation[][]) {
       const r = await s.apply({ operations: ops }, { label: 'AI', source: 'ai' });
       expect(r.ok).toBe(false);
       expect(r.error?.code).toBe('SCOPE_MISMATCH');
@@ -239,6 +268,8 @@ describe('the to-do list in a project session', () => {
   it('sees a list written outside the app', async () => {
     const { dir, s } = await session();
     writeFileSync(join(dir, TASKS_FILE), JSON.stringify({ schemaVersion: SCHEMA_VERSION, items: [{ id: A, title: 'Written by hand', done: false }] }));
+    // An export's saved version waits for it to be read, rather than holding the project without it.
+    expect(await s.captureExported('Exported')).toEqual({ changed: TASKS_FILE });
     expect((await s.reloadFromDisk()).ok).toBe(true);
     expect(s.state.tasks?.items[0].title).toBe('Written by hand');
     await s.close();
@@ -310,6 +341,8 @@ describe('History rows for the to-do list', () => {
       { owner: 'Project tasks', property: 'Task', change: 'changed' }
     ]);
     expect(JSON.stringify(rows)).not.toMatch(/Ana|home|placeholder/);
+    const linked = apply(listed(), [{ type: 'task.update', taskId: C, target: { kind: 'site', field: 'name' } }]).tasks!;
+    expect(docChanges({ path: TASKS_FILE, before: was as never, after: linked as never }, s)).toEqual([{ owner: 'Project tasks', property: 'Task', change: 'changed' }]);
     const moved = apply(listed(), [{ type: 'task.move', taskId: C, anchorId: A, side: 'before' }]).tasks!;
     expect(docChanges({ path: TASKS_FILE, before: was as never, after: moved as never }, s)).toEqual([{ owner: 'Project tasks', property: 'Order', change: 'changed' }]);
     expect(docChanges({ path: TASKS_FILE, before: null, after: was as never }, s)).toEqual([{ owner: 'Project tasks', property: '3 tasks', change: 'added' }]);
@@ -330,6 +363,9 @@ describe('copies and views of the project', () => {
     const src = project();
     writeFileSync(join(src, 'siteorigin', 'tasks.json~'), SECRET);
     writeFileSync(join(src, 'siteorigin', 'tasks (1).json'), SECRET);
+    // As a file manager names its copies, on macOS and Windows.
+    writeFileSync(join(src, 'siteorigin', 'Copy of tasks.json'), SECRET);
+    writeFileSync(join(src, 'siteorigin', 'tasks - Copy.json'), SECRET);
     mkdirSync(join(src, 'siteorigin', 'pages'), { recursive: true });
     writeFileSync(join(src, 'siteorigin', 'pages', 'tasks.json'), '{}');
     const exported = join(temp('export'), 'site');
@@ -338,6 +374,8 @@ describe('copies and views of the project', () => {
     expect(existsSync(join(exported, TASKS_FILE))).toBe(false);
     expect(existsSync(join(exported, 'siteorigin', 'tasks.json~'))).toBe(false);
     expect(existsSync(join(exported, 'siteorigin', 'tasks (1).json'))).toBe(false);
+    expect(existsSync(join(exported, 'siteorigin', 'Copy of tasks.json'))).toBe(false);
+    expect(existsSync(join(exported, 'siteorigin', 'tasks - Copy.json'))).toBe(false);
     // A page that happens to be called tasks is the site's own.
     expect(existsSync(join(exported, 'siteorigin', 'pages', 'tasks.json'))).toBe(true);
     const duplicate = join(temp('dup'), 'site');
@@ -346,10 +384,12 @@ describe('copies and views of the project', () => {
   });
 
   it('know the list, and copies left beside it, by its path whatever its case, and nothing else by it', () => {
-    for (const name of ['tasks.json', 'tasks.json~', '.tasks.json.swp', '#tasks.json#', 'tasks.json.bak', 'Tasks.JSON', 'tasks (2).json', 'tasks copy.json']) expect(isProjectTasks('/p', join('/p', 'siteorigin', name)), name).toBe(true);
+    for (const name of ['tasks.json', 'tasks.json~', '.tasks.json.swp', '#tasks.json#', '.#tasks.json', 'tasks.json.bak', 'Tasks.JSON', 'tasks (2).json', 'tasks copy.json', 'tasks - Copy.json', 'Copy of tasks.json', 'old-tasks.json']) expect(isProjectTasks('/p', join('/p', 'siteorigin', name)), name).toBe(true);
     expect(isProjectTasks('/p', join('/p', 'SiteOrigin', 'TASKS.json'))).toBe(true);
-    for (const p of [['siteorigin', 'client-tasks.json'], ['tasks.json'], ['siteorigin', 'pages', 'tasks.json'], ['static', 'siteorigin', 'tasks.json']]) expect(isProjectTasks('/p', join('/p', ...p)), p.join('/')).toBe(false);
+    // Only at the top of siteorigin/: a page or a public file named for tasks is the site's own.
+    for (const p of [['tasks.json'], ['siteorigin', 'pages', 'tasks.json'], ['static', 'siteorigin', 'tasks.json'], ['siteorigin', 'site.json']]) expect(isProjectTasks('/p', join('/p', ...p)), p.join('/')).toBe(false);
     expect(isPrivateProjectFile('/p', join('/p', 'siteorigin', 'brief.json'))).toBe(true);
+    expect(isPrivateProjectFile('/p', join('/p', 'siteorigin', 'Copy of tasks.json'))).toBe(true);
     expect(isPrivateProjectFile('/p', join('/p', 'siteorigin', 'site.json'))).toBe(false);
   });
 
@@ -384,7 +424,10 @@ describe('copies and views of the project', () => {
     const shared = liveSnapshot({ state: withTasks, revision: 1, readOnly: false, aiBusy: false, runtime: 'starting', copyEditable: {}, diagnostics: [] }, []);
     expect(shared.state).not.toHaveProperty('tasks');
     expect(JSON.stringify(shared)).not.toContain(SECRET);
-    for (const role of ['collaborator', 'copy-editor', 'viewer'] as const) for (const op of ['task.add', 'task.update', 'task.setDone', 'task.move', 'task.remove', 'task.clearCompleted']) expect(canEditOperation(role, op)).toBe(false);
+    for (const role of ['collaborator', 'copy-editor', 'viewer'] as const) {
+      for (const op of ['task.add', 'task.update', 'task.setDone', 'task.move', 'task.remove', 'task.clearCompleted']) expect(canEditOperation(role, op)).toBe(false);
+      expect(checkEditBatch(role, { operations: [add(A, 'From a guest')] }).ok).toBe(false);
+    }
   });
 });
 
@@ -401,6 +444,11 @@ describe('typing in a task while the AI works', () => {
     expect(checkHeld(apply(s, [{ type: 'task.setDone', taskId: A, done: true }]), [op], base)).toEqual({ kind: 'apply' });
     expect(checkHeld(apply(s, [{ type: 'task.update', taskId: A, title: 'Changed elsewhere' }]), [op], base).kind).toBe('changed');
     expect(checkHeld(apply(s, [{ type: 'task.remove', taskId: A }]), [op], base)).toEqual({ kind: 'gone', what: 'task' });
+    // A note is its own field, read as the panel shows it: "" for a task with none.
+    const note: EditOperation = { type: 'task.update', taskId: B, note: 'Call before Friday' };
+    expect(readFields(s, [note])).toEqual([{ found: true, value: { note: 'She said Friday.' } }]);
+    expect(readFields(s, [{ type: 'task.update', taskId: A, note: 'x' }])).toEqual([{ found: true, value: { note: '' } }]);
+    expect(checkHeld(apply(s, [{ type: 'task.update', taskId: B, note: 'Changed elsewhere' }]), [note], [{ note: 'She said Friday.' }]).kind).toBe('changed');
     expect(readFields(s, [{ type: 'task.update', taskId: A, target: null }])).toBeNull();
     expect(readFields(s, [{ type: 'task.setDone', taskId: A, done: true }])).toBeNull();
   });
@@ -408,7 +456,7 @@ describe('typing in a task while the AI works', () => {
   it('tells the AI which of a task’s fields changed, never what they say', () => {
     const s = listed();
     const summary = heldSummary(s, [{ type: 'task.update', taskId: B, title: `${SECRET} by Friday`, note: 'Call first' }], 'Edit project task');
-    expect(summary).toContain('task.update taskId "task_bbbb2222": title, note');
+    expect(summary).toBe('Edit project task in Project tasks (task.update: title, note)');
     expect(summary).not.toContain(SECRET);
     expect(summary).not.toContain('Call first');
   });
