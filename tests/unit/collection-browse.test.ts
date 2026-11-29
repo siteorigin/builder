@@ -162,7 +162,15 @@ describe('the browse index', () => {
     const rows = buildBrowseIndex(s, 'homes');
     expect(rows.map((r) => r.id)).toEqual(['en_cafe', 'en_quay', 'en_orchard', 'en_dune', 'en_harbour', 'en_cliff']);
     const cliff = rows.find((r) => r.id === 'en_cliff')!;
-    expect(cliff).toMatchObject({ route: '/homes/cliff-cottage/', title: 'Cliff Cottage', excerpt: 'Sea views from every room.', date: '2026-01-01', image: null });
+    // A record's card shows its first facts, never its publication date (#1857); a number as the site writes it.
+    expect(cliff).toMatchObject({ route: '/homes/cliff-cottage/', title: 'Cliff Cottage', excerpt: 'Sea views from every room.', date: '', dateLabel: '', byline: '', image: null });
+    expect(cliff.facts).toEqual([
+      { label: 'Price', value: '450,000' },
+      { label: 'Bedrooms', value: '2' },
+      { label: 'Status', value: 'For sale' }
+    ]);
+    // No price (zero) is left out, as its page leaves it out, and the next fact takes its place.
+    expect(rows.find((r) => r.id === 'en_orchard')!.facts.map((f) => f.label)).toEqual(['Bedrooms', 'Status', 'Seller motive']);
     expect(cliff.values).toEqual({ 'terms.region': ['north'], 'field.status': ['sale'], 'field.garden': true, 'field.price': 450000, 'field.bedrooms': 2, publishedAt: '2026-01-01', title: 'Cliff Cottage', 'field.agent': 'Zoë', 'field.listed': '2026-01-05' });
     // Defaults read as the entry's own: no status is the default, no garden is no.
     expect(rows.find((r) => r.id === 'en_dune')!.values).toMatchObject({ 'field.status': ['sale'], 'field.garden': true, 'field.agent': '', 'field.listed': '2026-03-02' });

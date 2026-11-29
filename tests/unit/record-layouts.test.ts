@@ -255,6 +255,42 @@ describe('a records layout', () => {
   });
 });
 
+describe('a records index (#1857)', () => {
+  const index = (s: ProjectState) => generateProject(publishedState(s)).get('src/routes/properties/+page.svelte')!;
+
+  it('lists each record by its facts, never by its publication date or author', () => {
+    const s = run(properties(), { type: 'entry.update', collectionId: 'properties', entryId: 'en_bastide', author: 'Ana Ruiz' } as EditOperation);
+    const html = index(s);
+    expect(html).toContain('Bastide de Lourmarin');
+    expect(html).not.toContain('<time');
+    expect(html).not.toContain('2026');
+    expect(html).not.toContain('so-archive__meta');
+    expect(html).not.toContain('Ana Ruiz');
+    // The first three facts it holds, each as its page shows it: a choice by its label, a number as the site writes it.
+    expect(html).toContain('<dl class="so-archive__facts"><div><dt>{"Guide price"}</dt><dd>{"€4,200,000"}</dd></div><div><dt>{"Bedrooms"}</dt><dd>{"12,500"}</dd></div><div><dt>{"Availability"}</dt><dd>{"Under offer"}</dd></div></dl>');
+    // Its features, links, passages and pictures stay on its page.
+    expect(html).not.toContain('Swimming pool');
+    expect(html).not.toContain('Brochure');
+  });
+
+  it('skips the facts a record leaves empty, shows a date field of its own, and keeps an article\u2019s date', () => {
+    let s = run(properties(), { type: 'collection.update', collectionId: 'properties', fields: { ...structuredClone(FIELDS), listed: { type: 'date', label: 'Listed', default: '' } } as never });
+    s = run(s, { type: 'entry.update', collectionId: 'properties', entryId: 'en_bastide', values: { price: '', bedrooms: 0, status: 'for-sale', listed: '2026-09-15' } } as EditOperation);
+    const html = index(s);
+    expect(html).toContain('<dl class="so-archive__facts"><div><dt>{"Availability"}</dt><dd>{"For sale"}</dd></div><div><dt>{"Listed"}</dt><dd>{"September 15, 2026"}</dd></div></dl>');
+    expect(html).not.toContain('October 20, 2026');
+    // An article's card is as it was: its date, and no facts, whatever fields its collection has.
+    const posts = run(
+      site(),
+      { type: 'collection.create', collectionId: 'posts', fields: { price: { type: 'string', label: 'Price', default: '' } } } as EditOperation,
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_post', title: 'Hello', draft: false, publishedAt: '2026-10-20', body: ['Hi.'], values: { price: '£5' } } as EditOperation
+    );
+    const blog = generateProject(publishedState(posts)).get('src/routes/blog/+page.svelte')!;
+    expect(blog).toContain('<time datetime="2026-10-20">');
+    expect(blog).not.toContain('so-archive__facts');
+  });
+});
+
 describe('an articles layout', () => {
   it('is the theme’s article layout, with its date, author and reading time, whatever fields it has', () => {
     let s = run(site(), { type: 'collection.create', collectionId: 'posts' });
