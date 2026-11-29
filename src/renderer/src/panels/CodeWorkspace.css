@@ -1,16 +1,19 @@
 @layer components {
   /* The code workspace (CodeWorkspace.tsx): the files on the left, the open file's editor in the middle, the preview
      on the right and the checks below, in one fixed frame where the editor takes the free room. Each side pane can be
-     put away from the header's toggles, so a narrow window keeps the editor and its Save. */
+     put away from the header's toggles, and a row too narrow for them puts them away itself, so a narrow window (or a
+     zoomed interface) keeps the editor and its Save. */
   .modal:has(> .modal-body > .code-workspace) { width: min(1480px, calc(100vw - 48px)); height: calc(92vh - 32px); }
   .modal:has(> .modal-body > .code-workspace) > .modal-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 14px; }
   .modal:has(> .modal-body > .code-workspace) > .modal-head { gap: 12px; padding-top: 14px; }
   .code-workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   /* Where the open editor puts its heading, badge and footer: laid out as if they were the dialog's own. */
   .cw-slot { display: contents; }
-  .cw-main { flex: 1; min-height: 0; display: flex; gap: 12px; }
+  .cw-main { flex: 1; min-height: 0; display: flex; gap: 12px; container-type: inline-size; }
   .cw-editor { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .cw-editor > .code-dialog { flex: 1; min-height: 0; }
+  /* A tab bar reaches out across .modal-body's padding when it sits straight in the dialog; in a pane it keeps to it. */
+  .code-workspace .tabs { margin-inline: 0; }
   .cw-empty { color: var(--text-2); }
   .cw-read-failed { margin: 0; font-size: 12px; color: var(--text-2); }
 
@@ -68,7 +71,8 @@
   .cw-preview-note.over { position: absolute; inset: auto 8px 8px; margin: 0; max-width: none; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--shadow-md); color: var(--text); }
 
   /* The checks: tabs over each check's result. */
-  .cw-checks { flex: none; height: clamp(170px, 28vh, 300px); min-height: 0; display: flex; flex-direction: column; }
+  /* At most two fifths of the workspace, so a short window (or a zoomed interface) keeps the editor's rows above. */
+  .cw-checks { flex: none; height: clamp(170px, 28vh, 300px); max-height: 40%; min-height: 0; display: flex; flex-direction: column; }
   .cw-checks-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: 8px; }
   .cw-checks-panel[hidden] { display: none; }
   .cw-checks .tabs .tab { padding-right: 18px; }
@@ -100,8 +104,8 @@
   .cw-log-line.error { color: var(--red-ink); }
   .cw-log-line.warn { color: var(--amber); }
 
-  /* In a narrower window the side panes give the editor more of the room. */
-  @media (max-width: 1100px) {
+  /* In a narrower row the side panes give the editor more of the room (the widths fitPanes in CodeWorkspace.tsx counts). */
+  @container (max-width: 1000px) {
     .cw-files { width: 190px; }
     .cw-preview { width: clamp(260px, 36%, 420px); }
   }

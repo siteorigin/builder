@@ -9,7 +9,7 @@
  * outside editor would (see @shared/code-workspace). Opening another file, or closing, asks about unsaved work first.
  */
 import './CodeWorkspace.css';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleAlert, Code, ExternalLink, FolderOpen, PanelBottom, PanelLeft, PanelRight, RefreshCw } from 'lucide-react';
 import type { CodeFileEntry, CodeFileList, CodeFileRead, EditorOpenResult, EditorTarget } from '@shared/code-workspace';
@@ -21,14 +21,12 @@ import { CodeEditor, type CodeEditorHandle } from '../components/CodeEditor';
 import { CodeBadge, CodeTitle, ComponentSourceEditor, SAVE_KEYS, SourceLoading, saveTitle, useFocusKeeper, useSaveKey, type EditorFrame, type LeaveGuard } from './SourceModal';
 import { WorkspacePreview, type PreviewIssue } from './WorkspacePreview';
 import { WorkspaceChecks } from './WorkspaceChecks';
+import { fitPanes, type SidePane } from './workspace-panes';
 
 /** What the workspace has open: a code component, one of the project's own files, or nothing yet. */
 export type WorkspaceFile = { kind: 'component'; definitionId: string } | { kind: 'file'; path: string };
 
 const sameFile = (a: WorkspaceFile | null, b: WorkspaceFile | null) => !!a && !!b && (a.kind === 'component' ? b.kind === 'component' && a.definitionId === b.definitionId : b.kind === 'file' && a.path === b.path);
-
-/** Wide enough that the preview fits beside the editor when the workspace opens. */
-const roomForPreview = () => typeof window === 'undefined' || window.innerWidth >= 1180;
 
 /** A listing the main process gave, or null for anything else (a bridge with nothing to say). */
 const listing = (r: unknown): CodeFileList | null => {
@@ -46,7 +44,24 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   const [open, setOpen] = useState<WorkspaceFile | null>(start ?? null);
   const [files, setFiles] = useState<CodeFileList | null>(null);
   const [loadingFiles, setLoadingFiles] = useState(false);
-  const [panes, setPanes] = useState(() => ({ files: true, preview: roomForPreview(), checks: false }));
+  // What the developer has turned on, and the side pane they last asked for; what shows also depends on the room.
+  const [want, setWant] = useState({ files: true, preview: true, checks: false });
+  const [asked, setAsked] = useState<SidePane | null>(null);
+  const [row, setRow] = useState<number | null>(null);
+  const main = useRef<HTMLDivElement>(null);
+  // The row's own width, which the panes in it never change, so putting one away cannot bring it straight back.
+  useLayoutEffect(() => {
+    const el = main.current;
+    if (!dev || !el) return;
+    setRow(el.clientWidth);
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => setRow(el.clientWidth));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [dev]);
+  // Until the row is measured the preview waits, so it never starts only to be put away again.
+  const fitted = row === null ? { files: want.files, preview: false } : fitPanes(want, asked, row);
+  const panes = { ...fitted, checks: want.checks };
   // Bumped after each save that landed: the preview shows it.
   const [saves, setSaves] = useState(0);
   const [issues, setIssues] = useState<PreviewIssue[]>([]);
@@ -104,7 +119,11 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   const editorName = useStore((s) => (s.settings?.externalEditor?.kind === 'app' ? s.settings.externalEditor.name : null));
   const openTarget: EditorTarget | null = !open ? null : open.kind === 'file' ? { kind: 'file', path: open.path } : components?.[open.definitionId]?.kind === 'code' && components[open.definitionId].owner === 'project' ? { kind: 'component', definitionId: open.definitionId } : null;
 
-  const toggle = (pane: keyof typeof panes) => setPanes((p) => ({ ...p, [pane]: !p[pane] }));
+  const toggle = (pane: keyof typeof panes) => {
+    const on = !panes[pane];
+    setWant((w) => ({ ...w, [pane]: on }));
+    if (pane !== 'checks') setAsked((a) => (on ? pane : a === pane ? null : a));
+  };
   const actions = (
     <div className="cw-actions" role="toolbar" aria-label="Code workspace">
       <PaneToggle on={panes.files} onClick={() => toggle('files')} label="Files" icon={<PanelLeft />} />
@@ -166,7 +185,7 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   return (
     <Modal wide busy={busy} title={<span className="cw-slot" ref={titleRef} />} icon={<span className="cw-slot" ref={iconRef} />} onClose={() => closing.current()} footer={<div className="cw-slot" ref={footerRef} />} actions={dev ? actions : undefined}>
       <div className={`code-workspace${dev && panes.files ? ' with-files' : ''}${dev && panes.preview ? ' with-preview' : ''}`}>
-        <div className="cw-main">
+        <div className="cw-main" ref={main}>
           {dev && panes.files && (
             <FileList code={code} files={files} loading={loadingFiles} open={open} onOpen={choose} onRefresh={() => void refresh()} onOpenProject={projectReadOnly ? null : () => void hand({ kind: 'project' })} />
           )}

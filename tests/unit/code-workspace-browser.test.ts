@@ -353,26 +353,56 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(tabs.x + tabs.width).toBeLessThanOrEqual(preview.x);
   });
 
-  it('gives the editor the room when the window narrows or the interface zooms while it is open (#1897)', async () => {
+  const shown = async (pane: 'Files' | 'Preview') => {
+    const on = (await page.locator(pane === 'Files' ? '.cw-files' : '.cw-preview').count()) > 0;
+    // The toggle says what shows.
+    expect(await page.getByRole('button', { name: pane, exact: true }).getAttribute('aria-pressed')).toBe(String(on));
+    return on;
+  };
+  const resize = async (width: number, height: number) => {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(`innerWidth === ${width}`);
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  };
+
+  it('puts the side panes away as the window narrows while it is open, and brings back only those (#1897)', async () => {
     await open({ styles: true, viewport: { width: 1400, height: 900 }, start: { kind: 'component', definitionId: def.id } });
-    await page.locator('.cm-content').waitFor();
+    await page.locator('.cw-preview').waitFor();
+    expect([await shown('Files'), await shown('Preview')]).toEqual([true, true]);
+    // The preview goes first.
+    await resize(900, 800);
+    expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
+    expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(360);
+    // Asked for, it takes the files' room; and the files take it back the same way.
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    expect([await shown('Files'), await shown('Preview')]).toEqual([false, true]);
+    expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(360);
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
+    // Wide again, both come back; one turned off stays off.
+    await resize(1400, 900);
+    expect([await shown('Files'), await shown('Preview')]).toEqual([true, true]);
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await resize(900, 800);
+    await resize(1400, 900);
+    expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
+  });
+
+  it('keeps the editor usable at 200% on a 1280x800 window, with the checks below it (#1897)', async () => {
+    await open({ styles: true, viewport: { width: 1400, height: 900 }, start: { kind: 'component', definitionId: def.id } });
     await page.locator('.cw-preview').waitFor();
     // 1280x800 at 200%: a 640x400 viewport.
-    await page.setViewportSize({ width: 640, height: 400 });
+    await resize(640, 400);
+    expect([await shown('Files'), await shown('Preview')]).toEqual([false, false]);
+    expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(360);
     await page.getByRole('button', { name: 'Checks' }).click();
     await page.locator('.cw-checks .tabs').waitFor();
-    await page.waitForFunction(`document.querySelector('.cw-editor').getBoundingClientRect().width >= 300`, undefined, { timeout: 5_000 });
     const main = await box('.cw-main');
     const checks = await box('.cw-checks');
-    // The checks share the height: the files, the editor and the preview keep most of it.
+    // The checks share the height: the editor keeps most of it.
     expect(main.height).toBeGreaterThan(checks.height);
     // The editor's tabs stay above the checks' own.
     const tabs = await box('.cw-editor .tabs');
     expect(tabs.y + tabs.height).toBeLessThanOrEqual(checks.y);
-    // A pane that no longer fits is put away, and its toggle says so.
-    const editor = await box('.cw-editor');
-    expect(editor.width).toBeGreaterThanOrEqual(300);
-    expect(await page.getByRole('button', { name: 'Preview' }).getAttribute('aria-pressed')).toBe(String((await page.locator('.cw-preview').count()) > 0));
-    expect(await page.getByRole('button', { name: 'Files' }).getAttribute('aria-pressed')).toBe(String((await page.locator('.cw-files').count()) > 0));
   });
 });
