@@ -233,6 +233,10 @@ describe('Tabbed showcase', () => {
     expect(html.match(/tabs__frame/g)).toHaveLength(1);
     const panels = tagsWith(html, 'role', 'tabpanel').map((t) => attrOf(t, 'class')!.includes('tabs__panel--text'));
     expect(panels).toEqual([false, true, true]);
+    // From tablet the text-only panel's single column comes after the two-column rule, so it wins.
+    const css = ownCss(SHOWCASE);
+    expect(css.indexOf('tabs__panel--text')).toBeGreaterThan(css.indexOf('5fr'));
+    expect(css).toMatch(/tabs__panel--text[^}]*minmax\(0, 1fr\)/);
   });
 
   it('follows the tone a placement chooses', async () => {
