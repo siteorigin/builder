@@ -1,7 +1,7 @@
 import type { AppearPreset, ComponentDefinition, ElementNode, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
 import { repeatProp, STYLE_SCOPES, isAppearPreset, isBinding, slotFallback } from '@shared/types';
 import { pageParents } from '@shared/page-tree';
-import { pageLanguage, siteLanguage } from '@shared/languages';
+import { isHomeVersion, pageLanguage, siteLanguage } from '@shared/languages';
 import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { CODE_TEXT_ATTR, CODE_TEXT_HOOK } from '@shared/code-text';
 
@@ -447,6 +447,22 @@ export function shellVersions(state: ProjectState, part: 'header' | 'footer', pa
 }
 
 /**
+ * The marks of the versions of a shared part the website shows (shared/shell-languages.ts), '' for the unmarked one:
+ * the ones the pages of `pages` that show the part pick; the site language's while `elsewhere` (an entry's or an
+ * archive's page shows it) or any of them shows it, as the not-found page does; and, while any shows it, each
+ * translated Home's language's, as the not-found page shows it at a missing address in that Home's section.
+ */
+export function websiteShellMarks(state: ProjectState, part: 'header' | 'footer', pages: readonly PageDoc[], elsewhere = false): Set<string> {
+  const marks = shellLanguages(state.site.shell[part]);
+  const site = siteLanguage(state.site);
+  const showing = pages.filter((p) => (part === 'header' ? p.showHeader !== false : p.showFooter !== false));
+  const languages = showing.map((p) => pageLanguage(state.site, p));
+  if (elsewhere || showing.length) languages.push(site);
+  if (showing.length) for (const p of pages) if (isHomeVersion(state, p.id)) languages.push(pageLanguage(state.site, p));
+  return new Set(languages.map((l) => shellMarkFor(marks, l, site)));
+}
+
+/**
  * The shared header and footer without the versions of their own that no page of `pages` shows (shared/shell-languages.ts),
  * as the website has them: null when every version shows somewhere. The version the site's own language shows always
  * stays, as an entry's, an archive's and the not-found page show it.
@@ -459,8 +475,8 @@ export function liveShell(state: ProjectState, pages: readonly PageDoc[]): Proje
     const tree = state.site.shell[part];
     const marks = shellLanguages(tree);
     if (!marks.length) continue;
-    // Only the pages that show this part: one that hides it shows none of its versions.
-    const shown = new Set([site, ...pages.filter((p) => (part === 'header' ? p.showHeader !== false : p.showFooter !== false)).map((p) => pageLanguage(state.site, p))].map((l) => shellMarkFor(marks, l, site)));
+    // Only what pages that show this part show, the not-found page's too (websiteShellMarks).
+    const shown = websiteShellMarks(state, part, pages, true);
     const unseen = tree.rootIds.filter((id) => {
       const mark = shellLanguage(Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined);
       return !!mark && !shown.has(mark);

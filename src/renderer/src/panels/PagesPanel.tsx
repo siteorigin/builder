@@ -540,7 +540,7 @@ export function PagesPanel() {
   const editMenu = (chosen?: typeof menuOf) => {
     const viewed = getState().pageId;
     const on = viewed && Object.hasOwn(st.pages, viewed) ? st.pages[viewed] : undefined;
-    const menu = chosen ?? findHeaderMenu(st, on ? pageLanguage(st.site, on) : undefined) ?? findHeaderMenu(st);
+    const menu = chosen ?? findHeaderMenu(st, on ? pageLanguage(st.site, on) : undefined) ?? findHeaderMenu(st) ?? shellMenus(st, 'header')[0] ?? null;
     if (!menu) return;
     // Its menu is edited on a page that shows the header.
     if (!goToShellPart('header', menu.node.id)) return toast('No page shows the shared header. Turn it on in a page’s settings to edit its menu.', 'info');

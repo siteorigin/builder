@@ -351,11 +351,15 @@ describe('what the website takes of each version', () => {
     expect(s.site.shell.header.rootIds).toContain(copy);
     const { s: shown, copy: kept } = withSpanishHeader();
     expect(publishedState(shown).site.shell.header.rootIds).toContain(kept);
-    // A published page in the language that hides the header shows none of its versions.
-    const { s: half, copy: unseen, esHome } = draftSpanishBut();
-    const hidden = apply(half, { type: 'page.update', pageId: esHome, showHeader: false });
+    // A published page in the language that hides the header shows none of its versions...
+    const { s: spanish, copy: unseen, es, esHome } = withSpanishHeader();
+    const hidden = apply(spanish, { type: 'page.update', pageId: esHome, draft: true }, { type: 'page.update', pageId: es, showHeader: false });
     expect(publishedState(hidden).site.shell.header.rootIds).not.toContain(unseen);
-    expect(publishedState(half).site.shell.header.rootIds).toContain(unseen);
+    // ...but a translated Home's section has the not-found page, which shows its language's version.
+    const { s: half, copy: kept2, esHome: home2 } = draftSpanishBut();
+    const homeHides = apply(half, { type: 'page.update', pageId: home2, showHeader: false });
+    expect(publishedState(homeHides).site.shell.header.rootIds).toContain(kept2);
+    expect(publishedState(half).site.shell.header.rootIds).toContain(kept2);
     // A footer's own versions go the same way.
     const footed = apply(s, { type: 'shell.localize', part: 'footer', language: 'es' });
     expect(publishedState(footed).site.shell.footer.rootIds).toEqual([footed.site.shell.footer.rootIds[0]]);

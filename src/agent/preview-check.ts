@@ -2,7 +2,7 @@ import type { ChatCheck } from '@shared/api';
 import { pageArticle } from '@shared/articles';
 import { pageDirection, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
 import { pageShowing, showsPart } from '@shared/page-shell';
-import { shellLanguageMark, shellLanguages, shellMarkFor } from '@shared/shell-languages';
+import { shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import type { EditOperation, OperationType } from '@shared/ops';
 import { scopeForWidth } from '@shared/styles';
 import type { ProjectState } from '@shared/types';
@@ -288,7 +288,8 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
           if (owner?.kind === 'component') reach.components.add(owner.id);
           // A language's own header or footer shows on that language's pages alone: one of them is checked too.
           const node = 'nodeId' in op && typeof op.nodeId === 'string' ? op.nodeId : 'parentId' in op && typeof op.parentId === 'string' ? op.parentId : undefined;
-          if (owner?.kind === 'shell' && node !== undefined) {
+          // Only a node of a language's own version: the shared one shows on the pages sampled for shared edits.
+          if (owner?.kind === 'shell' && node !== undefined && (owner.id === 'header' || owner.id === 'footer') && shellMarkOf(before.site.shell[owner.id], node)) {
             const at = pageShowing(before, owner.id, null, node);
             if (at) reach.pages.add(at);
           }

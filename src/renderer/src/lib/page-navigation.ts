@@ -211,9 +211,10 @@ export function footerCopyPlan(state: ProjectState, footerId?: string): FooterCo
   // footer every other language shows, the menu of the header pages in the site's language show.
   const footers = shellMenus(state, 'footer');
   const footer = footerId === undefined ? shellMenu(state, 'footer') : (footers.find((m) => m.node.id === footerId) ?? null);
-  // The header the first page showing this footer shows beside it, else the one its language shows.
-  const shownWith = footer ? pagesShowing(state, 'footer', footer.node.id)[0] : undefined;
-  const header = headerMenu(state, shownWith ? pageLanguage(state.site, shownWith) : footers.find((m) => m.node.id === footer?.node.id)?.language);
+  // The shared footer takes the site language's header; a language's own, the header its first page shows beside it.
+  const mark = footers.find((m) => m.node.id === footer?.node.id)?.language;
+  const shownWith = footer && mark ? pagesShowing(state, 'footer', footer.node.id)[0] : undefined;
+  const header = headerMenu(state, shownWith ? pageLanguage(state.site, shownWith) : mark);
   const from = header && menuItems(header);
   const now = footer && menuItems(footer);
   if (!header || !footer || !from || !now) return null;

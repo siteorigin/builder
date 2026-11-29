@@ -14,7 +14,7 @@ import { publicUrl } from '@shared/public-url';
 import { entryRoute, findEntry, hasDetailPages, type SiteEntry } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { entryQuery, feedRows } from '@shared/entry-feed';
-import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder } from '@engine/tree';
+import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder, websiteShellMarks } from '@engine/tree';
 import { shellLanguages } from '@shared/shell-languages';
 import { siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
@@ -943,12 +943,13 @@ export function siteShowsCode(state: ProjectState, test: (def: ComponentDefiniti
   const entries = siteEntries(live);
   const collectionPages = entries.length > 0 || archivePages(state).length > 0;
   // Each version of its own a language has only where a published page shows it (src/shared/shell-languages.ts).
-  const shell = SHELL_PARTS.flatMap((part) =>
-    shellVersions(state, part, pages.filter((p) => showsPart(p, part)))
-      // The first, the site language's, also shows on entries and on the not-found page while any page shows the part.
-      .filter((v, i) => v.pages.length > 0 || (i === 0 && (collectionPages || pages.some((p) => showsPart(p, part)))))
-      .map((v) => v.tree)
-  );
+  const shell = SHELL_PARTS.flatMap((part) => {
+    // The versions the website shows: on its pages, entries and the not-found page (websiteShellMarks).
+    const shown = websiteShellMarks(state, part, pages, collectionPages);
+    return shellVersions(state, part, pages)
+      .filter((v) => shown.has(v.mark))
+      .map((v) => v.tree);
+  });
   const shows = (s: ProjectState, tree: NodeTree) => {
     let found = false;
     walkRendered(s, tree, {
@@ -3186,7 +3187,8 @@ export function notFoundSectionRoutes(state: ProjectState): Record<string, strin
   const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
   // The not-found page shows each shared part a page shows (see generateLayout), and the IDs those parts render.
   const parts = SHELL_PARTS.filter((part) => pages.some((p) => showsPart(p, part)));
-  const here = new Set([...LAYOUT_IDS, ...parts.flatMap((part) => [...shell[part]])]);
+  // Every version it can show: the site language's, and a language's own in that language's section.
+  const here = new Set([...LAYOUT_IDS, ...parts.flatMap((part) => [...treeIds(state, [state.site.shell[part]])])]);
   const published = pages.filter((p) => !isDraftPage(state, p));
   const ids = new Map<string, Set<string>>();
   const idsOf = (pageId: string) => {
@@ -3537,12 +3539,13 @@ export function publicationPlan(state: ProjectState, parts?: CheckParts): Public
     ...published.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: () => p as NodeTree })),
     // Each shared part, when a published page shows it: the header and footer can be on different pages.
     // Each version of its own a language has, where a published page in it shows it (src/shared/shell-languages.ts).
-    ...SHELL_PARTS.flatMap((part) =>
-      shellVersions(state, part, published.filter((p) => showsPart(p, part)))
-        // The first, the site language's, also shows on entries and on the not-found page while any page shows the part.
-        .filter((v, i) => v.pages.length > 0 || (i === 0 && (entryShown || published.some((p) => showsPart(p, part)))))
-        .map((v) => ({ owner: { kind: 'shell' as const, id: part }, tree: () => v.tree }))
-    ),
+    ...SHELL_PARTS.flatMap((part) => {
+      // The versions the website shows: on its pages, entries and the not-found page (websiteShellMarks).
+      const shown = websiteShellMarks(state, part, published, entryShown);
+      return shellVersions(state, part, published)
+        .filter((v) => shown.has(v.mark))
+        .map((v) => ({ owner: { kind: 'shell' as const, id: part }, tree: () => v.tree }));
+    }),
     // Each collection's layout, as each published entry shows it: its own words on the layout's buttons, and only the
     // elements that entry shows. Read only for a layout that links where a draft could be at all.
     ...entries
