@@ -3,6 +3,7 @@ import type { EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse,
 import type { EndpointEnvironment, EnvChange } from './endpoint-env';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
+import type { RecordTable } from './record-table';
 import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, ElementRef, OwnerRef, ProjectState } from './types';
@@ -1396,6 +1397,17 @@ export type PostImportExisting = 'skip' | 'update';
 /** A review of posts to import, or why there is none. Neither: the chooser was closed. */
 export type PostImportReviewResult = { ok: true; preview: PostImportPreview } | { ok: false; message?: string };
 
+/** A file of records read for a collection's import (see readRecordFile), or why it could not be. Neither: the chooser was closed. */
+export type RecordFileResult = { ok: true; table: RecordTable } | { ok: false; message?: string };
+
+/** A collection saved as a spreadsheet (see exportCollectionCsv): where, and how many entries it holds. */
+export interface CollectionCsvResult {
+  ok: boolean;
+  path?: string;
+  entries?: number;
+  message?: string;
+}
+
 /** Posts imported (see commitPostImport), with the history entry that undoes them. */
 export interface PostImportResult {
   ok: boolean;
@@ -1855,6 +1867,13 @@ export interface BuilderApi {
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported. */
     cancelPostImport(id: string): Promise<void>;
+    /**
+     * Choose a spreadsheet (.csv) or JSON file of records for collection `collectionId` of the project open as
+     * `opening`, and read it as a table, writing nothing. The editor maps its columns and commits the import.
+     */
+    readRecordFile(opening: string, collectionId: string): Promise<RecordFileResult>;
+    /** Save collection `collectionId` as a spreadsheet (.csv) outside the project, chosen in a save dialog. */
+    exportCollectionCsv(opening: string, collectionId: string): Promise<CollectionCsvResult>;
     /**
      * An imported font file's bytes and the alphabets it covers, for samples drawn in the file itself. Null once the
      * project (`opening`, its workspace key) has closed, or when the file can't be read.

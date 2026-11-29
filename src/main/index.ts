@@ -964,6 +964,13 @@ function registerIpc() {
     controller.commitPostImport(String(id ?? ''), String(opening ?? ''), addToNavigation === true, existing === 'update' ? 'update' : 'skip')
   );
   handle('project:cancelPostImport', (id: unknown) => controller.cancelPostImport(String(id ?? '')));
+  // Records from a spreadsheet or JSON file, and a collection out to a spreadsheet (#1917): the editor plans and commits the import.
+  handle('project:readRecordFile', (opening: unknown, collectionId: unknown) =>
+    typeof opening === 'string' && typeof collectionId === 'string' ? controller.readRecordFile(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
+  );
+  handle('project:exportCollectionCsv', (opening: unknown, collectionId: unknown) =>
+    typeof opening === 'string' && typeof collectionId === 'string' ? controller.exportCollectionCsv(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
+  );
   handle('project:fontFile', (assetId: unknown, opening: unknown) => (typeof assetId === 'string' && typeof opening === 'string' ? controller.fontFile(assetId, opening) : null));
   // External sources (#678): tested, saved and synced by the main process, with secrets that never reach the editor.
   const sourceDraft = (d: unknown): SourceSettingsDraft | null => (d && typeof d === 'object' && !Array.isArray(d) && typeof (d as SourceSettingsDraft).sourceId === 'string' && typeof (d as SourceSettingsDraft).name === 'string' ? (d as SourceSettingsDraft) : null);

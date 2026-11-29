@@ -2284,6 +2284,14 @@ describe('importing posts into a collection other than Posts (#1917)', () => {
     const synced = structuredClone(s);
     synced.collections.notices.settings.sourceId = 'feed';
     expect(planPostImport(synced, structuredClone(source), '2026-11-24', { collectionId: 'notices' }).problems).toEqual(['The Notices collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.']);
-    expect(planPostImport(s, structuredClone(source), '2026-11-24', { collectionId: 'gone' }).problems).toEqual(['That collection is no longer in the project.']);
+    expect(planPostImport(s, structuredClone(source), '2026-11-24', { collectionId: 'gone' }).problems).toEqual(['That collection is no longer in the project. Choose Import posts from the collection to import into.']);
+    // Named, even Posts must be there; only the import asked for with no collection makes it.
+    const none = site();
+    expect(planPostImport(none, structuredClone(source), '2026-11-24', { collectionId: 'posts' }).problems).toEqual(['That collection is no longer in the project. Choose Import posts from the collection to import into.']);
+    expect(planPostImport(none, structuredClone(source), '2026-11-24', { collectionId: null }).collection).toEqual({ id: 'posts', name: 'Posts', route: '/blog/', create: true });
+    // Articles with no text of their own have nowhere to put the posts' text.
+    const bodiless = structuredClone(s);
+    bodiless.collections.notices.settings.hasBody = false;
+    expect(planPostImport(bodiless, structuredClone(source), '2026-11-24', { collectionId: 'notices' }).problems).toEqual(['Entries of the Notices collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.']);
   });
 });

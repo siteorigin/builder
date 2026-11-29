@@ -1,7 +1,7 @@
 import './PostsPanel.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
@@ -14,6 +14,8 @@ import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './Post
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { SourceDialog } from './SourceDialog';
 import { SourceSyncNote } from './SourceSyncNote';
+import { RecordImportDialog, chooseRecordFile, exportCollectionCsv } from './RecordImportDialog';
+import type { RecordTable } from '@shared/record-table';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
 import { sourceFingerprint } from '@shared/sources';
 import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
@@ -429,6 +431,8 @@ export function PostsPanel() {
   const [addingCollection, setAddingCollection] = useState(false);
   /** The collection whose external source is being connected or changed. */
   const [connecting, setConnecting] = useState<string | null>(null);
+  /** A file of records read for a structured collection, under review (RecordImportDialog). */
+  const [recordImport, setRecordImport] = useState<{ collectionId: string; opening: string; table: RecordTable } | null>(null);
   /** The collection whose source is syncing now, said under the head until it is done. */
   const [syncing, setSyncing] = useState<string | null>(null);
   /** The head's menus: the collection switcher and the collection's options. */
@@ -805,6 +809,27 @@ export function PostsPanel() {
     }
   };
 
+  /**
+   * Read a spreadsheet or JSON file of records for structured collection `collectionId`, once the entry being written is
+   * saved, and review importing it; the panel says it is reading meanwhile.
+   */
+  const importRecords = async (collectionId: string) => {
+    const opening = snap.workspaceKey;
+    if (reading || !(await openSaved())) return;
+    setReading(true);
+    try {
+      const table = await chooseRecordFile(collectionId, opening);
+      if (table) setRecordImport({ collectionId, opening, table });
+    } finally {
+      setReading(false);
+    }
+  };
+  /** Save structured collection `collectionId` as a spreadsheet, with the entry being written saved first. */
+  const exportRecords = async (collectionId: string) => {
+    const opening = snap.workspaceKey;
+    if (await openSaved()) await exportCollectionCsv(collectionId, opening);
+  };
+
   /** Sync a collection's source now, and say what changed; the panel says it is syncing until it is done. */
   const syncNow = async (collectionId: string, sourceId: string, name: string) => {
     if (syncing) return;
@@ -1179,6 +1204,11 @@ export function PostsPanel() {
             { ...importItems[2], label: 'Import a folder of Markdown posts…' }
           ]
         : []),
+      // Records come from and go to spreadsheets: a synced collection's are exported, never imported.
+      ...(!dated && !readOnly
+        ? [{ label: reading ? 'Reading…' : 'Import from a spreadsheet or JSON file…', icon: <FileDown />, description: 'Add or update entries from a .csv or .json file, a row for each.', disabled: reading, onSelect: () => void importRecords(id) }]
+        : []),
+      ...(!dated ? [{ label: 'Export as a spreadsheet (.csv)…', icon: <FileUp />, description: `Every ${noun}, to edit in a spreadsheet and import again.`, onSelect: () => void exportRecords(id) }] : []),
       { label: 'Collection settings…', icon: <Settings2 />, description: 'Fields, groupings and pages.', onSelect: () => void openSaved().then((ok) => ok && setSchema(id)) },
       {
         label: 'Edit layout',
@@ -1428,6 +1458,7 @@ export function PostsPanel() {
       </span>
       {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
       {connecting && <SourceDialog collectionId={connecting} onClose={() => setConnecting(null)} />}
+      {recordImport && <RecordImportDialog {...recordImport} onClose={() => setRecordImport(null)} />}
       {managing && <TermsManager collectionId={collection.settings.id} onClose={() => setManaging(false)} onRenamed={(tax, from, to) => tax === 'categories' && category === from && setCategory(to)} />}
       {deleting && <DeletePostDialog target={deleting} onClose={() => setDeleting(null)} />}
       {filing && <BulkTermsDialog collectionId={collection.settings.id} ids={filing} onApply={(changes) => bulkTerms(filing, changes)} onClose={() => setFiling(null)} />}
@@ -1487,6 +1518,11 @@ export function PostsPanel() {
             {canImport && !readOnly && (
               <button className="btn btn-sm" {...menu.triggerProps('import-empty')} aria-label={`${importTitle}…`} disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
                 <FileDown aria-hidden="true" /> Import…
+              </button>
+            )}
+            {!dated && !readOnly && (
+              <button className="btn btn-sm" aria-label={`Import into ${collection.settings.name} from a spreadsheet or JSON file…`} data-testid="records-import-empty" disabled={reading} onClick={() => void importRecords(collection.settings.id)}>
+                <FileDown aria-hidden="true" /> {reading ? 'Reading…' : 'Import from a file…'}
               </button>
             )}
             {groupings.length > 0 && !readOnly && (

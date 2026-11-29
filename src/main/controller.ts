@@ -8,7 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
@@ -62,6 +62,9 @@ import { sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
 import type { AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, selectPlan, type PostImportPlan } from './posts-import/plan';
+import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
+import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable } from '@shared/record-table';
+import { csvText } from '@shared/csv';
 import { postImportPreview } from './posts-import/preview';
 import { dropPlan, loadPlan, storePlan, sweepPlans, type StoredPlan } from './posts-import/review-store';
 import { readContained } from './posts-import/files';
@@ -4960,6 +4963,103 @@ export class Controller {
     const written = this.writeSyncStatus(s, next);
     if (this.session === s && !this.closing) this.sendSnapshot();
     return written;
+  }
+
+  /**
+   * Choose a spreadsheet (.csv) or JSON file of records to import into collection `collectionId` of the project open as
+   * `opening` (the chooser, unless `path` is given) and read it as a table, writing nothing (#1917). The editor maps its
+   * columns, reviews the import and commits it as one change.
+   */
+  async readRecordFile(opening: string, collectionId: string, path?: string): Promise<RecordFileResult> {
+    const s = this.session;
+    const closed = { ok: false as const, message: 'The project was closed before the file could be read.' };
+    if (!s || opening !== this.workspaceKey || this.closing) return closed;
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    // A collection the file can't go into says so before a chooser opens.
+    const target = recordImportTargetProblem(s.state, collectionId);
+    if (target) return { ok: false, message: target };
+    let file = path;
+    if (!file) {
+      const r = await dialog.showOpenDialog(this.getWindow()!, {
+        title: `Import into ${s.state.collections[collectionId].settings.name} from a file`,
+        buttonLabel: 'Read',
+        properties: ['openFile'],
+        filters: [{ name: 'Spreadsheet (CSV) or JSON', extensions: ['csv', 'tsv', 'json'] }]
+      });
+      if (r.canceled || !r.filePaths[0]) return { ok: false };
+      file = r.filePaths[0];
+    }
+    if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
+    const name = basename(file);
+    let bytes: Buffer;
+    try {
+      // Read no further than the most an import takes, whatever size the file says it is.
+      const handle = await fs.open(file, 'r');
+      try {
+        const buf = Buffer.alloc(MAX_RECORD_FILE_BYTES + 1);
+        let read = 0;
+        for (let n = -1; n !== 0 && read < buf.length; read += n) n = (await handle.read(buf, read, buf.length - read, read)).bytesRead;
+        bytes = buf.subarray(0, read);
+      } finally {
+        await handle.close();
+      }
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      return { ok: false, message: `${name} can’t be read: ${code === 'EISDIR' ? 'it is a folder' : code === 'ENOENT' ? 'it is no longer there' : (e as Error).message}.` };
+    }
+    if (bytes.length > MAX_RECORD_FILE_BYTES) return { ok: false, message: `${name} is larger than ${MAX_RECORD_FILE_BYTES / 1024 / 1024} MB, the most a collection imports at a time. Split it into smaller files.` };
+    let text: string;
+    try {
+      // UTF-8, as spreadsheets save CSV for other programs; UTF-16 when the file says so (a spreadsheet's Unicode text).
+      const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
+      text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+    } catch {
+      return { ok: false, message: `${name} isn’t saved as UTF-8 text. In the spreadsheet, save it as “CSV UTF-8”, then import again.` };
+    }
+    if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
+    try {
+      return { ok: true, table: readRecordTable(name, text) };
+    } catch (e) {
+      return { ok: false, message: e instanceof RecordFileError ? e.message : `${name} can’t be read: ${(e as Error).message}` };
+    }
+  }
+
+  /**
+   * Save collection `collectionId` of the project open as `opening` as a spreadsheet (.csv) outside the project (the
+   * chooser, unless `dest` is given): a row for each entry, with its slug, title, excerpt and every field a file can
+   * fill, which imports back as it is (#1917).
+   */
+  async exportCollectionCsv(opening: string, collectionId: string, dest?: string): Promise<CollectionCsvResult> {
+    const s = this.session;
+    const closed = { ok: false, message: 'The project was closed before the collection was exported.' };
+    const gone = { ok: false, message: 'That collection is no longer in the project.' };
+    if (!s || opening !== this.workspaceKey || this.closing) return closed;
+    if (!Object.hasOwn(s.state.collections, collectionId)) return gone;
+    let file = dest;
+    if (!file) {
+      const name = s.state.collections[collectionId].settings.name;
+      const r = await dialog.showSaveDialog(this.getWindow()!, {
+        title: `Export ${name} as a spreadsheet`,
+        defaultPath: join(app.getPath('documents'), `${slugify(name) || collectionId}.csv`),
+        filters: [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }],
+        buttonLabel: 'Export',
+        properties: ['showOverwriteConfirmation', 'createDirectory']
+      });
+      if (r.canceled || !r.filePath) return { ok: false };
+      file = r.filePath;
+    }
+    if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
+    // A file written into the project would be one of its own, outside its history.
+    if (isInside(s.dir, file)) return { ok: false, message: 'Choose a location outside the project folder.' };
+    // The collection as it is once the chooser closed.
+    const sheet = collectionSheet(s.state, collectionId);
+    if (!sheet.length) return gone;
+    try {
+      await atomicWrite(file, csvText(sheet));
+    } catch (e) {
+      return { ok: false, message: `The collection was not exported: ${(e as Error).message}` };
+    }
+    return { ok: true, path: file, entries: sheet.length - 1 };
   }
 
   /** The source syncs in progress: each is ended when its project closes. */
