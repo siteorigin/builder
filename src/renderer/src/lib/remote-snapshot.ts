@@ -20,13 +20,16 @@ export type AdmittedRemote = Extract<RemoteState, { phase: 'admitted' }>;
 /** What a copy editor's editor says of the project while it can change the words and pictures on its pages (#1318). */
 export const COPY_ONLY_REASON = 'You’re a copy editor: you can change the words and pictures on the site’s pages. Everything else is the host’s to change.';
 
+/** Why editing waits while the host's AI works: one request at a time, the host's own or a collaborator's. */
+export const HOST_AI_BUSY_REASON = 'The host’s AI is making changes. Editing resumes when it finishes.';
+
 /** Why nobody who may edit the host's project can edit it right now, or null when they can. */
 function remotePause(remote: AdmittedRemote, live: LiveProjectSnapshot): string | null {
   if (!remote.hostConnected) return 'The host is reconnecting to the live session. Editing resumes when they are back.';
   if (remote.reconnecting) return 'Your connection to the live session dropped. Editing resumes once it is back.';
   if (remote.tooLarge) return 'The host’s project has grown too large to share in a live session, so what you see may be out of date and editing is paused.';
   if (live.readOnly) return 'The host’s project is open read-only, so nobody can edit it right now.';
-  if (live.aiBusy) return 'The host’s AI is making changes. Editing resumes when it finishes.';
+  if (live.aiBusy) return HOST_AI_BUSY_REASON;
   return null;
 }
 

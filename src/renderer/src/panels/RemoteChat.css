@@ -1,34 +1,23 @@
 @layer components {
-  /* The AI panel in the remote shell (#769): a collaborator's own requests to the host's AI. */
-  .remote-chat { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; padding: 12px; box-sizing: border-box; }
-  .remote-chat-off { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 12px 12px; text-align: center; }
-  .remote-chat-off svg { width: 20px; height: 20px; color: var(--text-2); }
-  .remote-chat-off h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
-  .remote-chat-off p { margin: 0; max-width: 320px; color: var(--text-2); line-height: 1.45; }
-  /* Where the requests run, said once at the top while AI editing is allowed. */
-  .remote-chat-host { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--text-2); line-height: 1.45; font-size: 12px; }
-  .remote-chat-host svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--accent); }
-  .remote-chat-host strong { color: var(--text); font-weight: 600; }
-  .remote-chat-left { font-variant-numeric: tabular-nums; }
-  .remote-chat-log { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; }
-  .remote-chat-log.empty { flex: 1; }
-  .remote-chat-turn { display: flex; flex-direction: column; gap: 6px; }
-  .remote-chat-request { align-self: flex-end; max-width: 88%; margin: 0; padding: 7px 10px; border-radius: 10px; background: var(--accent-soft); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .remote-chat-reply { display: flex; flex-direction: column; gap: 6px; }
-  .remote-chat-reply p { margin: 0; line-height: 1.45; }
-  .remote-chat-status { color: var(--text-2); font-size: 12px; }
-  .remote-chat-text { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .remote-chat-error { color: var(--red); }
-  .remote-chat-changes { margin: 0; padding-left: 18px; color: var(--text-2); }
-  .remote-chat-question { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--border-control); border-radius: 8px; }
-  .remote-chat-choices { display: flex; flex-wrap: wrap; gap: 6px; }
-  .remote-chat-answer { display: flex; gap: 6px; }
-  .remote-chat-answer .input { flex: 1; min-width: 0; }
-  .remote-chat-composer { display: flex; flex-direction: column; gap: 6px; }
-  .remote-chat-composer textarea { resize: vertical; min-height: 56px; }
-  .remote-chat-scope { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--text-2); }
-  .remote-chat-scope label { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .remote-chat-note { margin: 0; color: var(--text-2); font-size: 12px; }
-  .remote-chat-actions { display: flex; justify-content: flex-end; }
-  .remote-chat-actions svg { width: 13px; height: 13px; }
+  /* The AI panel in the remote shell (#769): a collaborator's own requests to the host's AI. It is Chat's panel (#1806):
+     the log, empty state, composer, run strip and question card are Chat.css's, so the two read as one design. Only what
+     a guest has and the author does not is drawn here. */
+  /* Whose AI this is and how many requests are left, in the row where Chat names its conversation. */
+  .remote-chat-head { flex: none; display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
+  .remote-chat-head svg { flex: none; width: 13px; height: 13px; color: var(--accent-text); }
+  .remote-chat-owner { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .remote-chat-left { flex: none; font-variant-numeric: tabular-nums; }
+  .remote-chat-left.spent { color: var(--text); font-weight: 600; }
+  /* Off: said where the empty state would be, with the host's setting by its name. */
+  .chat-empty.top.remote-chat-off { padding: 20px 12px 0; }
+  .remote-chat-off h3 svg { color: var(--text-2); }
+  .remote-chat-off strong { color: var(--text); font-weight: 600; }
+  /* Every request spent: said in the composer's place, readable, with what to do instead. */
+  .remote-chat-spent { align-items: flex-start; color: var(--text); font-size: 13px; line-height: 1.45; }
+  .remote-chat-spent svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--text-2); }
+  .remote-chat-spent strong { font-weight: 600; }
+  /* Where focus lands when the box goes: a place to read from, not a control, so it draws no ring. */
+  .remote-chat-spent:focus { outline: none; }
+  .remote-chat-continue { display: flex; }
+  .remote-chat-error { margin: 0; font-size: 12px; line-height: 18px; color: var(--red); overflow-wrap: anywhere; }
 }

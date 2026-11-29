@@ -224,14 +224,16 @@ const runRef = z.string().min(1).max(128);
  */
 const AI_CONTEXT = z
   .object({
-    scope: z.enum(['page', 'selection']),
+    mode: z.enum(['edit', 'ask']).optional(),
+    scope: z.enum(['page', 'selection', 'site']),
     pageId: z.string().min(1).max(MAX_ID_LENGTH),
     selection: ELEMENT_REF.nullable(),
     selectionLabel: z.string().max(LIVE_AI_LABEL_MAX).nullable().optional(),
     viewport: z.number().int().min(MIN_VIEWPORT_WIDTH).max(MAX_VIEWPORT_WIDTH)
   })
   .strict()
-  .refine((c) => (c.scope === 'selection') === (c.selection !== null), { message: 'A selection request names its selection, and a page request none.', path: ['selection'] })
+  .refine((c) => (c.scope === 'selection') === (c.selection !== null), { message: 'A selection request names its selection, and a page or site request none.', path: ['selection'] })
+  .refine((c) => !(c.mode === 'ask' && c.scope === 'site'), { message: 'A question is about the page or the selection.', path: ['scope'] })
   .refine((c) => !c.selection || c.selection.owner.kind === 'shell' || (c.selection.owner.kind === 'page' && c.selection.owner.id === c.pageId), {
     message: 'The selection is on the page the request is about, or in the shared header or footer.',
     path: ['selection']
@@ -286,7 +288,7 @@ export function checkRpcRequest(role: GuestRole, method: string, args: readonly 
       const parsed = AI_SEND.safeParse(args);
       if (!parsed.success) return issueOf(method, parsed.error);
       const [text, ctx] = parsed.data;
-      const context: LiveAiContext = { scope: ctx.scope, pageId: ctx.pageId, selection: ctx.selection, viewport: ctx.viewport, ...(ctx.selectionLabel ? { selectionLabel: ctx.selectionLabel } : {}) };
+      const context: LiveAiContext = { ...(ctx.mode === 'ask' ? { mode: 'ask' as const } : {}), scope: ctx.scope, pageId: ctx.pageId, selection: ctx.selection, viewport: ctx.viewport, ...(ctx.selectionLabel ? { selectionLabel: ctx.selectionLabel } : {}) };
       return { ok: true, value: { method, args: [text.trim(), context] } };
     }
     case 'ai.stop': {

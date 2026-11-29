@@ -204,11 +204,11 @@ const NO_SPAN = () => {};
 
 /**
  * A request the host's AI runs for a live-session collaborator (#769), on the host's computer with the host's provider.
- * Only the host's main process makes one. The run is held to what that collaborator could do by hand: it is always an
- * edit of the page or selection it sent, with no code, no external sources and no project brief, and every batch it
- * makes is checked as a collaborator's edit would be (shared/live/capabilities.ts, engine/guest-edits.ts). It hears
- * only that guest's earlier requests in the conversation, never the host's own, and its turn and History step name the
- * guest.
+ * Only the host's main process makes one. The run is held to what that collaborator could do by hand: it is an edit of
+ * the page, selection or whole site it sent, or a question about the page or selection, which changes nothing (#1806),
+ * with no code, no external sources and no project brief, and every batch an edit makes is checked as a collaborator's
+ * edit would be (shared/live/capabilities.ts, engine/guest-edits.ts). It hears only that guest's earlier requests in
+ * the conversation, never the host's own, and its turn and History step name the guest.
  */
 export interface RunDelegation {
   /** The guest's name, as the host let it in: shown on its turn and its History step. */
@@ -1451,9 +1451,11 @@ export class Orchestrator {
     }
     const conv = this.conversation!;
     if (conversationId !== undefined && conv.id !== conversationId) return { ok: false, message: 'That conversation is no longer open, so your message was not sent. It is still in the message box.' };
-    // A collaborator's request is an edit of the page or the selection it sent, and goes to whichever model the host's
-    // Settings choose: it names no model, component, post, layout or images of its own.
-    if (delegation && (context?.mode !== 'edit' || (context.scope !== 'page' && context.scope !== 'selection') || recipient !== undefined || context.component || context.post || context.template || context.task || context.assetIds?.length))
+    // A collaborator's request is an edit of the page, the selection or the whole site it sent, or a question about the
+    // page or selection, which has no scope, and goes to whichever model the host's Settings choose: it names no model,
+    // component, post, layout or images of its own.
+    const delegatedShape = context?.mode === 'ask' ? context.scope === undefined : context?.mode === 'edit' && CHAT_EDIT_SCOPES.includes(context.scope as never);
+    if (delegation && (!delegatedShape || recipient !== undefined || context.component || context.post || context.template || context.task || context.assetIds?.length))
       return { ok: false, message: 'That request could not be read.' };
     // The message comes from the renderer: one that cannot be read never joins the conversation (nor starts a run that
     // could not name what it may change).
@@ -1813,7 +1815,8 @@ export class Orchestrator {
       if (guestRead?.from !== state) guestRead = { from: state, view: { ...state, brief: undefined, sources: undefined } };
       return guestRead.view;
     };
-    const readState = () => (ask ? startState : run.delegation ? guestView(session.state) : session.state);
+    // A collaborator's question reads the site as it was asked about, as guests are given it (#1806).
+    const readState = () => (ask ? (run.delegation ? guestView(startState) : startState) : run.delegation ? guestView(session.state) : session.state);
     const readRevision = () => (ask ? startRevision : session.revision);
     /**
      * A question's check of the live site (validate_project builds the project as it is now, inspect_layout measures

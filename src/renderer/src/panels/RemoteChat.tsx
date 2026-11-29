@@ -1,25 +1,49 @@
-import { useEffect, useRef, useState } from 'react';
-import { Lock, Send, Sparkles, Square } from 'lucide-react';
-import { LIVE_AI_TEXT_MAX, LIVE_AI_TERMINAL, NO_AI_ACCESS, type LiveAiContext, type LiveAiTurn } from '@shared/live/ai';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, CircleHelp, FileText, Globe, Info, Lock, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Pencil, Sparkles, Square } from 'lucide-react';
+import { LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, LIVE_AI_TERMINAL, NO_AI_ACCESS, type LiveAiAbout, type LiveAiContext, type LiveAiTurn } from '@shared/live/ai';
+import type { ChatMode } from '@shared/api';
+import { refKey } from '@shared/types';
 import { api, getState, toast, useStore } from '../store';
 import { sharedSelection } from '../lib/live-session';
 import { admittedRemote, isRemoteShell, sentDraftOutcome } from '../lib/remote-session';
+import { HOST_AI_BUSY_REASON } from '../lib/remote-snapshot';
 import { refLabel } from '../lib/model';
 import { isImeComposing } from '../lib/ime';
 import { pastedImageFiles } from '../lib/chatDrafts';
+import { questionHint } from '../lib/chatQuestions';
 import { registerUnsent } from '../lib/pending';
-import { refKey } from '@shared/types';
+import { Spinner, useMenu } from '../components/ui';
+import { boundaryOf, FOLLOW_PX, GUEST_WIDEN_NOTE, Md, outcome, PHASE, sizeToFit, StripParts } from './Chat';
+import './Chat.css';
 import './RemoteChat.css';
 
-/** What a request being written is about, fixed when the guest chooses or starts writing. */
-type Pin = { scope: 'page' | 'selection'; pageId: string | null; selection: string | null };
+type Scope = LiveAiContext['scope'];
+/**
+ * What a request being written is about, fixed when the guest starts writing or chooses: the reach, and the page and
+ * selection it was then, with the names they had, so the draft can still say what it is about once they are gone.
+ */
+type Pin = { scope: Scope; pageId: string | null; selection: string | null; label: string | null; pageTitle: string | null; where: string | null; shell: boolean };
+/** What a sent request was about, in words, and the house hue of its reach. */
+type About = { text: string; reach: 'site' | 'shared' | '' };
+
+/** A sent request's target as its caption and run strip name it, from what the host says it was about. */
+function aboutOf(turn: LiveAiTurn): About | null {
+  const a: LiveAiAbout | undefined = turn.about;
+  if (!a) return null;
+  // Once the guest lets it change more, it may change the whole site.
+  if (turn.widened || a.scope === 'site') return { text: a.page ? `Whole site · from ${a.page}` : 'Whole site', reach: 'site' };
+  if (a.scope === 'page') return { text: turn.ask ? a.page : `This page · ${a.page}`, reach: '' };
+  const where = a.shell === 'footer' ? 'Shared footer' : a.shell === 'header' ? 'Shared header' : a.page;
+  return { text: `${where} → ${a.selection ?? 'Selection'}`, reach: a.shell && !turn.ask ? 'shared' : '' };
+}
 
 /**
- * The AI panel in the remote shell (#769): a collaborator's own requests to the host's AI. Off until the host allows
- * it, which the panel says; once allowed, every request runs on the host's computer with the host's AI provider, which
- * the panel says too, and none of this computer's AI settings are used or needed. A request is about the page shown,
- * or the element selected on it, and the collaborator can stop it or answer its questions; the host can do both, and
- * undo it, from its own window.
+ * The AI panel in the remote shell (#769): a collaborator's own requests to the host's AI, in Chat's composer and
+ * transcript (#1806). Off until the host allows it, which the panel says; once allowed, every request runs on the host's
+ * computer with the host's AI provider, which the panel says too, and none of this computer's AI settings are used or
+ * needed. An edit is about the selected element, the page shown or the whole site from it; a question (Ask) is about the
+ * element or the page and changes nothing. Both count against the host's allowance. The collaborator can stop its own
+ * request or answer its questions; the host can do both, and undo it, from its own window.
  */
 export function RemoteChat() {
   const remote = useStore(admittedRemote);
@@ -30,25 +54,48 @@ export function RemoteChat() {
   const viewport = useStore((s) => s.viewport);
   const snapshot = useStore((s) => s.snapshot);
   const [text, setText] = useState('');
+  /** The answer being written, to the question it is for (`run:question`): another question never inherits it. */
+  const [answerDraft, setAnswerDraft] = useState<{ key: string; text: string }>({ key: '', text: '' });
   const [sending, setSending] = useState(false);
-  // A request being written when the session ends is offered back to copy (see registerUnsent); one being sent may
-  // have reached the host.
-  const unsentText = useRef({ text, sending });
-  unsentText.current = { text, sending };
-  useEffect(() => registerUnsent(() => (unsentText.current.text.trim() ? { label: 'AI request', text: unsentText.current.text, ...(unsentText.current.sending ? { uncertain: true } : {}) } : null)), []);
+  /** Edit or Ask, for the next request. */
+  const [mode, setMode] = useState<ChatMode>('edit');
   /**
-   * What the request being written is about, fixed when the guest chooses or starts writing: the kind, and the page
-   * and selection it was then. Until then, the selection when there is one, else the page. A fresh draft starts again.
+   * How far the next edit may reach, as the guest last chose it: `selection` is the selected element when there is one
+   * and the page otherwise, as Chat's scope menu has it. A question is about the element or the page.
+   */
+  const [reach, setReach] = useState<Scope>('selection');
+  // A request being written when the session ends is offered back to copy (see registerUnsent); one being sent may
+  // have reached the host. So is an answer being written to the host's AI.
+  const unsentText = useRef({ text, sending, answerText: answerDraft.text });
+  unsentText.current = { text, sending, answerText: answerDraft.text };
+  useEffect(() => registerUnsent(() => (unsentText.current.text.trim() ? { label: 'AI request', text: unsentText.current.text, ...(unsentText.current.sending ? { uncertain: true } : {}) } : null)), []);
+  useEffect(() => registerUnsent(() => (unsentText.current.answerText.trim() ? { label: 'Answer to the AI', text: unsentText.current.answerText } : null)), []);
+  /**
+   * What the request being written is about, fixed when the guest starts writing or chooses again: the reach, and the
+   * page and selection it was then. Until then, it follows what is chosen and selected. Clearing the box lets it go.
    */
   const [pinned, setPinned] = useState<Pin | null>(null);
   const pinnedNow = useRef(pinned);
   pinnedNow.current = pinned;
   /**
-   * The request last sent, its words and what it was about, until its turn ends: one the host's AI setup stopped is
-   * offered back to send again, into an empty box only, never over words written since (#1805).
+   * The request last sent, its words, mode and what it was about, until its turn ends: one the host's AI setup stopped
+   * is offered back to send again, into an empty box only, never over words written since (#1805).
    */
-  const sentDraft = useRef<{ joinId: string; runId: string; text: string; pinned: Pin } | null>(null);
-  const logRef = useRef<HTMLOListElement>(null);
+  const sentDraft = useRef<{ joinId: string; runId: string; text: string; pinned: Pin; mode: ChatMode } | null>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  /** The log follows new output while the reader is at its end; scrolled back, it stays put and Jump to latest shows. */
+  const nearBottom = useRef(true);
+  const [away, setAway] = useState(false);
+  const scopeMenu = useMenu();
+  const modeMenu = useMenu();
+  /** The answer and the stop on their way to the host: a second press waits for the first, and the panel shows it. */
+  const answering = useRef<string | null>(null);
+  const stopSent = useRef<string | null>(null);
+  const [answerPending, setAnswerPending] = useState<string | null>(null);
+  /** The request this guest pressed Stop on: its question closes at once, rather than when the host's stop arrives. */
+  const [stopAsked, setStopAsked] = useState<string | null>(null);
+  const spentNote = useRef<HTMLDivElement>(null);
   const mine = ai && remote && ai.joinId === remote.joinId ? ai : null;
   const turns = mine?.turns ?? [];
   const last = turns[turns.length - 1];
@@ -62,44 +109,293 @@ export function RemoteChat() {
     if (outcome === 'restore' && !unsentText.current.text.trim()) {
       setText(held.text);
       setPinned(held.pinned);
+      setMode(held.mode);
     }
   }, [sentTurns, mine?.joinId]);
+  const running = mine?.activeRunId ? (turns.find((t) => t.runId === mine.activeRunId) ?? null) : null;
+  const stoppingNow = !!running && (running.status === 'stopping' || stopAsked === running.runId);
+  const asking = running && !running.result && running.question && !stoppingNow ? { turn: running, question: running.question } : null;
+  const answerKey = asking ? `${asking.turn.runId}:${asking.question.id}` : '';
+  const answerText = answerDraft.key === answerKey ? answerDraft.text : '';
+  // A page or whole-site choice holds while the guest stays where it was made; another page or another selection starts
+  // again from the selection, as Chat's does (store.ts scopeFollows).
+  const where = `${pageId ?? ''}|${selection ? `${refKey(selection)}|${selection.partId ?? ''}` : ''}`;
+  const whereNow = useRef(where);
   useEffect(() => {
+    if (whereNow.current === where) return;
+    whereNow.current = where;
+    setReach('selection');
+  }, [where]);
+  // What the strip and the question say is also said aloud, once each: the log reads out what is added to it, but the
+  // strip and the question sit outside it.
+  const [said, setSaid] = useState('');
+  const announced = useRef(new Set<string>());
+  /** The request last seen running, whose ending is said once it comes. */
+  const lastRun = useRef<string | null>(null);
+  useEffect(() => {
+    const say = (key: string, words: string) => {
+      if (announced.current.has(key)) return;
+      announced.current.add(key);
+      setSaid(words);
+    };
+    if (!running) {
+      // The reply is read from the log once the run settles; how it ended is said here, once.
+      const ended = lastRun.current ? turns.find((t) => t.runId === lastRun.current) : undefined;
+      if (!ended?.result) return;
+      lastRun.current = null;
+      say(`${ended.runId}:end`, `${ended.ask ? 'Your question' : 'Your request'}: ${outcome({ status: ended.result.status, ask: !!ended.ask, incomplete: !!ended.result.incomplete }).label.replace(' · ', ', ')}.`);
+      return;
+    }
+    lastRun.current = running.runId;
+    if (asking) say(`${running.runId}:q:${asking.question.id}`, `The AI needs your answer. ${asking.question.text}${asking.question.widen ? ` ${GUEST_WIDEN_NOTE}` : ''}`);
+    else if (stoppingNow) say(`${running.runId}:stopping`, running.ask ? 'Stopping the question.' : 'Stopping. Its changes are being undone.');
+    // Answered, it goes back to work, and says how far it may now reach when the answer widened it.
+    else if (running.answers?.length) {
+      // How far it may reach is said when it widens, once; any later answer only says the work goes on.
+      const widens = running.widened && !announced.current.has(`${running.runId}:widened`);
+      if (widens) announced.current.add(`${running.runId}:widened`);
+      say(`${running.runId}:resume:${running.answers.length}`, widens ? 'Answer received. This request may now change the whole site.' : 'Answer received. The host’s AI is working again.');
+    }
+    else say(`${running.runId}:start`, running.ask ? 'The host’s AI is reading the site.' : 'The host’s AI started on your request.');
+  }, [running?.runId, stoppingNow, asking?.question.id, running?.answers?.length, running?.widened, last?.result]);
+  // The last request ending takes the box away when nothing is written in it: focus goes to the note that says so.
+  const spentIdle = !!mine?.access.allowed && mine.access.turnsLeft === 0 && !running && !text.trim();
+  useLayoutEffect(() => {
+    if (spentIdle && (!document.activeElement || document.activeElement === document.body)) spentNote.current?.focus();
+  }, [spentIdle]);
+  // A new request (this guest's own, sent just now) always comes into view; new output follows only at the end.
+  const count = useRef(turns.length);
+  useLayoutEffect(() => {
     const log = logRef.current;
-    if (log) log.scrollTop = log.scrollHeight;
-  }, [turns.length, last?.reply, last?.status, last?.question?.id]);
+    if (!log) return;
+    if (turns.length > count.current) nearBottom.current = true;
+    count.current = turns.length;
+    if (nearBottom.current) log.scrollTop = log.scrollHeight;
+  }, [turns.length, last?.reply, last?.status, last?.result, asking?.question.id]);
+  useLayoutEffect(() => sizeToFit(taRef.current), [text, answerText, !!asking]);
+  // The log and the box also change size without a keystroke: the dock is dragged wider or narrower, the composer grows,
+  // a question arrives. A reader at the end stays there, one scrolled back keeps their place, and the box rewraps.
+  const allowed = !!mine?.access.allowed;
+  const spentNow = mine?.access.turnsLeft === 0;
+  useEffect(() => {
+    const el = logRef.current;
+    const ta = taRef.current;
+    if (typeof ResizeObserver === 'undefined') return;
+    let width = ta?.clientWidth ?? 0;
+    const ro = new ResizeObserver((entries) => {
+      for (const e of entries) {
+        if (e.target === ta) {
+          if (ta.clientWidth !== width) sizeToFit(ta);
+          width = ta.clientWidth;
+        } else if (el && e.target === el) {
+          const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+          if (nearBottom.current) {
+            if (below > 1) el.scrollTop = el.scrollHeight;
+          } else setAway(below >= FOLLOW_PX);
+        }
+      }
+    });
+    if (el) ro.observe(el);
+    if (ta) ro.observe(ta);
+    return () => ro.disconnect();
+  }, [allowed, spentNow]);
+
   if (!remote || remote.role !== 'collaborator' || !shown) return null;
   const access = mine?.access ?? NO_AI_ACCESS;
-  const running = mine?.activeRunId ? (turns.find((t) => t.runId === mine.activeRunId) ?? null) : null;
-  const shared = sharedSelection(selection, pageId);
-  // The whole reference, part and all: another part of the same placement is another target.
-  const selectionKey = shared ? `${refKey(shared)}|${shared.partId ?? ''}` : null;
-  const target: 'page' | 'selection' = pinned?.scope ?? (shared ? 'selection' : 'page');
-  const pin = (scope: 'page' | 'selection') => setPinned({ scope, pageId, selection: scope === 'selection' ? selectionKey : null });
-  // A selection chosen for the request that has gone (the host removed it, say) is never quietly taken for the page,
-  // nor is a request written about one page or element sent about another the guest has moved to since.
-  const lostSelection = target === 'selection' && !shared;
-  const moved = !lostSelection && !!pinned && (pinned.pageId !== pageId || (pinned.scope === 'selection' && pinned.selection !== selectionKey));
-  const blocked = lostSelection || moved;
-  const page = pageId && snapshot?.state.pages[pageId] ? snapshot.state.pages[pageId] : null;
-  const label = shared && snapshot ? refLabel(snapshot.state, shared) : null;
+  const log = (
+    <TurnLog
+      turns={turns}
+      logRef={logRef}
+      busy={!!running && !asking}
+      empty={access.allowed ? <Empty ask={mode === 'ask'} /> : null}
+      onContinue={
+        // An unfinished request carries on from what the composer shows, as an edit, once the guest sends it: never
+        // sent at once, so its target is seen first, and never over words already written.
+        access.allowed && access.turnsLeft !== 0 && !running && !text.trim()
+          ? () => {
+              setMode('edit');
+              setText('continue');
+              setPinned(null);
+              focusComposer();
+            }
+          : null
+      }
+      onScroll={(below) => {
+        nearBottom.current = below < FOLLOW_PX;
+        setAway(below >= FOLLOW_PX);
+      }}
+    />
+  );
+  const jumpRow = away && turns.length > 0 && (
+    // Its own row under the log rather than over it, so it never covers the turn being read.
+    <div className="chat-jump-row">
+      <button
+        className="chat-jump"
+        onClick={() => {
+          const el = logRef.current;
+          if (!el) return;
+          nearBottom.current = true;
+          setAway(false);
+          el.scrollTop = el.scrollHeight;
+          // The button goes once used, so focus moves on to where the conversation continues.
+          taRef.current ? taRef.current.focus() : el.focus();
+        }}
+      >
+        <ArrowDown aria-hidden="true" /> Jump to latest
+      </button>
+    </div>
+  );
 
   if (!access.allowed)
     return (
-      <div className="remote-chat">
-        <div className="remote-chat-off">
-          <Lock aria-hidden="true" />
-          <h3>AI editing is off</h3>
-          <p>The host hasn’t allowed you to use AI in this session. They can turn on Allow AI editing for you in their Share menu.</p>
+      <div className="chat remote-chat">
+        <div className="chat-empty top remote-chat-off">
+          <div className="chat-empty-head">
+            <h3>
+              <Lock aria-hidden="true" /> AI editing is off
+            </h3>
+            <p>
+              The host hasn’t allowed you to use AI in this session. They can turn on <strong>Allow AI editing</strong> for you in their Share menu.
+            </p>
+          </div>
         </div>
-        {turns.length > 0 && <TurnLog turns={turns} logRef={logRef} joinId={remote.joinId} activeRunId={null} />}
+        {turns.length > 0 && (
+          <div className="chat-body">
+            {log}
+            {jumpRow}
+          </div>
+        )}
       </div>
+    );
+
+  const ask = mode === 'ask';
+  const shared = sharedSelection(selection, pageId);
+  // The whole reference, part and all: another part of the same placement is another target.
+  const selectionKey = shared ? `${refKey(shared)}|${shared.partId ?? ''}` : null;
+  const page = pageId && snapshot?.state.pages[pageId] ? snapshot.state.pages[pageId] : null;
+  const st = snapshot?.state;
+  const selLabel = shared && st ? refLabel(st, shared) : null;
+  // An edit is limited by the placed component that holds the element (agent/scope.ts), so it is named by it; a
+  // question is about the element itself.
+  const boundary = shared && st ? boundaryOf(st, shared) : null;
+  const selName = ask ? selLabel : (boundary ?? selLabel);
+  const shell = shared?.owner.kind === 'shell' ? (shared.owner.id === 'footer' ? 'shared footer' : 'shared header') : null;
+  /** What the next request would be about, if the guest started writing now. */
+  const liveScope: Scope = ask ? (shared && reach === 'selection' ? 'selection' : 'page') : reach === 'selection' ? (shared ? 'selection' : 'page') : reach;
+  const pinNow = (scope: Scope): Pin => ({ scope, pageId, selection: scope === 'selection' ? selectionKey : null, label: scope === 'selection' ? selName : null, pageTitle: page?.title ?? null, where: scope === 'selection' ? (shell ?? page?.title ?? null) : null, shell: scope === 'selection' && !!shell });
+  const target: Scope = pinned?.scope ?? liveScope;
+  // A selection chosen for the request that has gone (the host removed it, say) is never quietly taken for the page,
+  // nor is a request written about one page or element sent about another the guest has moved to since. A request
+  // about the whole site only starts from the page shown.
+  const lostSelection = target === 'selection' && !shared;
+  const moved = !lostSelection && !!pinned && pinned.scope !== 'site' && (pinned.pageId !== pageId || (pinned.scope === 'selection' && pinned.selection !== selectionKey));
+  // A whole-site request starts from the page it was written on: one the host has since removed is never quietly
+  // swapped for the page shown now, which a request like "make the others match this one" depends on.
+  const lostPage = target === 'site' && !!pinned?.pageId && !(st && Object.hasOwn(st.pages, pinned.pageId));
+  const blocked = lostSelection || moved || lostPage;
+  const left = access.turnsLeft;
+  const spent = left === 0;
+  // The host's AI takes one request at a time: another one of its own, or another guest's, holds this one back. The
+  // remote shell hears of it as the reason editing waits (remote-snapshot.ts).
+  const hostBusy = !running && snapshot?.readOnly?.reason === HOST_AI_BUSY_REASON;
+  const hostAway = !remote.hostConnected;
+  const choose = (scope: Scope) => {
+    setReach(scope);
+    // Words already written are now about what was chosen, as it stands now.
+    if (text.trim()) setPinned(pinNow(scope === 'selection' && !shared ? 'page' : scope));
+    else setPinned(null);
+  };
+  const pickMode = (next: ChatMode) => {
+    setMode(next);
+    if (!text.trim()) return setPinned(null);
+    // Words keep the page and element they were written about; only what they may do changes. A question is never about
+    // the whole site, so one written about it is about the page it started from, and asks again if the guest has moved.
+    const base = pinned ?? pinNow(liveScope);
+    const scope: Scope = next === 'ask' && base.scope === 'site' ? 'page' : base.scope;
+    setPinned({ ...base, scope });
+  };
+  const focusComposer = () => requestAnimationFrame(() => taRef.current?.focus());
+  /** The page a whole-site request starts from: the one it was written on, while the site still has it. */
+  const fromPage = target === 'site' && pinned?.pageId && st && Object.hasOwn(st.pages, pinned.pageId) ? { id: pinned.pageId, title: st.pages[pinned.pageId].title } : page && pageId ? { id: pageId, title: page.title } : null;
+
+  type Choice = { value: Scope; label: string; description: string; icon: ReactNode; title: string; chip: string; where?: string };
+  const choices: Choice[] = page
+    ? [
+        ...(selName ? [{ value: 'selection' as const, label: selName, description: boundary ? `The component that holds ${selLabel}` : 'Only this element', icon: <MousePointerClick />, title: boundary ? `Only ${boundary}, the component containing ${selLabel}` : `Only ${selLabel}`, chip: selName, where: shell ?? page.title }] : []),
+        { value: 'page' as const, label: 'This page', description: `${page.title}: its sections and settings`, icon: <FileText />, title: `This page · ${page.title}`, chip: page.title },
+        { value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, and styles', icon: <Globe />, title: `Whole site · from ${page.title}`, chip: 'Whole site', where: `from ${page.title}` }
+      ]
+    : [];
+  let current = ask
+    ? // A question changes nothing, so what it is about is shown, not chosen.
+      target === 'selection' && selLabel && page
+      ? { value: 'selection' as const, label: selLabel, description: '', icon: <MousePointerClick />, title: `${selLabel} on ${page.title}`, chip: selLabel, where: shell ?? page.title }
+      : page
+        ? { value: 'page' as const, label: 'This page', description: '', icon: <FileText />, title: `This page · ${page.title}`, chip: page.title }
+        : null
+    : (choices.find((c) => c.value === target) ?? choices.find((c) => c.value === 'page') ?? null);
+  if (current?.value === 'site' && fromPage && fromPage.title !== page?.title) current = { ...current, title: `Whole site · from ${fromPage.title}`, where: `from ${fromPage.title}` };
+  // Words that wait to be about something again still say what they were written about, never what is shown now, by
+  // the names those things had when the guest started writing.
+  const pinnedPage = pinned?.pageTitle ?? (pinned?.pageId && st && Object.hasOwn(st.pages, pinned.pageId) ? st.pages[pinned.pageId].title : null);
+  if (blocked && pinned && pinnedPage)
+    current =
+      pinned.scope === 'site'
+        ? { value: 'site' as const, label: 'Whole site', description: '', icon: <Globe />, title: `Whole site · from ${pinnedPage}`, chip: 'Whole site', where: `from ${pinnedPage}` }
+        : pinned.scope === 'selection'
+          ? { value: 'selection' as const, label: pinned.label ?? 'Selection', description: '', icon: <MousePointerClick />, title: `${pinned.label ?? 'The selection'} on ${pinnedPage}`, chip: pinned.label ?? 'Selection', where: pinned.where ?? pinnedPage }
+          : { value: 'page' as const, label: 'This page', description: '', icon: <FileText />, title: `This page · ${pinnedPage}`, chip: pinnedPage };
+  // The chip says how far an edit reaches in the house hues, always with its words: amber for the whole site, green
+  // for the shared header or footer. A question changes nothing, so it stays neutral.
+  // A draft waiting to be about something again takes its hue from what it was written about, not the canvas now.
+  const shared_ = blocked && pinned ? pinned.shell : !!shell;
+  const tone = ask || !current ? '' : current.value === 'site' ? ' site' : current.value === 'selection' && shared_ ? ' shared' : '';
+  const scopeName = current ? `${ask ? 'Your question is about' : 'What the AI may change'}: ${current.chip}${current.where ? ` · ${current.where}` : ''}` : '';
+  const openScopeMenu = (el: HTMLElement, focusLast = false) =>
+    scopeMenu.openAt(
+      el,
+      [
+        { heading: 'What the AI may change' },
+        ...choices.map((c) => ({
+          label: c.label,
+          description: c.description,
+          ariaLabel: c.title,
+          icon: c.icon,
+          checked: c.value === current?.value,
+          onSelect: () => {
+            choose(c.value);
+            focusComposer();
+          }
+        }))
+      ],
+      'What the AI may change',
+      { focusLast, above: true }
+    );
+  const openModeMenu = (el: HTMLElement, focusLast = false) =>
+    modeMenu.openAt(
+      el,
+      [
+        { label: 'Edit', description: 'Makes the changes you describe', icon: <Pencil />, checked: !ask, onSelect: () => (pickMode('edit'), focusComposer()) },
+        { label: 'Ask', description: 'Answers without changing anything', icon: <MessageCircleQuestionMark />, checked: ask, onSelect: () => (pickMode('ask'), focusComposer()) }
+      ],
+      'What your next request does',
+      { focusLast, above: true }
     );
 
   const send = async () => {
     const request = text.trim();
-    if (!request || !page || sending || running || blocked) return;
-    const context: LiveAiContext = { scope: target, pageId: pageId!, selection: target === 'selection' ? shared : null, viewport: Math.round(viewport), ...(target === 'selection' && label ? { selectionLabel: label.slice(0, 120) } : {}) };
+    if (!request || !page || !pageId || sending || running || blocked || hostBusy || hostAway || spent) return;
+    const scope: Scope = ask && target === 'site' ? 'page' : target;
+    const start = scope === 'site' && fromPage ? fromPage : { id: pageId, title: page.title };
+    const context: LiveAiContext = {
+      ...(ask ? { mode: 'ask' as const } : {}),
+      scope,
+      pageId: start.id,
+      selection: scope === 'selection' ? shared : null,
+      viewport: Math.round(viewport),
+      ...(scope === 'selection' && selLabel ? { selectionLabel: selLabel.slice(0, LIVE_AI_LABEL_MAX) } : {})
+    };
+    const sentPin = pinned ?? pinNow(scope);
     setSending(true);
     try {
       const sent = await api.remote.aiSend(remote.joinId, request, context);
@@ -107,9 +403,9 @@ export function RemoteChat() {
         // Its turn may have ended before the answer came: one the host's AI setup stopped keeps its words in the box.
         const now = getState().remoteAi;
         const early = now?.joinId === remote.joinId ? now.turns.find((t) => t.runId === sent.runId) : undefined;
-        const outcome = sentDraftOutcome(early);
-        if (outcome !== 'restore') {
-          sentDraft.current = outcome === 'wait' ? { joinId: remote.joinId, runId: sent.runId, text, pinned: pinned ?? { scope: target, pageId, selection: target === 'selection' ? selectionKey : null } } : null;
+        const result = sentDraftOutcome(early);
+        if (result !== 'restore') {
+          sentDraft.current = result === 'wait' ? { joinId: remote.joinId, runId: sent.runId, text, pinned: sentPin, mode } : null;
           // Words written, or a choice of what they are about made, while it was on its way are not the request sent:
           // they stay in the box.
           if (unsentText.current.text === text && pinnedNow.current === pinned) {
@@ -117,189 +413,458 @@ export function RemoteChat() {
             setPinned(null);
           }
         }
-      }
-      else toast(sent.message, 'error');
+      } else toast(sent.message, 'error');
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error');
     } finally {
       setSending(false);
     }
   };
-  const left = access.turnsLeft;
-  const spent = left === 0;
-  return (
-    <div className="remote-chat">
-      <p className="remote-chat-host" role="note">
-        <Sparkles aria-hidden="true" />
-        <span>
-          <strong>Running on the host’s AI.</strong> Your requests run on the host’s computer, using their AI provider and its quota.
-          {left !== null && <span className="remote-chat-left">{left === 1 ? ' 1 request left.' : ` ${left} requests left.`}</span>}
+  const answer = (body: string) => {
+    if (!asking || !body.trim() || answering.current === answerKey) return;
+    const { turn, question } = asking;
+    const key = answerKey;
+    answering.current = key;
+    setAnswerPending(key);
+    void api.remote
+      .aiAnswer(remote.joinId, turn.runId, question.id, body.trim())
+      .catch(() => false)
+      .then((ok) => {
+        answering.current = null;
+        setAnswerPending(null);
+        // Answered, by a choice or in words: whatever was typed for that question goes with it. Not delivered, it stays.
+        if (ok) return setAnswerDraft((d) => (d.key === key ? { key: '', text: '' } : d));
+        // Worth trying again only while the question still waits: not once its request is stopping or has moved on.
+        const now = getState().remoteAi?.turns.find((t) => t.runId === turn.runId);
+        const waits = now?.question?.id === question.id && !now.result && now.status !== 'stopping' && stopSent.current !== turn.runId;
+        toast(waits ? 'Your answer couldn’t be sent. Try again.' : 'That question is no longer waiting for an answer.', waits ? 'error' : 'info');
+      });
+  };
+
+  // ---- The request at work: what it is doing, what it may change, and Stop ----
+  let strip: ReactNode = null;
+  if (running) {
+    const runAsk = !!running.ask;
+    const waiting = !!asking;
+    const stopping = stoppingNow;
+    const step = [...running.activities].reverse().find((a) => a.status === 'running')?.label;
+    const phase = stopping ? (runAsk ? 'Stopping' : 'Stopping · undoing changes') : waiting ? (answerPending === answerKey ? 'Sending your answer…' : PHASE['awaiting-input']) : runAsk ? (step ?? 'Reading the site') : (step ?? PHASE[running.status ?? ''] ?? 'Thinking');
+    const about = aboutOf(running);
+    strip = (
+      <div className={`run-strip${waiting ? ' waiting' : ''}${stopping ? ' stopping' : ''}`}>
+        <span className="run-icon" aria-hidden="true">
+          {waiting ? <CircleHelp /> : <Spinner key={stopping ? 'stopping' : 'working'} decorative />}
         </span>
-      </p>
-      <TurnLog turns={turns} logRef={logRef} joinId={remote.joinId} activeRunId={mine?.activeRunId ?? null} />
-      <form
-        className="remote-chat-composer"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void send();
-        }}
-      >
-        <div className="remote-chat-scope" role="radiogroup" aria-label="What the request may change">
-          <label>
-            <input type="radio" name="remote-ai-scope" checked={target === 'selection'} disabled={!shared && target !== 'selection'} onChange={() => pin('selection')} onClick={() => pin('selection')} />
-            {label ? `Selection · ${label}` : 'Selection'}
-          </label>
-          <label>
-            <input type="radio" name="remote-ai-scope" checked={target === 'page'} onChange={() => pin('page')} onClick={() => pin('page')} />
-            {page ? `This page · ${page.title}` : 'This page'}
-          </label>
-        </div>
-        {blocked && (
-          <p className="remote-chat-note" role="status">
-            {lostSelection ? 'Select an element on the page, or choose This page.' : 'You’ve moved since you started writing. Choose what this request is about again.'}
-          </p>
+        <span className="run-phase">{phase}</span>
+        {about && (
+          <span className={`run-target${about.reach ? ` ${about.reach}` : ''}`}>
+            <span className="sr-only">{runAsk ? 'About: ' : 'May change: '}</span>
+            <StripParts text={runAsk ? `Read only · ${about.text}` : about.text} lead={about.reach === 'site' ? <Globe aria-hidden="true" /> : about.reach === 'shared' ? running.about?.shell === 'footer' ? <PanelBottom aria-hidden="true" /> : <PanelTop aria-hidden="true" /> : null} />
+          </span>
         )}
-        <textarea
-          className="input"
-          aria-label="Ask the host’s AI"
-          placeholder={spent ? 'You have made all the AI requests the host allowed.' : 'Describe the change you want…'}
-          value={text}
-          maxLength={LIVE_AI_TEXT_MAX}
-          rows={3}
-          disabled={spent || !!running}
-          onChange={(e) => {
-            // What the request is about is the one shown as it was written, whatever is selected by the time it is sent.
-            if (!pinned) pin(target);
-            setText(e.target.value);
-          }}
-          // A guest's request carries words only: an image pasted here says so, rather than vanishing (#1410).
-          onPaste={(e) => {
-            if (!pastedImageFiles(e.clipboardData).length) return;
-            e.preventDefault();
-            toast('Only the host can attach images to an AI request. Describe the image in words instead.', 'info');
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-        />
-        <div className="remote-chat-actions">
-          {running ? (
-            <button type="button" className="btn btn-sm run-stop" onClick={() => void api.remote.aiStop(remote.joinId, running.runId)}>
-              <Square aria-hidden="true" /> Stop
+        {/* Stopping an edit puts the site back as it was before the request, so the button says so. */}
+        {stopping ? (
+          <span className="run-actions held" aria-hidden="true">
+            <span className="btn btn-sm btn-ghost run-stop">
+              <Square fill="currentColor" /> {runAsk ? 'Stop' : 'Stop and undo'}
+            </span>
+          </span>
+        ) : (
+          <span className="run-actions">
+            <button
+              className="btn btn-sm btn-ghost run-stop"
+              title={runAsk ? 'Stop this question' : 'Stop this request and undo its changes'}
+              onClick={() => {
+                const id = running.runId;
+                focusComposer();
+                if (stopSent.current === id) return;
+                stopSent.current = id;
+                setStopAsked(id);
+                void api.remote
+                  .aiStop(remote.joinId, id)
+                  .catch(() => false)
+                  .then((ok) => {
+                    stopSent.current = null;
+                    if (ok || getState().remoteAi?.activeRunId !== id) return;
+                    // Not stopped: its question, if it has one, can be answered again.
+                    setStopAsked((s) => (s === id ? null : s));
+                    toast('It couldn’t be stopped. Try again.', 'error');
+                  });
+              }}
+            >
+              <Square fill="currentColor" aria-hidden="true" /> {runAsk ? 'Stop' : 'Stop and undo'}
             </button>
-          ) : (
-            <button type="submit" className="btn btn-sm btn-primary" disabled={!text.trim() || !page || sending || spent || blocked}>
-              <Send aria-hidden="true" /> {sending ? 'Sending…' : 'Send'}
-            </button>
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  // ---- What holds the next request back, said above the composer ----
+  const note = asking
+    ? null
+    : blocked
+      ? lostSelection
+        ? 'The element this request was about is no longer selected.'
+        : lostPage
+          ? 'The page this request started from is no longer in the site.'
+          : 'You’ve moved since you started writing this request.'
+      : hostAway
+        ? 'The host is reconnecting. You can send once they’re back.'
+        : hostBusy
+          ? 'The host’s AI is busy with another request. You can send once it’s free.'
+          : null;
+  const composerText = asking ? answerText : text;
+  const canSend = !!text.trim() && !!page && !sending && !running && !blocked && !hostBusy && !hostAway && !spent;
+  const sendTitle = running ? 'You can send once this request finishes' : hostBusy ? 'You can send once the host’s AI is free' : hostAway ? 'You can send once the host is back' : 'Send';
+  const leftText = left === null ? 'No request limit' : spent ? 'No requests left' : left === 1 ? '1 request left' : `${left} requests left`;
+
+  return (
+    <div className="chat remote-chat">
+      {/* Whose AI this is and how much of it is left, said once, quietly, above the requests. */}
+      <div className="remote-chat-head" title="Your requests run on the host’s computer, using their AI provider and its quota.">
+        <Sparkles aria-hidden="true" />
+        <span className="remote-chat-owner">Runs on the host’s AI</span>
+        <span className={`remote-chat-left${spent ? ' spent' : ''}`}>{leftText}</span>
+      </div>
+      <div className="chat-body">
+        {log}
+        {jumpRow}
+      </div>
+      {strip}
+      {asking && (
+        // The question waiting for an answer sits by the composer, which answers it; a choice answers it in one click.
+        <div className="question-card" role="group" aria-labelledby="remote-question-text">
+          <div className="question-text" id="remote-question-text">
+            {asking.question.text}
+          </div>
+          {/* What yes allows is said right under the question, before how to answer it and before it is given. */}
+          {asking.question.widen && (
+            <p className="question-scope" id="remote-question-scope">
+              <Globe aria-hidden="true" /> {GUEST_WIDEN_NOTE}
+            </p>
+          )}
+          <p className="question-hint" id="remote-question-hint">
+            {questionHint({ choices: asking.question.choices, widen: asking.question.widen })}
+            {text.trim() ? ' Your unsent request is kept for afterwards.' : ''}
+          </p>
+          {asking.question.choices.length > 0 && (
+            <div className="question-options">
+              <div className="choices">
+                {/* A widening question's first choice allows it. It is listed after the answer that keeps the request
+                    where it was, so the quickest click never widens it, and it carries the site-wide globe. */}
+                {(asking.question.widen ? asking.question.choices.map((c, i) => ({ c, i })).reverse() : asking.question.choices.map((c, i) => ({ c, i }))).map(({ c, i }) => {
+                  const widens = !!asking.question.widen && i === 0;
+                  return (
+                    <button key={`${i}:${c}`} className={`choice${widens ? ' widens' : ''}`} aria-describedby={widens ? 'remote-question-scope' : undefined} disabled={answerPending === answerKey} onClick={() => (answer(c), focusComposer())}>
+                      {widens && <Globe aria-hidden="true" />}
+                      <span>{c}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
-      </form>
+      )}
+      {note && (
+        <div className="scope-note instance" role="status">
+          <Info aria-hidden="true" />
+          <span>
+            {note}
+            {/* What it is about can be chosen again here, in either mode: the words stay, about what is shown now. */}
+            {blocked && page && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => {
+                    setPinned(pinNow(lostPage ? 'site' : liveScope));
+                    focusComposer();
+                  }}
+                >
+                  {lostPage ? 'Start it from this page' : liveScope === 'selection' && selName ? `Make it about ${selName}` : 'Make it about this page'}
+                </button>
+              </>
+            )}
+          </span>
+        </div>
+      )}
+      {spent && !asking && !running && (
+        <div className="chat-connect remote-chat-spent" role="status" ref={spentNote} tabIndex={-1}>
+          <Info aria-hidden="true" />
+          <span>
+            <strong>You’ve used all your AI requests.</strong> Ask the host for more, or keep editing by hand.
+            {text.trim() ? ' Your words stay in the box to copy.' : ''}
+          </span>
+        </div>
+      )}
+      {/* Spent, the box goes once it is empty: words written in it stay, to copy, until they are cleared. */}
+      {spent && !asking && !running && !text.trim() ? null : (
+        <div
+          className={`composer${asking ? ' answering' : ''}`}
+          onMouseDown={(e) => {
+            const t = e.target as HTMLElement;
+            if (t === taRef.current || t.closest('button, a, input, textarea, [role="menu"]')) return;
+            e.preventDefault();
+            const ta = taRef.current;
+            if (!ta) return;
+            ta.focus();
+            // A press beside or below the text lands at its end, where the next words go.
+            ta.setSelectionRange(ta.value.length, ta.value.length);
+          }}
+        >
+          <textarea
+            ref={taRef}
+            value={composerText}
+            placeholder={asking ? 'Type your answer…' : running ? (spent ? 'That was your last request' : 'Draft your next request…') : ask ? 'What would you like to know?' : 'What would you like to change?'}
+            aria-label={asking ? 'Your answer' : ask ? 'Your question for the host’s AI' : 'Your request to the host’s AI'}
+            aria-describedby={asking ? `remote-question-text${asking.question.widen ? ' remote-question-scope' : ''} remote-question-hint` : undefined}
+            maxLength={LIVE_AI_TEXT_MAX}
+            rows={1}
+            // An answer on its way stays as it was sent, to read, until the host takes it or it has to be sent again.
+            readOnly={!!asking && answerPending === answerKey}
+            onChange={(e) => {
+              if (asking) return setAnswerDraft({ key: answerKey, text: e.target.value });
+              const next = e.target.value;
+              // What the request is about is the one shown as it was written, whatever is selected by the time it is
+              // sent; an emptied box lets it go, so the next request starts from what is chosen and selected then.
+              if (!next.trim()) setPinned(null);
+              else if (!pinned) setPinned(pinNow(liveScope));
+              setText(next);
+            }}
+            // A guest's request carries words only: an image pasted here says so, rather than vanishing (#1410).
+            onPaste={(e) => {
+              if (!pastedImageFiles(e.clipboardData).length) return;
+              e.preventDefault();
+              toast('Only the host can attach images to an AI request. Describe the image in words instead.', 'info');
+            }}
+            onKeyDown={(e) => {
+              // ArrowUp in an empty box brings back the last request this guest sent, to edit and send again (#1806),
+              // about what the composer shows now.
+              if (e.key === 'ArrowUp' && !asking && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !isImeComposing(e) && e.currentTarget.value === '') {
+                const before = [...turns].reverse().find((t) => t.request.trim())?.request;
+                if (!before) return;
+                e.preventDefault();
+                setText(before);
+                setPinned(pinNow(liveScope));
+                requestAnimationFrame(() => {
+                  const ta = taRef.current;
+                  if (!ta || ta.value !== before) return;
+                  ta.setSelectionRange(ta.value.length, ta.value.length);
+                  sizeToFit(ta);
+                });
+                return;
+              }
+              if (e.key !== 'Enter' || e.shiftKey || isImeComposing(e)) return;
+              e.preventDefault();
+              if (e.repeat) return;
+              if (asking) return answer(answerText);
+              if (running && text.trim()) return toast('Your request is kept here. You can send it when the current one finishes.', 'info');
+              void send();
+            }}
+          />
+          {/* What the request is about, under its words. While a question waits, the composer only answers it. */}
+          {!asking && current && (
+            <div className="composer-context">
+              {!ask && choices.length > 1 ? (
+                <button
+                  type="button"
+                  className={`chip scope-chip${tone}`}
+                  title={`${current.title}. Change what the AI may change`}
+                  aria-label={scopeName}
+                  {...scopeMenu.triggerProps()}
+                  onClick={(e) => openScopeMenu(e.currentTarget)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                    e.preventDefault();
+                    openScopeMenu(e.currentTarget, e.key === 'ArrowUp');
+                  }}
+                >
+                  {current.icon}
+                  <span className="ellipsis">{current.chip}</span>
+                  {current.where && <span className="scope-where ellipsis">{current.where}</span>}
+                  <ChevronDown className="caret" aria-hidden="true" />
+                </button>
+              ) : (
+                <span className={`chip scope-chip${tone}`} title={current.title}>
+                  <span className="sr-only">{ask ? 'Your question is about: ' : 'What the AI may change: '}</span>
+                  {current.icon}
+                  <span className="ellipsis">{current.chip}</span>
+                  {current.where && <span className="scope-where ellipsis">{current.where}</span>}
+                </span>
+              )}
+            </div>
+          )}
+          <div className="composer-foot">
+            {!asking && (
+              // Edit or Ask, as one quiet menu button: the current mode is on it, the other one a click away.
+              <button
+                type="button"
+                className={`btn btn-sm btn-ghost composer-mode${ask ? ' ask' : ''}`}
+                title={ask ? 'Ask: a read-only question. The AI reads the site and changes nothing.' : 'Edit: the AI makes the changes you describe.'}
+                aria-label={`What your next request does: ${ask ? 'Ask, a read-only question' : 'Edit'}`}
+                {...modeMenu.triggerProps()}
+                onClick={(e) => openModeMenu(e.currentTarget)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                  e.preventDefault();
+                  openModeMenu(e.currentTarget, e.key === 'ArrowUp');
+                }}
+              >
+                {ask ? <MessageCircleQuestionMark /> : <Pencil />}
+                {ask ? 'Ask' : 'Edit'}
+                <ChevronDown className="caret" aria-hidden="true" />
+              </button>
+            )}
+            <span className="grow" />
+            {asking ? (
+              <button className="send-btn" disabled={!answerText.trim() || answerPending === answerKey} title={answerPending === answerKey ? 'Sending your answer…' : 'Send answer'} aria-label={answerPending === answerKey ? 'Sending your answer' : 'Send answer'} onClick={(e) => e.detail <= 1 && (answer(answerText), focusComposer())}>
+                <ArrowUp aria-hidden="true" />
+              </button>
+            ) : (
+              <button className="send-btn" disabled={!canSend} title={sendTitle} aria-label={canSend || !running ? 'Send' : 'Send (available when the current request finishes)'} onClick={(e) => e.detail <= 1 && (void send(), focusComposer())}>
+                <ArrowUp aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {/* Where requests run, said once under the box before the first one. */}
+      {turns.length === 0 && !spent && <p className="chat-privacy chat-footnote">Requests run on the host’s computer, with their AI provider and quota.</p>}
+      <div className="sr-only" role="status" aria-live="polite">
+        {said}
+      </div>
+      {scopeMenu.node}
+      {modeMenu.node}
     </div>
   );
 }
 
-/** Words for how a request stands, while it runs or once it has ended. */
-function statusText(turn: LiveAiTurn): string {
-  const status = turn.result?.status ?? turn.status;
-  switch (status) {
-    case 'completed':
-      return 'Done';
-    case 'partial':
-      return 'Partly done';
-    case 'no-changes':
-      return 'No changes';
-    case 'cancelled':
-      return 'Stopped';
-    case 'failed':
-      return 'Failed';
-    case 'conflicted':
-      return 'Stopped: the project changed outside the app';
-    case 'awaiting-input':
-      return 'Waiting for your answer';
-    case 'validating':
-      return 'Checking';
-    case 'stopping':
-      return 'Stopping';
-    default:
-      return 'Working';
-  }
-}
-
-function TurnLog({ turns, logRef, joinId, activeRunId }: { turns: LiveAiTurn[]; logRef: React.RefObject<HTMLOListElement | null>; joinId: string; activeRunId: string | null }) {
-  if (!turns.length) return <ol className="remote-chat-log empty" ref={logRef} aria-label="Your AI requests" />;
+/** What the panel offers before the first request: what a request does, in the mode chosen. */
+function Empty({ ask }: { ask: boolean }) {
   return (
-    <ol className="remote-chat-log" ref={logRef} aria-label="Your AI requests">
-      {turns.map((turn) => (
-        <Turn key={turn.runId} turn={turn} joinId={joinId} live={turn.runId === activeRunId} />
-      ))}
-    </ol>
+    <div className="chat-empty">
+      <div className="chat-empty-head">
+        <h3>
+          <Sparkles aria-hidden="true" />
+          {ask ? 'Ask how the site works' : 'Describe a change to the site'}
+        </h3>
+        <p>{ask ? 'It reads the site and answers without changing anything.' : 'The host’s AI makes it, and the host can undo anything it changes.'}</p>
+      </div>
+    </div>
   );
 }
 
-function Turn({ turn, joinId, live }: { turn: LiveAiTurn; joinId: string; live: boolean }) {
-  const [answer, setAnswer] = useState('');
-  // An answer being written to the host's AI when the session ends is offered back to copy (see registerUnsent).
-  const answering = useRef(answer);
-  answering.current = answer;
-  useEffect(() => registerUnsent(() => (answering.current.trim() ? { label: 'Answer to the AI', text: answering.current } : null)), []);
-  const ended = !!turn.result || (turn.status !== null && LIVE_AI_TERMINAL.includes(turn.status));
-  const working = turn.activities.filter((a) => a.status === 'running').slice(-1)[0];
-  const reply = (body: string) => {
-    if (!turn.question || !body.trim()) return;
-    const q = turn.question;
-    void api.remote.aiAnswer(joinId, turn.runId, q.id, body.trim()).then((ok) => {
-      if (ok) setAnswer('');
-      else if (getState().remoteAi?.turns.find((t) => t.runId === turn.runId)?.question?.id === q.id) toast('That question is no longer waiting for an answer.', 'info');
-    });
-  };
+/** This guest's requests, oldest first, in one polite log that is there before the first one is sent. */
+function TurnLog({ turns, logRef, busy, empty, onScroll, onContinue }: { turns: LiveAiTurn[]; logRef: React.RefObject<HTMLDivElement | null>; busy: boolean; empty: ReactNode; onScroll: (below: number) => void; onContinue?: (() => void) | null }) {
   return (
-    <li className="remote-chat-turn">
-      <p className="remote-chat-request">{turn.request}</p>
-      <div className="remote-chat-reply" aria-live={live ? 'polite' : undefined}>
-        <p className={`remote-chat-status${ended ? '' : ' working'}`}>
-          {statusText(turn)}
-          {!ended && working ? ` · ${working.label}` : ''}
-        </p>
-        {turn.reply && <p className="remote-chat-text">{turn.reply}</p>}
-        {turn.result && turn.result.summary && turn.result.summary !== turn.reply && <p className="remote-chat-text">{turn.result.summary}</p>}
-        {turn.result?.error && <p className="remote-chat-error">{turn.result.error}</p>}
-        {turn.result && turn.result.changes.length > 0 && (
-          <ul className="remote-chat-changes" aria-label="What changed">
-            {turn.result.changes.map((c, i) => (
-              <li key={i}>{c}</li>
-            ))}
-          </ul>
-        )}
-        {!ended && turn.question && (
-          <div className="remote-chat-question">
-            <p>{turn.question.text}</p>
-            {turn.question.choices.length > 0 && (
-              <div className="remote-chat-choices">
-                {turn.question.choices.map((c) => (
-                  <button key={c} type="button" className="btn btn-sm" onClick={() => reply(c)}>
-                    {c}
-                  </button>
-                ))}
-              </div>
-            )}
-            <form
-              className="remote-chat-answer"
-              onSubmit={(e) => {
-                e.preventDefault();
-                reply(answer);
-              }}
-            >
-              <input className="input" aria-label="Your answer" value={answer} maxLength={LIVE_AI_TEXT_MAX} onChange={(e) => setAnswer(e.target.value)} />
-              <button type="submit" className="btn btn-sm btn-primary" disabled={!answer.trim()}>
-                Answer
-              </button>
-            </form>
-          </div>
-        )}
+    <div
+      className="chat-log remote-chat-log"
+      ref={logRef}
+      role="log"
+      aria-label="Your AI requests"
+      // With requests in it, a Tab stop, so it scrolls from the keyboard (arrows, Page Up and Down); empty, it holds
+      // nothing to read.
+      tabIndex={turns.length ? 0 : -1}
+      // Busy while the host's AI works, so its updates are read once they settle rather than piece by piece. A
+      // question waiting is not busy: the guest is the one to act.
+      aria-busy={busy || undefined}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        onScroll(el.scrollHeight - el.scrollTop - el.clientHeight);
+      }}
+    >
+      {turns.length ? turns.map((turn, i) => <Turn key={turn.runId} turn={turn} latest={i === turns.length - 1} onContinue={i === turns.length - 1 ? onContinue : null} />) : empty}
+    </div>
+  );
+}
+
+/**
+ * One request: its words with what it was about under them (as Chat captions a request), the reply as far as it has
+ * come, and once it has ended, how it ended.
+ */
+function Turn({ turn, latest, onContinue }: { turn: LiveAiTurn; latest: boolean; onContinue?: (() => void) | null }) {
+  const ended = !!turn.result || (turn.status !== null && LIVE_AI_TERMINAL.includes(turn.status));
+  const caption = [turn.ask ? 'Question · read only' : '', aboutOf(turn)?.text ?? ''].filter(Boolean).join(' · ');
+  return (
+    <>
+      <div className="msg-user">
+        <span className="sr-only">You: </span>
+        {turn.request}
+        {caption && <span className="ctx">{caption}</span>}
       </div>
-    </li>
+      {(turn.reply || ended || !!turn.answers?.length) && (
+        <div className="msg-ai">
+          {turn.reply && (
+            <div className="text">
+              <Md text={turn.reply} />
+            </div>
+          )}
+          {/* Each question it asked stays with it, with its answer: the guest's, or the host's from its own window. */}
+          {turn.answers?.map((a, i) => (
+            <div key={i} className="answered">
+              <span className="answered-q">{a.question}</span>
+              <span>
+                Answered: <strong>{a.answer}</strong>
+              </span>
+            </div>
+          ))}
+          {turn.result && <Outcome turn={turn} result={turn.result} latest={latest} onContinue={onContinue} />}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** How a request ended, headed as Chat heads it: one icon and one word, never colour alone. */
+function Outcome({ turn, result: r, latest, onContinue }: { turn: LiveAiTurn; result: NonNullable<LiveAiTurn['result']>; latest: boolean; onContinue?: (() => void) | null }) {
+  const head = outcome({ status: r.status, ask: !!turn.ask, incomplete: !!r.incomplete });
+  const words = r.summary.trim();
+  // A stop the summary only names ("Stopped.") says what happened to the site instead; the host may have pressed it.
+  // Nothing more is claimed about the site than the host said: a guest's change list cannot tell an undone failure from
+  // one whose changes could not all be undone.
+  const summary = r.status === 'cancelled' && /^stopped\.?$/i.test(words) ? (turn.ask ? '' : 'Anything it changed was undone.') : r.setupFailure ? `${words} It didn’t use up one of your requests.` : words;
+  // The latest request leads, raised; an earlier one steps back, so a long history scans faster (as in Chat).
+  return (
+    <div className={`result-card${latest ? '' : ' settled'} ${r.status}`}>
+      <div className="result-head">
+        <span className="result-icon" aria-hidden="true">
+          {head.icon}
+        </span>
+        <span className="result-heading">
+          <span className="result-title">{head.label}</span>
+        </span>
+      </div>
+      {(summary || r.error || r.changes.length > 0 || (r.incomplete && onContinue)) && (
+        <div className="result-body">
+          {summary && (
+            <div className="result-summary">
+              <Md text={summary} />
+            </div>
+          )}
+          {r.error && <p className="remote-chat-error">{r.error}</p>}
+          {r.changes.length > 0 && (
+            <ul className="changes" aria-label="What changed">
+              {r.changes.map((c, i) => (
+                <li key={i}>
+                  <span>{c}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {/* An unfinished request carries on as an edit: Continue puts "continue" in the box, about what the composer
+              shows, for the guest to send. */}
+          {r.incomplete && onContinue && (
+            <div className="remote-chat-continue">
+              <button type="button" className="btn btn-sm" onClick={onContinue}>
+                Continue
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

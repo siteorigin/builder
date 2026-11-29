@@ -158,7 +158,7 @@ function Block({ block: b }: { block: TextBlock }) {
 }
 
 /** Model text as the reader expects it (textBlocks). One paragraph stays inline, so a short reply is a plain line of text. */
-function Md({ text }: { text: string }) {
+export function Md({ text }: { text: string }) {
   perfCount('chat.textParses');
   const shown = textBlocks(text);
   const [first] = shown;
@@ -187,7 +187,7 @@ const seoFindingsOf = (state: ProjectState) => {
 const WIDENED_SAY = 'What the AI may change is now the whole site, for this message.';
 
 /** What the run strip says for each phase of a run. Running with no step reported yet is the model thinking. */
-const PHASE: Record<string, string> = {
+export const PHASE: Record<string, string> = {
   preparing: 'Getting started',
   running: 'Thinking',
   'awaiting-input': 'Needs your answer',
@@ -203,7 +203,7 @@ const PHASE: Record<string, string> = {
  * fits. The space between parts is its own text, outside them, where a line keeps it. `lead` (a reach's icon) is kept
  * with the first word.
  */
-function StripParts({ text, lead }: { text: string; lead?: ReactNode }) {
+export function StripParts({ text, lead }: { text: string; lead?: ReactNode }) {
   return text.split(/ (?=→ )|(?<= ·) /).map((part, i) => {
     // A part's own words (which a reach colours) and the dot after them, which stays neutral.
     const dot = part.endsWith(' ·');
@@ -250,7 +250,7 @@ function TokenCount({ usage }: { usage: NonNullable<NonNullable<ChatMessage['res
   );
 }
 
-function outcome(r: NonNullable<ChatMessage['result']>) {
+export function outcome(r: Pick<NonNullable<ChatMessage['result']>, 'status' | 'ask' | 'incomplete' | 'versionsSaved'>) {
   // A question read the site and could not change it, which is what its heading says.
   if (r.ask && r.status === 'no-changes') return { icon: <BookOpen />, label: 'Answered · site unchanged' };
   if (r.status === 'no-changes' && r.incomplete) return { icon: <CircleDashed />, label: 'Not finished' };
@@ -318,7 +318,7 @@ function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string {
  * The placed component an element inside it is limited to, by name: the outermost placement on the page, as the agent
  * scopes it. Null for an element that is not inside a placement, or one that can no longer be found.
  */
-function boundaryOf(state: ProjectState | undefined, selection: ElementRef | null | undefined): string | null {
+export function boundaryOf(state: ProjectState | undefined, selection: ElementRef | null | undefined): string | null {
   if (!state || !selection || !Array.isArray(selection.instancePath) || !selection.instancePath.length) return null;
   try {
     return refLabel(state, { owner: selection.owner, instancePath: [], nodeId: selection.instancePath[0] });
@@ -339,9 +339,9 @@ function checkCounts(r: NonNullable<ChatMessage['result']>): string[] {
  * (#1412). A live-session guest's turn widens that turn alone: the host's own requests keep their scope.
  */
 const widenNote = (conversation: { messages: ChatMessage[] } | null | undefined, messageId: string) =>
-  conversation?.messages.find((m) => m.id === messageId)?.guest
-    ? 'Allowing it lets this request change the whole site.'
-    : 'Allowing it lets this request change the whole site, and later requests in this conversation start from Whole site.';
+  conversation?.messages.find((m) => m.id === messageId)?.guest ? GUEST_WIDEN_NOTE : 'Allowing it lets this request change the whole site, and later requests in this conversation start from Whole site.';
+/** What allowing a guest's widening question does: that request alone reaches the whole site. */
+export const GUEST_WIDEN_NOTE = 'Allowing it lets this request change the whole site.';
 
 /** A record without one key, the same record when it has none. */
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -356,7 +356,7 @@ function currentStep(activities: ChatActivity[] | undefined): string | undefined
 }
 
 /** How close to the end of the log counts as being at the end. */
-const FOLLOW_PX = 48;
+export const FOLLOW_PX = 48;
 
 /** What a turn's buttons do, as Chat last rendered them (see `turnActions`). */
 interface TurnActions {
@@ -375,7 +375,7 @@ function requestBefore(msgs: ChatMessage[], id: string): ChatMessage | undefined
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function sizeToFit(ta: HTMLTextAreaElement | null) {
+export function sizeToFit(ta: HTMLTextAreaElement | null) {
   // A hidden panel measures nothing; it is sized again when it is shown.
   if (!ta || !ta.offsetParent) return;
   // The stylesheet's max-height is the cap, so the box and the text agree on where scrolling starts.
@@ -1544,7 +1544,9 @@ export function Chat() {
         aria-label="AI conversation"
         // The thread, message and run each piece belongs to, for a test to tell them apart (tests/driver/assistant.ts).
         data-conversation-id={conversation?.id}
-        tabIndex={-1}
+        // With turns in it, a Tab stop, so the conversation scrolls from the keyboard (arrows, Page Up and Down); empty,
+        // it holds nothing to read.
+        tabIndex={msgs.length ? 0 : -1}
         // Scrolling by hand during a jump ends it, so the way back can show again.
         onWheel={() => (jumping.current = false)}
         onPointerDown={() => (jumping.current = false)}

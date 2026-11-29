@@ -14,6 +14,10 @@
      Its edges fade over a few pixels, so a turn passing under the header or the composer is cut softly, not mid-glyph. */
   .chat-log { flex: 1; min-height: 0; overflow: auto; padding: 14px 14px 10px 12px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; scrollbar-gutter: stable; user-select: text; scroll-padding: 12px 0; mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 10px), transparent); }
   .chat-log:has(> .chat-empty) { scrollbar-gutter: auto; padding-right: 12px; mask-image: none; }
+  /* A log with turns is a Tab stop for keyboard scrolling. Its edges fade, which would fade a ring drawn on it too, so the
+     ring is the body's around it, drawn inside, where the panel cannot clip it. */
+  .chat-log:focus-visible { outline: none; }
+  .chat-body:has(> .chat-log:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
   .chat-jump-row { flex: none; display: flex; justify-content: center; padding: 2px 12px 6px; }
   .chat-jump { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 10px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); color: var(--text); font-size: 12px; font-weight: 500; box-shadow: var(--shadow-sm); white-space: nowrap; }
   .chat-jump:hover { background: var(--panel-2); }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import type { AiEvent, ChatMessage, LiveActivity, LiveAiGrant, LiveCommandResult, LiveHostState, LiveJoinRequest, LivePresence, LiveRun, LiveSpotlight, LiveStartResult, RunStatus } from '@shared/api';
 import type { RunDelegation } from '@agent/orchestrator';
-import { LIVE_AI_REPLY_MAX, LIVE_AI_TERMINAL, LIVE_AI_TURN_LIMIT_MAX, liveAiSetupFailure, liveAiTurn, NO_AI_ACCESS, scrubPrivateAddresses, type LiveAiAccess, type LiveAiContext, type LiveAiTurn, type LiveAiTurnEvent } from '@shared/live/ai';
+import { LIVE_AI_REPLY_MAX, LIVE_AI_TERMINAL, LIVE_AI_TURN_LIMIT_MAX, liveAiAbout, liveAiSetupFailure, liveAiTurn, NO_AI_ACCESS, scrubPrivateAddresses, type LiveAiAbout, type LiveAiAccess, type LiveAiContext, type LiveAiTurn, type LiveAiTurnEvent } from '@shared/live/ai';
 import { checkRpcRequest, type LiveCall, type LiveEditBatch } from '@shared/live/capabilities';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { generateHostKeyPair, signHostChallenge, type HostKeyPair } from '@shared/live/crypto';
@@ -286,6 +286,10 @@ interface Delegated {
   runId: string;
   guestId: string;
   grant: Grant;
+  /** A read-only question (#1806), which the guest is told it is. */
+  ask: boolean;
+  /** What it was sent about, as the guest's panel names it (#1806). */
+  about: LiveAiAbout;
   request: string;
   message: ChatMessage | null;
   status: RunStatus | null;
@@ -1528,7 +1532,7 @@ export class LiveHostManager {
           refusal = after ?? { code: 'UNAVAILABLE', message: 'The host’s connection to the live session dropped.', recoverable: true };
           return refusal.message;
         }
-        run.delegated = { runId, guestId, grant: held, request: text, message: null, status: null, sentReply: '', ended: false };
+        run.delegated = { runId, guestId, grant: held, ask: context.mode === 'ask', about: this.aboutOf(run, context), request: text, message: null, status: null, sentReply: '', ended: false };
         this.publish();
         return null;
       },
@@ -1547,6 +1551,19 @@ export class LiveHostManager {
         const error: RpcError = refusal ?? { code: 'UNAVAILABLE', message: this.scrub(sent.message ?? 'The host’s AI could not take the request.').slice(0, MAX_MESSAGE_LENGTH), recoverable: true };
         answer({ ok: false, error });
       });
+  }
+
+  /** What a guest's request is about, named as its panel shows it: the page by the host's title for it now. */
+  private aboutOf(run: Run, context: LiveAiContext): LiveAiAbout {
+    const pages = this.ctx.guestSnapshot?.(run.workspaceKey)?.state.pages;
+    const page = pages && Object.hasOwn(pages, context.pageId) ? pages[context.pageId].title : '';
+    const owner = context.selection?.owner;
+    return {
+      scope: context.scope,
+      page,
+      ...(context.scope === 'selection' && context.selectionLabel ? { selection: context.selectionLabel } : {}),
+      ...(context.scope === 'selection' && owner?.kind === 'shell' && (owner.id === 'header' || owner.id === 'footer') ? { shell: owner.id } : {})
+    };
   }
 
   private hostPaths(): readonly string[] {
@@ -1603,7 +1620,7 @@ export class LiveHostManager {
     const last = run.lastTurns.get(mine.guestId);
     // One that has already ended keeps how it ended.
     if (last?.runId === mine.runId && last.result) return;
-    const base: LiveAiTurn = last?.runId === mine.runId ? last : { runId: mine.runId, request: this.scrub(mine.request), reply: '', status: null, activities: [], question: null, result: null };
+    const base: LiveAiTurn = last?.runId === mine.runId ? last : { runId: mine.runId, ...(mine.ask ? { ask: true as const } : {}), about: liveAiAbout(mine.about, (t, max) => this.scrub(t).slice(0, max)), request: this.scrub(mine.request), reply: '', status: null, activities: [], question: null, result: null };
     const ended: LiveAiTurn = { ...base, status: 'cancelled', question: null, result: { status: 'cancelled', summary: why, changes: [] } };
     run.lastTurns.set(mine.guestId, ended);
     this.sendTurnEvent(run, mine.guestId, { kind: 'turn', turn: ended });
@@ -1690,7 +1707,7 @@ export class LiveHostManager {
   private sendTurn(run: Run, mine: Delegated): void {
     // A guest the host no longer has is sent nothing more, nor is anything kept for it.
     if (!mine.message || !run.grants.has(mine.guestId)) return;
-    const turn = liveAiTurn(mine.request, mine.message, mine.status, (t) => this.scrub(t));
+    const turn = liveAiTurn(mine.request, mine.message, mine.status, (t) => this.scrub(t), mine.ask ? 'ask' : 'edit', mine.about);
     turn.reply = this.reply(mine.message.text ?? '', !!turn.result);
     run.lastTurns.set(mine.guestId, turn);
     if (this.sendTurnEvent(run, mine.guestId, { kind: 'turn', turn })) mine.sentReply = turn.reply;
