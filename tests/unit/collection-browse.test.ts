@@ -304,9 +304,21 @@ describe('the index page', () => {
     const index = files.get(`${RUNTIME_DIR}/${browseIndexFile('homes')}`)!;
     expect(index).toContain('"en_cliff"');
     expect(index).not.toContain('Secret Draft');
-    // Later pages and category archives stay as they are.
-    expect(files.get(archiveFile('/homes/page/2/'))).not.toContain('SoBrowse');
-    expect(files.get(archiveFile('/homes/page/3/'))).not.toContain('SoBrowse');
+    // Every later page of the index keeps the same controls over the whole collection, around its own share of the
+    // entries and its page links, so a visitor who follows Next or opens a shared page 2 can still browse (#1894).
+    for (const later of ['/homes/page/2/', '/homes/page/3/']) {
+      const other = files.get(archiveFile(later))!;
+      expect(other, later).toContain(`<SoBrowse controls={${JSON.stringify(browseControls(publishedState(homes(FULL)), 'homes'))}}`);
+      expect(other, later).toContain(`load={() => import("../../../../lib/siteorigin/runtime/${browseIndexFile('homes')}")}`);
+      expect(other, later).toContain('size={2}');
+      const within = other.slice(other.indexOf('<SoBrowse'), other.indexOf('</SoBrowse>'));
+      expect(within, later).toContain('so-archive__grid');
+      expect(within, later).toContain('so-archive__pages');
+      expect(within, later).toContain('{#snippet results(entries)}');
+      // Only the first page leads with a large card.
+      expect(within, later).not.toContain('so-archive__card--lead');
+      expect(svelteWarnings(other, `src/routes${later}+page.svelte`), later).toEqual([]);
+    }
     // Nothing the site ships names the Builder's own code.
     for (const f of [page, index, files.get(`${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`)!, browseJs()]) expect(f).not.toMatch(/@shared|@generator|siteorigin\/cache/);
   });

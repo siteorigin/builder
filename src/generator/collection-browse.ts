@@ -576,7 +576,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 </script>
 
 {#snippet bar()}
-<div class="so-browse" role="search" aria-label={fill(text().browseLabel, { collection: name })} bind:this={form}>
+<div class="so-browse" role="search" aria-label={fill(text().browseLabel, { collection: name })} data-matching={found ? '' : undefined} bind:this={form}>
 	<fieldset class="so-browse__controls" disabled={!ready}>
 		{#if controls.search}
 			<label class="so-browse__field so-browse__field--search">

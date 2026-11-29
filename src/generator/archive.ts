@@ -125,10 +125,11 @@ export function generateArchive(state: ProjectState, collectionId: string, route
 
   // The first page of the index leads with its newest entry, shown large; every other page is a grid of cards.
   const ids = here.entryIds.filter((id) => Object.hasOwn(collection.entries, id));
-  // The first page of the index, with something to list, gives visitors the collection's search, filters and sorting
+  // Every page of the index, with something to list, gives visitors the collection's search, filters and sorting
   // when it offers them (only with a control that does something: a filter whose grouping has lost its last term
-  // offers none). Until a visitor uses one, the page shows what is written below.
-  const controls = !here.term && here.page === 1 && ids.length > 0 && browsesIndex(state, collectionId) ? browseControls(state, collectionId) : undefined;
+  // offers none), each working over the whole collection, so a visitor who follows Next or opens a shared later page
+  // can still browse (#1894). Until a visitor uses one, the page shows what is written below, its page links too.
+  const controls = !here.term && ids.length > 0 && browsesIndex(state, collectionId) ? browseControls(state, collectionId) : undefined;
   const browsing = controlsAct(controls);
   const load = js(relImport(file, `${RUNTIME_DIR}/${browseIndexFile(collectionId)}`));
   const browseOpen = `<SoBrowse controls={${js(controls)}} load={() => import(${load})} size={${archivePageSize(collection.settings)}} name={${js(heading)}}>`;
@@ -192,6 +193,8 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   if (here.term) uses.add('eyebrow');
   if (index) uses.add('trail');
   if (here.page > 1) uses.add('count');
+  // While a later page lists matches from the whole collection, which page this is says nothing about them.
+  if (here.page > 1 && browsing) uses.add('browseCount');
   const intro = [
     here.term
       ? `\t\t\t<p class="so-archive__eyebrow">${index ? `<a href=${href(index.route)}>{${js(archiveWords(state, index).heading)}}</a><span aria-hidden="true">/</span>` : ''}{${js(here.term.taxonomy === 'tags' ? words.archiveTag : words.archiveCategory)}}</p>`
@@ -262,7 +265,7 @@ function browseResults(): string {
 }
 
 /** The parts of an archive page that not every one has, each with rules of its own. */
-type ArchivePart = 'eyebrow' | 'trail' | 'count' | 'empty' | 'grid' | 'card' | 'lead' | 'split' | 'image' | 'leadImage' | 'category' | 'categoryLink' | 'meta' | 'excerpt' | 'pages' | 'gap';
+type ArchivePart = 'eyebrow' | 'trail' | 'count' | 'browseCount' | 'empty' | 'grid' | 'card' | 'lead' | 'split' | 'image' | 'leadImage' | 'category' | 'categoryLink' | 'meta' | 'excerpt' | 'pages' | 'gap';
 
 /** A style rule: its selectors, each with the part it matches (none: every page has it), its declarations, and its media query if it has one. */
 type ArchiveRule = [selectors: Array<[selector: string, part?: ArchivePart]>, declarations: string, media?: string];
@@ -330,6 +333,11 @@ text-transform: var(--so-text-h1-transform, none);`
   [
     [['.so-archive__count', 'count'], ['.so-archive__meta', 'meta'], ['.so-archive__excerpt', 'excerpt'], ['.so-archive__empty', 'empty']],
     `color: var(--so-color-muted, inherit);`
+  ],
+  [
+    // A later page's count of pages hides while the controls list matches from every page (#1894).
+    [['.so-archive:has(:global(.so-browse[data-matching])) .so-archive__count', 'browseCount']],
+    `display: none;`
   ],
   [
     // The theme divides the date from the author (a line holding a date), spaced as this gap.
