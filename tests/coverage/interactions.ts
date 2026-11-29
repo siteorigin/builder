@@ -663,9 +663,9 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Check the page’s heading outline',
     start: 'A page open',
     routes: ['command:outline'],
-    outcome: 'The outline lists the page’s headings in order, with the shared header and footer around them, and leaves out a heading with no words',
+    outcome: 'The outline lists the page’s headings in order, with the shared header and footer around them, and leaves out a heading with no words; a skipped subheading inside rich text is made Heading 3 in one step, changing only its block',
     scenario: 'unit fixtures · none',
-    proof: [{ test: 'tests/unit/heading-outline.test.ts', kind: 'unit' }],
+    proof: [{ test: 'tests/unit/heading-outline.test.ts', kind: 'unit', step: 'changes a skipping subheading’s level in its rich text, leaving the rest of the text as it was' }],
     gaps: [{ missing: 'No e2e script opens the page outline', owner: 'pages' }]
   },
   {
@@ -877,10 +877,10 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'inspector.edit-text',
     area: 'inspector',
-    intent: 'Change the words on the page, with bold, links and lists',
+    intent: 'Change the words on the page, with bold, links, subheadings, quotes and lists',
     start: 'Business site Home, the hero heading or a paragraph selected',
     routes: ['canvas:double-click text', 'item:Canvas:Edit text', 'inspector:Content › Heading', 'canvas:rich text toolbar', 'inspector:Content › rich text toolbar'],
-    outcome: 'Typed text is committed to the page document and shown in the Inspector; bold, italic, a page link, line breaks and lists are saved as the field’s rich text, from buttons alone too; rich text the project refuses goes back to what was saved',
+    outcome: 'Typed text is committed to the page document and shown in the Inspector; bold, italic, a page link, line breaks and lists are saved as the field’s rich text, from buttons alone too, and the Inspector’s buttons also make Heading 3, Heading 4 and Quote blocks where the text can show them; rich text the project refuses goes back to what was saved',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'edited after a double click, typed over and committed' },

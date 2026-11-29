@@ -659,7 +659,7 @@ function scheduleRects() {
     if (keepHold || shownHold) scheduleRects();
   });
 }
-/** A divider the page renders: a plain rule, or one of the decorative bands drawn in its place. */
+/** A divider the page renders: a plain rule, or one of the decorative rules drawn in its place. */
 /**
  * The last report posted, with the page and revision it was measured on. One the same again is not posted: the editor
  * already draws it. A request from the editor (`track`) clears it, so what the editor asks for is always answered.

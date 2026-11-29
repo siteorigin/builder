@@ -9,7 +9,7 @@
 import { isBinding, type InstanceNode, type LinkValue, type OwnerRef, type ProjectState } from '@shared/types';
 import { canonicalRels, linkRels } from '@shared/link-rel';
 import type { EditOperation } from '@shared/ops';
-import { headerMenu, menuGroups, shellMenu, shownUnder } from '@engine/tree';
+import { footerMenuRoom, headerMenu, headerMenuRoom, menuGroups, shellMenu, shownUnder } from '@engine/tree';
 import { headerOrder } from '@engine/header-order';
 import { pageHeadings } from '@generator/checks';
 
@@ -207,4 +207,33 @@ export function footerCopyPlan(state: ProjectState): FooterCopyPlan | null {
     left: top.length - copied.length,
     matches: now.length === copied.length && copied.every((it, i) => same(it, now[i]))
   };
+}
+
+/**
+ * The menus a new blog's link is offered to (#1882), each while it has room at its top level, where the link goes
+ * (#1931): the header's menu and the footer's links.
+ */
+export function blogMenuOffer(state: ProjectState): { header: boolean; footer: boolean } {
+  return { header: !!headerMenuRoom(state)?.top, footer: !!footerMenuRoom(state)?.top };
+}
+
+/** The offer's words: "Add a Blog link to the header menu and footer links". */
+export const blogMenuLabel = (offer: { header: boolean; footer: boolean }): string =>
+  `Add a Blog link to the ${[offer.header && 'header menu', offer.footer && 'footer links'].filter(Boolean).join(' and ')}`;
+
+/**
+ * What became of a new blog's links (`addedToNavigation` for the header, `addedToFooter` for the footer's links): where
+ * the link was added, and an offered menu that couldn't take it. Nothing when none was asked for.
+ */
+export function blogMenuSaid(result: { addedToNavigation?: boolean; addedToFooter?: boolean }, offer: { header: boolean; footer: boolean }): string {
+  const { addedToNavigation: header, addedToFooter: footer } = result;
+  if (header === undefined && footer === undefined) return '';
+  const landed = [header && 'header menu', footer && 'footer links'].filter(Boolean);
+  if (!landed.length) {
+    const tried = [offer.header && 'header menu', offer.footer && 'footer links'].filter(Boolean);
+    const many = tried.length !== 1 || !offer.header;
+    return `Its Blog link could not join the ${tried.join(' or the ') || 'header menu'}, which ${many ? 'are' : 'is'} full or ${many ? 'show' : 'shows'} links from somewhere else: link one to the Posts index in the ${offer.header ? 'header’s menu' : 'footer’s links'}.`;
+  }
+  const missed = [offer.header && header === false && 'the header menu', offer.footer && footer === false && 'the footer links'].filter(Boolean);
+  return `Added the Blog link to the ${landed.join(' and ')}.${missed.length ? ` It could not join ${missed.join(' or ')}, which ${missed.length > 1 || footer === false ? 'are' : 'is'} full or ${missed.length > 1 || footer === false ? 'show' : 'shows'} links from somewhere else.` : ''}`;
 }

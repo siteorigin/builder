@@ -12,6 +12,7 @@ import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from './site-search';
 import { PAGE_STRUCTURED_TYPES, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
 import { checkCrawlerPath, checkCrawlerToken, CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS } from './crawler-policy';
 import { MAX_BROWSE_KEYS } from './collection-browse';
+import { ENTRY_STRUCTURED_TYPES, ENTRY_TYPE_FACTS, MAPPED_TYPES } from './entry-structured-data';
 import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
 import { FATHOM_ID_MAX } from './integrations';
 import { TASK_ID, TASK_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
@@ -114,7 +115,7 @@ const uiStateDecl = z.object({
 });
 /** How a divider's shape is offered: the same words wherever one can be set. */
 export const DIVIDER_SHAPE_TEXT =
-  'How the divider is drawn: "line" (default) is a plain rule; "angle" and "wave" are decorative section-edge bands and "icon" a hairline either side of an icon, drawn in the divider\'s text color (its "color" style) and hidden from screen readers.';
+  'How the divider is drawn: "line" (default) is a plain rule, which screen readers announce as a separator. The others are decorative rules inside content, drawn in the divider\'s text color (its "color" style) and hidden from screen readers: "wave" a fine wavy line, "angle" a fine zigzag line, "icon" a hairline either side of an icon. None is a full-width edge between two sections.';
 const link = z.object({
   type: z.enum(['none', 'page', 'url', 'email', 'tel', 'anchor', 'document', 'collection']),
   target: z.string().describe('Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, or a collection ID for a link to that collection\'s index (such as the blog\'s list of posts).'),
@@ -269,6 +270,20 @@ const BROWSE_LIST = z
   .optional()
   .describe("true lets visitors search, filter and sort the entries the list shows, with the controls the collection's browse setting offers (collection.update browse); left out, they cannot. It never changes which entries show.");
 
+/** What a collection's entries are for search engines, as collection.create and collection.update (and define_collection) take it. */
+export const COLLECTION_STRUCTURED_DATA = z
+  .object({
+    type: z.enum(ENTRY_STRUCTURED_TYPES).optional(),
+    currency: z.string().max(8).optional(),
+    fields: z.object(Object.fromEntries(MAPPED_TYPES.map((t) => [t, z.object(Object.fromEntries(ENTRY_TYPE_FACTS[t].map((f) => [f, z.string().max(80).optional()]))).strict().optional()]))).strict().optional()
+  })
+  .strict()
+  .nullable()
+  .optional()
+  .describe(
+    `What each entry's page is about for search engines and AI answer engines (JSON-LD): type is one of ${ENTRY_STRUCTURED_TYPES.join(', ')} (default: BlogPosting for posts, Article for another editorial collection, WebPage for a structured one, which claims no entity). The entity is named by the entry's title. fields names, for each type, the custom field (by name) each of its facts is read from: ${MAPPED_TYPES.map((t) => `${t} ${ENTRY_TYPE_FACTS[t].join('/')}`).join('; ')}. A price is a number or text field, availability an enum or text field holding a Schema.org availability (InStock, OutOfStock, PreOrder...), offerUrl a link or text field, startDate/endDate date or text fields, the rest text fields. currency is the three-letter code every price is in. A Product needs a price and currency, a Service its service type, an Event its start and a venue or address, a LocalBusiness its address; until then only the web page is described. Replaces the whole setting; null removes it.`
+  );
+
 const COLLECTION_SETTINGS = {
   name: z.string().min(1).max(80).optional(),
   kind: z.enum(['editorial', 'structured']).optional().describe('What it holds: "editorial", dated articles such as blog posts (the default), or "structured", records such as team members, projects or events.'),
@@ -321,7 +336,8 @@ const COLLECTION_SETTINGS = {
     .optional()
     .describe(
       'Controls every page of its index gives visitors, working in their browser over every published entry (with the ready-made cards, or in its own design\'s loops over the page\'s entries): search (its titles and excerpts), filters (terms.<grouping> or field.<name> of an enum, boolean or number field: pick terms or options, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it.'
-    )
+    ),
+  structuredData: COLLECTION_STRUCTURED_DATA
 };
 
 /**
@@ -356,6 +372,13 @@ export const STRUCTURED_DATA_PATCH_BRIEF = structuredDataPatch(false);
 
 const CANONICAL_DESCRIPTION = 'The full address (https://…) search engines are told is the original, when it is published elsewhere first. "" uses its own public URL.';
 
+/** One entry's own type for search engines, as entry.create and entry.update (and upsert_collection_entry) take it. */
+export const ENTRY_STRUCTURED_TYPE = z
+  .enum(ENTRY_STRUCTURED_TYPES)
+  .nullable()
+  .optional()
+  .describe("What this entry's page is about for search engines, where it differs from its collection's type (one service among products); its facts are read from that type's fields in the collection's structuredData. null goes back to the collection's type.");
+
 /** An entry's details, as entry.create and entry.update take them. */
 const ENTRY_FIELDS = {
   slug: z.string().max(400).optional().describe('The last part of its address: lowercase letters, numbers and hyphens, in any script ("spring-sale", "春のセール"). Defaults to a slug of the title, numbered when taken.'),
@@ -374,7 +397,8 @@ const ENTRY_FIELDS = {
   socialImage: z.string().nullable().optional().describe('A library image\'s asset ID to share it with; null goes back to the featured image, else the site\'s sharing image.'),
   canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
   noindex: z.boolean().optional().describe('true asks search engines not to list it and leaves it out of the sitemap; it stays published.'),
-  searchHidden: z.boolean().optional().describe("Leave it out of the site's own Site search results. Independent of noindex.")
+  searchHidden: z.boolean().optional().describe("Leave it out of the site's own Site search results. Independent of noindex."),
+  structuredType: ENTRY_STRUCTURED_TYPE
 };
 
 /** Where a posts import made an entry from (see EntryImport). */
@@ -406,7 +430,7 @@ export const OPERATION_SCHEMAS = {
       .describe(
         'What the page starts with, from the sections the theme has. Omitted or "empty": no sections. "intro": a page introduction showing the title. "services": the introduction, service cards and a text section. "about": the introduction, a story beside an image and the team. "contact": the introduction, contact details and a contact form. "pricing": the introduction, pricing plans and questions about pricing. "faq": the introduction and expandable questions and answers. Each fills in the theme\'s sample text, to be replaced. "article" makes a dated article (news, an announcement): it adds an Article header showing the title, date, byline and excerpt, and a text section for the body.'
       ),
-    addToNavigation: z.boolean().optional().describe('Also add a link to the new page to the shared header navigation (a child page\'s link goes under its parent\'s).'),
+    addToNavigation: z.boolean().optional().describe('Also add a link to the new page to the shared header navigation (a child page\'s link goes under its parent\'s) and, for a page at the top level, to the end of the shared footer\'s links. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter).'),
     draft: z.boolean().optional().describe('true makes the new page a draft: editable and previewed, but left out of the exported website. An old address kept working at its route keeps sending visitors on until it is published.'),
     ...ARTICLE_FIELDS,
     newsHidden: z.boolean().optional().describe('Articles only. true keeps the new article out of every News list while the page is published.')
@@ -729,7 +753,7 @@ export const OPERATION_SCHEMAS = {
     name: z.string().min(1).max(80).optional(),
     language: z.string().max(20).optional(),
     direction: z.enum(['auto', 'ltr', 'rtl']).optional().describe('Which way the site\'s text runs. "auto" (the default) follows the language: right to left for Arabic, Hebrew, Persian or Urdu, left to right otherwise.'),
-    description: limited(TEXT_LIMITS.siteDescription).optional(),
+    description: limited(TEXT_LIMITS.siteDescription).optional().describe('The site\'s default search description. The shared footer\'s tagline that says the old description says the new one; a tagline of the author\'s own stays.'),
     baseUrl: z.string().max(200).optional(),
     favicon: z.string().nullable().optional(),
     socialImage: z.string().nullable().optional(),
@@ -1118,7 +1142,7 @@ export const OPERATION_SCHEMAS = {
       type: z.literal('collection.create'),
       collectionId: z.string().max(60).describe('Stable lowercase ID and folder name, such as "posts" or "case-studies". "posts" is the ready-made blog: Posts at /blog/, with categories and tags.'),
       ...COLLECTION_SETTINGS,
-      addToNavigation: z.boolean().optional().describe('Also add a link to the collection\'s index (its list of entries) to the shared header navigation, while the menu has room.')
+      addToNavigation: z.boolean().optional().describe('Also add a link to the collection\'s index (its list of entries) to the shared header navigation and the shared footer\'s links, each while it has room; the result says which did (addedToNavigation, addedToFooter).')
     })
     .describe('Add a collection of entries kept apart from the pages, such as blog posts or projects.'),
   'collection.update': z.object({

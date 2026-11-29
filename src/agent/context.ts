@@ -1,4 +1,5 @@
 import { axesOf, selectedVariants } from '@shared/variants';
+import { collectionEntryType } from '@shared/entry-structured-data';
 import { storedBrowse } from '@shared/collection-browse';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { agentDiscovery, oneLine } from '@shared/llms';
@@ -400,6 +401,10 @@ export function collectionsSummary(state: ProjectState) {
         entries: entries.length,
         published: entries.filter((e) => e?.draft === false).length,
         ...(fields.length ? { fields } : {}),
+        // What its entries' pages are about for search engines, and the fields that state each type's facts
+        // (define_collection's structuredData replaces it whole).
+        ...(s ? { entryType: collectionEntryType(s) } : {}),
+        ...(s?.structuredData && typeof s.structuredData === 'object' ? { structuredData: s.structuredData } : {}),
         taxonomies,
         // What visitors can do on its index and in the listings that browse it (define_collection's browse replaces it
         // whole), and whether the index's own design keeps it from the index: one with no loop over the page's entries.
@@ -815,6 +820,8 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
           })
         ),
         max: s.max,
+        // A menu with submenus: the most links at its top level; the rest go under a link above (sub: true).
+        ...(s.maxTopLevel !== undefined ? { maxTopLevel: s.maxTopLevel } : {}),
         // A page list: these fields, left empty, show the linked page's own values and follow its later edits.
         ...(s.pageTeaser ? { fromLinkedPage: { link: s.pageTeaser.link, ...Object.fromEntries(teaserFields(s.pageTeaser).map(([f, what]) => [f, `page ${what} when empty`])) } } : {})
       };
@@ -998,7 +1005,7 @@ function propType(s: PropSchema): string {
   if (s.type === 'enum') return `enum(${s.options.map((o) => o.value).join('|')})`;
   if (s.type === 'table') return TABLE_SIGNATURE;
   if (s.type === 'list' && s.feed) return `computed from ${s.feed === 'articles' ? "the site's dated articles" : s.feed === 'entries' ? "a collection's published entries, chosen by collection, category, tag and count" : "the site's page"}: never send`;
-  if (s.type === 'list') return `list<${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}>${s.max ? ` max ${s.max}` : ''}`;
+  if (s.type === 'list') return `list<${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}>${s.max ? ` max ${s.max}` : ''}${s.maxTopLevel !== undefined ? ` (top level max ${s.maxTopLevel})` : ''}`;
   if (s.type === 'object') return `object{${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}}`;
   if (s.type === 'token') return `token(${s.tokenGroup})`;
   return s.type;

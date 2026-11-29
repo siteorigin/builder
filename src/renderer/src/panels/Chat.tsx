@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { answeredImage, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
@@ -13,7 +13,7 @@ import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-mod
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
-import { chatSuggestions } from '../lib/chatSuggestions';
+import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { readTextFile } from '@shared/chat-text-files';
 import { auditOnce } from '../lib/seo-health';
@@ -29,6 +29,7 @@ import { saveOpenPost } from '../lib/post-draft';
 import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
 import { summaryNow, turnState } from '@shared/turns';
 import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
+import { isLocatedDestination } from '@engine/locate';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
 import { requestRoutingReview } from '../lib/formRoutingReview';
@@ -875,11 +876,11 @@ export function Chat() {
     localModel && !asking && settings
       ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && !component && !scope.post && !scope.template && !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection)) })
       : null;
-  // Starters come from what this project holds: the page, the selection, the pages and the images that exist.
-  // The starters are changes to make, so a question starts from an empty box. They are about pages, so a component
-  // edited everywhere offers none.
+  // Starters come from what this project holds: the page, the selection, the pages and the images that exist. With a
+  // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
+  // collection layout), they come from what it shows instead, never from the page out of sight under it (#2059).
   // A local server or model that failed its last check is said instead, so no starters are offered.
-  const fresh = !component && !scope.post && !scope.empty && !scope.template && msgs.length === 0 && configured && !notReady && !!conversation && !draft.trim();
+  const fresh = msgs.length === 0 && configured && !notReady && !!conversation && !draft.trim();
   // Worked out only while the panel shows: they read the page, the selection, the site's images and its search
   // findings, which a hidden panel need not follow. Hidden, it keeps the ones it last showed; shown again, it works
   // them out in that same render.
@@ -888,7 +889,8 @@ export function Chat() {
     ? shownStarters.current
     : (shownStarters.current = !fresh
     ? []
-    : askMode
+    : (workspaceStarters({ state: st, scope, ask: askMode, toSelection, developerMode: !!settings?.developerMode, seoFindings: scope.seo ? seoFindingsOf(st) : undefined, entryNoun: scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : undefined }) ??
+      (askMode
       ? // A question's strongest use is finding where something is edited, so its starters ask that about what is here.
         page
         ? [
@@ -896,7 +898,7 @@ export function Chat() {
             `Which parts of the “${page.title}” page are shared with other pages?`
           ].map((text) => ({ text, kind: 'ask' }))
         : []
-      : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: seoPage ?? pageId, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }));
+      : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: page?.id ?? null, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }))));
   const stepNow = currentStep(working?.activities);
   // The run strip is the one place that says what a run is doing now: an edit's current step, or its phase. A question
   // says its current step, or "Reading the site" as the dock tab and the canvas say it; that it changes nothing is said
@@ -1717,7 +1719,7 @@ export function Chat() {
                       onClick={() => {
                         // A starter about another page, a new page or the whole site needs more than this page, so it
                         // widens the chip to Whole site, where the change shows before anything is sent.
-                        if (!askMode && !component && s.kind !== 'page' && s.kind !== 'selection' && chosen !== 'site') {
+                        if (!askMode && !component && s.kind !== 'page' && s.kind !== 'selection' && s.kind !== 'workspace' && chosen !== 'site') {
                           starterWidened.current.set(conversation.id, ctxChosen.scope);
                           widenedHere.current = conversation.id;
                           widen();
@@ -2523,18 +2525,29 @@ function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; rec
   );
 }
 
-/** The fields an answer points to, each with the way to open it. */
+/** Where a located place opens, for its button: Site styles, the Inspector, or the entry in Content. */
+function opensIn(l: FieldLocation): { label: string; icon: ReactNode } {
+  const kind = l.destination.kind;
+  if (kind === 'site' || kind === 'colors') return { label: 'Site styles', icon: <Palette /> };
+  if (kind === 'entry') return { label: 'Content', icon: <FileText /> };
+  return { label: 'inspector', icon: <SlidersHorizontal /> };
+}
+
+/** The places an answer points to, each with the way to open it. */
 function Locations({ list }: { list: FieldLocation[] }) {
   return (
     <ul className="locations" aria-label="Where to change it">
-      {list.map((l, i) => (
-        <li key={i}>
-          <span className="location-path">{l.path.join(' → ')}</span>
-          <button className="btn btn-sm" onClick={() => openLocation(l)} title={`Open ${l.path.at(-1)} in the Inspector`}>
-            <SlidersHorizontal /> Open in inspector
-          </button>
-        </li>
-      ))}
+      {list.map((l, i) => {
+        const at = opensIn(l);
+        return (
+          <li key={i}>
+            <span className="location-path">{l.path.join(' → ')}</span>
+            <button className="btn btn-sm" onClick={() => openLocation(l)} title={`Open ${l.path.at(-1)} in ${at.label === 'inspector' ? 'the Inspector' : at.label}`}>
+              {at.icon} Open in {at.label}
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -2648,22 +2661,20 @@ const AssistantMessage = memo(function AssistantMessage({
   );
 });
 
-/** The located fields of a result read back from disk: anything malformed is left out, never shown broken. */
+/** The located places of a result read back from disk: anything malformed is left out, never shown broken. */
 function storedLocations(list: unknown): FieldLocation[] {
   if (!Array.isArray(list)) return [];
-  const text = (v: unknown) => typeof v === 'string';
   return list.filter((l): l is FieldLocation => {
     if (!l || typeof l !== 'object') return false;
     const x = l as Partial<FieldLocation>;
-    const owner = !!x.owner && text(x.owner.id) && (x.owner.kind === 'page' || (x.owner.kind === 'shell' && (x.owner.id === 'header' || x.owner.id === 'footer')));
-    const item = x.itemId === undefined ? x.field === undefined : text(x.itemId) && text(x.field);
-    return owner && item && text(x.nodeId) && text(x.prop) && Array.isArray(x.path) && x.path.length > 0 && x.path.every(text);
+    return isLocatedDestination(x.destination) && Array.isArray(x.path) && x.path.length > 0 && x.path.every((p) => typeof p === 'string');
   });
 }
 
 /**
- * Open a located field where it is now: its page, its component selected in the Inspector, the list item open
- * and the field focused. Nothing in the site changes. A field that has gone is said so, and nothing moves.
+ * Open a located place where it is now: a component's field on its page, selected in the Inspector with the list item
+ * open and the field focused; anything else where the editor edits it. Nothing in the site changes. A place that has
+ * gone is said so, and nothing moves.
  */
 function openLocation(l: FieldLocation) {
   const s = getState();
@@ -2671,13 +2682,16 @@ function openLocation(l: FieldLocation) {
   if (!st || !s.snapshot) return;
   const target = locationTarget(st, s.pageId, l);
   if ('error' in target) return toast(target.error, 'info');
+  if ('destination' in target) return openEditorDestination(target.destination);
+  const d = l.destination;
+  if (d.kind !== 'prop') return;
   selectPage(target.pageId);
   setState({
     selection: target.selection,
     mode: 'edit',
     rightTab: 'inspect',
     dockOpen: true,
-    inspectorFocus: inspectorFocusRequest({ opening: s.snapshot.workspaceKey, owner: target.selection.owner, nodeId: l.nodeId, prop: l.prop, ...(l.itemId !== undefined ? { itemId: l.itemId, field: l.field } : l.field !== undefined ? { field: l.field } : {}), label: l.path.at(-1) ?? 'That field' })
+    inspectorFocus: inspectorFocusRequest({ opening: s.snapshot.workspaceKey, owner: target.selection.owner, nodeId: d.nodeId, prop: d.prop, ...(d.itemId !== undefined ? { itemId: d.itemId, field: d.field } : d.field !== undefined ? { field: d.field } : {}), label: l.path.at(-1) ?? 'That field' })
   });
 }
 

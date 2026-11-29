@@ -3,11 +3,12 @@
  * record) made from a starter or from scratch, what each one's entries are called, and the schema settings its dialog
  * edits, turned into the operations the engine takes. Plain functions over the project, tested without a renderer.
  */
-import type { Collection, CollectionFieldSchema, CollectionKind, CollectionTaxonomy, ProjectState } from '@shared/types';
+import type { Collection, CollectionFieldSchema, CollectionKind, CollectionStructuredData, CollectionTaxonomy, EntryStructuredFact, EntryStructuredType, ProjectState } from '@shared/types';
+import { ENTRY_TYPE_FACTS, MAPPED_TYPES, PRICED_TYPES, defaultEntryType, fieldStatesFact, isEntryStructuredType, type MappedType } from '@shared/entry-structured-data';
 import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
 import type { EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, feedsByDefault, inSiteFeed, collectionRoutes, findEntry, hasArchivePages, hasDetailPages, isCollectionId, isSyncedCollection, isTermId, orderedEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionHasBody, entryNoun, collectionKind, feedsByDefault, inSiteFeed, collectionRoutes, findEntry, hasArchivePages, hasDetailPages, isCollectionId, isSyncedCollection, isTermId, orderedEntries } from '@shared/collections';
 import { numberedSlug, slugify, suggestRoute } from '@shared/routes';
 import { canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { checkPropName } from '@engine/schema';
@@ -44,6 +45,8 @@ export interface StarterCollection {
   route?: string;
   fields: Record<string, CollectionFieldSchema>;
   taxonomies: Record<string, CollectionTaxonomy>;
+  /** What its entries' pages are about for search engines, once it has them, and the fields that say it. */
+  structuredData?: CollectionStructuredData;
 }
 
 const text = (label: string, extra: Partial<Extract<CollectionFieldSchema, { type: 'string' }>> = {}): CollectionFieldSchema => ({ type: 'string', label, default: '', ...extra });
@@ -82,7 +85,9 @@ export const STARTER_COLLECTIONS: readonly StarterCollection[] = [
       photo: image('Photo'),
       featured: { type: 'boolean', label: 'Featured', default: false }
     },
-    taxonomies: {}
+    taxonomies: {},
+    // Given pages of their own, each is a person, with their role.
+    structuredData: { type: 'Person', fields: { Person: { jobTitle: 'role' } } }
   },
   {
     id: 'projects',
@@ -188,7 +193,8 @@ export function starterCollectionOps(state: ProjectState, starterId: string): { 
             }
           : {}),
         fields: structuredClone(s.fields) as unknown as Record<string, Record<string, unknown>>,
-        taxonomies: structuredClone(s.taxonomies)
+        taxonomies: structuredClone(s.taxonomies),
+        ...(s.structuredData ? { structuredData: structuredClone(s.structuredData) as never } : {})
       }
     ]
   };
@@ -225,13 +231,7 @@ export function customCollectionOps(state: ProjectState, c: CustomCollection): {
   };
 }
 
-/** What one entry of a collection is called, capitalised: its singular name, "Post" for the blog, else "Entry". */
-export function entryNoun(collection: Pick<Collection, 'settings'> | undefined): string {
-  const s = collection?.settings;
-  const own = typeof s?.singularName === 'string' ? s.singularName.trim() : '';
-  if (own) return own;
-  return !s || s.id === POSTS_COLLECTION_ID || collectionKind(s) === 'editorial' ? 'Post' : 'Entry';
-}
+export { entryNoun };
 
 /**
  * A word with its indefinite article, by how it is said rather than spelled: "an essay", "a user story", "an hour",
@@ -378,7 +378,30 @@ export interface SchemaDraft {
   rss?: boolean;
   fields: FieldRow[];
   taxonomies: TaxonomyRow[];
+  /** What its entries' pages are about for search engines by the collection's own choice; '' leaves it to its kind. */
+  entryType: EntryStructuredType | '';
+  /** The currency its prices are in, as typed. */
+  currency: string;
+  /** For each type, the field row (its key while it is new, else its name) each fact is read from. */
+  factFields: Partial<Record<MappedType, Partial<Record<EntryStructuredFact, string>>>>;
 }
+
+/** What the draft's entries are for search engines unless one says otherwise: its own choice, or its kind's. */
+export const draftEntryType = (collection: Collection, draft: SchemaDraft): EntryStructuredType => draft.entryType || defaultEntryType({ id: collection.settings.id, kind: draft.kind });
+
+/**
+ * The types whose fields the dialog maps: the one its entries are, and each one an entry of it is set to instead, in
+ * the order types are offered.
+ */
+export function draftMappedTypes(collection: Collection, draft: SchemaDraft): MappedType[] {
+  const used = new Set<EntryStructuredType>([draftEntryType(collection, draft)]);
+  for (const e of Object.values(collection.entries)) if (isEntryStructuredType(e?.seo?.structuredType)) used.add(e.seo.structuredType);
+  return MAPPED_TYPES.filter((t) => used.has(t));
+}
+
+/** The draft's fields that can state a fact: each with its row's key, and what it is called. */
+export const draftFactFields = (draft: SchemaDraft, fact: EntryStructuredFact): Array<{ key: string; label: string }> =>
+  draft.fields.filter((f) => fieldStatesFact(f.schema, fact)).map((f) => ({ key: f.key ?? f.name, label: f.schema.label || f.name }));
 
 /** Whether the draft's entries would be in the site's RSS feed: its own choice, or its kind's as the draft has it. */
 export const draftInFeed = (draft: SchemaDraft): boolean => inSiteFeed({ kind: draft.kind, rss: draft.rss });
@@ -410,8 +433,37 @@ export function schemaDraftOf(collection: Collection): SchemaDraft {
     taxonomies: Object.entries(s.taxonomies ?? {}).map(([id, t]) => ({
       id,
       label: t.label
-    }))
+    })),
+    entryType: isEntryStructuredType(s.structuredData?.type) ? s.structuredData.type : '',
+    currency: typeof s.structuredData?.currency === 'string' ? s.structuredData.currency : '',
+    factFields: structuredClone(s.structuredData?.fields && typeof s.structuredData.fields === 'object' ? s.structuredData.fields : {})
   };
+}
+
+/**
+ * The collection's structured-data setting as the settled draft makes it: each fact read from the field its row now
+ * names, one whose field went or can no longer state it read from nothing. Undefined when it says nothing.
+ */
+function draftStructuredData(collection: Collection, draft: SchemaDraft): CollectionStructuredData | undefined {
+  const out: CollectionStructuredData = {};
+  if (draft.entryType) out.type = draft.entryType;
+  // Only while a type the dialog shows has prices, as only then does it show the currency; letters A to Z only are
+  // upper-cased, so anything else reaches the engine's check as typed.
+  const typed = draft.currency.trim();
+  const currency = /^[a-z]{3}$/i.test(typed) ? typed.toUpperCase() : typed;
+  if (currency && draftMappedTypes(collection, draft).some((t) => PRICED_TYPES.has(t))) out.currency = currency;
+  const fields: NonNullable<CollectionStructuredData['fields']> = {};
+  for (const type of MAPPED_TYPES) {
+    const facts: Partial<Record<EntryStructuredFact, string>> = {};
+    for (const fact of ENTRY_TYPE_FACTS[type]) {
+      const name = draft.factFields[type]?.[fact];
+      const row = name ? draft.fields.find((f) => f.name === name) : undefined;
+      if (row && fieldStatesFact(row.schema, fact)) facts[fact] = row.name;
+    }
+    if (Object.keys(facts).length) fields[type] = facts;
+  }
+  if (Object.keys(fields).length) out.fields = fields;
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** Whether the engine takes a name for a custom field (see checkPropName): camelCase, at most 40 characters, not reserved. */
@@ -545,7 +597,12 @@ export function settleDraft(collection: Collection, draft: SchemaDraft): SchemaD
     ids.add(id);
     return { id, label };
   });
-  return { ...draft, fields, taxonomies };
+  // Each fact follows its row to the name it is saved under.
+  const named = new Map(draft.fields.map((f, i) => [f.key ?? f.name, fields[i].name]));
+  const factFields = Object.fromEntries(
+    Object.entries(draft.factFields).map(([type, facts]) => [type, Object.fromEntries(Object.entries(facts ?? {}).flatMap(([fact, key]) => (key && named.has(key) ? [[fact, named.get(key)!]] : [])))])
+  ) as SchemaDraft['factFields'];
+  return { ...draft, fields, taxonomies, factFields };
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -587,6 +644,10 @@ export function schemaUpdateOp(collection: Collection, draft: SchemaDraft): Extr
     ])
   );
   if (!same(taxonomies, Object.fromEntries(Object.entries(own).map(([id, t]) => [id, { label: t.label, terms: t.terms }])))) op.taxonomies = taxonomies;
+  // The whole setting, or null for none, once it says something else.
+  const structured = draftStructuredData(collection, draft);
+  // Read the same way from what is saved, so the order it was written in never counts as a change.
+  if (!same(structured ?? null, draftStructuredData(collection, was) ?? null)) op.structuredData = (structured ?? null) as typeof op.structuredData;
   return Object.keys(op).length > 2 ? op : null;
 }
 

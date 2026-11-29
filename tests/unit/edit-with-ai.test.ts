@@ -16,9 +16,13 @@ interface EditorState {
   dockOpen: boolean;
   chatMode: ChatMode;
   chatContextEnabled: { page: boolean; scope: ChatEditScope };
+  conversation: { id: string } | null;
+  runStatus: unknown;
+  modal: unknown;
+  mode: string;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-let actions: { askAiAbout: (ref: ElementRef | null) => void };
+let actions: { askAiAbout: (ref: ElementRef | null) => void; openSeoChat: (h: { mode: 'edit'; scope: 'page'; pageId: string; text: string }) => Promise<boolean> };
 let store: { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
 
 const state = createStarterState('business', 'Studio', false);
@@ -70,5 +74,15 @@ describe('Edit with AI', () => {
     expect(s.chatContextEnabled).toEqual({ page: true, scope: 'page' });
     expect(s.chatMode).toBe(mode);
     expect(saved).toEqual([]);
+  });
+
+  // The pages list's Edit with AI… (#2056) hands the page to the chat as an edit of that page alone.
+  it('opens the page chosen from the pages list as an edit of that page, with nothing selected', async () => {
+    const home = state.site.homePageId;
+    store.setState({ conversation: { id: 'c1' }, runStatus: null, modal: null, mode: 'edit', chatMode: 'ask', selection: headerRef, pageId: home, chatContextEnabled: { page: true, scope: 'site' } });
+    expect(await actions.openSeoChat({ mode: 'edit', scope: 'page', pageId: about, text: '' })).toBe(true);
+    const s = store.getState();
+    expect([s.rightTab, s.dockOpen, s.chatMode, s.pageId, s.selection]).toEqual(['chat', true, 'edit', about, null]);
+    expect(s.chatContextEnabled).toEqual({ page: true, scope: 'page' });
   });
 });

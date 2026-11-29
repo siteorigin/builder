@@ -1,0 +1,97 @@
+/**
+ * Deleting a page and keeping old addresses working, each in one call, for a small model's whole-site run (#1909),
+ * which has no raw operations: a page deleted with where its links go, and a redirect added, pointed elsewhere or
+ * removed. Each call compiles to one validated `page.remove` or `redirect.*` operation, so it goes through the same
+ * scope check, validation and undo group as any other edit, and the engine's own refusals (a page others link to with
+ * nowhere named for the links, the only page, a redirect loop) come back as they are. Every schema is closed and plain.
+ */
+import { z } from 'zod';
+import type { EditOperation, ToolError } from '@shared/ops';
+import { redirectRecords } from '@shared/redirects';
+import { pageIdFor } from './context';
+import { fieldError, type FieldIssue } from './macros';
+import { applySelected } from './selection';
+import type { ToolHost, ToolOutcome } from './tools';
+
+const PATH_MAX = 2000;
+const page = (what: string) => z.string().min(1).max(600).describe(what);
+
+export const DELETE_PAGE_ARGS = z
+  .object({
+    pageId: page('The page to delete: its ID or route, from read_project.'),
+    replacementPageId: page('Another page (ID or route) that links to the deleted one go to instead. Needed while anything links to it. For Home: the page that moves to "/".').optional(),
+    newHome: z.boolean().optional().describe('Home only, in place of replacementPageId: true leaves a new, empty Home at "/" in its place.')
+  })
+  .strict();
+export type DeletePageArgs = z.infer<typeof DELETE_PAGE_ARGS>;
+
+export const DELETE_PAGE_DESCRIPTION =
+  'Delete a page of the site. Links to it are pointed to replacementPageId, which is needed while anything links to it (the error names where); its own menu items and page list cards go with it. Home is deleted only with newHome: true (a new, empty Home takes its place) or a replacementPageId, which moves to "/". The address of any page but Home then shows the not-found page: to send visitors on, add a redirect from it with manage_redirects. Undo brings it back.';
+export const DELETE_PAGE_BRIEF = 'Delete a page (ID or route). replacementPageId: where links to it go, needed while anything links to it. Home: newHome true, or a replacement that moves to "/". Its address is not redirected: manage_redirects does that.';
+
+export const MANAGE_REDIRECTS_ARGS = z
+  .object({
+    action: z.enum(['add', 'update', 'remove']).describe('add keeps an old address working, update sends one somewhere else, remove stops one.'),
+    from: z.string().min(1).max(PATH_MAX).describe('The old address, as a route such as "/old-services/".'),
+    pageId: page('add or update: the page it sends visitors to (ID or route); it follows the page when it moves.').optional(),
+    entryId: z.string().min(1).max(40).optional().describe('add or update: or a collection entry (en_…) it sends visitors to.'),
+    to: z.string().min(1).max(PATH_MAX).optional().describe('add or update: or another address of the site ("/services/", "/" for Home).')
+  })
+  .strict();
+export type ManageRedirectsArgs = z.infer<typeof MANAGE_REDIRECTS_ARGS>;
+
+export const MANAGE_REDIRECTS_DESCRIPTION =
+  'Keep an old address of the site working, sending visitors and search engines on with a permanent redirect (add), send one somewhere else (update), or stop keeping one (remove, with only from). add and update name exactly one of pageId, entryId or to. Moving a page already keeps its old address working; deleting one does not.';
+export const MANAGE_REDIRECTS_BRIEF = 'Redirect an old address: add or update with exactly one of pageId, entryId or to; remove with only from.';
+
+const pagesListed = (host: ToolHost) => {
+  const state = host.state();
+  return state.site.pageOrder.map((id) => `${id} (${state.pages[id]?.route})`).join(', ');
+};
+
+export async function runDeletePage(args: DeletePageArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  const state = host.state();
+  const issues: FieldIssue[] = [];
+  const pageId = pageIdFor(state, args.pageId);
+  if (!pageId) issues.push({ field: 'pageId', message: `there is no page "${args.pageId}". Pages: ${pagesListed(host)}` });
+  const replacement = args.replacementPageId !== undefined ? pageIdFor(state, args.replacementPageId) : undefined;
+  if (replacement === null) issues.push({ field: 'replacementPageId', message: `there is no page "${args.replacementPageId}". Pages: ${pagesListed(host)}` });
+  else if (replacement !== undefined && replacement === pageId) issues.push({ field: 'replacementPageId', message: 'links go to another page than the one deleted' });
+  if (args.newHome && replacement !== undefined) issues.push({ field: 'newHome', message: 'send newHome or replacementPageId, not both' });
+  if (args.newHome && pageId && pageId !== state.site.homePageId) issues.push({ field: 'newHome', message: 'only Home is replaced by a new, empty Home' });
+  // Without a choice the engine would move the first published page to "/": which page takes Home's place is the author's.
+  if (pageId && pageId === state.site.homePageId && !args.newHome && replacement === undefined)
+    issues.push({ field: 'replacementPageId', message: 'Home is deleted only with the page that moves to "/" in its place (replacementPageId) or newHome: true for a new, empty Home: ask the user which' });
+  if (issues.length) return fieldError(issues, 'Nothing was applied.');
+  const op: EditOperation = { type: 'page.remove', pageId: pageId!, ...(replacement ? { replacementPageId: replacement } : {}), ...(args.newHome ? { newHome: true as const } : {}) };
+  const out = await applySelected([op], host, `Delete page “${(state.pages[pageId!].title || state.pages[pageId!].route).slice(0, 60)}”`, callId);
+  return out.ok ? { ...out, content: { ...(out.content as Record<string, unknown>), pageId, deleted: true } } : out;
+}
+
+export async function runManageRedirects(args: ManageRedirectsArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  const state = host.state();
+  const issues: FieldIssue[] = [];
+  const targets = (['pageId', 'entryId', 'to'] as const).filter((k) => args[k] !== undefined);
+  let op: EditOperation;
+  if (args.action === 'remove') {
+    for (const k of targets) issues.push({ field: k, message: 'remove takes only from' });
+    op = { type: 'redirect.remove', from: args.from };
+  } else {
+    if (targets.length !== 1) issues.push({ field: targets[1] ?? 'to', message: `${args.action} names exactly one of pageId, entryId or to` });
+    const pageId = args.pageId !== undefined ? pageIdFor(state, args.pageId) : undefined;
+    if (pageId === null) issues.push({ field: 'pageId', message: `there is no page "${args.pageId}". Pages: ${pagesListed(host)}` });
+    op = { type: args.action === 'add' ? 'redirect.add' : 'redirect.update', from: args.from, ...(pageId ? { pageId } : {}), ...(args.entryId !== undefined ? { entryId: args.entryId } : {}), ...(args.to !== undefined ? { to: args.to } : {}) };
+  }
+  if (issues.length) return fieldError(issues, 'Nothing was applied.');
+  const label = args.action === 'add' ? `Redirect ${args.from}` : args.action === 'update' ? `Change the redirect from ${args.from}` : `Remove the redirect from ${args.from}`;
+  const out = await applySelected([op], host, label.slice(0, 120), callId);
+  if (out.ok || args.action === 'add') return out;
+  // An old address the site does not keep: say which it does, so the next call can name one.
+  const content = out.content as { revision?: number; error?: ToolError };
+  if (!content.error || !/not an old address the site keeps/.test(content.error.message)) return out;
+  // Each with where it sends visitors, so the next call can tell which one the user meant.
+  const where = (r: { pageId?: string; entryId?: string; to?: string }) => (r.pageId ? (state.pages[r.pageId]?.route ?? r.pageId) : (r.to ?? r.entryId ?? '?'));
+  const kept = redirectRecords(state).map((r) => `${r.from} → ${where(r)}`);
+  const known = kept.length ? `Old addresses it keeps: ${kept.slice(0, 30).join(', ')}${kept.length > 30 ? ', …' : ''}.` : 'It keeps none.';
+  return { ...out, content: { ...content, error: { ...content.error, message: `${content.error.message} ${known}` } } };
+}
