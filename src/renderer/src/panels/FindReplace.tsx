@@ -41,7 +41,7 @@ const anchor = (name: string) => `[data-field="${CSS.escape(name)}"]`;
 /**
  * Show where a match is: its page (for the shared header and footer, the page on screen when it shows them), the
  * element in the inspector with its Content open, and the field itself, focused. A list item's field the selection
- * alone does not show (a code component's) is opened in its list. An entry's title or excerpt opens in the writer,
+ * alone does not show (a code component's) is opened in its list. An entry's title, excerpt or text opens in the writer,
  * once the post open there is saved: the promise says whether it did (the dialog stays open when it did not).
  */
 export function openContentMatch(field: ContentField): Promise<boolean> | void {
@@ -96,7 +96,7 @@ interface MatchGroup {
   where: string;
   reach: string;
   shared: boolean;
-  /** A collection entry's title and excerpt. */
+  /** A collection entry's title, excerpt and text. */
   entry: boolean;
   /** The site's name and default description. */
   site: boolean;
@@ -378,7 +378,9 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const replaceable = matches.filter((m) => !m.blocked).length;
   // A synced entry's match is read-only: it changes at the source, not in the inspector.
   const syncedOnly = matches.filter((m) => m.blocked && m.field.entry?.synced).length;
-  const needInspector = matches.length - replaceable - syncedOnly;
+  // Any other entry's held match (part of it linked, say) is changed in the post writer.
+  const needWriter = matches.filter((m) => m.blocked && m.field.entry && !m.field.entry.synced).length;
+  const needInspector = matches.length - replaceable - syncedOnly - needWriter;
   const readOnly = !!snap?.readOnly;
   const aiBusy = !!snap?.aiBusy;
   // Read-only or the AI at work holds every replacement: said once, on its own row above the buttons.
@@ -647,6 +649,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
         leftOut > 0 && chosen.length > 0 ? `${leftOut} left out` : '',
         already ? `${already} already ${already === 1 ? 'reads' : 'read'} this way` : '',
         needInspector ? `${needInspector} ${needInspector === 1 ? 'needs' : 'need'} the inspector` : '',
+        needWriter ? `${needWriter} ${needWriter === 1 ? 'needs' : 'need'} the writer` : '',
         syncedOnly ? `${syncedOnly} read-only` : '',
         refusedCount ? `${plural(refusedCount, 'link')} ${refusedCount === 1 ? 'needs' : 'need'} an address` : '',
         needAnotherLook ? `the site changed, so ${needAnotherLook === 1 ? '1 choice needs' : `${needAnotherLook} choices need`} another look` : ''
@@ -654,7 +657,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
     : [];
   const emptyHead = doneHere ? `No matches left for “${q}”.` : `Nothing on the site matches “${q}”.`;
   const summary = !q ? (
-    'Search the words on every page, the shared header and footer and each entry’s title and excerpt, and where their links go, with the site’s name and description and each page’s and post’s search title and description.'
+    'Search the words on every page, the shared header and footer and each entry’s title, excerpt and text, and where their links go, with the site’s name and description and each page’s and post’s search title and description.'
   ) : !settled ? (
     'Searching…'
   ) : !matches.length ? (
@@ -681,7 +684,13 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const inspectorHint = (
     <span className="find-foot-note">
       <Lock aria-hidden />
-      {matches.every((m) => m.field.entry?.synced) ? 'These are synced from an external source. Change them there.' : inspectBlock ? 'Open each match to see it in the inspector.' : 'Open each match to change it in the inspector.'}
+      {matches.every((m) => m.field.entry?.synced)
+        ? 'These are synced from an external source. Change them there.'
+        : matches.every((m) => m.field.entry)
+          ? 'Open each match to change it in the writer.'
+          : inspectBlock
+            ? 'Open each match to see it in the inspector.'
+            : 'Open each match to change it in the inspector.'}
     </span>
   );
   const footNote = !replacing ? (
@@ -930,7 +939,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
               <div className="find-empty">
                 <Search aria-hidden />
                 <p className="find-empty-head">Search the whole site</p>
-                <p>Type words or an address to find them on every page, the shared header and footer and each entry’s title and excerpt, and where their links go.</p>
+                <p>Type words or an address to find them on every page, the shared header and footer and each entry’s title, excerpt and text, and where their links go.</p>
               </div>
             )}
             {empty && (
@@ -986,7 +995,8 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
               const eligible = g.matches.filter((m) => !m.blocked);
               const on = eligible.filter((m) => ticked.has(keyOf(m))).length;
               const locked = g.matches.length - eligible.length;
-              const lockedText = g.entry ? `${locked} read-only` : `${locked} ${locked === 1 ? 'needs' : 'need'} the inspector`;
+              // A synced entry is read-only; another entry's held match is changed in the writer.
+              const lockedText = g.entry && g.matches[0].field.entry?.synced ? `${locked} read-only` : `${locked} ${locked === 1 ? 'needs' : 'need'} the ${g.entry ? 'writer' : 'inspector'}`;
               const refusedIn = hasRefused ? g.matches.filter((m) => refused.has(m.id)).length : 0;
               const count = !replacing ? matchCount(g.matches.length) : !eligible.length ? lockedText : `${on} of ${eligible.length} chosen${locked ? ` · ${lockedText}` : ''}${refusedIn ? ` · ${refusedIn} ${refusedIn === 1 ? 'needs' : 'need'} an address` : ''}`;
               const at = addresses.get(g.key);

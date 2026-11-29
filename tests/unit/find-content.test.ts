@@ -1281,6 +1281,65 @@ describe('collection entries (#1121)', () => {
     expect(email.matches.some((m) => m.field.entry)).toBe(false);
   });
 
+  it('finds words in entry text, drafts too, and replaces them keeping their formatting and links (#1850)', () => {
+    const s = applyOperations(withEntries(), [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: ['Read the **Driftglass Register 476** at [the Driftglass pier](https://example.com/driftglass).', '- Driftglass Register 476 entries'] },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', body: 'A draft about Driftglass Register 476.' }
+    ]).state;
+    const ms = findContent(s, 'driftglass register 476');
+    expect(ms.map((m) => [m.field.where, m.field.label, m.match, !!m.blocked])).toEqual([
+      ['Launching Acme Kilns', 'Text', 'Driftglass Register 476', false],
+      ['Launching Acme Kilns', 'Text', 'Driftglass Register 476', false],
+      ['Plans for Acme', 'Text', 'Driftglass Register 476', false]
+    ]);
+    expect(ms[2].field.entry).toMatchObject({ collectionId: 'posts', entryId: 'en_plans', field: 'body', draft: true, synced: false });
+    // Where the text's links go is searched too.
+    expect(findContent(s, 'example.com/driftglass').map((m) => [m.kind, m.field.label])).toEqual([['link', 'Text']]);
+    const { plan, after } = apply(s, ms, 'Tide Log 9');
+    expect(plan.operations.map((o) => [o.type, (o as { entryId: string }).entryId])).toEqual([
+      ['entry.update', 'en_launch'],
+      ['entry.update', 'en_plans']
+    ]);
+    expect(plan.changes.filter((c) => !c.knockOn).map((c) => c.after)).toEqual(['Read the Tide Log 9 at the Driftglass pier.', 'Tide Log 9 entries', 'A draft about Tide Log 9.']);
+    expect(findContent(after, 'driftglass register 476')).toEqual([]);
+    // The bold and the link stay as they were.
+    const [para] = after.collections.posts.entries.en_launch.body as Array<{ spans: Array<{ text: string; strong?: boolean; link?: LinkValue }> }>;
+    expect(para.spans.find((sp) => sp.text === 'Tide Log 9')).toMatchObject({ strong: true });
+    expect(para.spans.find((sp) => sp.text === 'the Driftglass pier')?.link).toMatchObject({ type: 'url', target: 'https://example.com/driftglass' });
+    // A title and its text change in one edit.
+    const withTitle = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', body: 'Acme plans.' }]).state;
+    expect(findContent(s, 'acme').filter((m) => m.field.entry?.entryId === 'en_plans').map((m) => m.field.label)).toEqual(['Title']);
+    const titleAndBody = findContent(withTitle, 'acme').filter((m) => m.field.entry?.entryId === 'en_plans');
+    expect(titleAndBody.map((m) => m.field.label)).toEqual(['Title', 'Text']);
+    expect(planReplace(withTitle, titleAndBody, 'Birch').operations).toMatchObject([{ type: 'entry.update', entryId: 'en_plans', title: 'Plans for Birch', body: [{ spans: [{ text: 'Birch plans.' }] }] }]);
+  });
+
+  it('lists text a synced entry or a link edge holds as found, with why it is changed elsewhere (#1850)', () => {
+    const s = structuredClone(
+      applyOperations(withEntries(), [
+        { type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'See the [Driftglass](https://example.com/) Register today.' },
+        { type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', body: 'Driftglass Register, synced.' }
+      ]).state
+    );
+    s.collections.posts.settings.sourceId = 'airtable';
+    const ms = findContent(s, 'driftglass register');
+    expect(ms).toHaveLength(2);
+    expect(ms.every((m) => m.blocked && /synced from an external source/.test(m.blocked))).toBe(true);
+    s.collections.posts.settings.sourceId = undefined;
+    const [edge, plain] = findContent(s, 'driftglass register');
+    expect(edge.blocked).toBe('Part of this is a link and part is not. Change it in the writer.');
+    expect(plain.blocked).toBeUndefined();
+    expect(entryTarget(s, edge.field)).toEqual({ collectionId: 'posts', entryId: 'en_launch', field: 'body' });
+    expect(contentTarget(s, edge.field, null)).toBeNull();
+  });
+
+  it('leaves out the text of entries whose collection shows none (#1850)', () => {
+    const s = structuredClone(applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Hidden Driftglass words.' }]).state);
+    expect(findContent(s, 'hidden driftglass')).toHaveLength(1);
+    s.collections.posts.settings.hasBody = false;
+    expect(findContent(s, 'hidden driftglass')).toEqual([]);
+  });
+
   it('opens an entry’s title or excerpt in the writer, not the inspector, while the entry is there', () => {
     const s = withEntries();
     const m = findContent(s, 'thrown').find((x) => x.field.entry)!;

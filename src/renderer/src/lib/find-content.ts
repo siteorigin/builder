@@ -17,11 +17,11 @@ import { pageShowing, pagesShowing } from '@shared/page-shell';
 import { SAMPLE_CONTACT, SAMPLE_CONTACT_VALUES, SAMPLE_PATTERNS, type SampleContactKind } from '@shared/sample-contact';
 import { dialString } from '@shared/contact-links';
 import { publishedState } from '@generator/index';
-import { entryRoute, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
+import { collectionHasBody, entryRoute, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 
-/** A collection entry, as the owner of its title and excerpt: `id` is the entry's. */
+/** A collection entry, as the owner of its title, excerpt and text: `id` is the entry's. */
 export interface EntryOwner {
   kind: 'entry';
   id: string;
@@ -43,8 +43,8 @@ export type ContentOwner = OwnerRef | EntryOwner | SiteOwner;
  */
 export type ContentSetting = { kind: 'site'; field: 'name' | 'description' } | { kind: 'page'; pageId: string; field: 'seoTitle' | 'description' };
 
-/** The fields of an entry Find reads: its title and excerpt, and its own search title and description. */
-export type EntryField = 'title' | 'excerpt' | 'seoTitle' | 'seoDescription';
+/** The fields of an entry Find reads: its title, excerpt and text, and its own search title and description. */
+export type EntryField = 'title' | 'excerpt' | 'body' | 'seoTitle' | 'seoDescription';
 
 /** One field of the site that shows content: a text, a button's label, a list item's field, or a destination. */
 export interface ContentField {
@@ -76,7 +76,7 @@ export interface ContentField {
   section: string;
   /** The field, as the inspector names it: "Heading", "Contact links › Email › Destination". */
   label: string;
-  /** A collection entry's title, excerpt or search setting, changed with an entry edit (or, synced from a source, not here). */
+  /** A collection entry's title, excerpt, text or search setting, changed with an entry edit (or, synced from a source, not here). */
   entry?: { collectionId: string; entryId: string; field: EntryField; draft: boolean; synced: boolean };
   /** A site or page setting, changed with a site or page edit, and where it is changed by hand. */
   setting?: ContentSetting;
@@ -195,7 +195,7 @@ function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { 
 /**
  * Every field of the site that shows content, in reading order: the site's name and description, the shared header,
  * each page (its search title and description after its content), the shared footer, then each collection's entries,
- * by their title, excerpt and search settings. The header or footer is left out when no page shows it.
+ * by their title, excerpt, text and search settings. The header or footer is left out when no page shows it.
  */
 export function contentFields(state: ProjectState): ContentField[] {
   return [...siteFields(state), ...pageFields(state, true), ...entryFields(state)];
@@ -269,11 +269,12 @@ function pageFields(state: ProjectState, seo = false): ContentField[] {
   return out;
 }
 
-const ENTRY_LABELS: Record<EntryField, string> = { title: 'Title', excerpt: 'Excerpt', seoTitle: 'Search title', seoDescription: 'Search description' };
+const ENTRY_LABELS: Record<EntryField, string> = { title: 'Title', excerpt: 'Excerpt', body: 'Text', seoTitle: 'Search title', seoDescription: 'Search description' };
 
 /**
- * The title, excerpt and own search title and description of every collection entry, collection by collection in the order their entries are listed.
+ * The title, excerpt, text and own search title and description of every collection entry, collection by collection in the order their entries are listed.
  * Drafts are included, as draft pages are; a synced collection's entries are found but changed only at their source.
+ * An entry's text is left out where its collection shows none (the writer hides it, and the website leaves it out).
  */
 function entryFields(state: ProjectState): ContentField[] {
   const out: ContentField[] = [];
@@ -283,27 +284,31 @@ function entryFields(state: ProjectState): ContentField[] {
     const synced = isSyncedCollection(c.settings);
     // Search settings belong to an entry's own page: without detail pages nothing shows them, and the writer hides them.
     const paged = hasDetailPages(c.settings);
+    const bodied = collectionHasBody(c.settings);
     for (const e of orderedEntries(c)) {
-      const fields: Array<[EntryField, string | undefined]> = [
+      const fields: Array<[EntryField, unknown]> = [
         ['title', e.title],
         ['excerpt', e.excerpt],
+        ...(bodied ? ([['body', e.body]] as Array<[EntryField, unknown]>) : []),
         ...(paged
           ? ([
               ['seoTitle', e.seo?.title],
               ['seoDescription', e.seo?.description]
-            ] as Array<[EntryField, string | undefined]>)
+            ] as Array<[EntryField, unknown]>)
           : [])
       ];
       for (const [field, value] of fields) {
-        if (typeof value !== 'string' || !value.trim()) continue;
+        // The text is rich, as a page's is: its words, formatting and links, read and changed block by block.
+        const rich = field === 'body';
+        if (rich ? !Array.isArray(value) || !value.length : typeof value !== 'string' || !value.trim()) continue;
         out.push({
           key: JSON.stringify(['entry', c.settings.id, e.id, 'text', field]),
           owner: { kind: 'entry', id: e.id, collectionId: c.settings.id },
           nodeId: e.id,
           kind: 'text',
           value,
-          rich: false,
-          richLinks: false,
+          rich,
+          richLinks: rich,
           direct: false,
           where: e.title.trim() || 'Untitled entry',
           section: c.settings.name,
@@ -477,16 +482,23 @@ function crossesLink(spans: RichSpan[], start: number, end: number): boolean {
   return false;
 }
 
-function blockedReason(f: ContentField, part: Part, start: number, end: number): string | undefined {
-  if (f.setting) return undefined;
-  if (f.entry) return f.entry.synced ? `The ${f.section} collection is synced from an external source, so its entries are read-only here. Change this in the source, or detach the collection from it.` : undefined;
-  if (f.computed) return 'This is shown from an article’s page settings or a collection entry. Change its title, date, byline or excerpt there.';
-  if (!f.source) return 'This is part of a component’s design. Open it to change it everywhere, or to make this placement its own.';
-  if (f.custom) return 'This belongs to a custom code component, which may use it as a setting. Change it in the inspector.';
+/** Why a match in a run of a field cannot be replaced here, by what the run holds: a destination chosen by hand, or a link's edge. */
+function partBlocked(part: Part, start: number, end: number): string | undefined {
   if (part.blocked) return part.blocked;
   if (part.offset && start < part.offset) return 'Change the # of a section link in the inspector.';
   if (part.kind === 'text' && part.spans && crossesLink(part.spans, start, end)) return 'Part of this is a link and part is not. Change it in the inspector.';
   return undefined;
+}
+
+function blockedReason(f: ContentField, part: Part, start: number, end: number): string | undefined {
+  if (f.setting) return undefined;
+  if (f.entry?.synced) return `The ${f.section} collection is synced from an external source, so its entries are read-only here. Change this in the source, or detach the collection from it.`;
+  // An entry's text is changed in the post writer, not the inspector.
+  if (f.entry) return f.rich ? partBlocked(part, start, end)?.replace('in the inspector', 'in the writer') : undefined;
+  if (f.computed) return 'This is shown from an article’s page settings or a collection entry. Change its title, date, byline or excerpt there.';
+  if (!f.source) return 'This is part of a component’s design. Open it to change it everywhere, or to make this placement its own.';
+  if (f.custom) return 'This belongs to a custom code component, which may use it as a setting. Change it in the inspector.';
+  return partBlocked(part, start, end);
 }
 
 /**
@@ -783,7 +795,7 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
     // The links as they were, before any destination above changed: two links made the same are still two.
     const runs = linkedRuns(part.spans!);
     for (const m of [...ms].sort((a, b) => b.start - a.start)) spliceSpans(spans, m.start, m.end, replacement);
-    if (runs.some((r) => !r.some((i) => spans[i].text.trim()))) return { value: f.value, changes: [], error: `Replacing “${ms[0].match}” would remove a link from ${f.label} on ${f.where}. Leave that match out, or change it in the inspector.` };
+    if (runs.some((r) => !r.some((i) => spans[i].text.trim()))) return { value: f.value, changes: [], error: `Replacing “${ms[0].match}” would remove a link from ${f.label} on ${f.where}. Leave that match out, or change it in the ${f.entry ? 'writer' : 'inspector'}.` };
     // Compared as the project stores them: formatting and a non-breaking space are changes too.
     if (JSON.stringify(cleanSpans(structuredClone(spans))) !== JSON.stringify(cleanSpans(was))) changes.push({ field: f, kind: 'text', before: spansText(was), after: spansText(spans) });
   }
@@ -847,7 +859,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   const planned = new Set<string>();
   // One patch per list item, so its fields (and a kept link) are set together.
   const patches = new Map<string, { owner: OwnerRef; nodeId: string; prop: string; itemId: string; value: Record<string, unknown> }>();
-  const entryEdits = new Map<string, { collectionId: string; entryId: string; value: Partial<Record<EntryField, string>> }>();
+  const entryEdits = new Map<string, { collectionId: string; entryId: string; value: Partial<Record<Exclude<EntryField, 'body'>, string>> & { body?: RichText } }>();
   const siteEdit: { name?: string; description?: string } = {};
   const pageEdits = new Map<string, { seoTitle?: string; description?: string }>();
   for (const ms of groups.values()) {
@@ -865,11 +877,12 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       if (st.kind === 'site') siteEdit[st.field] = next.value as string;
       else pageEdits.set(st.pageId, { ...pageEdits.get(st.pageId), [st.field]: next.value as string });
     } else if (owner.kind === 'entry') {
-      // One edit per entry, so its title and excerpt change together.
+      // One edit per entry, so its title, excerpt and text change together.
       const { collectionId, entryId, field } = f.entry!;
       const k = JSON.stringify([collectionId, entryId]);
       const edit = entryEdits.get(k) ?? { collectionId, entryId, value: {} };
-      edit.value[field] = next.value as string;
+      if (field === 'body') edit.value.body = next.value as RichText;
+      else edit.value[field] = next.value as string;
       entryEdits.set(k, edit);
     } else if (!s || owner.kind === 'site') continue;
     else if (s.kind === 'node') operations.push({ type: 'node.setContent', owner, nodeId: f.nodeId, field: s.field, value: next.value });
@@ -928,7 +941,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     const entry = own(state.collections ?? {}, e.collectionId)?.entries[e.entryId];
     const name = `“${clipped(entry?.title ?? 'the entry')}”`;
     // As the entry edit stores them: trimmed, and an excerpt left empty removed.
-    const edit: { title?: string; excerpt?: string | null; seoTitle?: string; description?: string } = {};
+    const edit: { title?: string; excerpt?: string | null; body?: RichText; seoTitle?: string; description?: string } = {};
     if (e.value.title !== undefined) {
       const title = e.value.title.trim();
       if (!title) return { operations: [], changes: [], error: `Replacing would leave ${name} without a title. Use other words, or leave that match out.`, skipped };
@@ -940,6 +953,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       if (excerpt.length > ENTRY_EXCERPT_MAX) return { operations: [], changes: [], error: `Replacing would make the excerpt of ${name} longer than ${ENTRY_EXCERPT_MAX} characters. Use shorter words, or leave that match out.`, skipped };
       if (excerpt !== (entry?.excerpt ?? '')) edit.excerpt = excerpt || null;
     }
+    // Its text, as the replacement left it (the edit tidies it as the writer's save does).
+    if (e.value.body !== undefined) edit.body = e.value.body;
     // Its own search title and description, as written; left empty, the entry's defaults show again.
     // Trimmed, as the entry edit stores them.
     if (e.value.seoTitle !== undefined) {
@@ -952,8 +967,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       if (description.length > TEXT_LIMITS.pageDescription) return { operations: [], changes: [], error: tooLong(`the search description of ${name}`, TEXT_LIMITS.pageDescription), skipped };
       if (description !== (entry?.seo?.description ?? '')) edit.description = description;
     }
-    const stores: Record<EntryField, keyof typeof edit> = { title: 'title', excerpt: 'excerpt', seoTitle: 'seoTitle', seoDescription: 'description' };
-    for (const field of ['title', 'excerpt', 'seoTitle', 'seoDescription'] as const) {
+    const stores: Record<EntryField, keyof typeof edit> = { title: 'title', excerpt: 'excerpt', body: 'body', seoTitle: 'seoTitle', seoDescription: 'description' };
+    for (const field of ['title', 'excerpt', 'body', 'seoTitle', 'seoDescription'] as const) {
       if (Object.hasOwn(e.value, field) && !Object.hasOwn(edit, stores[field])) unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'text', field]));
     }
     if (Object.keys(edit).length) operations.push({ type: 'entry.update', collectionId: e.collectionId, entryId: e.entryId, ...edit });
@@ -1068,7 +1083,7 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
   return { pageId, selection, section: 'content', reveal: { prop: s.prop, itemId: s.itemId, ...(s.field ? { field: s.field } : {}) } };
 }
 
-/** Where an entry's title or excerpt opens: the entry in the writer, at that field. Null when the entry has gone. */
+/** Where an entry's title, excerpt or text opens: the entry in the writer, at that field. Null when the entry has gone. */
 export function entryTarget(state: ProjectState, field: ContentField): { collectionId: string; entryId: string; field: EntryField } | null {
   const e = field.entry;
   if (!e) return null;
