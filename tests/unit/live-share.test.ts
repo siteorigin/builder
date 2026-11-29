@@ -190,6 +190,17 @@ describe('following the session', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(store.getState().liveNotice.text).toBe('Sam wants to join the live session');
   });
+
+  it('tells screen readers apart two guests asking under one name (#1796)', async () => {
+    vi.useFakeTimers();
+    store.setState({ snapshot: snap('/sites/acme#1') });
+    offs.push(...live.followLive());
+    emit('live:state', active('/sites/acme#1', 'run-1', [pending('Sam', 'g1'), pending('Sam', 'g2')]));
+    emit('live:request', request('Sam', 'g1'));
+    emit('live:request', request('Sam', 'g2'));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(store.getState().liveNotice.text).toBe('Sam and Sam (2) want to join the live session');
+  });
 });
 
 describe('starting', () => {
@@ -390,6 +401,11 @@ describe('the waiting room', () => {
     // Nothing else about a guest changes, and a unique name is left as it came.
     expect(admittedGuests(live)[1]).toEqual({ ...admitted('clara copy', 'g3'), displayName: 'clara copy (3)' });
     expect(waitingGuests(live)[0]).toBe((live as { participants: unknown[] }).participants[1]);
+    // A request just declined, still shown in Share, keeps its name: the one waiting after it is numbered apart.
+    const after = active('/sites/acme#1', 'run-1', [pending('Clara Copy', 'g5')]);
+    expect(waitingGuests(after).map((g) => g.displayName)).toEqual(['Clara Copy']);
+    expect(waitingGuests(after, ['clara copy']).map((g) => g.displayName)).toEqual(['Clara Copy (2)']);
+    expect(waitingGuests(after, ['Clara Copy', 'Clara Copy (2)']).map((g) => g.displayName)).toEqual(['Clara Copy (3)']);
   });
 
   it('tells two waiting guests with the same name apart (#1796)', () => {
