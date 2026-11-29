@@ -1,61 +1,339 @@
 /**
- * Integrations (#1485): services the website works with that Builder sets up from a setting or two, rather than the
- * author pasting their code. Each is stored under its own key of `site.integrations` while it is added, with only
- * what the author chose, and the generator writes its code into the published website's <head> (never the editor's
- * preview, so the author's own editing is never counted).
+ * Integrations (#1485, #1946): services the website works with that Builder sets up from a setting or two, rather
+ * than the author pasting their code. Each is stored under its own key of `site.integrations` while it is added, with
+ * only what the author chose, and the generator writes its code into the published website's <head> (never the
+ * editor's preview, so the author's own editing is never counted).
  *
- * Fathom Analytics, privacy-first visit counts: its script with the site's ID, following page changes made without
- * a reload (`data-spa="auto"`), as https://usefathom.com/docs/script/script-advanced describes.
+ * Every one is described once, in INTEGRATIONS: the settings it asks for (each with its own reading and check), the
+ * tags it writes, and where its code is served from. Site settings, the edit operation, the diagnostics, the AI's
+ * summary and the generator all read that table, so a new integration is one entry here and its schema in ops.ts.
+ *
+ * - Fathom Analytics: its script with the site's ID, following page changes made without a reload
+ *   (`data-spa="auto"`), as https://usefathom.com/docs/script/script-advanced describes.
+ * - Plausible Analytics: its script with the site's domain as Plausible knows it (`data-domain`), from plausible.io,
+ *   or from the author's own address (a self-hosted Community Edition, or a proxy on their own domain), as
+ *   https://plausible.io/docs/plausible-script describes. It follows page changes made without a reload itself.
+ * - Umami: its script with the website's ID, from Umami Cloud or the author's own Umami, as
+ *   https://docs.umami.is/docs/tracker-configuration describes.
+ * - Cloudflare Web Analytics: its beacon with the site's token, as
+ *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
+ * - Google Analytics: gtag.js with the measurement ID, as https://developers.google.com/tag-platform/gtagjs/install
+ *   describes. It sets cookies, so it is the one that waits for the visitor's consent while the site asks for it.
  */
 import type { SiteDoc, SiteIntegrations } from './types';
+
+/** The integrations' keys under `site.integrations`, in the order Site settings lists them. */
+export const INTEGRATION_IDS = ['fathom', 'plausible', 'umami', 'cloudflare', 'googleAnalytics'] as const;
+export type IntegrationId = (typeof INTEGRATION_IDS)[number];
+
+/** One setting an integration asks for, as Site settings shows it and the site keeps it. */
+export interface IntegrationField {
+  /** Its key in the integration's settings. */
+  key: string;
+  label: string;
+  /** Where the author finds it, behind the field's info button. */
+  info: string;
+  placeholder: string;
+  /** The longest value kept, in characters. */
+  max: number;
+  /** The integration works without it: absent, or "", it is left out. */
+  optional?: true;
+  /** What a required one says while it is empty. */
+  missing?: string;
+  /** The value as it is kept: without the space around it, in the form the service uses. */
+  text(v: unknown): string;
+  /** Why a value (as `text` keeps it, and not empty) cannot be used, or null when it can. */
+  problem(v: string): string | null;
+}
+
+export interface Integration {
+  id: IntegrationId;
+  name: string;
+  /** What it does, as the list says before it is added. */
+  summary: string;
+  /** What it does once added and working. */
+  working: string;
+  fields: readonly IntegrationField[];
+  /** It sets cookies: while the site asks visitors for consent, it waits for theirs. */
+  cookies?: true;
+  /** Its tags for the website's <head>, from settings `integrationSettings` found usable. */
+  tags(settings: Readonly<Record<string, string>>): string;
+  /** Where its code is served from and reports to, with the settings it has (an own address adds that one). */
+  origins(settings: Readonly<Record<string, string>>): string[];
+}
+
+/** Text typed for a setting, without the space around it. */
+const trimmed = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+
+/** A host name as a service matches it: lower case, without a scheme, path or trailing dot the author pasted with it. */
+const hostText = (v: unknown): string =>
+  trimmed(v)
+    .toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+    .replace(/[/?#].*$/, '')
+    .replace(/\.$/, '');
+const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** The longest own address kept. */
+const ADDRESS_MAX = 200;
+/**
+ * An address a service is served from, as kept: https:// added when it was left out, without the trailing slash, so
+ * the script's path follows it. What cannot be read is kept as typed, for its check to say why.
+ */
+function addressText(v: unknown): string {
+  const t = trimmed(v);
+  if (!t) return '';
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(t) ? t : `https://${t}`);
+    return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}${url.search}${url.hash}`;
+  } catch {
+    return t;
+  }
+}
+/** An address it can use: https, a host and port, and a path of plain characters, which need no escaping in a tag. */
+const ADDRESS = /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?(?:\/[A-Za-z0-9._~\-/]*)?$/;
+function addressProblem(v: string, service: string): string | null {
+  return ADDRESS.test(v) && HOST.test(new URL(v).hostname) ? null : `Enter the https:// address your ${service} is served from, such as https://${service.toLowerCase()}.example.com, or leave it empty.`;
+}
+/** The origin of an address, or null when it has none. */
+const originOf = (v: string): string | null => {
+  try {
+    return new URL(v).origin;
+  } catch {
+    return null;
+  }
+};
 
 /** Where Fathom's script is served from. */
 export const FATHOM_SCRIPT = 'https://cdn.usefathom.com/script.js';
 /** The longest site ID kept. Fathom's are eight letters (its dashboard's "Site ID"). */
 export const FATHOM_ID_MAX = 16;
+/** Plausible's own service. */
+export const PLAUSIBLE_HOST = 'https://plausible.io';
+/** Umami Cloud's script, and where it reports visits. */
+export const UMAMI_HOST = 'https://cloud.umami.is';
+const UMAMI_REPORTS = ['https://gateway.umami.is', 'https://api-gateway.umami.dev'];
+/** Cloudflare's beacon, and where it reports visits. */
+export const CLOUDFLARE_BEACON = 'https://static.cloudflareinsights.com/beacon.min.js';
+const CLOUDFLARE_REPORTS = 'https://cloudflareinsights.com';
+/** gtag.js, and where Google Analytics reports visits. */
+export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
+const GOOGLE_ANALYTICS_REPORTS = ['https://www.google-analytics.com', 'https://region1.google-analytics.com', 'https://analytics.google.com', 'https://region1.analytics.google.com', 'https://stats.g.doubleclick.net'];
 
 /** The integrations Builder offers, in the order Site settings lists them. */
-export const INTEGRATIONS = [{ id: 'fathom', name: 'Fathom Analytics', summary: 'Privacy-first visit counts, without cookies.' }] as const;
+export const INTEGRATIONS: readonly Integration[] = [
+  {
+    id: 'fathom',
+    name: 'Fathom Analytics',
+    summary: 'Privacy-first visit counts, without cookies.',
+    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    fields: [
+      {
+        key: 'siteId',
+        label: 'Site ID',
+        info: 'The code in your Fathom site’s settings, also in its embed code as data-site.',
+        placeholder: 'ABCDEFGH',
+        max: FATHOM_ID_MAX,
+        missing: 'Enter the site ID from Fathom’s site settings.',
+        text: trimmed,
+        problem: (v) => (!/^[A-Za-z0-9]{4,}$/.test(v) ? 'A Fathom site ID is a short code of letters and digits, such as ABCDEFGH.' : null)
+      }
+    ],
+    // The ID is letters and digits alone, so it needs no escaping.
+    tags: (s) => `<script src="${FATHOM_SCRIPT}" data-site="${s.siteId}" data-spa="auto" defer></script>`,
+    origins: () => [new URL(FATHOM_SCRIPT).origin]
+  },
+  {
+    id: 'plausible',
+    name: 'Plausible Analytics',
+    summary: 'Simple, open-source visit counts, without cookies.',
+    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    fields: [
+      {
+        key: 'domain',
+        label: 'Domain',
+        info: 'The site’s domain as you added it in Plausible, such as example.com, also in its embed code as data-domain.',
+        placeholder: 'example.com',
+        max: 253,
+        missing: 'Enter the site’s domain as you added it in Plausible.',
+        text: hostText,
+        problem: (v) => (HOST.test(v) && v.includes('.') ? null : 'Enter the domain as Plausible knows the site, such as example.com.')
+      },
+      {
+        key: 'host',
+        label: 'Custom domain',
+        info: 'Only for Plausible you host yourself, or serve from your own domain: the address it is served from, such as https://plausible.example.com. Leave it empty for plausible.io.',
+        placeholder: PLAUSIBLE_HOST,
+        max: ADDRESS_MAX,
+        optional: true,
+        text: addressText,
+        problem: (v) => addressProblem(v, 'Plausible')
+      }
+    ],
+    tags: (s) => `<script defer data-domain="${s.domain}" src="${s.host || PLAUSIBLE_HOST}/js/script.js"></script>`,
+    origins: (s) => [PLAUSIBLE_HOST, ...(s.host ? [originOf(s.host)!] : [])]
+  },
+  {
+    id: 'umami',
+    name: 'Umami',
+    summary: 'Open-source visit counts and events, without cookies.',
+    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    fields: [
+      {
+        key: 'websiteId',
+        label: 'Website ID',
+        info: 'The ID in your Umami website’s settings, also in its tracking code as data-website-id.',
+        placeholder: '94db1cb1-74f4-4a40-ad6c-962362670409',
+        max: 36,
+        missing: 'Enter the website ID from your Umami website’s settings.',
+        text: (v) => trimmed(v).toLowerCase(),
+        problem: (v) => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v) ? null : 'An Umami website ID looks like 94db1cb1-74f4-4a40-ad6c-962362670409.')
+      },
+      {
+        key: 'host',
+        label: 'Custom domain',
+        info: 'Only for Umami you host yourself: the address it is served from, such as https://umami.example.com. Leave it empty for Umami Cloud.',
+        placeholder: UMAMI_HOST,
+        max: ADDRESS_MAX,
+        optional: true,
+        text: addressText,
+        problem: (v) => addressProblem(v, 'Umami')
+      }
+    ],
+    tags: (s) => `<script defer src="${s.host || UMAMI_HOST}/script.js" data-website-id="${s.websiteId}"></script>`,
+    origins: (s) => (s.host ? [originOf(s.host)!] : [UMAMI_HOST, ...UMAMI_REPORTS])
+  },
+  {
+    id: 'cloudflare',
+    name: 'Cloudflare Web Analytics',
+    summary: 'Free, privacy-first visit counts and page speed, without cookies.',
+    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    fields: [
+      {
+        key: 'token',
+        label: 'Token',
+        info: 'The token in your site’s JS snippet in Cloudflare Web Analytics, after "token":.',
+        placeholder: '0123456789abcdef0123456789abcdef',
+        max: 32,
+        missing: 'Enter the token from your site’s JS snippet in Cloudflare Web Analytics.',
+        text: (v) => trimmed(v).toLowerCase(),
+        problem: (v) => (/^[0-9a-f]{32}$/.test(v) ? null : 'A Cloudflare Web Analytics token is 32 letters and digits, from your site’s JS snippet.')
+      }
+    ],
+    // The token is hex alone, so the attribute's JSON needs no escaping.
+    tags: (s) => `<script defer src="${CLOUDFLARE_BEACON}" data-cf-beacon='{"token": "${s.token}"}'></script>`,
+    origins: () => [new URL(CLOUDFLARE_BEACON).origin, CLOUDFLARE_REPORTS]
+  },
+  {
+    id: 'googleAnalytics',
+    name: 'Google Analytics',
+    summary: 'Visits and how they use the site, in Google Analytics 4. Sets cookies.',
+    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    cookies: true,
+    fields: [
+      {
+        key: 'measurementId',
+        label: 'Measurement ID',
+        info: 'The ID of your web data stream in Google Analytics (Admin > Data streams), starting G-.',
+        placeholder: 'G-XXXXXXXXXX',
+        max: 24,
+        missing: 'Enter the measurement ID of your web data stream.',
+        text: (v) => trimmed(v).toUpperCase(),
+        problem: (v) => (/^G-[A-Z0-9]{4,22}$/.test(v) ? null : 'A Google Analytics measurement ID starts G-, such as G-XXXXXXXXXX.')
+      }
+    ],
+    // The ID is G- and letters and digits alone, so it needs no escaping, in the address or the script.
+    tags: (s) =>
+      `<script async src="${GTAG_SCRIPT}?id=${s.measurementId}"></script>\n<script>window.dataLayer = window.dataLayer || [];\nfunction gtag() { dataLayer.push(arguments); }\ngtag('js', new Date());\ngtag('config', '${s.measurementId}');</script>`,
+    origins: () => [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ANALYTICS_REPORTS]
+  }
+];
 
-export type IntegrationId = (typeof INTEGRATIONS)[number]['id'];
+/** An integration by its key. */
+export const integration = (id: IntegrationId): Integration => INTEGRATIONS.find((i) => i.id === id)!;
 
-/** A Fathom site ID as typed, without the space around it. */
-export const fathomIdText = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+export const isIntegrationId = (v: unknown): v is IntegrationId => typeof v === 'string' && (INTEGRATION_IDS as readonly string[]).includes(v);
 
-/** Why a Fathom site ID cannot be used, or null when it can. */
-export function fathomSiteIdProblem(id: string): string | null {
-  const v = fathomIdText(id);
-  if (!v) return 'Enter the site ID from Fathom’s site settings.';
-  if (v.length > FATHOM_ID_MAX || !/^[A-Za-z0-9]{4,}$/.test(v)) return 'A Fathom site ID is a short code of letters and digits, such as ABCDEFGH.';
-  return null;
+/** The site's integrations as stored, or none when a hand edit left them something other than a set of settings. */
+function ownIntegrations(site: Pick<SiteDoc, 'integrations'>): Record<string, unknown> {
+  const own: unknown = site.integrations;
+  return own && typeof own === 'object' && !Array.isArray(own) ? (own as Record<string, unknown>) : {};
 }
 
-/** The Fathom site ID the website uses: none while Fathom is not added, or its ID (a hand edit) cannot be used. */
-export function fathomSiteId(site: Pick<SiteDoc, 'integrations'>): string | null {
-  const fathom = site.integrations && typeof site.integrations === 'object' ? site.integrations.fathom : undefined;
-  const id = fathom && typeof fathom === 'object' ? fathom.siteId : undefined;
-  return typeof id === 'string' && !fathomSiteIdProblem(id) ? id.trim() : null;
-}
-
-/** Fathom's script tag for a site ID. The ID is letters and digits alone, so it needs no escaping. */
-export const fathomTag = (siteId: string): string => `<script src="${FATHOM_SCRIPT}" data-site="${siteId}" data-spa="auto" defer></script>`;
-
-/** The integrations added to the site, by ID, in the order Site settings lists them. */
-export function addedIntegrations(site: Pick<SiteDoc, 'integrations'>): IntegrationId[] {
-  const own = site.integrations && typeof site.integrations === 'object' ? (site.integrations as SiteIntegrations) : {};
-  return INTEGRATIONS.filter(({ id }) => Object.hasOwn(own, id) && own[id] != null).map(({ id }) => id);
+/** Why a setting's value (as typed) cannot be used, or null when it can, empty included for an optional one. */
+export function integrationFieldProblem(field: IntegrationField, value: unknown): string | null {
+  const v = field.text(value);
+  if (!v) return field.optional ? null : (field.missing ?? `Enter the ${field.label}.`);
+  if (v.length > field.max) return `${field.label} is at most ${field.max} characters.`;
+  return field.problem(v);
 }
 
 /**
- * Where the integrations' code is served from. Builder's own hidden windows (an export's check of its pages, a review
- * capture) load none of it, so opening the built website there never counts as a visit.
+ * An integration's settings as the website uses them: none while it is not added, or one of its settings (a hand edit)
+ * cannot be used.
  */
-export const INTEGRATION_ORIGINS: readonly string[] = [new URL(FATHOM_SCRIPT).origin];
+export function integrationSettings(site: Pick<SiteDoc, 'integrations'>, id: IntegrationId): Record<string, string> | null {
+  const own = ownIntegrations(site)[id];
+  if (!own || typeof own !== 'object' || Array.isArray(own)) return null;
+  const out: Record<string, string> = {};
+  for (const field of integration(id).fields) {
+    const value = (own as Record<string, unknown>)[field.key];
+    if (value !== undefined && typeof value !== 'string') return null;
+    if (integrationFieldProblem(field, value)) return null;
+    const v = field.text(value);
+    if (v) out[field.key] = v;
+  }
+  return out;
+}
+
+/**
+ * Why an added integration's settings (a hand edit) cannot be used, naming the setting, or null when they can (or it is
+ * not added).
+ */
+export function integrationProblem(site: Pick<SiteDoc, 'integrations'>, id: IntegrationId): string | null {
+  const own = ownIntegrations(site);
+  if (!Object.hasOwn(own, id)) return null;
+  const settings = own[id];
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return 'Its settings are not a set of settings.';
+  for (const field of integration(id).fields) {
+    const value = (settings as Record<string, unknown>)[field.key];
+    if (value !== undefined && typeof value !== 'string') return `${field.label}: it is not text.`;
+    const problem = integrationFieldProblem(field, value);
+    if (problem) return `${field.label}: ${problem}`;
+  }
+  return null;
+}
+
+/** The integrations added to the site, by ID, in the order Site settings lists them. */
+export function addedIntegrations(site: Pick<SiteDoc, 'integrations'>): IntegrationId[] {
+  const own = ownIntegrations(site) as SiteIntegrations;
+  return INTEGRATION_IDS.filter((id) => Object.hasOwn(own, id) && own[id] != null);
+}
+
+/** The integrations the website runs, with their settings, in the order Site settings lists them. */
+export function usableIntegrations(site: Pick<SiteDoc, 'integrations'>): Array<{ integration: Integration; settings: Record<string, string> }> {
+  return INTEGRATIONS.flatMap((i) => {
+    const settings = integrationSettings(site, i.id);
+    return settings ? [{ integration: i, settings }] : [];
+  });
+}
+
+/** Where every integration's code is served from and reports to, whatever its settings: Builder's own services. */
+export const INTEGRATION_ORIGINS: readonly string[] = [...new Set(INTEGRATIONS.flatMap((i) => i.origins({})))];
+
+/**
+ * Where the site's integrations' code is served from beside Builder's own list: the authors' own addresses, of a
+ * self-hosted Plausible or Umami.
+ */
+export function siteIntegrationOrigins(site: Pick<SiteDoc, 'integrations'>): string[] {
+  return [...new Set(usableIntegrations(site).flatMap(({ integration: i, settings }) => i.origins(settings)))].filter((o) => !INTEGRATION_ORIGINS.includes(o));
+}
 
 /** Whether a request is for an integration's code or reports to one: none goes out from Builder's own hidden windows. */
-export function integrationRequest(url: string): boolean {
+export function integrationRequest(url: string, also: readonly string[] = []): boolean {
   try {
-    return INTEGRATION_ORIGINS.includes(new URL(url).origin);
+    const origin = new URL(url).origin;
+    return INTEGRATION_ORIGINS.includes(origin) || also.includes(origin);
   } catch {
     return false;
   }
@@ -63,12 +341,14 @@ export function integrationRequest(url: string): boolean {
 
 /**
  * Whether one of Builder's hidden windows leaves a request out: an integration's, or a beacon (navigator.sendBeacon,
- * which analytics in the author's own head code report visits with), so checking a page is never a visit.
+ * which analytics in the author's own head code report visits with), so checking a page is never a visit. `also` adds
+ * the origins of the site's own (self-hosted) integrations (siteIntegrationOrigins).
  */
-export const quietRequest = (url: string, resourceType: string): boolean => resourceType === 'ping' || integrationRequest(url);
+export const quietRequest = (url: string, resourceType: string, also: readonly string[] = []): boolean => resourceType === 'ping' || integrationRequest(url, also);
 
 /** What the integrations add to the published website's <head>, one tag per line. */
 export function integrationHead(site: Pick<SiteDoc, 'integrations'>): string {
-  const fathom = fathomSiteId(site);
-  return fathom ? fathomTag(fathom) : '';
+  return usableIntegrations(site)
+    .map(({ integration: i, settings }) => i.tags(settings))
+    .join('\n');
 }

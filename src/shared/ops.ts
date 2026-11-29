@@ -15,8 +15,20 @@ import { checkCrawlerPath, checkCrawlerToken, CRAWLER_LIMITS, CRAWLER_PRESETS, F
 import { MAX_BROWSE_KEYS } from './collection-browse';
 import { ENTRY_STRUCTURED_TYPES, ENTRY_TYPE_FACTS, MAPPED_TYPES } from './entry-structured-data';
 import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
-import { FATHOM_ID_MAX } from './integrations';
+import { integration, type IntegrationId } from './integrations';
 import { TASK_ID, TASK_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
+
+/**
+ * An integration's settings in site.update (shared/integrations.ts): each field it asks for, at most as long as it
+ * keeps, every one optional here, as only the fields given change; adding it needs its required ones (apply checks).
+ */
+function integrationOp(id: IntegrationId, describe: Record<string, string>) {
+  return z
+    .object(Object.fromEntries(integration(id).fields.map((f) => [f.key, z.string().max(f.max).optional().describe(describe[f.key])])))
+    .strict()
+    .nullable()
+    .optional();
+}
 
 /**
  * The single, versioned operation union used by manual editing and by the AI agent.
@@ -816,12 +828,19 @@ export const OPERATION_SCHEMAS = {
       .describe('Developer mode only. The site\'s own stylesheet, loaded after every other on every page (preview too): rules, @media and the like, no @import; url() must be https:, data: or a path from the site root. Replaces it whole, kept as written; "" removes it.'),
     integrations: z
       .object({
-        fathom: z
-          .object({ siteId: z.string().max(FATHOM_ID_MAX).describe('The site ID from Fathom\'s site settings, e.g. "ABCDEFGH".') })
-          .strict()
-          .nullable()
-          .optional()
-          .describe('Fathom Analytics: counts visits to the published website. null removes it.')
+        fathom: integrationOp('fathom', { siteId: 'The site ID from Fathom\'s site settings, e.g. "ABCDEFGH".' }).describe('Fathom Analytics: counts visits to the published website, without cookies. null removes it.'),
+        plausible: integrationOp('plausible', {
+          domain: 'The site\'s domain as added in Plausible, e.g. "example.com" (its embed code\'s data-domain). Needed to add it.',
+          host: 'Only for Plausible the author hosts (Community Edition) or serves from their own domain: the https:// address it is served from, e.g. "https://plausible.example.com". "" uses plausible.io.'
+        }).describe('Plausible Analytics: counts visits, without cookies. Only the fields given change; null removes it.'),
+        umami: integrationOp('umami', {
+          websiteId: 'The website ID from Umami\'s website settings, a UUID (its tracking code\'s data-website-id). Needed to add it.',
+          host: 'Only for an Umami the author hosts: the https:// address it is served from, e.g. "https://umami.example.com". "" uses Umami Cloud.'
+        }).describe('Umami: counts visits and events, without cookies. Only the fields given change; null removes it.'),
+        cloudflare: integrationOp('cloudflare', { token: 'The 32-character token in the site\'s JS snippet in Cloudflare Web Analytics.' }).describe('Cloudflare Web Analytics: counts visits and page speed, without cookies. null removes it.'),
+        googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'The measurement ID of the site\'s web data stream, e.g. "G-XXXXXXXXXX".' }).describe(
+          'Google Analytics 4 (gtag.js): sets cookies, so while the site has a consent banner it waits for the visitor to accept. null removes it.'
+        )
       })
       .strict()
       .optional()

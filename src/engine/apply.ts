@@ -55,7 +55,7 @@ import { checkCanonicalUrl } from '@shared/seo';
 import { isWebMcpForm, toolOverrides, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX, webMcpToolName } from '@shared/webmcp';
 import { checkSearchEndpoint, checkSearchPathPrefix } from '@shared/site-search';
 import { codeProblemText, globalCssProblem, hasCode, headCodeProblem } from '@shared/site-code';
-import { fathomIdText, fathomSiteIdProblem } from '@shared/integrations';
+import { integration, integrationFieldProblem, isIntegrationId } from '@shared/integrations';
 import { feedRowFields } from '@shared/entry-feed';
 import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRouteOwner, findEntry, hasArchivePages, keptPublishedAddresses, siteEntries } from '@shared/collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
@@ -3905,18 +3905,31 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
 }
 
 /**
- * Adds, changes or removes the integrations given (shared/integrations.ts), leaving the others as they are. The
- * integrations are stored only while one is added.
+ * Adds, changes or removes the integrations given (shared/integrations.ts), leaving the others as they are. Of one
+ * given, only the settings given change: a new one needs every setting it cannot work without, and an optional one
+ * given as "" is left out. The integrations are stored only while one is added.
  */
 function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site.update'>['integrations']>): void {
-  const next: SiteIntegrations = site.integrations && typeof site.integrations === 'object' ? { ...site.integrations } : {};
-  if (patch.fathom === null) delete next.fathom;
-  else if (patch.fathom !== undefined) {
-    const problem = fathomSiteIdProblem(patch.fathom.siteId);
-    if (problem) fail(`Fathom Analytics: ${problem}`);
-    next.fathom = { siteId: fathomIdText(patch.fathom.siteId) };
+  const next: Record<string, unknown> = site.integrations && typeof site.integrations === 'object' && !Array.isArray(site.integrations) ? { ...site.integrations } : {};
+  for (const [id, given] of Object.entries(patch)) {
+    if (!isIntegrationId(id) || given === undefined) continue;
+    if (given === null) {
+      delete next[id];
+      continue;
+    }
+    const { name, fields } = integration(id);
+    const before = next[id] && typeof next[id] === 'object' && !Array.isArray(next[id]) ? (next[id] as Record<string, unknown>) : {};
+    const settings: Record<string, string> = {};
+    for (const field of fields) {
+      const value = Object.hasOwn(given, field.key) && given[field.key] !== undefined ? given[field.key] : before[field.key];
+      const problem = integrationFieldProblem(field, value);
+      if (problem) fail(`${name}: ${problem}`);
+      const kept = field.text(value);
+      if (kept) settings[field.key] = kept;
+    }
+    next[id] = settings;
   }
-  if (Object.keys(next).length) site.integrations = next;
+  if (Object.keys(next).length) site.integrations = next as SiteIntegrations;
   else delete site.integrations;
 }
 

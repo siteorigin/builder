@@ -44,7 +44,7 @@ import { sampleContentDiagnostics } from './sample-content';
 import { freshKeeper, type CheckedTree, type Keeper, type ValidationCache } from './validation-cache';
 import { emptyHeadingDiagnostics, pageAccessibilityDiagnostics, paletteContrastDiagnostics } from './accessibility';
 import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } from '@shared/site-code';
-import { fathomSiteId } from '@shared/integrations';
+import { INTEGRATIONS, integrationProblem } from '@shared/integrations';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
 
 export interface Diagnostic {
@@ -330,8 +330,11 @@ function siteCodeDiagnostics(site: ProjectState['site']): Diagnostic[] {
   const integrations: unknown = site.integrations;
   if (integrations !== undefined && (!integrations || typeof integrations !== 'object' || Array.isArray(integrations)))
     out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: 'The site’s integrations are not a set of settings, so the website is built without them.', site: 'integrations' });
-  else if (integrations && Object.hasOwn(integrations, 'fathom') && !fathomSiteId(site))
-    out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: 'Fathom Analytics has no site ID it can use, so the website is built without it. Enter its site ID in Site settings.', site: 'integrations.fathom' });
+  else if (integrations)
+    for (const { id, name } of INTEGRATIONS) {
+      const problem = integrationProblem(site, id);
+      if (problem) out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: `${name} has settings it cannot use, so the website is built without it. ${problem} Correct it in Site settings.`, site: `integrations.${id}` });
+    }
   return out;
 }
 

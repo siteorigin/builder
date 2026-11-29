@@ -7,7 +7,7 @@ import { toolOverrides, webMcpOn } from '@shared/webmcp';
 import { searchService } from '@shared/site-search';
 import { hasCode } from '@shared/site-code';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
-import { fathomSiteId } from '@shared/integrations';
+import { usableIntegrations } from '@shared/integrations';
 import { crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
 import type { CollectionFieldSchema, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, SlotDef } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
@@ -407,8 +407,8 @@ function siteCodeSummary(site: ProjectState['site']): { siteCode?: Record<string
   const out: Record<string, unknown> = {};
   if (hasCode(site.headCode)) out.headCode = { characters: site.headCode.length };
   if (hasCode(site.globalCss)) out.globalCss = { characters: site.globalCss.length };
-  const fathom = fathomSiteId(site);
-  if (fathom) out.integrations = { fathom: { siteId: fathom } };
+  const integrations = usableIntegrations(site);
+  if (integrations.length) out.integrations = Object.fromEntries(integrations.map(({ integration, settings }) => [integration.id, settings]));
   return Object.keys(out).length ? { siteCode: out } : {};
 }
 

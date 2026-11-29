@@ -20,6 +20,7 @@ import { knownCrawler } from '@shared/crawler-policy';
 import { BRIEF_FIELDS, briefText } from '@shared/brief';
 import { isTaskOp, projectTasks } from '@shared/tasks';
 import { isPageStructuredType, STRUCTURED_FACTS } from '@shared/page-structured-data';
+import { integration, isIntegrationId, type IntegrationId } from '@shared/integrations';
 
 /**
  * A typed edit made while the AI is working is held, not dropped. Each operation it is made of names one
@@ -610,10 +611,12 @@ export function typedText(op: EditOperation): string | null {
     }
     if (key === 'crawlerPolicy') return crawlerPolicyText(o.crawlerPolicy, (k) => (o.crawlerPolicy as Record<string, unknown>)[k]);
     if (key === 'notFoundLinkText') return shownValue((o.notFoundLinkText as { label?: unknown } | undefined)?.label);
-    // An integration's site ID as typed; a removal types nothing.
+    // An integration's setting as typed (its site ID, domain, address...); a removal types nothing.
     if (key === 'integrations') {
-      const fathom = (o.integrations as { fathom?: { siteId?: unknown } | null } | undefined)?.fathom;
-      return fathom ? shownValue(fathom.siteId) : fathom === null ? '' : null;
+      const typed = typedIntegration(op);
+      if (!typed) return null;
+      const given = (o.integrations as Record<string, Record<string, unknown> | null>)[typed.id];
+      return given === null ? '' : shownValue(given?.[typed.key]);
     }
     // One custom field's value.
     if (key === 'values') {
@@ -626,6 +629,19 @@ export function typedText(op: EditOperation): string | null {
   if (op.type === 'node.setBinding') return shownValue(op.eq ?? op.ne);
   if (op.type === 'token.rename') return shownValue(op.label);
   return shownValue(o.value);
+}
+
+/**
+ * The one integration setting an edit of the integrations types: the setting it gives, or its first (the one it is
+ * added by) when it gives several or removes it. None when it changes more than one integration.
+ */
+function typedIntegration(op: EditOperation): { id: IntegrationId; key: string } | null {
+  if (op.type !== 'site.update' || !op.integrations) return null;
+  const ids = Object.keys(op.integrations).filter((k) => (op.integrations as Record<string, unknown>)[k] !== undefined);
+  const id = ids.length === 1 ? ids[0] : undefined;
+  if (!isIntegrationId(id)) return null;
+  const given = Object.keys(op.integrations[id] ?? {}).filter((k) => (op.integrations![id] as Record<string, unknown>)[k] !== undefined);
+  return { id, key: given.length === 1 ? given[0] : integration(id).fields[0].key };
 }
 
 /** What the field `op` writes holds, as read by `readField`, as text to show the author ("" when empty). */
@@ -642,10 +658,11 @@ export function shownField(op: EditOperation, read: unknown): string | null {
     }
   }
   else if (op.type === 'site.update' && op.integrations) {
-    // An integration is shown by what was typed for it: Fathom's site ID, or nothing once it was removed.
+    // An integration is shown by the setting typed for it, or nothing once it was removed.
+    const typed = typedIntegration(op);
     const own = (o.integrations && typeof o.integrations === 'object' ? o.integrations : {}) as Record<string, unknown>;
-    const fathom = own.fathom;
-    v = fathom && typeof fathom === 'object' ? (fathom as { siteId?: unknown }).siteId : undefined;
+    const settings = typed ? own[typed.id] : undefined;
+    v = typed && settings && typeof settings === 'object' ? (settings as Record<string, unknown>)[typed.key] : undefined;
   } else if (op.type === 'site.update' && op.crawlerPolicy) {
     const part = (o.crawlerPolicy && typeof o.crawlerPolicy === 'object' ? o.crawlerPolicy : {}) as Record<string, unknown>;
     return crawlerPolicyText(op.crawlerPolicy, (k) => part[k]);
