@@ -7408,6 +7408,77 @@ describe('source patches bound to a revision and a scope (#740)', () => {
   });
 });
 
+describe('a change to the site’s head code (#2048)', () => {
+  const SCRIPT = '<script src="https://cdn.example/a.js" defer></script>';
+  const content = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
+
+  /** A run whose one call writes `headCode`; `answer` replies to the question the app asks, if it asks one. */
+  async function editHead(headCode: string, answer: (orch: Orchestrator, runId: string, q: NonNullable<ChatMessage['questions']>[number]) => void | Promise<void>, opts: { before?: string; css?: string } = {}) {
+    let told: { ok?: boolean; error?: { code?: string; message?: string; details?: unknown } } = {};
+    let waiting: string | undefined;
+    const env = await setup(
+      [
+        () => [call('h1', 'apply_operations', { expectedRevision: env.session.revision, operations: [{ type: 'site.update', ...(opts.css === undefined ? { headCode } : { globalCss: opts.css }) }] })],
+        (req) => {
+          told = content(req);
+          return finish('Done.');
+        }
+      ],
+      { codeEnabled: true, ...(opts.before ? { prepare: (s: ProjectState) => void (s.site.headCode = opts.before) } : {}) }
+    );
+    const r = await env.orch.send('Add analytics', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    let asked: NonNullable<ChatMessage['questions']>[number] | undefined;
+    while (env.orch.busy) {
+      const q = [...env.events].reverse().find((e) => e.message?.questions?.length)?.message?.questions?.at(-1);
+      if (q && !asked && env.events.some((e) => e.status === 'awaiting-input')) {
+        asked = q;
+        // Nothing lands while the question waits.
+        waiting = env.session.state.site.headCode;
+        await answer(env.orch, r.runId!, q);
+      }
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    return { env, asked, told, waiting, head: env.session.state.site.headCode };
+  }
+
+  it('asks the author in the app’s own words, with the markup before and after, and lands it once they allow it', async () => {
+    const { asked, told, waiting, head } = await editHead(SCRIPT, (orch, runId, q) => void orch.answer(runId, q.id!, q.choices[1]));
+    expect(asked?.text).toMatch(/^Let the assistant change your site’s head code\?/);
+    expect(asked?.choices).toEqual(['Keep it as it is', 'Allow this change']);
+    expect(asked?.formRouting).toEqual({ forms: [], headCode: { before: '', after: SCRIPT } });
+    expect(waiting).toBeUndefined();
+    expect(told.ok).toBe(true);
+    expect(head).toBe(SCRIPT);
+  });
+
+  it('keeps the head code as it was when the author says no, and tells the model so without the review', async () => {
+    const before = '<meta name="theme-color" content="#123456">';
+    const { asked, told, head } = await editHead(`${before}\n${SCRIPT}`, (orch, runId, q) => void orch.answer(runId, q.id!, q.choices[0]), { before });
+    expect(asked?.formRouting?.headCode).toEqual({ before, after: `${before}\n${SCRIPT}` });
+    expect(told.error?.code).toBe('SCOPE_MISMATCH');
+    expect(told.error?.message).toMatch(/The user kept the site’s head code as it is\. Nothing in this batch was applied: send the rest of it again without changing the site’s headCode\./);
+    expect(told.error).not.toHaveProperty('details');
+    expect(head).toBe(before);
+  });
+
+  it('lands nothing when the request is stopped while the question waits', async () => {
+    const { asked, head } = await editHead(SCRIPT, async (orch, runId) => void (await orch.stopRun(runId)));
+    expect(asked).toBeDefined();
+    expect(head).toBeUndefined();
+  });
+
+  it('never asks when the AI clears the head code or changes only the CSS', async () => {
+    const cleared = await editHead('', () => undefined, { before: SCRIPT });
+    expect(cleared.asked).toBeUndefined();
+    expect(cleared.told.ok).toBe(true);
+    expect(cleared.head).toBeUndefined();
+    const css = await editHead('', () => undefined, { before: SCRIPT, css: 'body { color: red; }' });
+    expect(css.asked).toBeUndefined();
+    expect(css.told.ok).toBe(true);
+    expect(css.env.session.state.site.globalCss).toBe('body { color: red; }');
+  });
+});
+
 describe('a change to where a contact form sends (#1128)', () => {
   const SALES = 'https://forms.example.com/sales';
   const EVIL = 'https://evil.example/f';

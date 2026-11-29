@@ -65,6 +65,22 @@ describe('the app’s dialog for where forms send', () => {
     expect(routingAnswer(q, null)).toBe('Keep it as it is');
   });
 
+  it('says what head code does when the review is of head code, alone or beside a form (#2048)', () => {
+    const headCode = { before: '', after: '<script src="https://cdn.example/a.js"></script>' };
+    const head = routingDialog(routingQuestion(question({ formRouting: { forms: [], headCode } }))!);
+    expect(head).toMatchObject({ title: 'Change published head code?', icon: 'code', formRouting: { forms: [], headCode } });
+    expect(head.body).toBe('The AI wants to change the head code of every page of the published website. Nothing changes unless you allow it.');
+    expect(head.details.map((d) => d.kind)).toEqual(['risk', 'keep']);
+    expect(head.details[0].text).toMatch(/runs in every visitor’s browser/);
+    const both = routingDialog(routingQuestion(question({ formRouting: { ...review, headCode } }))!);
+    expect(both).toMatchObject({ title: 'Change your forms and head code?', icon: 'email' });
+    expect(both.body).toMatch(/this contact form sends visitors’ messages, and the head code of every page/);
+    expect(both.details.map((d) => d.kind)).toEqual(['risk', 'risk', 'keep']);
+    expect(questionHint(question({ formRouting: { forms: [], headCode } }).question)).toBe('Review the change to allow it or keep your head code as it is. A typed “yes” allows it too.');
+    expect(questionHint(question({ formRouting: { ...review, headCode } }).question, true)).toBe('Allow the change or keep your forms and head code as they are in the review that is open.');
+    expect(questionHint(question().question)).toBe('Review the change to allow it or keep your forms as they are. A typed “yes” allows it too.');
+  });
+
   it('answers Allow once, only from the Allow button', async () => {
     const { sent } = open(routingQuestion(question())!);
     const shown = store.getConfirm()!;

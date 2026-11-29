@@ -142,6 +142,21 @@ describe.skipIf(!browserInstalled)('the app’s dialog for where forms send (#11
     expect(await dialog().count()).toBe(0);
   });
 
+  it('shows head code whole, as text, before and after, with Keep focused (#2048)', async () => {
+    const after = '<meta name="theme-color" content="#123456">\n<script src="https://cdn.example/a.js" defer></script>\n<script>window.injected = 1;</script>';
+    await setState(waiting({ text: 'Let the assistant change your site’s head code?', formRouting: { forms: [], headCode: { before: '', after } } }));
+    const head = page.getByRole('dialog', { name: 'Change published head code?' });
+    await expect.poll(() => head.isVisible()).toBe(true);
+    expect(await head.locator('[data-side="before"]').innerText()).toContain('No head code');
+    expect(await head.locator('[data-side="after"] pre').textContent()).toBe(after);
+    // The markup is text in the dialog, never elements the editor loads or runs.
+    expect(await page.evaluate<number>('document.querySelectorAll("[role=dialog] script, [role=dialog] meta").length')).toBe(0);
+    expect(await page.evaluate<unknown>('window.injected')).toBeUndefined();
+    await expect.poll(() => page.evaluate<string>('document.activeElement?.textContent ?? ""')).toBe('Keep it as it is');
+    await page.keyboard.press('Escape');
+    await expect.poll(answers).toEqual(['run_1 | q_1 | Keep it as it is']);
+  });
+
   it('allows the change only from Allow, once, and asks nothing again for the same question', async () => {
     await setState(waiting({ formRouting: REVIEW }));
     await dialog().getByRole('button', { name: 'Allow this change' }).click();
