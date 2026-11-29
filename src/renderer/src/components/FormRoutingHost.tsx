@@ -11,6 +11,12 @@ const subscribe = (fn: () => void) => {
 /** Whether the form-routing review is the dialog on screen (#1322), so other prompts for its question can step back. */
 const reviewShown = () => routingReviewShown(getConfirm());
 export const useRoutingReviewShown = () => useSyncExternalStore(subscribe, reviewShown, reviewShown);
+/** Whether the review on screen is of the site's head code alone (#2048), so its prompts can say so. */
+const headCodeShown = () => {
+  const prompt = getConfirm()?.formRouting;
+  return !!prompt?.headCode && !prompt.forms.length;
+};
+export const useHeadCodeReviewShown = () => useSyncExternalStore(subscribe, headCodeShown, headCodeShown);
 
 /**
  * Shows the app's question about an AI change to where contact forms send in the app's own dialog (#1130), whether or

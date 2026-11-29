@@ -41,6 +41,9 @@ describe('form routing grants', () => {
     expect(admits(take(), 1, 'run', 'ops', [change('a')], head('', '<script src="https://b.example/b.js"></script>'))).toBe(false);
     expect(admits(take(), 1, 'run', 'ops', [change('a')], head('<meta name="x" content="y">', shown.after))).toBe(false);
     expect(admits(null, 1, 'run', 'ops', [], shown)).toBe(false);
+    const alone = () => ledger.take(ledger.grant(ledger.review(1, 'run', 'ops', [], shown, candidate()).id, 1, 'run'));
+    expect(admits(alone(), 1, 'run', 'ops', [], shown)).toBe(true);
+    expect(admits(alone(), 1, 'run', 'ops', [change('a')], shown)).toBe(false);
     expect(admits(null, 1, 'run', 'ops', [], null)).toBe(true);
     // What the review shows is the markup itself, never its key.
     expect(ledger.review(1, null, 'ops', [], shown, candidate()).headCode).toEqual({ before: shown.before, after: shown.after });

@@ -7461,6 +7461,13 @@ describe('a change to the site’s head code (#2048)', () => {
     expect(head).toBe(before);
   });
 
+  it('takes a typed reply that is not a plain yes as keeping it', async () => {
+    const { asked, told, head } = await editHead(SCRIPT, (orch, runId, q) => void orch.answer(runId, q.id!, 'only if it is the real analytics script'));
+    expect(asked).toBeDefined();
+    expect(told.error?.code).toBe('SCOPE_MISMATCH');
+    expect(head).toBeUndefined();
+  });
+
   it('lands nothing when the request is stopped while the question waits', async () => {
     const { asked, head } = await editHead(SCRIPT, async (orch, runId) => void (await orch.stopRun(runId)));
     expect(asked).toBeDefined();
@@ -7476,6 +7483,7 @@ describe('a change to the site’s head code (#2048)', () => {
     expect(css.asked).toBeUndefined();
     expect(css.told.ok).toBe(true);
     expect(css.env.session.state.site.globalCss).toBe('body { color: red; }');
+    expect(css.head).toBe(SCRIPT);
   });
 });
 

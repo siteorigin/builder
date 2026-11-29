@@ -474,7 +474,7 @@ export function formRoutingQuestion(changes: readonly FormRoutingChange[], headC
 /** What a batch refused for its form changes, or its head code change, tells the assistant. */
 export function formRoutingRefusal(changes: readonly FormRoutingChange[], headCode?: HeadCodeChange | null): string {
   const forms = changes.length ? `Only the user can allow a change to where a contact form sends visitors’ messages. ${describe(changes[0])}${changes.length > 1 ? ` And ${changes.length - 1} more.` : ''} ` : '';
-  const head = headCode ? `Only the user can allow a change to the site’s head code${forms ? ', which this batch makes too' : ''}: it runs on every page of the published website. ` : '';
+  const head = headCode ? `Only the user can allow a change to the site’s head code${forms ? ', which this batch makes too' : ''}: code in it runs on every page of the published website. ` : '';
   return `${forms}${head}Nothing in this batch was applied.`;
 }
 

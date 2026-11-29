@@ -32,4 +32,4 @@ export function headCodeChange(before: ProjectState, after: ProjectState): HeadC
 }
 
 /** The review a refusal carries names its head code change in these words, the app's and never the model's. */
-export const HEAD_CODE_TEXT = 'The site’s head code changes. It runs on every page of the published website, in every visitor’s browser.';
+export const HEAD_CODE_TEXT = 'The site’s head code changes. Code in it runs on every page of the published website, in every visitor’s browser.';

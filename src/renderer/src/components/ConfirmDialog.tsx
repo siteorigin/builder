@@ -65,10 +65,14 @@ function Address({ href }: { href: string }) {
 /** A review of where forms send, as words to announce: each form, then each setting, before and after; then head code. */
 const routingText = (req: ConfirmRequest): string[] => [
   ...(req.formRouting?.forms ?? []).flatMap((f) => [`${f.title}.`, ...f.rows.map((r) => (r.before === r.after ? `${r.label}: stays ${r.after}.` : `${r.label}: before ${r.before}, after ${r.after}.`)), ...(f.note ? [f.note] : [])]),
-  ...(req.formRouting?.headCode ? [`Head code before: ${req.formRouting.headCode.before || NO_HEAD_CODE}. Head code after: ${req.formRouting.headCode.after}.`] : [])
+  // Head code is read from the dialog itself: announced whole, a long script would come before the warning about it.
+  ...(req.formRouting?.headCode ? ['The head code is shown before and after.'] : [])
 ];
 
 const NO_HEAD_CODE = 'No head code';
+/** Characters that reorder the text around them (bidirectional controls): shown by name, so markup reads as it runs. */
+const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const markup = (text: string) => text.replace(BIDI, (c) => `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`);
 
 /**
  * Each form an AI change reaches (#1130), with the settings that decide where it sends, before and after. An address
@@ -84,11 +88,11 @@ function FormRoutingList({ prompt }: { prompt: FormRoutingPrompt }) {
           <h3 className="confirm-routing-title">Head code on every page of the published website</h3>
           <div className="confirm-head-side" data-side="before">
             <span className="confirm-routing-side">Before</span>
-            {head.before ? <pre className="confirm-head-markup">{head.before}</pre> : <p className="confirm-head-empty">{NO_HEAD_CODE}</p>}
+            {head.before ? <pre className="confirm-head-markup">{markup(head.before)}</pre> : <p className="confirm-head-empty">{NO_HEAD_CODE}</p>}
           </div>
           <div className="confirm-head-side" data-side="after">
             <span className="confirm-routing-side">After</span>
-            <pre className="confirm-head-markup">{head.after}</pre>
+            <pre className="confirm-head-markup">{markup(head.after)}</pre>
           </div>
         </section>
       )}

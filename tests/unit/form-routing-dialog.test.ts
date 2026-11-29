@@ -76,6 +76,9 @@ describe('the app’s dialog for where forms send', () => {
     expect(both).toMatchObject({ title: 'Change your forms and head code?', icon: 'email' });
     expect(both.body).toMatch(/this contact form sends visitors’ messages, and the head code of every page/);
     expect(both.details.map((d) => d.kind)).toEqual(['risk', 'risk', 'keep']);
+    expect(both.details[0].text).toMatch(/Whoever owns an address/);
+    expect(both.details[1].text).toMatch(/Head code runs in every visitor’s browser/);
+    expect(questionHint(question({ formRouting: { forms: [], headCode } }).question, true)).toBe('Allow the change or keep your head code as it is in the review that is open.');
     expect(questionHint(question({ formRouting: { forms: [], headCode } }).question)).toBe('Review the change to allow it or keep your head code as it is. A typed “yes” allows it too.');
     expect(questionHint(question({ formRouting: { ...review, headCode } }).question, true)).toBe('Allow the change or keep your forms and head code as they are in the review that is open.');
     expect(questionHint(question().question)).toBe('Review the change to allow it or keep your forms as they are. A typed “yes” allows it too.');

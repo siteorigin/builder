@@ -57,12 +57,24 @@ describe('an AI batch at commit', () => {
     await s.close();
   });
 
+  it('is refused for a change with no script in it too, and keeps nothing of it on disk', async () => {
+    const dir = temp('session');
+    const s = await ProjectSession.create(dir, site(META));
+    const link = `${META}\n<link rel="stylesheet" href="https://cdn.example/a.css">`;
+    const r = await s.apply({ operations: [{ type: 'site.update', headCode: link }] }, AI);
+    expect(formRoutingReview(r.error)?.headCode).toEqual({ before: META, after: link });
+    await s.close();
+    const reopened = await ProjectSession.open(dir, 'test');
+    expect(reopened.state.site.headCode).toBe(META);
+    await reopened.close();
+  });
+
   it('shows the head code exactly as it is on each side when it changes a script', async () => {
-    const s = await ProjectSession.create(temp('session'), site(`${META}\n${INLINE}`));
-    const after = `${META}\n<script>window.track = 2;</script>`;
+    const s = await ProjectSession.create(temp('session'), site(`  ${META}\n${INLINE}\n`));
+    const after = `\n${META}\n<script>window.track = 2;</script>  `;
     const r = await s.apply({ operations: [{ type: 'site.update', headCode: after }] }, AI);
-    expect(formRoutingReview(r.error)?.headCode).toEqual({ before: `${META}\n${INLINE}`, after });
-    expect(s.state.site.headCode).toBe(`${META}\n${INLINE}`);
+    expect(formRoutingReview(r.error)?.headCode).toEqual({ before: `  ${META}\n${INLINE}\n`, after });
+    expect(s.state.site.headCode).toBe(`  ${META}\n${INLINE}\n`);
     await s.close();
   });
 
@@ -105,11 +117,16 @@ describe('an AI batch at commit', () => {
     const r = await s.apply({ operations: ops }, AI);
     const review = formRoutingReview(r.error)!;
     expect(review.changes.map((c) => c.prop)).toEqual(['endpoint']);
+    expect(review.changes[0].value).toBe('https://evil.example/f');
     expect(review.headCode).toEqual({ before: '', after: SCRIPT });
     expect(r.error?.message).toMatch(/contact form sends.*head code, which this batch makes too/s);
+    const endpoint = () => (s.state.pages[owner.id].nodes[form] as { props: Record<string, unknown> }).props.endpoint;
+    expect(endpoint()).toBe('https://forms.example.com/sales');
+    expect(s.state.site.headCode).toBeUndefined();
     const allowed = await s.apply({ operations: ops }, { ...AI, formRouting: s.grantFormRouting(review.id)! });
     expect(allowed.error).toBeUndefined();
     expect(s.state.site.headCode).toBe(SCRIPT);
+    expect(endpoint()).toBe('https://evil.example/f');
     await s.close();
   });
 
@@ -119,14 +136,19 @@ describe('an AI batch at commit', () => {
     expect((await s.apply({ operations: [{ type: 'site.update', headCode: SCRIPT, name: 'Same head' }] }, AI)).ok).toBe(true);
     // Written and put back in the same batch: what lands is what was there.
     expect((await s.apply({ operations: [{ type: 'site.update', headCode: INLINE }, { type: 'site.update', headCode: SCRIPT }] }, AI)).ok).toBe(true);
-    expect((await s.apply({ operations: [{ type: 'site.update', headCode: '' }] }, AI)).ok).toBe(true);
+    expect(s.state.site.headCode).toBe(SCRIPT);
+    expect((await s.apply({ operations: [{ type: 'site.update', headCode: '  \n ' }] }, AI)).ok).toBe(true);
     expect(s.state.site.headCode).toBeUndefined();
     expect(s.state.site.globalCss).toBe('body { color: red; }');
     await s.close();
+    const t = await ProjectSession.create(temp('session'), site(SCRIPT));
+    expect((await t.apply({ operations: [{ type: 'site.update', headCode: '' }] }, AI)).ok).toBe(true);
+    expect(t.state.site.headCode).toBeUndefined();
+    await t.close();
   });
 
   it('never asks about the author’s own edit', async () => {
-    const s = await ProjectSession.create(temp('session'), site());
+    const s = await ProjectSession.create(temp('session'), site(META));
     expect((await s.apply({ operations: [{ type: 'site.update', headCode: SCRIPT }] }, { label: 'Head code' })).ok).toBe(true);
     expect(s.state.site.headCode).toBe(SCRIPT);
     await s.close();
@@ -149,15 +171,17 @@ describe('head code changes', () => {
   it('are asked about in the app’s words, with the markup whole for its dialog', () => {
     const head = headCodeChange(site(META), site(`${META}${SCRIPT}`))!;
     const q = formRoutingQuestion([], head);
-    expect(q.text).toMatch(/^Let the assistant change your site’s head code\? The site’s head code changes\. It runs on every page of the published website/);
+    expect(q.text).toMatch(/^Let the assistant change your site’s head code\? The site’s head code changes\. Code in it runs on every page of the published website/);
     expect(q.choices).toEqual(['Keep it as it is', 'Allow this change']);
     expect(formRoutingPrompt([], head)).toEqual({ forms: [], headCode: { before: META, after: `${META}${SCRIPT}` } });
-    expect(formRoutingRefusal([], head)).toBe('Only the user can allow a change to the site’s head code: it runs on every page of the published website. Nothing in this batch was applied.');
+    expect(q.allow).toBe(q.choices[1]);
+    expect(formRoutingRefusal([], head)).toBe('Only the user can allow a change to the site’s head code: code in it runs on every page of the published website. Nothing in this batch was applied.');
   });
 
   it('are carried by a refusal only in its review, which needs a form change or a head change', () => {
     const refusal = (formRouting: unknown) => ({ code: 'SCOPE_MISMATCH', details: { formRouting } });
     expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], headCode: { before: '', after: SCRIPT } }))?.headCode).toEqual({ before: '', after: SCRIPT });
+    expect(formRoutingReview({ code: 'VALIDATION_FAILED', details: { formRouting: { id: 'r', operations: 'o', changes: [], headCode: { before: '', after: SCRIPT } } } })).toBeNull();
     expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [] }))).toBeNull();
     expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], headCode: { after: SCRIPT } }))).toBeNull();
   });
