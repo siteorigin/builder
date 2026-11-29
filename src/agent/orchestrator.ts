@@ -3518,10 +3518,14 @@ export class Orchestrator {
             // changes came to nothing (a link put back as it was) kept nothing, so it is unfinished with no changes.
             const kept = unfinished.length ? (committed ? `The changes made so far are checked and kept.${again}` : `Nothing was changed.${again ? ' Press Continue, or reply "continue", to try again.' : ''}`) : '';
             const summary = unfinished.length ? `This request is not finished yet. ${unfinished.join(' ')} ${kept}` : finalText || 'Done.';
-            const status = !unfinished.length ? 'completed' : committed ? 'partial' : 'no-changes';
-            const review = await captureReview(unfinished.length > 0);
+            const left = needs(finalText, !committed);
+            // Changes kept beside what the answer says still needs Developer mode are part of the request, not all of it
+            // (#2049). It is not left unfinished for Continue: what is left waits on the setting, not on another pass.
+            const status = unfinished.length ? (committed ? 'partial' : 'no-changes') : committed && left.needs ? 'partial' : 'completed';
+            // A request left partly for Developer mode is not finished either: no client review edition of it.
+            const review = await captureReview(unfinished.length > 0 || !!left.needs);
             // An unfinished request already says so; its check says why no edition was captured.
-            await finish(status, `${summary}${unfinished.length ? '' : reviewSaid(review)}`, { changes: unfinished.length && !committed ? [] : changes, ...reviewFields(review, checks), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...needs(finalText, !committed) });
+            await finish(status, `${summary}${unfinished.length ? '' : reviewSaid(review)}`, { changes: unfinished.length && !committed ? [] : changes, ...reviewFields(review, checks), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...left });
           } else if (stepped) {
             // The request's change was the History step it took (#1405): the author's own step, which Undo and Redo
             // in the toolbar take back, never this turn's. The run already let go of the project for it.

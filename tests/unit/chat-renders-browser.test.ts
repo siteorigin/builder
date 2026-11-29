@@ -88,7 +88,15 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, activities: [{ id: 'a1', label: 'Capturing the client review edition', status: 'done', tool: 'review_capture' }], result: { status: 'no-changes', summary: text, changes: [], validation: [], checks: [{ status: 'pass', text: 'Captured a client review edition of Home at Desktop and Phone. Captured 2 pictures.' }], canUndo: false, reviewEdition: { editionId: '2026-11-29T10-00-00Z-0a1b2c3d', createdAt: '2026-11-29T10:00:00.000Z', captured: 2, total: 2 } } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'edit' });",
   '  }),',
+  // The live turn ends Partly done: it kept a change and says the rest needs Developer mode (#2049).
+  "  partlyDone: () => flushSync(() => {",
+  "    const text = 'Turned on Fathom Analytics. The head code and custom CSS need Developer mode, which is off.';",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: 'partial', summary: text, changes: [{ label: 'Turned on Fathom Analytics' }], validation: [], checks: [], canUndo: false, needs: 'developer-mode' } } });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'partial', mode: 'edit' });",
+  '  }),',
   "  modal: () => useStore.getState().modal,",
+  "  chatMode: () => useStore.getState().chatMode,",
+  "  scope: () => useStore.getState().chatContextEnabled.scope,",
   "  developerMode: () => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, developerMode: true } })),",
   "  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),",
   // The app's own question, as the dialog host shows it, and the answer given to it.
@@ -374,7 +382,36 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // Once it is on, the turn says to ask again instead.
     await page.evaluate('so.developerMode()');
     await expect.poll(() => offer.innerText()).toContain('Developer mode is on now. Ask again, as an edit, for what needs code.');
-    expect(await offer.getByRole('button').count()).toBe(0);
+    // One click puts the request back in the box, as an edit, once the draft there may be replaced (#2049).
+    expect(await offer.getByRole('button').count()).toBe(1);
+    await offer.getByRole('button', { name: 'Edit and try again' }).click();
+    await expect.poll(() => page.evaluate('so.confirming()')).toBe('Replace your draft?');
+    await page.evaluate('so.confirm(true)');
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await expect.poll(() => box.inputValue()).toBe('And the last one?');
+    expect(await page.evaluate('so.chatMode()')).toBe('edit');
+    // A question said no scope: as an edit it keeps to the page it was asked on, never the whole site unasked.
+    expect(await page.evaluate('so.scope()')).toBe('page');
+    await expect.poll(() => page.evaluate<boolean>("document.activeElement?.matches('.composer textarea') ?? false")).toBe(true);
+  });
+
+  it('heads a turn that kept changes beside what needs Developer mode Partly done, and puts its request back in one click once it is on (#2049)', async () => {
+    await page.evaluate('so.partlyDone()');
+    const turn = page.locator('[data-message-id="m_live"]');
+    await expect.poll(() => turn.locator('.result-title').innerText()).toBe('Partly done');
+    // What is left waits on the setting, not another pass: nothing to continue.
+    expect(await turn.getByRole('button', { name: 'Continue' }).count()).toBe(0);
+    const offer = turn.locator('.developer-mode-offer');
+    expect(await offer.getByRole('button', { name: 'Edit and try again' }).count()).toBe(0);
+    await page.evaluate('so.developerMode()');
+    await offer.getByRole('button', { name: 'Edit and try again' }).click();
+    // An empty box takes the request without asking, and nothing is sent: the author trims it first.
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await expect.poll(() => box.inputValue()).toBe('And the last one?');
+    expect(await page.evaluate('so.confirming()')).toBeNull();
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    expect(await page.evaluate('so.chatMode()')).toBe('edit');
+    await expect.poll(() => page.evaluate<boolean>("document.activeElement?.matches('.composer textarea') ?? false")).toBe(true);
   });
 
   it('offers Settings under the user’s own waiting question that says the request needs Developer mode, never a guest’s (#1329)', async () => {

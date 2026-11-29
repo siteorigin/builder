@@ -1020,8 +1020,9 @@ export interface ChatMessage {
     usage?: TokenUsage & { turns?: Array<TokenUsage | null> };
     /**
      * The request is not finished: the run stopped at a budget, or ended with requested work still missing. Set on
-     * every `partial` result, whose valid work is kept as one undoable step, and on a `no-changes` one that made
-     * nothing of what was asked. The user can ask either to continue.
+     * such a `partial` result, whose valid work is kept as one undoable step, and on a `no-changes` one that made
+     * nothing of what was asked. The user can ask either to continue. A `partial` result whose rest needs Developer mode
+     * (`needs`) is not set: it waits on the setting, not on another pass (#2049).
      */
     incomplete?: boolean;
     /**
