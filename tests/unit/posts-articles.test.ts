@@ -267,9 +267,19 @@ describe('pictures in posts as uses of the library', () => {
       ['post', 'Spring open studio', 'Picture 4 in the text', { collectionId: 'posts', entryId: 'en_spring', n: 4 }]
     ]);
     // A description written since, or a picture changed again, drops out of the list.
-    const body = structuredClone(r.state.collections.posts.entries.en_spring.body) as Array<Record<string, unknown>>;
+    const body = structuredClone(r.state.collections.posts.entries.en_spring.body) as unknown as Array<Record<string, unknown>>;
     body[2] = { ...body[2], alt: 'Bowls drying on a shelf in the kiln room' };
     expect(altStillToCheck(withBody(r.state, body), 'img_b', review)).toEqual([review[1]]);
+    // A replacement that suggests nothing leaves the picture that had the old suggestion with no description: listed.
+    const bare = run(s0, { type: 'asset.add', asset: image('img_c') });
+    const cleared = applyOperations(bare, [{ type: 'asset.replace', assetId: 'img_a', withAssetId: 'img_c' }]);
+    expect(cleared.state.collections.posts.entries.en_spring.body[1]).toEqual({ type: 'image', assetId: 'img_c', alt: '' });
+    expect((cleared.results[0].altReview as AltReview[]).filter((x) => 'collectionId' in x).map((x) => [x.path, x.reason, x.alt])).toEqual([
+      [['body', 1], 'missing', ''],
+      [['body', 2], 'custom', 'Ana throwing a bowl for the spring fair'],
+      [['body', 4], 'missing', ''],
+      [['body', 5], 'custom', 'Bowls drying on a shelf']
+    ]);
     // A copy of the same picture keeps every description, and lists none.
     expect(applyOperations(s0, [{ type: 'asset.replace', assetId: 'img_a', withAssetId: 'img_b', keepAlt: true }]).results[0].altReview).toEqual([]);
     // Replaced in some places only, the post is not changed, so nothing in it is listed.
@@ -285,6 +295,8 @@ describe('pictures in posts as uses of the library', () => {
     expect(s0.collections.posts.entries.en_winter.draft).toBe(true);
     const r = applyOperations(s0, [{ type: 'asset.replace', assetId: 'img_a', withAssetId: 'img_b' }]);
     expect(r.results[0].altReview).toEqual([{ collectionId: 'posts', entryId: 'en_winter', path: ['body', 0], reason: 'custom', alt: 'Winter light in the studio' }]);
+    expect(r.state.collections.posts.entries.en_winter.body).toEqual([{ type: 'image', assetId: 'img_b', alt: 'Winter light in the studio' }]);
+    expect(altChecks(r.state, 'img_b', r.results[0].altReview as AltReview[]).map((c) => c.post)).toEqual([{ collectionId: 'posts', entryId: 'en_winter', n: 1 }]);
   });
 
   it('lists every picture in a post that Locate file gives another file, with its description or none (#1862)', () => {
@@ -298,6 +310,8 @@ describe('pictures in posts as uses of the library', () => {
       { collectionId: 'posts', entryId: 'en_spring', path: ['body', 0], reason: 'custom', alt: 'Two potters glazing' },
       { collectionId: 'posts', entryId: 'en_spring', path: ['body', 2], reason: 'missing', alt: '' }
     ]);
+    // Every description is carried over as it was, for the author to check.
+    expect(r.state.collections.posts.entries.en_spring.body).toEqual(s0.collections.posts.entries.en_spring.body);
   });
 
   it('follows a suggested description written with doubled spaces, as the picture stores it on one line', () => {
