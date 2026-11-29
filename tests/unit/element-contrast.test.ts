@@ -5,7 +5,7 @@
  * theme's own colours, a placed component's markup and anything this can't read stay quiet.
  */
 import { describe, expect, it } from 'vitest';
-import type { ElementNode, GraphNode, InstanceNode, ProjectState, ResponsiveStyles, TextNode } from '@shared/types';
+import type { ComponentDefinition, ElementNode, GraphNode, InstanceNode, ProjectState, ResponsiveStyles, TextNode } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { STARTERS, createStarterState } from '@catalogue/starters';
 import { listThemes } from '@catalogue/index';
@@ -14,6 +14,7 @@ import { applyOperations } from '@engine/apply';
 import { adviceValidation, blocksSaving, validateState, type Diagnostic } from '@engine/validate';
 import { bodyPaints, elementContrastDiagnostics } from '@engine/element-contrast';
 import { ValidationCache } from '@engine/validation-cache';
+import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 
 const LOW = 'TEXT_CONTRAST_LOW';
 const UNVERIFIED = 'TEXT_CONTRAST_UNVERIFIED';
@@ -343,5 +344,65 @@ describe('the check as Project health runs it', () => {
     s = apply(s, [{ type: 'token.set', tokenId: 'color.accent', value: '#14181a' } as EditOperation]);
     expect(low(s)).toBeUndefined();
     expect(adviceValidation(s, cache)).toStrictEqual(adviceValidation(structuredClone(s)));
+  });
+});
+
+describe('text in a placed managed component’s own design (#1893)', () => {
+  /** The issue's card: a pale background and a 16px regular heading whose colour is a site style property. */
+  function managedCard(s: ProjectState): ComponentDefinition {
+    const def = {
+      schemaVersion: 1,
+      id: 'p_card',
+      componentId: 'p_card',
+      contractVersion: 1,
+      kind: 'managed',
+      owner: 'project',
+      name: 'Notice card',
+      description: '',
+      category: 'content',
+      tags: [],
+      properties: { headingColor: { type: 'token', label: 'Heading color', tokenGroup: 'color', default: { token: 'color.text' } } },
+      parts: {},
+      tree: {
+        rootIds: ['d_root'],
+        nodes: {
+          d_root: el('d_root', { base: { background: '#f6f9ff' } }, ['d_title']),
+          d_title: text('d_title', 'Opening hours', { base: { color: { $prop: 'headingColor' }, fontSize: '16px', fontWeight: '400' } }, { tag: 'h2' })
+        }
+      }
+    } as unknown as ComponentDefinition;
+    s.components[def.id] = def;
+    return def;
+  }
+  const placed = (s: ProjectState, id: string, token: string): InstanceNode => ({ ...makeInstance(managedCard(s), { headingColor: { token } }), id });
+  function issue(): ProjectState {
+    const s = fresh();
+    s.tokens.overrides['color.accent'] = '#d28226';
+    s.tokens.overrides['color.brand'] = '#762752';
+    const p = home(s);
+    for (const inst of [placed(s, 'n_weak', 'color.accent'), placed(s, 'n_strong', 'color.brand')]) {
+      p.nodes[inst.id] = inst;
+      p.rootIds.push(inst.id);
+    }
+    return s;
+  }
+
+  it('warns on the placement whose chosen colour is too faint, naming its colour control, and not on the readable one', () => {
+    const s = issue();
+    const found = contrast(s);
+    expect(found.map((d) => [d.severity, d.code, d.owner, d.nodeId])).toEqual([['warning', LOW, owner(s), 'n_weak']]);
+    expect(found[0].message).toContain('2.86:1');
+    expect(found[0].message).toContain('4.5:1');
+    expect(found[0].message).toContain('Heading color');
+    expect(destinationForDiagnostic(s, found[0])).toEqual({ kind: 'prop', owner: owner(s), nodeId: 'n_weak', prop: 'headingColor' });
+  });
+
+  it('gives the same measure as the placement detached', () => {
+    let s = issue();
+    s = apply(s, [{ type: 'component.detachInstance', owner: owner(s), nodeId: 'n_weak' } as EditOperation]);
+    const found = contrast(s);
+    expect(found).toHaveLength(1);
+    expect(found[0].code).toBe(LOW);
+    expect(found[0].message).toContain('2.86:1');
   });
 });
