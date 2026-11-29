@@ -52,7 +52,9 @@ import { pageParents, pageRows, pagesWithin, planRouteMove, routeLeaf } from '@s
 import { validateRoute } from '@shared/routes';
 import { planPageAddress } from '@shared/page-address';
 import { wasPublishedFor } from '@shared/published';
-import { isVideoContract, videoFieldNotes, type VideoFieldNotes } from '@shared/video';
+import { isVideoContract, videoFieldNotes } from '@shared/video';
+import { isMapContract, mapFieldNotes } from '@shared/map';
+import { embedFieldNotes, isEmbedContract } from '@shared/embed';
 import { formatArticleDate, isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
 import { collectionHasBody, collectionKind, findEntry, hasDetailPages } from '@shared/collections';
 import { entryQuery, listsEntries } from '@shared/entry-feed';
@@ -168,8 +170,11 @@ function formServiceHint(service: FormServiceSetup, value: unknown, pick?: (rout
 /** A property choosing a heading's level (Heading 1 to 6): it sets the page outline, not the look. */
 const HEADING_LEVEL_HINT = 'Sets the page outline screen readers use, not the look. Use Heading 1 for the page title only.';
 
-/** A video field's hint, when it has one. */
-const videoHint = (note: VideoFieldNotes['url'] | VideoFieldNotes['title'] | undefined) => (note && 'hint' in note ? note.hint : undefined);
+/** What the inspector says at one field of a video, a map or an embed: an error replaces its description, a hint adds to it. */
+type FieldNote = { hint?: string; error?: string };
+
+/** A video, map or embed field's hint, when it has one. */
+const fieldHint = (note: FieldNote | undefined) => note?.hint;
 
 /**
  * Under the shared header's or footer's name and copyright line: whether it follows the site's name, which Site
@@ -1297,14 +1302,23 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   // Buttons whose link this placement cannot set (it comes from the design or a component inside it).
   const fixedUnlinked = unlinked.filter((b) => !b.link);
   // A video (the section or the compact block) says whether its address is a video visitors can play, where it loads
-  // from, and when it needs a title.
+  // from, and when it needs a title. A map says whether its settings name a place it can show, and an embed whether
+  // its address is content it can show; both say where they load from.
+  // A field bound to data is read when the page renders, so nothing is said of a map or embed until then.
+  const bound = (...keys: string[]) => keys.some((k) => isBinding(node.props[k]));
   const video = isVideoContract(def.componentId) ? videoFieldNotes(node.props) : undefined;
+  const map = isMapContract(def.componentId) && !bound('provider', 'address', 'latitude', 'longitude') ? mapFieldNotes(node.props) : undefined;
+  const embed = isEmbedContract(def.componentId) && !bound('url') ? embedFieldNotes(node.props) : undefined;
+  const mediaNotes = (video ?? map ?? embed) as Record<string, FieldNote | undefined> | undefined;
   // The shared footer's menu takes the header menu's links in one step (#575).
   const footerMenuId = owner.kind === 'shell' && owner.id === 'footer' ? shellMenu(state, 'footer')?.node.id : undefined;
   // The shared header's menu chooses its order over its links: its own, or the Pages order (#749).
   const headerMenuId = owner.kind === 'shell' && owner.id === 'header' ? shellMenu(state, 'header')?.node.id : undefined;
-  const videoNote = (key: string) => (key === 'url' || key === 'title' ? video?.[key as keyof VideoFieldNotes] : undefined);
+  const fieldNote = (key: string) => (mediaNotes && Object.hasOwn(mediaNotes, key) ? mediaNotes[key] : undefined);
   const videoEmpty = !!video && !String(node.props.url ?? '').trim();
+  const mapEmpty = !!map && !['address', 'latitude', 'longitude'].some((k) => String(node.props[k] ?? '').trim());
+  const mapError = map && Object.entries(map).find(([, n]) => n?.error)?.[0];
+  const embedEmpty = !!embed && !String(node.props.url ?? '').trim();
   // A renamed section still says what it is: the name is the author's, the kind line the component's.
   const what = node.name && node.name !== def.name ? def.name : noun === 'component' ? 'Component' : shell ? `Shared ${owner.id}` : 'Section';
   const whole = `Whole ${noun}`;
@@ -1345,6 +1359,16 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
         {video && (video.url?.error || videoEmpty) && (
           <Problem onGo={() => goToField('url')} go={videoEmpty ? 'Add an address' : 'Go to address'}>
             <strong>Visitors see no video yet.</strong> {videoEmpty ? 'Paste the address of a YouTube or Vimeo video.' : `The address isn’t one this ${noun} can play.`}
+          </Problem>
+        )}
+        {map && (mapError || mapEmpty) && (
+          <Problem onGo={() => goToField(mapError ?? (node.props.provider === 'google' ? 'address' : 'latitude'))} go={mapEmpty ? 'Add the place' : 'Go to the setting'}>
+            <strong>Visitors see no map yet.</strong> {mapEmpty ? (node.props.provider === 'google' ? 'Enter the address of the place.' : 'Enter the latitude and longitude of the place.') : `Its settings don’t name a place this ${noun} can show.`}
+          </Problem>
+        )}
+        {embed && (embed.url?.error || embedEmpty) && (
+          <Problem onGo={() => goToField('url')} go={embedEmpty ? 'Add an address' : 'Go to address'}>
+            <strong>Visitors see nothing embedded yet.</strong> {embedEmpty ? 'Paste the address or embed code of the content.' : `The address isn’t one this ${noun} can show.`}
           </Problem>
         )}
         {/* A button whose link this placement sets: one row each, straight to its link, a list item's row opened for it. */}
@@ -1390,7 +1414,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   name={key}
                   schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
                   label={label}
-                  hint={service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : (videoHint(videoNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
+                  hint={service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
                   onChange={(v, edit) => claim(key, {}, () => set(key, v, edit))}
                   onField={(field, v, edit) => claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, here), `${node.id}:${key}:${field}`))}
@@ -1406,7 +1430,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   annotate={notes(key)}
                   hiddenFields={key === 'fields' && offersFormChoices(def) ? formFieldSettingsHidden : undefined}
                   linkPairs={schema.type === 'list' ? itemLinkPairs(def, key) : undefined}
-                  error={found ? unlinkedNote({ hide: own?.hide }) : videoNote(key)?.error}
+                  error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}
                   action={hideAction(own)}
                   place={schema.type === 'list' ? { ref: selection, list: key } : undefined}
                   pickImages={pickImagesField(def, key, schema)}

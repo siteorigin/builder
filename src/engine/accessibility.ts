@@ -162,7 +162,13 @@ export function emptyHeadingDiagnostics(state: ProjectState, outline: readonly O
 
 /** The codes of a control with no accessible name and of a video visitors cannot use, by what they are. */
 const CONTROL_CODES: Record<UnnamedControl['what'], string> = { link: 'LINK_NAME_MISSING', card: 'LINK_NAME_MISSING', button: 'BUTTON_NAME_MISSING' };
-const VIDEO_CODES: Record<VideoProblem['problem'], string> = { title: 'VIDEO_TITLE_MISSING', url: 'VIDEO_URL_UNSUPPORTED' };
+const VIDEO_CODES: Record<VideoProblem['kind'], Partial<Record<VideoProblem['problem'], string>>> = {
+  video: { title: 'VIDEO_TITLE_MISSING', url: 'VIDEO_URL_UNSUPPORTED' },
+  embed: { title: 'EMBED_TITLE_MISSING', url: 'EMBED_URL_UNSUPPORTED' },
+  map: { place: 'MAP_PLACE_UNSUPPORTED' }
+};
+/** How a finding starts, after the item's name, by what it is and what is wrong. */
+const VIDEO_LEADS: Record<VideoProblem['kind'], string> = { video: 'has no video its player can play.', embed: 'has no content it can show.', map: 'names no place it can show.' };
 
 /** What a tree renders that screen readers cannot use (accessibilityProblems), as Project health reports it. `label` names the page or shared part. */
 export function treeAccessibilityDiagnostics(state: ProjectState, owner: OwnerRef, tree: NodeTree, label: string, broken?: ReadonlySet<string>): Diagnostic[] {
@@ -182,8 +188,9 @@ export function treeAccessibilityDiagnostics(state: ProjectState, owner: OwnerRe
     out.push({ severity: 'warning', code: CONTROL_CODES[c.what], message, owner, nodeId: c.nodeId, site: `control:${c.key}` });
   }
   for (const v of videos) {
-    const lead = v.problem === 'title' ? `the ${v.name} has no title.` : `the ${v.name} has no video its player can play.`;
-    out.push({ severity: 'warning', code: VIDEO_CODES[v.problem], message: `${label}: ${lead} ${v.message}`, owner, nodeId: v.nodeId, site: `video:${v.key}` });
+    const lead = v.problem === 'title' ? `the ${v.name} has no title.` : `the ${v.name} ${VIDEO_LEADS[v.kind]}`;
+    const code = VIDEO_CODES[v.kind][v.problem] ?? 'VIDEO_URL_UNSUPPORTED';
+    out.push({ severity: 'warning', code, message: `${label}: ${lead} ${v.message}`, owner, nodeId: v.nodeId, site: `${v.kind}:${v.key}` });
   }
   return out;
 }

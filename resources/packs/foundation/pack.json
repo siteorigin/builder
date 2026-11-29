@@ -2558,6 +2558,52 @@
 				}
 			},
 			{
+				"id": "map-find-us",
+				"componentId": "media.map",
+				"keywords": [
+					"map",
+					"location",
+					"directions",
+					"find us",
+					"address",
+					"visit",
+					"where"
+				],
+				"description": "Where the business is, on a map with its address and a Get directions link. The address and coordinates are the author’s own: leave them empty and ask for them, never make them up. Google Maps needs only the address; OpenStreetMap needs the latitude and longitude",
+				"props": {
+					"heading": "Find us",
+					"lead": "Two minutes’ walk from the station, with parking behind the building.",
+					"provider": "google",
+					"address": "",
+					"title": ""
+				}
+			},
+			{
+				"id": "embed-booking",
+				"componentId": "media.embed",
+				"keywords": [
+					"booking",
+					"book",
+					"appointment",
+					"calendar",
+					"scheduler",
+					"embed",
+					"reservation",
+					"calendly",
+					"spotify",
+					"newsletter"
+				],
+				"description": "A booking calendar, player or form from another service in a sandboxed frame. The url is the author’s own booking page or embed code: leave it empty and ask for it, never make one up. Booking calendars need size fixed with a height around 650",
+				"props": {
+					"heading": "Book a consultation",
+					"lead": "Choose a time that suits you. You’ll get a confirmation by email.",
+					"title": "Book a consultation",
+					"url": "",
+					"size": "fixed",
+					"height": 650
+				}
+			},
+			{
 				"id": "cta-contact",
 				"componentId": "cta.banner",
 				"keywords": [
@@ -11480,6 +11526,341 @@
 		},
 		{
 			"schemaVersion": 19,
+			"componentId": "media.map",
+			"contractVersion": 1,
+			"name": "Map",
+			"description": "One place on an OpenStreetMap or Google Maps map, under an optional heading, with its address and a Get directions link. Visitors see a drawn placeholder with a Show map button naming the place and the provider; the map loads from the provider only when they press it. Use for a shop, clinic, restaurant or venue’s location.",
+			"category": "media",
+			"tags": [
+				"map",
+				"maps",
+				"location",
+				"directions",
+				"find us",
+				"address",
+				"visit",
+				"where",
+				"route",
+				"openstreetmap",
+				"google maps",
+				"contact",
+				"media"
+			],
+			"icon": "map-pin",
+			"properties": {
+				"eyebrow": {
+					"type": "string",
+					"label": "Eyebrow",
+					"default": ""
+				},
+				"heading": {
+					"type": "string",
+					"label": "Heading",
+					"default": "Find us"
+				},
+				"headingLevel": {
+					"type": "enum",
+					"label": "Heading level",
+					"default": "h2",
+					"options": [
+						{
+							"value": "h1",
+							"label": "Heading 1 (page title)"
+						},
+						{
+							"value": "h2",
+							"label": "Heading 2"
+						},
+						{
+							"value": "h3",
+							"label": "Heading 3"
+						},
+						{
+							"value": "h4",
+							"label": "Heading 4"
+						},
+						{
+							"value": "h5",
+							"label": "Heading 5"
+						},
+						{
+							"value": "h6",
+							"label": "Heading 6"
+						}
+					],
+					"description": "Where this heading sits in the page outline that screen readers navigate. Use Heading 1 for the page title only. It does not change how the heading looks."
+				},
+				"lead": {
+					"type": "string",
+					"label": "Supporting text",
+					"default": "",
+					"multiline": true
+				},
+				"provider": {
+					"type": "enum",
+					"label": "Map from",
+					"default": "openstreetmap",
+					"options": [
+						{
+							"value": "openstreetmap",
+							"label": "OpenStreetMap"
+						},
+						{
+							"value": "google",
+							"label": "Google Maps"
+						}
+					],
+					"description": "Where visitors’ browsers load the map from when they press Show map. OpenStreetMap shows the place from its latitude and longitude; Google Maps finds it from the address."
+				},
+				"address": {
+					"type": "string",
+					"label": "Address",
+					"default": "",
+					"maxLength": 300,
+					"description": "The place’s address on one line, such as “12 Harbour Street, Bristol BS1 4RN”. Visitors read it beside the map, and Google Maps finds the place from it."
+				},
+				"latitude": {
+					"type": "string",
+					"label": "Latitude",
+					"default": "",
+					"maxLength": 24,
+					"description": "How far north or south the place is, such as 51.4545. OpenStreetMap needs it: on openstreetmap.org, right-click the place and choose Show address, or copy it from Google Maps."
+				},
+				"longitude": {
+					"type": "string",
+					"label": "Longitude",
+					"default": "",
+					"maxLength": 24,
+					"description": "How far east or west the place is, such as -2.5879. OpenStreetMap needs it with the latitude."
+				},
+				"title": {
+					"type": "string",
+					"label": "Map title",
+					"default": "",
+					"maxLength": 200,
+					"description": "What the map shows, such as “Our studio on Harbour Street”. Screen readers announce it, and the Show map button shows it. Without one, the address stands in."
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Map section",
+					"styleControls": [
+						"paddingBlock",
+						"background",
+						"color",
+						"hidden"
+					]
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Default"
+						},
+						"muted": {
+							"label": "Soft background"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				}
+			},
+			"fullListingOnly": true,
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Map: one place on an OpenStreetMap or Google Maps map under an optional heading, with its address and a link to\n\t * directions.\n\t *\n\t * The map (../runtime/MapFrame.svelte) shows a drawn placeholder with a Show map button that names the place and the\n\t * provider, and loads the provider's map only when a visitor presses it. The directions link works without it.\n\t * Settings that name no place show no map.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport MapFrame from '../runtime/MapFrame.svelte';\n\n\tlet {\n\t\teyebrow = '',\n\t\theading = 'Find us',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\tprovider = 'openstreetmap',\n\t\taddress = '',\n\t\tlatitude = '',\n\t\tlongitude = '',\n\t\ttitle = '',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['map-section', 'so-section', `map-section--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"map-section__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"map-section__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"map-section__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t<!-- The heading's level is the placement's choice; a literal tag for each, as the assistant's code check requires. -->\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t{#if headingLevel === 'h1'}<h1 data-so-text={so_text?.('heading')} class=\"map-section__heading\">{heading}</h1>\n\t\t\t\t\t{:else if headingLevel === 'h3'}<h3 data-so-text={so_text?.('heading')} class=\"map-section__heading\">{heading}</h3>\n\t\t\t\t\t{:else if headingLevel === 'h4'}<h4 data-so-text={so_text?.('heading')} class=\"map-section__heading\">{heading}</h4>\n\t\t\t\t\t{:else if headingLevel === 'h5'}<h5 data-so-text={so_text?.('heading')} class=\"map-section__heading\">{heading}</h5>\n\t\t\t\t\t{:else if headingLevel === 'h6'}<h6 data-so-text={so_text?.('heading')} class=\"map-section__heading\">{heading}</h6>\n\t\t\t\t\t{:else}<h2 data-so-text={so_text?.('heading')} class=\"map-section__heading\">{heading}</h2>\n\t\t\t\t\t{/if}\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"map-section__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t<MapFrame {provider} {address} {latitude} {longitude} {title} />\n\t</div>\n</section>\n\n<style>\n\t.map-section {\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.map-section:where(.map-section--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.map-section:where(.map-section--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.map-section__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\tmin-width: 0;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.map-section__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-md);\n\t\tmax-width: 760px;\n\t}\n\t.map-section__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.map-section--tone-inverse) .map-section__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.map-section__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t}\n\t.map-section__lead {\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.map-section--tone-inverse) .map-section__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n</style>\n",
+			"license": "MIT-0",
+			"id": "foundation.media.map",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "media.map"
+			}
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "media.embed",
+			"contractVersion": 1,
+			"name": "Embed",
+			"description": "Content from another site in a sandboxed frame under an optional heading: a booking calendar (Cal.com, Calendly, Acuity, OpenTable), an audio player (Spotify, Bandcamp, Apple Podcasts) or a newsletter form. Paste its HTTPS address or embed code. Visitors see a Show button naming the content and its site; the content loads only when they press it, unless the placement loads it at once.",
+			"category": "media",
+			"tags": [
+				"embed",
+				"iframe",
+				"booking",
+				"book",
+				"calendar",
+				"scheduler",
+				"appointment",
+				"reservation",
+				"calendly",
+				"cal.com",
+				"acuity",
+				"opentable",
+				"spotify",
+				"bandcamp",
+				"podcast",
+				"audio",
+				"player",
+				"newsletter",
+				"form",
+				"widget",
+				"media"
+			],
+			"icon": "app-window",
+			"properties": {
+				"eyebrow": {
+					"type": "string",
+					"label": "Eyebrow",
+					"default": ""
+				},
+				"heading": {
+					"type": "string",
+					"label": "Heading",
+					"default": "Book a time"
+				},
+				"headingLevel": {
+					"type": "enum",
+					"label": "Heading level",
+					"default": "h2",
+					"options": [
+						{
+							"value": "h1",
+							"label": "Heading 1 (page title)"
+						},
+						{
+							"value": "h2",
+							"label": "Heading 2"
+						},
+						{
+							"value": "h3",
+							"label": "Heading 3"
+						},
+						{
+							"value": "h4",
+							"label": "Heading 4"
+						},
+						{
+							"value": "h5",
+							"label": "Heading 5"
+						},
+						{
+							"value": "h6",
+							"label": "Heading 6"
+						}
+					],
+					"description": "Where this heading sits in the page outline that screen readers navigate. Use Heading 1 for the page title only. It does not change how the heading looks."
+				},
+				"lead": {
+					"type": "string",
+					"label": "Supporting text",
+					"default": "",
+					"multiline": true
+				},
+				"url": {
+					"type": "string",
+					"label": "Embed address",
+					"default": "",
+					"maxLength": 4096,
+					"description": "The HTTPS address of the content, or the embed code its service gives you with one <iframe> in it: a Cal.com, Calendly or Acuity booking page, an OpenTable reservation, a Spotify, Bandcamp or Apple Podcasts player, a newsletter form. Only the address is used; no script from the code reaches your site."
+				},
+				"title": {
+					"type": "string",
+					"label": "Embed title",
+					"default": "",
+					"maxLength": 200,
+					"description": "What the content is, such as “Book a consultation”. Screen readers announce it, and the Show button shows it."
+				},
+				"size": {
+					"type": "enum",
+					"label": "Shape",
+					"default": "16:9",
+					"options": [
+						{
+							"value": "16:9",
+							"label": "Widescreen (16:9)"
+						},
+						{
+							"value": "4:3",
+							"label": "Standard (4:3)"
+						},
+						{
+							"value": "1:1",
+							"label": "Square"
+						},
+						{
+							"value": "fixed",
+							"label": "Fixed height"
+						}
+					],
+					"description": "The frame is as wide as its column. A booking calendar or form usually needs a fixed height."
+				},
+				"height": {
+					"type": "number",
+					"label": "Height (px)",
+					"default": 480,
+					"min": 100,
+					"max": 1600,
+					"step": 10,
+					"description": "Used with Fixed height. Booking calendars usually need 600 to 700, audio players 150 to 380."
+				},
+				"clickToLoad": {
+					"type": "boolean",
+					"label": "Load only when visitors press Show",
+					"default": true,
+					"description": "Visitors’ browsers load nothing from the content’s site until they press Show, so it learns nothing about visitors who don’t. Turn off to load it as the page opens."
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Embed section",
+					"styleControls": [
+						"paddingBlock",
+						"background",
+						"color",
+						"hidden"
+					]
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Default"
+						},
+						"muted": {
+							"label": "Soft background"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				}
+			},
+			"fullListingOnly": true,
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Embed: content from another site, such as a booking calendar, an audio player or a newsletter form, in a sandboxed\n\t * frame under an optional heading.\n\t *\n\t * The frame (../runtime/EmbedFrame.svelte) takes only the HTTPS address of the content, read from a pasted address\n\t * or embed code. Unless the placement turns it off, it loads only when a visitor presses Show. An empty or unusable\n\t * address shows nothing.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport EmbedFrame from '../runtime/EmbedFrame.svelte';\n\n\tlet {\n\t\teyebrow = '',\n\t\theading = 'Book a time',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\turl = '',\n\t\ttitle = '',\n\t\tsize = '16:9',\n\t\theight = 480,\n\t\tclickToLoad = true,\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['embed-section', 'so-section', `embed-section--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"embed-section__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"embed-section__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"embed-section__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t<!-- The heading's level is the placement's choice; a literal tag for each, as the assistant's code check requires. -->\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t{#if headingLevel === 'h1'}<h1 data-so-text={so_text?.('heading')} class=\"embed-section__heading\">{heading}</h1>\n\t\t\t\t\t{:else if headingLevel === 'h3'}<h3 data-so-text={so_text?.('heading')} class=\"embed-section__heading\">{heading}</h3>\n\t\t\t\t\t{:else if headingLevel === 'h4'}<h4 data-so-text={so_text?.('heading')} class=\"embed-section__heading\">{heading}</h4>\n\t\t\t\t\t{:else if headingLevel === 'h5'}<h5 data-so-text={so_text?.('heading')} class=\"embed-section__heading\">{heading}</h5>\n\t\t\t\t\t{:else if headingLevel === 'h6'}<h6 data-so-text={so_text?.('heading')} class=\"embed-section__heading\">{heading}</h6>\n\t\t\t\t\t{:else}<h2 data-so-text={so_text?.('heading')} class=\"embed-section__heading\">{heading}</h2>\n\t\t\t\t\t{/if}\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"embed-section__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t<EmbedFrame {url} {title} {size} {height} {clickToLoad} />\n\t</div>\n</section>\n\n<style>\n\t.embed-section {\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.embed-section:where(.embed-section--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.embed-section:where(.embed-section--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.embed-section__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\tmin-width: 0;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.embed-section__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-md);\n\t\tmax-width: 760px;\n\t}\n\t.embed-section__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.embed-section--tone-inverse) .embed-section__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.embed-section__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t}\n\t.embed-section__lead {\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.embed-section--tone-inverse) .embed-section__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n</style>\n",
+			"license": "MIT-0",
+			"id": "foundation.media.embed",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "media.embed"
+			}
+		},
+		{
+			"schemaVersion": 19,
 			"componentId": "cta.banner",
 			"contractVersion": 1,
 			"name": "Call to action",
@@ -14249,6 +14630,261 @@
 				"componentId": "block.video"
 			},
 			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "block.map",
+			"contractVersion": 1,
+			"name": "Compact map",
+			"description": "One place on an OpenStreetMap or Google Maps map with its address, a Get directions link and an optional caption, sized to its column. The map loads from the provider only when a visitor presses Show map. Use beside contact details or opening hours.",
+			"category": "media",
+			"tags": [
+				"map",
+				"maps",
+				"location",
+				"directions",
+				"find us",
+				"address",
+				"visit",
+				"where",
+				"route",
+				"openstreetmap",
+				"google maps",
+				"contact",
+				"media"
+			],
+			"icon": "map-pin",
+			"insertAs": "element",
+			"properties": {
+				"provider": {
+					"type": "enum",
+					"label": "Map from",
+					"default": "openstreetmap",
+					"options": [
+						{
+							"value": "openstreetmap",
+							"label": "OpenStreetMap"
+						},
+						{
+							"value": "google",
+							"label": "Google Maps"
+						}
+					],
+					"description": "Where visitors’ browsers load the map from when they press Show map. OpenStreetMap shows the place from its latitude and longitude; Google Maps finds it from the address."
+				},
+				"address": {
+					"type": "string",
+					"label": "Address",
+					"default": "",
+					"maxLength": 300,
+					"description": "The place’s address on one line, such as “12 Harbour Street, Bristol BS1 4RN”. Visitors read it beside the map, and Google Maps finds the place from it."
+				},
+				"latitude": {
+					"type": "string",
+					"label": "Latitude",
+					"default": "",
+					"maxLength": 24,
+					"description": "How far north or south the place is, such as 51.4545. OpenStreetMap needs it: on openstreetmap.org, right-click the place and choose Show address, or copy it from Google Maps."
+				},
+				"longitude": {
+					"type": "string",
+					"label": "Longitude",
+					"default": "",
+					"maxLength": 24,
+					"description": "How far east or west the place is, such as -2.5879. OpenStreetMap needs it with the latitude."
+				},
+				"title": {
+					"type": "string",
+					"label": "Map title",
+					"default": "",
+					"maxLength": 200,
+					"description": "What the map shows, such as “Our studio on Harbour Street”. Screen readers announce it, and the Show map button shows it. Without one, the address stands in."
+				},
+				"caption": {
+					"type": "string",
+					"label": "Caption",
+					"default": "",
+					"maxLength": 300
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Map",
+					"styleControls": [
+						"paddingBlock",
+						"paddingInline",
+						"background",
+						"color",
+						"radius",
+						"hidden"
+					]
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Plain"
+						},
+						"card": {
+							"label": "Card"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				}
+			},
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Compact map: one place on an OpenStreetMap or Google Maps map with an optional caption, sized to its column.\n\t * Foundation theme code component (a block).\n\t *\n\t * The map (../runtime/MapFrame.svelte) loads from its provider only when a visitor presses Show map; the address and\n\t * the directions link show either way. Settings that name no place show no map.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport MapFrame from '../runtime/MapFrame.svelte';\n\n\tlet {\n\t\tprovider = 'openstreetmap',\n\t\taddress = '',\n\t\tlatitude = '',\n\t\tlongitude = '',\n\t\ttitle = '',\n\t\tcaption = '',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n</script>\n\n<figure class={['so-map-block', `so-map-block--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<MapFrame {provider} {address} {latitude} {longitude} {title} />\n\t{#if has(caption)}<figcaption data-so-text={so_text?.('caption')} class=\"so-map-block__caption\">{caption}</figcaption>{/if}\n</figure>\n\n<style>\n\t/* Plain has no background of its own: its caption takes the colour of the text around it, so it reads on a dark\n\t   section as on a light one, and the root's Color sets it. Card and Dark paint their own and set their text. */\n\t.so-map-block {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t\twidth: 100%;\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tmargin: 0;\n\t}\n\t.so-map-block:where(.so-map-block--tone-card) {\n\t\tpadding: var(--so-space-md);\n\t\tborder: var(--so-border-default);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-surface);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.so-map-block:where(.so-map-block--tone-inverse) {\n\t\tpadding: var(--so-space-md);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.so-map-block__caption {\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tcolor: inherit;\n\t\topacity: 0.78;\n\t}\n</style>\n",
+			"license": "MIT-0",
+			"id": "foundation.block.map",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "block.map"
+			}
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "block.embed",
+			"contractVersion": 1,
+			"name": "Compact embed",
+			"description": "Content from another site in a sandboxed frame with an optional caption, sized to its column: a booking calendar, an audio player or a newsletter form. Paste its HTTPS address or embed code. It loads only when a visitor presses Show, unless the placement loads it at once.",
+			"category": "media",
+			"tags": [
+				"embed",
+				"iframe",
+				"booking",
+				"book",
+				"calendar",
+				"scheduler",
+				"appointment",
+				"reservation",
+				"calendly",
+				"cal.com",
+				"acuity",
+				"opentable",
+				"spotify",
+				"bandcamp",
+				"podcast",
+				"audio",
+				"player",
+				"newsletter",
+				"form",
+				"widget",
+				"media"
+			],
+			"icon": "app-window",
+			"insertAs": "element",
+			"properties": {
+				"url": {
+					"type": "string",
+					"label": "Embed address",
+					"default": "",
+					"maxLength": 4096,
+					"description": "The HTTPS address of the content, or the embed code its service gives you with one <iframe> in it: a Cal.com, Calendly or Acuity booking page, an OpenTable reservation, a Spotify, Bandcamp or Apple Podcasts player, a newsletter form. Only the address is used; no script from the code reaches your site."
+				},
+				"title": {
+					"type": "string",
+					"label": "Embed title",
+					"default": "",
+					"maxLength": 200,
+					"description": "What the content is, such as “Book a consultation”. Screen readers announce it, and the Show button shows it."
+				},
+				"size": {
+					"type": "enum",
+					"label": "Shape",
+					"default": "16:9",
+					"options": [
+						{
+							"value": "16:9",
+							"label": "Widescreen (16:9)"
+						},
+						{
+							"value": "4:3",
+							"label": "Standard (4:3)"
+						},
+						{
+							"value": "1:1",
+							"label": "Square"
+						},
+						{
+							"value": "fixed",
+							"label": "Fixed height"
+						}
+					],
+					"description": "The frame is as wide as its column. A booking calendar or form usually needs a fixed height."
+				},
+				"height": {
+					"type": "number",
+					"label": "Height (px)",
+					"default": 480,
+					"min": 100,
+					"max": 1600,
+					"step": 10,
+					"description": "Used with Fixed height. Booking calendars usually need 600 to 700, audio players 150 to 380."
+				},
+				"clickToLoad": {
+					"type": "boolean",
+					"label": "Load only when visitors press Show",
+					"default": true,
+					"description": "Visitors’ browsers load nothing from the content’s site until they press Show, so it learns nothing about visitors who don’t. Turn off to load it as the page opens."
+				},
+				"caption": {
+					"type": "string",
+					"label": "Caption",
+					"default": "",
+					"maxLength": 300
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Embed",
+					"styleControls": [
+						"paddingBlock",
+						"paddingInline",
+						"background",
+						"color",
+						"radius",
+						"hidden"
+					]
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Plain"
+						},
+						"card": {
+							"label": "Card"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				}
+			},
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Compact embed: content from another site in a sandboxed frame with an optional caption, sized to its column.\n\t * Foundation theme code component (a block).\n\t *\n\t * The frame (../runtime/EmbedFrame.svelte) takes only the HTTPS address of the content and, unless the placement\n\t * turns it off, loads it only when a visitor presses Show. An empty or unusable address shows nothing.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport EmbedFrame from '../runtime/EmbedFrame.svelte';\n\n\tlet {\n\t\turl = '',\n\t\ttitle = '',\n\t\tsize = '16:9',\n\t\theight = 480,\n\t\tclickToLoad = true,\n\t\tcaption = '',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n</script>\n\n<figure class={['so-embed-block', `so-embed-block--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<EmbedFrame {url} {title} {size} {height} {clickToLoad} />\n\t{#if has(caption)}<figcaption data-so-text={so_text?.('caption')} class=\"so-embed-block__caption\">{caption}</figcaption>{/if}\n</figure>\n\n<style>\n\t/* Plain has no background of its own: its caption takes the colour of the text around it, so it reads on a dark\n\t   section as on a light one, and the root's Color sets it. Card and Dark paint their own and set their text. */\n\t.so-embed-block {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t\twidth: 100%;\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tmargin: 0;\n\t}\n\t.so-embed-block:where(.so-embed-block--tone-card) {\n\t\tpadding: var(--so-space-md);\n\t\tborder: var(--so-border-default);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-surface);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.so-embed-block:where(.so-embed-block--tone-inverse) {\n\t\tpadding: var(--so-space-md);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.so-embed-block__caption {\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tcolor: inherit;\n\t\topacity: 0.78;\n\t}\n</style>\n",
+			"license": "MIT-0",
+			"id": "foundation.block.embed",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "block.embed"
+			}
 		}
 	],
 	"previews": {
@@ -14751,6 +15387,42 @@
 					"inverse": "previews/block.video--tone-inverse.webp"
 				}
 			}
+		},
+		"media.map": {
+			"default": "previews/media.map.webp",
+			"variants": {
+				"tone": {
+					"muted": "previews/media.map--tone-muted.webp",
+					"inverse": "previews/media.map--tone-inverse.webp"
+				}
+			}
+		},
+		"media.embed": {
+			"default": "previews/media.embed.webp",
+			"variants": {
+				"tone": {
+					"muted": "previews/media.embed--tone-muted.webp",
+					"inverse": "previews/media.embed--tone-inverse.webp"
+				}
+			}
+		},
+		"block.map": {
+			"default": "previews/block.map.webp",
+			"variants": {
+				"tone": {
+					"card": "previews/block.map--tone-card.webp",
+					"inverse": "previews/block.map--tone-inverse.webp"
+				}
+			}
+		},
+		"block.embed": {
+			"default": "previews/block.embed.webp",
+			"variants": {
+				"tone": {
+					"card": "previews/block.embed--tone-card.webp",
+					"inverse": "previews/block.embed--tone-inverse.webp"
+				}
+			}
 		}
 	},
 	"files": {
@@ -15006,6 +15678,18 @@
 			"size": 3734,
 			"sha256": "eea0d4b3201693191083a048f88b5988b604db4ac0750f2878cd867a626f1630"
 		},
+		"previews/block.embed--tone-card.webp": {
+			"size": 270,
+			"sha256": "bb7f3846c076a02641e5bd1e93fbf6786c86951a2635946ae51bb78c734fcaf8"
+		},
+		"previews/block.embed--tone-inverse.webp": {
+			"size": 386,
+			"sha256": "22ddca9eee3082efcf396070ec830fc277b320ef6e9dee39486b448538f3857b"
+		},
+		"previews/block.embed.webp": {
+			"size": 186,
+			"sha256": "89f628a4aa1fb077ca87c78b97b0d91a16470dddcf3bf8b91fa3e3693b6580f1"
+		},
 		"previews/block.facts--layout-grid.webp": {
 			"size": 2820,
 			"sha256": "666a29faeeb1f1d76eb5e718cef319e5174abbdd820139dac431f4e0a9ac0ec6"
@@ -15037,6 +15721,18 @@
 		"previews/block.feature.webp": {
 			"size": 4684,
 			"sha256": "7faa6f315d043d0085e6c95b694aec22d3d5e1a9c2879d11ec7948baf81035f1"
+		},
+		"previews/block.map--tone-card.webp": {
+			"size": 270,
+			"sha256": "bb7f3846c076a02641e5bd1e93fbf6786c86951a2635946ae51bb78c734fcaf8"
+		},
+		"previews/block.map--tone-inverse.webp": {
+			"size": 386,
+			"sha256": "22ddca9eee3082efcf396070ec830fc277b320ef6e9dee39486b448538f3857b"
+		},
+		"previews/block.map.webp": {
+			"size": 186,
+			"sha256": "89f628a4aa1fb077ca87c78b97b0d91a16470dddcf3bf8b91fa3e3693b6580f1"
 		},
 		"previews/block.signup--tone-inverse.webp": {
 			"size": 4118,
@@ -15562,6 +16258,18 @@
 			"size": 2590,
 			"sha256": "1302074521566007c013155b8b9bf0b90878e83faeef8992b35d739160e3b607"
 		},
+		"previews/media.embed--tone-inverse.webp": {
+			"size": 2028,
+			"sha256": "4e2f692b3fb3f661ac567f5c7ced4b87aca02df6324a948ad5d4c682b561f453"
+		},
+		"previews/media.embed--tone-muted.webp": {
+			"size": 1960,
+			"sha256": "1ae33b9214f96243ae67cc0e6af4d647bf79bceb9b23a1cb7a3b0ceb36f834d8"
+		},
+		"previews/media.embed.webp": {
+			"size": 2010,
+			"sha256": "4031e72ebcaa49cdbfd3732ba472913ed833a76a4f80c9b9330d21fde0e5c536"
+		},
 		"previews/media.gallery--tone-inverse.webp": {
 			"size": 3520,
 			"sha256": "89efe55d8218f4dc4519a9f611c699dc2e6aa18481fc2a71df1f023c892f4235"
@@ -15573,6 +16281,18 @@
 		"previews/media.gallery.webp": {
 			"size": 3362,
 			"sha256": "e943ef41605d443aa5b4e8c70bcaff8d8ed6edbf7308076cb0bc22adf1227b32"
+		},
+		"previews/media.map--tone-inverse.webp": {
+			"size": 1290,
+			"sha256": "be91cd1a40be69cf661e89ea104f41e828e6ac1300851379c007ed3b69e79bd9"
+		},
+		"previews/media.map--tone-muted.webp": {
+			"size": 1260,
+			"sha256": "643586fcabe2cde76eecbe3ee4c330975e842ac3998f9a9a821ee86dbafddd4b"
+		},
+		"previews/media.map.webp": {
+			"size": 1296,
+			"sha256": "02b16919ec89850ddfee76f640fb3631a7050dabf78aaf82914a40ff997dce51"
 		},
 		"previews/media.video--tone-inverse.webp": {
 			"size": 2464,

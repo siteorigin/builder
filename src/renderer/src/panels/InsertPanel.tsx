@@ -134,6 +134,21 @@ export function SectionSketch({ id }: { id: string }) {
           <i className="img play" />
         </span>
       );
+    case 'media.map':
+      return (
+        <span className="sketch">
+          {bar('35%', 5, 'hi')}
+          <i className="img pin" />
+          {bar('30%', 3)}
+        </span>
+      );
+    case 'media.embed':
+      return (
+        <span className="sketch">
+          {bar('45%', 5, 'hi')}
+          <i className="img frame" />
+        </span>
+      );
     // Blocks: one card each, drawn as the card it is.
     case 'block.feature':
       return (
@@ -188,6 +203,19 @@ export function SectionSketch({ id }: { id: string }) {
       return (
         <span className="sketch">
           <i className="img play" />
+        </span>
+      );
+    case 'block.map':
+      return (
+        <span className="sketch">
+          <i className="img pin" />
+          {bar('30%', 3)}
+        </span>
+      );
+    case 'block.embed':
+      return (
+        <span className="sketch">
+          <i className="img frame" />
         </span>
       );
     case 'faq.list':
@@ -765,7 +793,7 @@ const SPARSE = 0.05;
  * preview adds their layout sketch in a corner, so both the theme's look and the section's shape are visible. A
  * measured threshold cannot pick them out: Statistics' useful artwork reaches no further down than Gallery's heading.
  */
-const STARTS_EMPTY = new Set(['media.gallery', 'media.carousel', 'media.video', 'block.video']);
+const STARTS_EMPTY = new Set(['media.gallery', 'media.carousel', 'media.video', 'block.video', 'media.map', 'block.map', 'media.embed', 'block.embed']);
 
 function ItemIcon({ it }: { it: Item }) {
   return (

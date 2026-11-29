@@ -175,7 +175,8 @@ const ELEMENT_REQUESTS: Record<string, (where: string) => string> = {
   EMPTY_HEADING: (where) => `Give the empty heading in ${where} words that describe what follows it`,
   LINK_NAME_MISSING: (where) => `Give the link with no name in ${where} words, or an accessible name, that say where it goes`,
   BUTTON_NAME_MISSING: (where) => `Give the button with no name in ${where} a label, or an accessible name, that says what it does`,
-  VIDEO_TITLE_MISSING: (where) => `Give the video in ${where} a title that says what it shows`
+  VIDEO_TITLE_MISSING: (where) => `Give the video in ${where} a title that says what it shows`,
+  EMBED_TITLE_MISSING: (where) => `Give the embedded content in ${where} a title that says what it is`
 };
 
 const SAMPLE_TEXT_CODES: ReadonlySet<string> = new Set(['SAMPLE_STARTER_COPY', 'SAMPLE_DEFAULT', 'SAMPLE_ELEMENT_STUB']);

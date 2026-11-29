@@ -23,6 +23,8 @@ import { effectiveItem, teaserFields } from '@shared/page-teasers';
 import { pagesShowing, partsShown, SHELL_PARTS, showsPart, type ShellPart } from '@shared/page-shell';
 import { actionWraps, cardKey } from './card-links';
 import { isVideoContract, parseVideoUrl, videoFieldNotes } from '@shared/video';
+import { isMapContract, mapFieldNotes, readMap } from '@shared/map';
+import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { derived } from './cache';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
 import { connectedListItems } from './collection-loops';
@@ -1389,8 +1391,20 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
         if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'video', fix: 'Paste the address of a YouTube or Vimeo video' });
         return;
       }
-      // A Compact video with no player and no caption shows nothing; any other code shows what its own markup says.
+      // The Map and Embed sections likewise, while they name no place or no content they can show.
+      if (isComponent(def, 'media.map') && !readMap(props)) {
+        if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'map', fix: props.provider === 'google' ? 'Enter the address of the place' : 'Enter the latitude and longitude of the place' });
+        return;
+      }
+      if (isComponent(def, 'media.embed') && !parseEmbedUrl(props.url)) {
+        if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'embedded content', fix: 'Paste the address or embed code of the content' });
+        return;
+      }
+      // A Compact video with no player and no caption shows nothing, as does a Compact map or embed with nothing to show
+      // and no caption; any other code shows what its own markup says.
       if (isComponent(def, 'block.video') && !parseVideoUrl(props.url) && !plainText(props.caption)) return;
+      if (isComponent(def, 'block.map') && !readMap(props) && !plainText(props.caption)) return;
+      if (isComponent(def, 'block.embed') && !parseEmbedUrl(props.url) && !plainText(props.caption)) return;
       filled();
     },
     done: (n) => {
@@ -1418,13 +1432,17 @@ export interface UnnamedControl {
   key: string;
 }
 
-/** A video a tree renders whose player visitors cannot use: one with no title for screen readers, or no address its player can play. */
+/**
+ * A video, map or embed a tree renders that visitors cannot use: a video or embed with no title for screen readers or
+ * no address it can show, or a map whose settings name no place.
+ */
 export interface VideoProblem {
   nodeId: string;
   /** Tells apart the videos of one placement: the placements from the tree down to the video's, with their list items. */
   key: string;
   name: string;
-  problem: 'title' | 'url';
+  kind: 'video' | 'map' | 'embed';
+  problem: 'title' | 'url' | 'place';
   message: string;
 }
 
@@ -1505,11 +1523,20 @@ export function accessibilityProblems(state: ProjectState, owner: OwnerRef, tree
       controls.push({ nodeId: reportId, what: control ? 'button' : 'link', key: at(n, scope) });
     },
     code: (def, props, reportId, placement, n) => {
-      if (!(isComponent(def, 'media.video') || isComponent(def, 'block.video')) || hidden()) return;
-      const notes = videoFieldNotes(props);
+      if (hidden()) return;
       const name = displayName(state, n);
-      if (notes.url?.error) videos.push({ nodeId: reportId, key: placement, name, problem: 'url', message: notes.url.error });
-      if (notes.title?.error) videos.push({ nodeId: reportId, key: placement, name, problem: 'title', message: notes.title.error });
+      if (isComponent(def, 'media.video') || isComponent(def, 'block.video')) {
+        const notes = videoFieldNotes(props);
+        if (notes.url?.error) videos.push({ nodeId: reportId, key: placement, name, kind: 'video', problem: 'url', message: notes.url.error });
+        if (notes.title?.error) videos.push({ nodeId: reportId, key: placement, name, kind: 'video', problem: 'title', message: notes.title.error });
+      } else if (isComponent(def, 'media.embed') || isComponent(def, 'block.embed')) {
+        const notes = embedFieldNotes(props);
+        if (notes.url?.error) videos.push({ nodeId: reportId, key: placement, name, kind: 'embed', problem: 'url', message: notes.url.error });
+        if (notes.title?.error) videos.push({ nodeId: reportId, key: placement, name, kind: 'embed', problem: 'title', message: notes.title.error });
+      } else if (isComponent(def, 'media.map') || isComponent(def, 'block.map')) {
+        const error = Object.values(mapFieldNotes(props)).find((note) => note?.error)?.error;
+        if (error) videos.push({ nodeId: reportId, key: placement, name, kind: 'map', problem: 'place', message: error });
+      }
     }
   });
   return { controls, videos };
@@ -1705,7 +1732,7 @@ const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolea
 export function shippedCode(state: ProjectState, def: ComponentDefinition): string | undefined {
   if (def.owner === 'theme') {
     const foundationCode = FOUNDATION_PACKS.includes(def.provenance?.pack ?? '') && ['content.text', 'content.media', 'intro.page', 'contact.details', 'shell.footer'].includes(def.componentId);
-    return def.componentId === 'shell.header' || def.componentId === 'data.table' || foundationCode || isVideoContract(def.componentId) || (isFormContract(def.componentId) && namesFormFields(def)) ? def.componentId : undefined;
+    return def.componentId === 'shell.header' || def.componentId === 'data.table' || foundationCode || isVideoContract(def.componentId) || isMapContract(def.componentId) || isEmbedContract(def.componentId) || (isFormContract(def.componentId) && namesFormFields(def)) ? def.componentId : undefined;
   }
   // Back through every copy (a copy of a copy) to where it started.
   let from = def.provenance?.forkedFrom;
@@ -1748,6 +1775,13 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
   if (which === 'media.video') return new Set(['eyebrow', 'heading', 'lead', ...(parseVideoUrl(props.url) ? ['title'] : [])]);
   // The compact video's caption under it, and the same title on its Play button.
   if (which === 'block.video') return new Set(['caption', ...(parseVideoUrl(props.url) ? ['title'] : [])]);
+  // A map's words around it, and its title and address, which show only for a place it can show. The provider and
+  // coordinates are settings.
+  if (which === 'media.map') return new Set(['eyebrow', 'heading', 'lead', ...(readMap(props) ? ['title', 'address'] : [])]);
+  if (which === 'block.map') return new Set(['caption', ...(readMap(props) ? ['title', 'address'] : [])]);
+  // An embed's words around it, and its title on its Show button, which shows only for content it can show.
+  if (which === 'media.embed') return new Set(['eyebrow', 'heading', 'lead', ...(parseEmbedUrl(props.url) ? ['title'] : [])]);
+  if (which === 'block.embed') return new Set(['caption', ...(parseEmbedUrl(props.url) ? ['title'] : [])]);
   // As the header's markup reads them: `!!name && (showSiteName || !logo?.src)`, `ctaLabel && ctaLink?.href`, the
   // notice's words once they are more than spaces, and its link beside them with a label and somewhere to go.
   const out = new Set(['links.label', 'links.link']);
@@ -4005,10 +4039,10 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
       code: (def, props, reportId, _placement, n, scope, inDef) => {
         if (hidden) return;
         // As the app ships them: the plan comparison shows its heading at the level its placement chooses, and the
-        // layouts and compact video show no heading of their own.
+        // layouts and compact video, map and embed show no heading of their own.
         const asShipped = shippedAsIs(def) ? def.componentId : undefined;
         const compare = asShipped === 'pricing.compare';
-        if (asShipped === 'layout.section' || asShipped === 'layout.split' || asShipped === 'block.video') return;
+        if (asShipped === 'layout.section' || asShipped === 'layout.split' || asShipped === 'block.video' || asShipped === 'block.map' || asShipped === 'block.embed') return;
         const which = compare ? asShipped : shippedCode(state, def);
         // Other code's headings are not known here: the page's review cannot say it has no title.
         if (!which) uninspected ||= owner.kind === 'page';
@@ -4034,8 +4068,8 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         // Packed Foundation introductions and content sections expose their heading level as a property.
         const packedHeading = which === 'intro.page' || which === 'content.text' || which === 'content.media';
         if (packedHeading) return heading(props.heading, levelOf(props.headingLevel));
-        const fixed = which === 'block.signup' ? 3 : which === 'contact.form' || which === 'data.table' || which === 'media.video' ? 2 : 0;
-        // The release's forms, table and video take their heading's level from their placement, set from the outline
+        const fixed = which === 'block.signup' ? 3 : which === 'contact.form' || which === 'data.table' || which === 'media.video' || which === 'media.map' || which === 'media.embed' ? 2 : 0;
+        // The release's forms, table, video, map and embed take their heading's level from their placement, set from the outline
         // where the placement is the page's own. Another theme's form keeps the level its code gives it.
         // Left out where its placement inside a design hides it at every size, as the Markdown copy leaves it out.
         if (fixed && codePartsHidden(def, n, ['root'])) return;

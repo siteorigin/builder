@@ -3,6 +3,7 @@
  * tested without Electron.
  */
 import { isVideoPlayerUrl } from '@shared/video';
+import { isMapFrameUrl } from '@shared/map';
 
 /** What the check reads of a frame: Electron's WebFrameMain, or a stand-in in tests. */
 export interface FrameView {
@@ -33,12 +34,13 @@ function live(frame: FrameView | null | undefined): frame is FrameView {
 
 /**
  * Whether a frame may open `url`: only a player address the builder itself writes for a YouTube or Vimeo video
- * (see isVideoPlayerUrl), and only in a frame placed directly in a page of the project that the editor window
- * frames, the preview. The previewed site could already load anything from the web as an image or a request;
- * what it may never do is take a frame to any other page.
+ * (see isVideoPlayerUrl), or a map address it writes for OpenStreetMap or Google Maps (see isMapFrameUrl), and only
+ * in a frame placed directly in a page of the project that the editor window frames, the preview. Embedded content
+ * from any other site is never loaded there (src/generator/embed.ts). The previewed site could already load
+ * anything from the web as an image or a request; what it may never do is take a frame to any other page.
  */
 export function playerFrameAllowed(url: string, frame: FrameView | null | undefined, editor: FrameView, devUrl: string | null): boolean {
-  if (!devUrl || !isVideoPlayerUrl(url) || !live(frame)) return false;
+  if (!devUrl || !(isVideoPlayerUrl(url) || isMapFrameUrl(url)) || !live(frame)) return false;
   try {
     const page = frame.parent;
     return live(page) && page.parent === editor && sameOrigin(page.url, devUrl);
