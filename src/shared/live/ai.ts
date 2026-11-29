@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatMode, RunStatus } from '../api';
+import type { ChatChange, ChatImageRef, ChatMessage, ChatMode, FieldLocation, LocatedDestination, RunStatus } from '../api';
 import { grantsWider, turnQuestions } from '../api';
 import type { ElementRef } from '../types';
 
@@ -57,13 +57,50 @@ export interface LiveAiQuestion {
   choices: string[];
   /** It asks to change more than the request was sent about: its first choice lets this request change the whole site. */
   widen?: true;
+  /**
+   * Library images offered as choices, by asset ID and name as the question offered them. The guest's snapshot holds
+   * the images and its preview serves them, so nothing more of them is sent; one is chosen by its ID (LiveAiAnswerValue).
+   */
+  images?: LiveAiImageChoice[];
 }
 
-/** How the request ended. `changes` are what it changed, in plain words. */
+/** A library image a question offers a guest. */
+export type LiveAiImageChoice = Pick<ChatImageRef, 'assetId' | 'name'>;
+
+/** A guest's answer to a question: its own words, or one of the images the question offered, by asset ID. */
+export type LiveAiAnswerValue = string | { assetId: string };
+
+/**
+ * One thing a request changed, in plain words, with where a guest can see it when that is somewhere a guest reaches:
+ * a page (at its element, `nodeId`, when the change was to one), or an element of the shared header or footer.
+ * Anything else it changed (a layout, a component, a collection or an entry) is the host's, and is only its words.
+ */
+export interface LiveAiChange {
+  label: string;
+  pageId?: string;
+  nodeId?: string;
+  /** The shared part the element is in, with `nodeId`; never with `pageId`. */
+  shell?: 'header' | 'footer';
+}
+
+/**
+ * A place the host's AI located while answering a question, opened from the answer with its own button: a field of a
+ * page's element or the shared header's or footer's, a page's setting, a site setting or a colour. An entry's field,
+ * and a layout's or a component's, are the host's to open, and are never sent.
+ */
+export interface LiveAiLocation {
+  destination: Extract<LocatedDestination, { kind: 'site' | 'colors' | 'pageSeo' }> | (Omit<Extract<LocatedDestination, { kind: 'prop' }>, 'owner'> & { owner: { kind: 'page'; id: string } | { kind: 'shell'; id: 'header' | 'footer' } });
+  /** The labels that led to it, as the editor shows them. */
+  path: string[];
+}
+
+/** How the request ended. `changes` are what it changed, in plain words, each with where to see it when a guest can. */
 export interface LiveAiResult {
   status: RunStatus;
   summary: string;
-  changes: string[];
+  changes: LiveAiChange[];
+  /** The places an answer located, each offered as "Open in inspector" (or Site styles). */
+  locations?: LiveAiLocation[];
   error?: string;
   /**
    * The host's AI setup stopped it (no provider or key, a key refused), not the request: nothing it changed was kept,
@@ -123,6 +160,13 @@ const CHANGES_MAX = 40;
 const SHORT_MAX = 300;
 const SUMMARY_MAX = 4000;
 const CHOICES_MAX = 12;
+/** As many images as request_clarification offers. */
+const IMAGES_MAX = 4;
+const LOCATIONS_MAX = 8;
+/** Labels on the way to a located field: enough for a field of a list item in a group. */
+const PATH_MAX = 10;
+/** The longest ID a turn carries: one longer is never cut, since a cut ID would name something else. */
+const ID_MAX = 128;
 const ANSWERS_MAX = 6;
 const ANSWERED_MAX = 600;
 
@@ -168,6 +212,49 @@ export const LIVE_AI_NOT_UNDONE = 'Some of its changes may still be on the site.
  */
 export const liveAiSetupFailure = (result: Pick<NonNullable<ChatMessage['result']>, 'status' | 'repair' | 'changes'>): boolean => result.status === 'failed' && !!result.repair && result.changes.length === 0;
 
+const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= ID_MAX;
+const isShell = (v: unknown): v is 'header' | 'footer' => v === 'header' || v === 'footer';
+
+/**
+ * A change as a guest is sent it: its words, and where it is when that is a page or the shared header or footer. An ID
+ * the host's scrub would change is no place to go, so the change is then only its words.
+ */
+function liveAiChange(c: ChatChange, words: (text: unknown, max: number) => string, scrub: (text: string) => string): LiveAiChange {
+  const label = words(c.label, SHORT_MAX);
+  const id = (v: unknown) => isId(v) && scrub(v) === v;
+  const pageOwner = !c.owner || (c.owner.kind === 'page' && c.owner.id === c.pageId);
+  if (c.pageId !== undefined) return id(c.pageId) && pageOwner && !c.definitionId && !c.collectionId && (c.nodeId === undefined || id(c.nodeId)) ? { label, pageId: c.pageId, ...(c.nodeId !== undefined ? { nodeId: c.nodeId } : {}) } : { label };
+  if (c.owner?.kind === 'shell' && isShell(c.owner.id) && id(c.nodeId) && !c.definitionId && !c.collectionId) return { label, nodeId: c.nodeId!, shell: c.owner.id };
+  return { label };
+}
+
+/**
+ * A located place as a guest is sent it, or null when it is one only the host opens (an entry's field, a layout's or a
+ * component's) or names something by an ID the host's scrub would change. Only the destination and its labels go.
+ */
+function liveAiLocation(l: FieldLocation, words: (text: unknown, max: number) => string, scrub: (text: string) => string): LiveAiLocation | null {
+  const d = l.destination;
+  const id = (v: unknown) => isId(v) && scrub(v) === v;
+  const optional = (v: unknown) => v === undefined || id(v);
+  if (!Array.isArray(l.path) || !l.path.length) return null;
+  const path = l.path.slice(-PATH_MAX).map((p) => words(p, LIVE_AI_LABEL_MAX));
+  switch (d?.kind) {
+    case 'site':
+      return id(d.field) ? { destination: { kind: 'site', field: d.field }, path } : null;
+    case 'colors':
+      return (d.scheme === 'light' || d.scheme === 'dark') && optional(d.token) ? { destination: { kind: 'colors', scheme: d.scheme, ...(d.token !== undefined ? { token: d.token } : {}) }, path } : null;
+    case 'pageSeo':
+      return id(d.pageId) && id(d.field) ? { destination: { kind: 'pageSeo', pageId: d.pageId, field: d.field }, path } : null;
+    case 'prop': {
+      const owner = d.owner?.kind === 'page' && id(d.owner.id) ? { kind: 'page' as const, id: d.owner.id } : d.owner?.kind === 'shell' && isShell(d.owner.id) ? { kind: 'shell' as const, id: d.owner.id } : null;
+      if (!owner || !id(d.nodeId) || !id(d.prop) || !optional(d.field) || !optional(d.itemId) || (d.itemId !== undefined && d.field === undefined)) return null;
+      return { destination: { kind: 'prop', owner, nodeId: d.nodeId, prop: d.prop, ...(d.itemId !== undefined ? { itemId: d.itemId } : {}), ...(d.field !== undefined ? { field: d.field } : {}) }, path };
+    }
+    default:
+      return null;
+  }
+}
+
 /**
  * A run's turn as its collaborator is shown it, from the host's own messages: the request it sent, the reply, the steps
  * and checks in plain words, a question still waiting, and how it ended. `scrub` takes the host's paths out of text.
@@ -175,7 +262,8 @@ export const liveAiSetupFailure = (result: Pick<NonNullable<ChatMessage['result'
  * recovery files) stays on the host; a request the host's AI setup stopped says only that.
  */
 export function liveAiTurn(request: string, message: ChatMessage, status: RunStatus | null, scrub: (text: string) => string, mode: ChatMode = 'edit', about?: LiveAiAbout): LiveAiTurn {
-  const s = (text: unknown, max: number) => cut(scrubPrivateAddresses(scrub(typeof text === 'string' ? text : '')), max);
+  const scrubAll = (text: string) => scrubPrivateAddresses(scrub(text));
+  const s = (text: unknown, max: number) => cut(scrubAll(typeof text === 'string' ? text : ''), max);
   const questions = turnQuestions(message);
   const waiting = questions.find((q) => q.id && q.answered === undefined) ?? null;
   const r = message.result;
@@ -191,7 +279,7 @@ export function liveAiTurn(request: string, message: ChatMessage, status: RunSta
     reply: s(message.text, LIVE_AI_REPLY_MAX),
     status: r ? r.status : status,
     activities: (message.activities ?? []).slice(-ACTIVITIES_MAX).map((a) => ({ label: a.tool === 'provider' ? PROVIDER_STEP : s(a.label, SHORT_MAX), status: a.status })),
-    question: !r && waiting ? { id: waiting.id!, text: s(waiting.text, SUMMARY_MAX), choices: waiting.choices.slice(0, CHOICES_MAX).map((c) => s(c, SHORT_MAX)), ...(waiting.widen ? { widen: true as const } : {}) } : null,
+    question: !r && waiting ? { id: waiting.id!, text: s(waiting.text, SUMMARY_MAX), choices: waiting.choices.slice(0, CHOICES_MAX).map((c) => s(c, SHORT_MAX)), ...(waiting.widen ? { widen: true as const } : {}), ...questionImages(waiting.images, s, scrubAll) } : null,
     // A summary that only repeats the reply is not sent twice.
     result: r
       ? {
@@ -207,12 +295,25 @@ export function liveAiTurn(request: string, message: ChatMessage, status: RunSta
                 : r.summary === message.text
                   ? ''
                   : guestContinue(s(r.summary, SUMMARY_MAX)),
-          changes: r.changes.slice(0, CHANGES_MAX).map((c) => s(c.label, SHORT_MAX)),
+          changes: r.changes.slice(0, CHANGES_MAX).map((c) => liveAiChange(c, s, scrubAll)),
+          ...resultLocations(r.locations, s, scrubAll),
           ...(liveAiSetupFailure(r) ? { setupFailure: true as const } : {}),
           ...(r.incomplete ? { incomplete: true as const } : {})
         }
       : null
   };
+}
+
+/** The images a question offers, as a guest is sent them: library images (never a document), by ID and name. */
+function questionImages(images: ChatImageRef[] | undefined, words: (text: unknown, max: number) => string, scrub: (text: string) => string): { images?: LiveAiImageChoice[] } {
+  const offered = (Array.isArray(images) ? images : []).filter((i) => !!i && i.kind === undefined && isId(i.assetId) && scrub(i.assetId) === i.assetId).slice(0, IMAGES_MAX);
+  return offered.length ? { images: offered.map((i) => ({ assetId: i.assetId, name: words(i.name, SHORT_MAX) })) } : {};
+}
+
+/** The places an answer located, as a guest is sent them: only those a guest could open, and only so many. */
+function resultLocations(list: FieldLocation[] | undefined, words: (text: unknown, max: number) => string, scrub: (text: string) => string): { locations?: LiveAiLocation[] } {
+  const sent = (Array.isArray(list) ? list : []).flatMap((l) => liveAiLocation(l, words, scrub) ?? []).slice(0, LOCATIONS_MAX);
+  return sent.length ? { locations: sent } : {};
 }
 
 const RUN_STATUSES: readonly string[] = ['preparing', 'running', 'awaiting-input', 'validating', 'repairing', 'stopping', 'completed', 'partial', 'no-changes', 'cancelled', 'failed', 'conflicted'];
@@ -265,17 +366,82 @@ export function readAiTurnEvent(value: unknown): LiveAiTurnEvent | null {
     const q = t.question;
     if (!isRecord(q) || !isText(q.id, 128) || !q.id || !isText(q.text, SUMMARY_MAX + 1) || !Array.isArray(q.choices) || q.choices.length > CHOICES_MAX || !q.choices.every((c) => isText(c, SHORT_MAX + 1))) return null;
     if (q.widen !== undefined && q.widen !== true) return null;
-    question = { id: q.id, text: q.text, choices: [...(q.choices as string[])], ...(q.widen ? { widen: true as const } : {}) };
+    let images: LiveAiImageChoice[] | undefined;
+    if (q.images !== undefined) {
+      if (!Array.isArray(q.images) || !q.images.length || q.images.length > IMAGES_MAX || !q.images.every((i) => isRecord(i) && isId(i.assetId) && isText(i.name, SHORT_MAX + 1))) return null;
+      images = (q.images as LiveAiImageChoice[]).map((i) => ({ assetId: i.assetId, name: i.name }));
+    }
+    question = { id: q.id, text: q.text, choices: [...(q.choices as string[])], ...(q.widen ? { widen: true as const } : {}), ...(images ? { images } : {}) };
   }
   let result: LiveAiResult | null = null;
   if (t.result !== null) {
     const r = t.result;
-    if (!isRecord(r) || !isStatus(r.status) || !isText(r.summary, SUMMARY_MAX + 1) || !Array.isArray(r.changes) || r.changes.length > CHANGES_MAX || !r.changes.every((c) => isText(c, SHORT_MAX + 1))) return null;
+    if (!isRecord(r) || !isStatus(r.status) || !isText(r.summary, SUMMARY_MAX + 1) || !Array.isArray(r.changes) || r.changes.length > CHANGES_MAX) return null;
+    const changes: LiveAiChange[] = [];
+    for (const c of r.changes) {
+      const change = readChange(c);
+      if (!change) return null;
+      changes.push(change);
+    }
+    let locations: LiveAiLocation[] | undefined;
+    if (r.locations !== undefined) {
+      if (!Array.isArray(r.locations) || !r.locations.length || r.locations.length > LOCATIONS_MAX) return null;
+      locations = [];
+      for (const l of r.locations) {
+        const location = readLocation(l);
+        if (!location) return null;
+        locations.push(location);
+      }
+    }
     // The host's setup stopped it before it kept anything: a request that failed, with nothing changed.
     if (r.setupFailure !== undefined && (r.setupFailure !== true || r.status !== 'failed' || r.changes.length > 0)) return null;
     if (r.error !== undefined && !isText(r.error, SHORT_MAX + 1)) return null;
     if (r.incomplete !== undefined && r.incomplete !== true) return null;
-    result = { status: r.status, summary: r.summary, changes: [...(r.changes as string[])], ...(typeof r.error === 'string' ? { error: r.error } : {}), ...(r.setupFailure ? { setupFailure: true as const } : {}), ...(r.incomplete ? { incomplete: true as const } : {}) };
+    result = { status: r.status, summary: r.summary, changes, ...(locations ? { locations } : {}), ...(typeof r.error === 'string' ? { error: r.error } : {}), ...(r.setupFailure ? { setupFailure: true as const } : {}), ...(r.incomplete ? { incomplete: true as const } : {}) };
   }
   return { kind: 'turn', turn: { runId: t.runId, ...(t.ask ? { ask: true as const } : {}), ...(t.widened ? { widened: true as const } : {}), ...(answers ? { answers } : {}), ...(about ? { about } : {}), request: t.request, reply: t.reply, status: t.status as RunStatus | null, activities, question, result } };
+}
+
+/** A change as the guest reads it, or null when it is not one: its words, and a page or a shared part's element. */
+function readChange(c: unknown): LiveAiChange | null {
+  if (!isRecord(c) || !isText(c.label, SHORT_MAX + 1)) return null;
+  if (Object.keys(c).some((k) => k !== 'label' && k !== 'pageId' && k !== 'nodeId' && k !== 'shell')) return null;
+  if (c.pageId !== undefined) {
+    if (!isId(c.pageId) || c.shell !== undefined || (c.nodeId !== undefined && !isId(c.nodeId))) return null;
+    return { label: c.label, pageId: c.pageId, ...(c.nodeId !== undefined ? { nodeId: c.nodeId as string } : {}) };
+  }
+  if (c.shell !== undefined) return isShell(c.shell) && isId(c.nodeId) ? { label: c.label, nodeId: c.nodeId, shell: c.shell } : null;
+  return c.nodeId === undefined ? { label: c.label } : null;
+}
+
+/**
+ * A located place as the guest reads it, or null when it is not one a guest is sent. Its shape is checked here; whether
+ * its setting is one the editor has, and whether this guest reaches it, is the panel's to check when it shows it.
+ */
+type SiteField = Extract<LocatedDestination, { kind: 'site' }>['field'];
+type PageField = Extract<LocatedDestination, { kind: 'pageSeo' }>['field'];
+function readLocation(l: unknown): LiveAiLocation | null {
+  if (!isRecord(l) || !Array.isArray(l.path) || !l.path.length || l.path.length > PATH_MAX || !l.path.every((p) => isText(p, LIVE_AI_LABEL_MAX + 1))) return null;
+  const path = [...(l.path as string[])];
+  const d = l.destination;
+  if (!isRecord(d)) return null;
+  const only = (...keys: string[]) => Object.keys(d).every((k) => k === 'kind' || keys.includes(k));
+  const optional = (v: unknown) => v === undefined || isId(v);
+  switch (d.kind) {
+    case 'site':
+      return only('field') && isId(d.field) ? { destination: { kind: 'site', field: d.field as SiteField }, path } : null;
+    case 'colors':
+      return only('scheme', 'token') && (d.scheme === 'light' || d.scheme === 'dark') && optional(d.token) ? { destination: { kind: 'colors', scheme: d.scheme, ...(d.token !== undefined ? { token: d.token as string } : {}) }, path } : null;
+    case 'pageSeo':
+      return only('pageId', 'field') && isId(d.pageId) && isId(d.field) ? { destination: { kind: 'pageSeo', pageId: d.pageId, field: d.field as PageField }, path } : null;
+    case 'prop': {
+      const o = d.owner;
+      if (!only('owner', 'nodeId', 'prop', 'itemId', 'field') || !isRecord(o) || Object.keys(o).some((k) => k !== 'kind' && k !== 'id')) return null;
+      const owner = o.kind === 'page' && isId(o.id) ? { kind: 'page' as const, id: o.id } : o.kind === 'shell' && isShell(o.id) ? { kind: 'shell' as const, id: o.id } : null;
+      if (!owner || !isId(d.nodeId) || !isId(d.prop) || !optional(d.field) || !optional(d.itemId) || (d.itemId !== undefined && d.field === undefined)) return null;
+      return { destination: { kind: 'prop', owner, nodeId: d.nodeId, prop: d.prop, ...(d.itemId !== undefined ? { itemId: d.itemId as string } : {}), ...(d.field !== undefined ? { field: d.field as string } : {}) }, path };
+    }
+    default:
+      return null;
+  }
 }

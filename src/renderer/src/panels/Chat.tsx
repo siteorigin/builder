@@ -2789,7 +2789,7 @@ function opensIn(l: FieldLocation): { label: string; icon: ReactNode } {
 }
 
 /** The places an answer points to, each with the way to open it. */
-function Locations({ list }: { list: FieldLocation[] }) {
+export function Locations({ list }: { list: FieldLocation[] }) {
   return (
     <ul className="locations" aria-label="Where to change it">
       {list.map((l, i) => {
@@ -2921,7 +2921,7 @@ const AssistantMessage = memo(function AssistantMessage({
  * open and the field focused; anything else where the editor edits it. Nothing in the site changes. A place that has
  * gone is said so, and nothing moves.
  */
-function openLocation(l: FieldLocation) {
+export function openLocation(l: FieldLocation) {
   const s = getState();
   const st = s.snapshot?.state;
   if (!st || !s.snapshot) return;
@@ -2948,7 +2948,7 @@ let changeOpening = 0;
  * element when it is still there), an entry in the post writer, a collection's entries in Content, or a section of
  * Site styles, Assets or the Project brief.
  */
-function openChange(c: ChatChange) {
+export function openChange(c: ChatChange) {
   const snap = getState().snapshot;
   if (!snap) return;
   const target = changeTarget(snap.state, getState().pageId, c);

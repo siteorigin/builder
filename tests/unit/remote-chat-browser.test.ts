@@ -2,8 +2,9 @@
  * A collaborator's request that the host's AI setup stopped keeps its words (#1805). The host gives the request back,
  * and the AI panel in the remote shell puts what was sent back in the box, about what it was about, to send again once
  * the host has fixed its AI: whether the turn's ending arrives after the host took the request or before its answer
- * did. A request that ended any other way leaves the box empty. The real panel runs in a real browser, its store and
- * bridge driven from the test.
+ * did. A request that ended any other way leaves the box empty. What a turn points to opens where it is (#2029): each
+ * change on a page or the shared header or footer, each field an answer located, and a question's pictures, chosen by
+ * their IDs. The real panel runs in a real browser, its store and bridge driven from the test.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -42,8 +43,12 @@ const BRIDGE = `
   });
   const base = any('');
   window.__sent = [];
+  window.__answers = [];
   const remote = new Proxy(any('remote'), {
-    get: (target, key) => key === 'aiSend' ? (joinId, text, context) => new Promise((answer) => window.__sent.push({ joinId, text, context, answer })) : target[key]
+    get: (target, key) =>
+      key === 'aiSend' ? (joinId, text, context) => new Promise((answer) => window.__sent.push({ joinId, text, context, answer }))
+      : key === 'aiAnswer' ? (joinId, runId, questionId, answer) => (window.__answers.push({ joinId, runId, questionId, answer }), Promise.resolve(true))
+      : target[key]
   });
   window.builder = new Proxy(base, { get: (target, key) => (key === 'remote' ? remote : target[key]) });
 `;
@@ -271,5 +276,96 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     await page!.evaluate(`(() => { const s = window.__store; s.setState({ remote: { ...s.getState().remote, joinId: 'j2', role: 'collaborator' }, remoteAi: { ...s.getState().remoteAi, joinId: 'j2' }, snapshot: { ...s.getState().snapshot, workspaceKey: 'remote:j2' } }); })()`);
     await box().waitFor();
     expect(await box().inputValue()).toBe('');
+  });
+
+  /** The home page's first element, and the shared header's. */
+  const nodes = () =>
+    page!.evaluate<{ home: string; node: string; header: string }>(`(() => { const p = window.__project; const home = p.site.homePageId; return { home, node: Object.keys(p.pages[home].nodes).find((id) => p.pages[home].nodes[id].kind === 'instance'), header: Object.keys(p.site.shell.header.nodes).find((id) => p.site.shell.header.nodes[id].kind === 'instance') }; })()`);
+  const picked = () => page!.evaluate<{ pageId: string | null; selection: { owner: { kind: string; id: string }; nodeId: string } | null; rightTab: string }>(`(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection && { owner: s.selection.owner, nodeId: s.selection.nodeId }, rightTab: s.rightTab }; })()`);
+
+  it('opens each change on a page or the shared header where it is, and leaves the host’s others as words (#2029)', async () => {
+    await open();
+    const { home, node, header } = await nodes();
+    // Elsewhere first, so going to the change is seen.
+    await page!.evaluate(`window.__store.setState({ selection: null })`);
+    await ended({
+      runId: 'run-1',
+      request: 'Make the heading bigger',
+      reply: 'Done.',
+      status: 'completed',
+      activities: [],
+      question: null,
+      result: {
+        status: 'completed',
+        summary: '',
+        changes: [{ label: 'Changed the hero on Home', pageId: home, nodeId: node }, { label: 'Changed the logo on the shared header', nodeId: header, shell: 'header' }, { label: 'Changed the entry layout' }, { label: 'Changed a page since removed', pageId: 'p_gone' }]
+      }
+    });
+    const list = page!.getByRole('list', { name: 'What changed' });
+    await list.waitFor();
+    expect(await list.getByRole('button').allTextContents()).toEqual(['Changed the hero on Home', 'Changed the logo on the shared header']);
+    expect(await list.locator('li > span').allTextContents()).toEqual(['Changed the entry layout', 'Changed a page since removed']);
+    await list.getByRole('button', { name: 'Changed the logo on the shared header' }).click();
+    await expect.poll(picked).toMatchObject({ selection: { owner: { kind: 'shell', id: 'header' }, nodeId: header } });
+    await list.getByRole('button', { name: 'Changed the hero on Home' }).click();
+    await expect.poll(picked).toMatchObject({ pageId: home, selection: { owner: { kind: 'page', id: home }, nodeId: node } });
+    // A request that failed put its changes back: there is nothing to go to.
+    await ended({ runId: 'run-2', request: 'x', reply: '', status: 'failed', activities: [], question: null, result: { status: 'failed', summary: 'It failed.', changes: [{ label: 'Changed the hero on Home', pageId: home, nodeId: node }] } });
+    await expect.poll(() => page!.getByRole('list', { name: 'What changed' }).getByRole('button').count()).toBe(0);
+  });
+
+  it('offers Open in inspector for each field an answer located that the guest reaches (#2029)', async () => {
+    await open();
+    const { home, node } = await nodes();
+    await page!.evaluate(`window.__store.setState({ selection: null, rightTab: 'chat' })`);
+    await ended({
+      runId: 'run-1',
+      request: 'Where do I change the heading?',
+      ask: true,
+      reply: 'Change it in the hero’s Heading field.',
+      status: 'no-changes',
+      activities: [],
+      question: null,
+      result: {
+        status: 'no-changes',
+        // The summary only repeated the reply, so it was not sent twice: the buttons show all the same.
+        summary: '',
+        changes: [],
+        locations: [
+          { destination: { kind: 'prop', owner: { kind: 'page', id: home }, nodeId: node, prop: 'heading' }, path: ['Home', 'Split hero', 'Heading'] },
+          { destination: { kind: 'site', field: 'name' }, path: ['Site details', 'Name'] },
+          // Neither of these is one the guest could open: a setting the editor has not got, and a page since removed.
+          { destination: { kind: 'site', field: 'nonsense' }, path: ['Site details', 'Nonsense'] },
+          { destination: { kind: 'pageSeo', pageId: 'p_gone', field: 'title' }, path: ['Gone', 'Title'] }
+        ]
+      }
+    });
+    const list = page!.getByRole('list', { name: 'Where to change it' });
+    await list.waitFor();
+    expect(await list.locator('.location-path').allTextContents()).toEqual(['Home → Split hero → Heading', 'Site details → Name']);
+    expect(await list.getByRole('button').allTextContents()).toEqual([expect.stringContaining('Open in inspector'), expect.stringContaining('Open in Site styles')]);
+    await list.getByRole('button', { name: /Open in inspector/ }).click();
+    await expect.poll(picked).toEqual({ pageId: home, selection: { owner: { kind: 'page', id: home }, nodeId: node }, rightTab: 'inspect' });
+    expect(await page!.evaluate(`window.__store.getState().inspectorFocus?.prop`)).toBe('heading');
+  });
+
+  it('shows a question’s pictures and answers with the one chosen, by its ID (#2029)', async () => {
+    await open();
+    // Two library images of the same name, as the host's snapshot holds them.
+    await page!.evaluate(`(() => {
+      const s = window.__store;
+      const snap = s.getState().snapshot;
+      const image = (id) => ({ id, name: 'Hero', file: 'assets/' + id + '.jpg', mime: 'image/jpeg', bytes: 10, width: 800, height: 600, hash: id, kind: 'image' });
+      s.setState({ snapshot: { ...snap, state: { ...snap.state, assets: { ...snap.state.assets, assets: { ...snap.state.assets.assets, 'img-1': image('img-1'), 'img-2': image('img-2') } } } } });
+      s.setState({ remoteAi: { ...s.getState().remoteAi, turns: [{ runId: 'run-1', request: 'Use a photo', reply: '', status: 'awaiting-input', activities: [], question: { id: 'q1', text: 'Which photo?', choices: [], images: [{ assetId: 'img-1', name: 'Hero' }, { assetId: 'img-2', name: 'Hero' }] }, result: null }], activeRunId: 'run-1' } });
+    })()`);
+    const choices = page!.getByRole('list', { name: 'Pictures to choose from' });
+    await choices.waitFor();
+    // A guest has no image button of its own, so it is never told of one.
+    expect(await page!.locator('#remote-question-hint').textContent()).not.toContain('image button');
+    // Told apart by their IDs, since they share a name.
+    expect(await choices.locator('.image-chip-id').allTextContents()).toEqual(['img-1', 'img-2']);
+    await choices.getByRole('listitem').nth(1).getByRole('button', { name: /^Choose/ }).click();
+    await expect.poll(() => page!.evaluate(`window.__answers`)).toEqual([{ joinId: 'j1', runId: 'run-1', questionId: 'q1', answer: { assetId: 'img-2' } }]);
   });
 });

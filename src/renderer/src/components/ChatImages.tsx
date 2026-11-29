@@ -188,7 +188,7 @@ export function TextFileChips({ files, onRemove, label }: { files: readonly Chat
  * answers with it in one click, so looking at a photo can never answer by accident; previewing (and closing the
  * preview, Escape included) never answers. The pictures come from the local preview: nothing is sent anywhere.
  */
-export function ImageChoices({ images, onChoose }: { images: ChatImageRef[]; onChoose: (img: ChatImageRef) => void }) {
+export function ImageChoices({ images, onChoose, disabled = false }: { images: ChatImageRef[]; onChoose: (img: ChatImageRef) => void; disabled?: boolean }) {
   const [preview, setPreview] = useState<string | null>(null);
   const labelled = useLabelled(images);
   const shown = labelled.find((i) => i.assetId === preview) ?? null;
@@ -196,7 +196,7 @@ export function ImageChoices({ images, onChoose }: { images: ChatImageRef[]; onC
     <>
       <ul className="image-choices" aria-label="Pictures to choose from">
         {labelled.map((img) => (
-          <ImageChoice key={img.assetId} img={img} onChoose={() => onChoose(img)} onPreview={() => setPreview(img.assetId)} />
+          <ImageChoice key={img.assetId} img={img} disabled={disabled} onChoose={() => onChoose(img)} onPreview={() => setPreview(img.assetId)} />
         ))}
       </ul>
       {shown && (
@@ -213,7 +213,7 @@ export function ImageChoices({ images, onChoose }: { images: ChatImageRef[]; onC
   );
 }
 
-function ImageChoice({ img, onChoose, onPreview }: { img: ChatImageRef & { label: string; sharedName: boolean }; onChoose: () => void; onPreview: () => void }) {
+function ImageChoice({ img, onChoose, onPreview, disabled }: { img: ChatImageRef & { label: string; sharedName: boolean }; onChoose: () => void; onPreview: () => void; disabled: boolean }) {
   const live = useLibraryImage(img.assetId);
   const devUrl = useDevUrl();
   const fileState = useFileState(img.assetId);
@@ -237,7 +237,7 @@ function ImageChoice({ img, onChoose, onPreview }: { img: ChatImageRef & { label
       <button
         type="button"
         className="btn btn-sm image-choice-pick"
-        disabled={!live}
+        disabled={!live || disabled}
         aria-label={live ? `Choose ${img.label}${detail ? `, ${detail}` : ''}` : `${img.label} is no longer in Assets`}
         title={live ? `Answer with ${img.name}` : `${img.name} is no longer in Assets`}
         onClick={(e) => e.detail <= 1 && onChoose()}

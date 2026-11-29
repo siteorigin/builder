@@ -206,7 +206,7 @@ const EDIT = {
   status: 'completed',
   activities: [done('Reading Home'), done('Updating content'), done('Checking Home at phone width')],
   question: null,
-  result: { status: 'completed', summary: '', changes: ['Changed the Split hero’s heading', 'Shortened the Split hero’s intro text'] }
+  result: { status: 'completed', summary: '', changes: [{ label: 'Changed the Split hero’s heading' }, { label: 'Shortened the Split hero’s intro text' }] }
 };
 const ASKED = {
   runId: 'r2',

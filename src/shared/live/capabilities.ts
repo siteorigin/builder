@@ -6,7 +6,7 @@ import { HOST_ONLY_PROPS, LIVE_BATCH_LABEL_MAX, MAX_ID_LENGTH, MAX_VIEWPORT_WIDT
 import { canCall, LIVE_METHODS } from './roles';
 import { COPY_EDITOR_OPERATIONS, copyEditorOperationProblem } from './copy-editor';
 import { ELEMENT_REF, type Presence, type RpcError, type RpcErrorCode } from './messages';
-import { LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, type LiveAiContext } from './ai';
+import { LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, type LiveAiAnswerValue, type LiveAiContext } from './ai';
 import { NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type NoteDraft } from './notes';
 
 /**
@@ -207,7 +207,7 @@ export type LiveCall =
   | { method: 'project.apply'; args: [LiveEditBatch] }
   | { method: 'ai.send'; args: [string, LiveAiContext] }
   | { method: 'ai.stop'; args: [string] }
-  | { method: 'ai.answer'; args: [string, string, string] }
+  | { method: 'ai.answer'; args: [string, string, LiveAiAnswerValue] }
   | { method: 'notes.list'; args: [] }
   | { method: 'notes.add'; args: [NoteDraft] }
   | { method: 'notes.resolve'; args: [string, boolean] }
@@ -241,7 +241,8 @@ const AI_CONTEXT = z
 
 const AI_SEND = z.tuple([words(LIVE_AI_TEXT_MAX), AI_CONTEXT]);
 const AI_STOP = z.tuple([runRef]);
-const AI_ANSWER = z.tuple([runRef, runRef, words(LIVE_AI_TEXT_MAX)]);
+/** An answer in words, or one of the images the question offered, by its asset ID (the host checks it was offered). */
+const AI_ANSWER = z.tuple([runRef, runRef, z.union([words(LIVE_AI_TEXT_MAX), z.object({ assetId: z.string().min(1).max(MAX_ID_LENGTH) }).strict()])]);
 
 /** The first problem a parse found, as a guest is told it. */
 const issueOf = (method: string, error: z.ZodError) => {
@@ -297,7 +298,9 @@ export function checkRpcRequest(role: GuestRole, method: string, args: readonly 
     }
     case 'ai.answer': {
       const parsed = AI_ANSWER.safeParse(args);
-      return parsed.success ? { ok: true, value: { method, args: [parsed.data[0], parsed.data[1], parsed.data[2].trim()] } } : issueOf(method, parsed.error);
+      if (!parsed.success) return issueOf(method, parsed.error);
+      const [runId, questionId, given] = parsed.data;
+      return { ok: true, value: { method, args: [runId, questionId, typeof given === 'string' ? given.trim() : { assetId: given.assetId }] } };
     }
     default:
       return denied('That is not something a guest can do.');
