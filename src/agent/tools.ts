@@ -84,7 +84,6 @@ const LAYOUT_OWNER = z.object({
 export const TOOL_ARGS = {
   read_project: z.object({
     sections: z.array(z.enum(PROJECT_SECTIONS)).optional(),
-    limit: z.number().int().min(1).max(50).optional().describe('tasks: read at most this many, when long notes would not fit your window.'),
     language: z.string().max(100).optional().describe('visitorText: one language ("fr", "pt-BR").'),
     // The pieces' names are checked, not listed: every tool signature a model reads carries this argument.
     keys: z
@@ -92,7 +91,7 @@ export const TOOL_ARGS = {
       .max(VISITOR_TEXT_KEYS.length)
       .optional()
       .describe('visitorText: only these pieces, as moreKeys lists them.'),
-    offset: z.number().int().min(0).optional().describe('redirects and tasks: the nextOffset a read returned.')
+    offset: z.number().int().min(0).optional().describe('redirects, tasks: the nextOffset a read returned.')
   }),
   read_page: z.object({ pageId: z.string(), nodeId: z.string().optional().describe('Optional subtree to read.') }),
   inspect_element: z.object({
@@ -296,7 +295,7 @@ export type ToolName = keyof typeof TOOL_ARGS;
 const CONTRACT_READ = 'Read a component contract: property schema, parts, variants, slots and examples. Use before inserting or editing an unfamiliar component.';
 
 const DESCRIPTIONS: Record<ToolName, string> = {
-  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names), the installed components, redirects (read alone: each old address, where it leads now or why not, and the host; offset continues from nextOffset), or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update), or the wording visitors see from the site itself (visitorText, read alone: the author\'s custom wording and the defaults, by language; read it before reviewing, translating or changing that wording with site.update visitorText), or the author\'s private to-do list (tasks, read alone: every task with its ID, title, done state, note and link, in the author\'s order; offset goes on from nextOffset).',
+  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names), the installed components, redirects (read alone: each old address, where it leads now or why not, and the host; offset continues from nextOffset), or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update), or the wording visitors see from the site itself (visitorText, read alone: the author\'s custom wording and the defaults, by language; read it before reviewing, translating or changing that wording with site.update visitorText).',
   read_page: 'Read a page: its sections and their component instances, props (with list item IDs), variants, style overrides and nested content.',
   inspect_element:
     'Inspect one node: full props, the component property schema, public parts with allowed style controls, variants, slots and its position in the tree. With prop, read one content field whole instead (long rich text as Markdown), a part at a time: call again with the offset each part returns until next is null.',
@@ -378,7 +377,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
  * the name and signature say it all. A tool missing here keeps its description.
  */
 const BRIEFS: Partial<Record<ToolName, string>> = {
-  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, redirects alone (each old address, where it leads now, and the redirect host; offset goes on from nextOffset), siteCode alone (the site\'s head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one), or tasks alone (the private to-do list; offset from nextOffset).',
+  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, redirects alone (each old address, where it leads now, and the redirect host; offset goes on from nextOffset), siteCode alone (the site\'s head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one).',
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
@@ -738,12 +737,15 @@ const usesAsset = (state: ProjectState, tools: ToolDefinition[]) =>
   // Any of its content tools (a list item's link too), while there is a document to link to.
   (Object.values(state.assets.assets).some((a) => a?.kind === 'document') && tools.some((t) => JSON.stringify(t.parameters).includes(LINK_HELP_MARK)));
 
+/** How many tasks a small window's read of the list takes at a time. */
+const TASK_READ_LIMIT = z.number().int().min(1).max(50).optional();
+
 /**
  * read_project as a run without it reads the to-do list (#1928): that section alone, a page at a time. Offered beside
  * update_project_tasks to a small tool set that has no read_project, so a task the prompt does not list can be found.
  */
 export function tasksReadTool(): ToolDefinition {
-  const args = z.object({ sections: z.array(z.enum(['tasks'])).min(1).max(1), offset: TOOL_ARGS.read_project.shape.offset, limit: TOOL_ARGS.read_project.shape.limit });
+  const args = z.object({ sections: z.array(z.enum(['tasks'])).min(1).max(1), offset: TOOL_ARGS.read_project.shape.offset, limit: TASK_READ_LIMIT.describe('At most this many, when long notes would not fit your window.') });
   const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
   delete schema.$schema;
   const text = 'Read the author\'s private to-do list: every task with its ID, title, done state, note and link, in their order. sections is ["tasks"]; offset goes on from nextOffset.';
@@ -1888,7 +1890,6 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const a = args as z.infer<(typeof TOOL_ARGS)['read_project']>;
       // Each argument goes with the section it reads, never silently ignored.
       if (a.offset !== undefined && !a.sections?.includes('redirects') && !a.sections?.includes('tasks')) return toolError('INVALID_ARGUMENT', 'offset goes on reading redirects or the to-do list: send it with sections ["redirects"] or ["tasks"].');
-      if (a.limit !== undefined && !a.sections?.includes('tasks')) return toolError('INVALID_ARGUMENT', 'limit reads the to-do list: send it with sections ["tasks"].');
       if ((a.language !== undefined || a.keys !== undefined) && a.sections?.includes('redirects')) return toolError('INVALID_ARGUMENT', 'language and keys read visitorText: send them with sections ["visitorText"], not with redirects.');
       // The site's own code is read alone, so no summary beside it can push it past what one result holds.
       if (a.sections?.includes('siteCode')) {
@@ -1899,7 +1900,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (a.sections?.includes('tasks')) {
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read tasks on its own: sections ["tasks"]. Read the other sections in another call.');
         if (host.tasksReadable && !host.tasksReadable()) return toolError('SCOPE_MISMATCH', 'The project\'s to-do list is the author\'s own: this request cannot read it.', { recoverable: false });
-        return { ok: true, content: { revision: host.revision(), tasks: readTasks(state, a.offset ?? 0, a.limit) } };
+        // A small window's read of fewer at a time (tasksReadTool): kept off the general signature every model reads.
+        const limit = TASK_READ_LIMIT.safeParse((parsed as { limit?: unknown } | null)?.limit);
+        return { ok: true, content: { revision: host.revision(), tasks: readTasks(state, a.offset ?? 0, limit.success ? limit.data : undefined) } };
       }
       // The visitor wording is read alone as well: it is long, and each language is its own read.
       if (a.sections?.includes('visitorText')) {
