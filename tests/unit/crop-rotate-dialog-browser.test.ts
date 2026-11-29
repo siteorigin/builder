@@ -1,0 +1,230 @@
+/**
+ * Crop and rotate in Assets (#1932): the dialog shows the picture an image was added as, turned as its edit says, with
+ * the crop drawn over it. Turning, a shape, a drag of the box or a handle (Escape puts a drag back), and the arrow keys
+ * change only the dialog's own draft; Apply sends the edit as the engine takes it, and Restore original sends none.
+ * The real dialog runs in a real browser with the editor's styles, which size the picture and the handles.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { AssetRecord } from '@shared/types';
+import type { ImageEdit } from '@shared/image-edit';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://crop-dialog.test';
+const DEV = 'http://preview.crop-dialog.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/CropRotateDialog.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8')).join('\n');
+/** A 1 × 1 PNG, for the picture the dialog loads: the dialog draws it at the size the library records. */
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { CropRotateDialog } from ${src('renderer/src/panels/CropRotateDialog')};`,
+  'window.applied = [];',
+  'window.dismissed = 0;',
+  'window.openDialog = (asset) => {',
+  "  const root = createRoot(document.getElementById('root'));",
+  `  flushSync(() => root.render(h(CropRotateDialog, { asset, devUrl: ${JSON.stringify(DEV)}, busy: false, onApply: (e) => window.applied.push(e), onClose: () => window.dismissed++ })));`,
+  '};'
+].join('\n');
+
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: () => (path === 'on' ? () => {} : Promise.resolve(undefined))
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'crop-dialog',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The dialog did not bundle');
+  return chunk.code;
+}
+
+const photo = (over: Partial<AssetRecord> = {}): AssetRecord => ({
+  id: 'a_team',
+  name: 'Team photo',
+  file: 'static/assets/team-1a2b3c4d.jpg',
+  mime: 'image/jpeg',
+  bytes: 40_000,
+  hash: '1'.repeat(64),
+  width: 400,
+  height: 300,
+  kind: 'image',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  ...over
+});
+
+describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  let loaded: string[];
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    loaded = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${DEV}/**`, (route) => (loaded.push(new URL(route.request().url()).pathname), route.fulfill({ contentType: 'image/png', body: PNG })));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+    );
+    await page.goto(`${SITE}/`);
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const open = async (asset: AssetRecord) => {
+    await page.evaluate((a) => (globalThis as unknown as { openDialog(a: unknown): void }).openDialog(a), asset as unknown);
+    await page.locator('.crop-dialog-crop').waitFor();
+    // The dialog's entrance moves it: measured before it settles, a drag would land off its mark.
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  };
+  const applied = () => page.evaluate(() => (globalThis as unknown as { applied: Array<ImageEdit | null> }).applied);
+  const apply = () => page.getByRole('button', { name: 'Apply', exact: true });
+  /** The crop box and the picture's stage, in the page's pixels. */
+  const boxes = async () => {
+    const stage = (await page.locator('.crop-dialog-stage').boundingBox())!;
+    const crop = (await page.locator('.crop-dialog-crop').boundingBox())!;
+    return { stage, crop, scale: stage.width };
+  };
+
+  it('opens on the whole picture, and sends a turn as the engine takes it', async () => {
+    await open(photo());
+    // The picture as it was added, from the preview.
+    expect(loaded).toEqual(['/assets/team-1a2b3c4d.jpg']);
+    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('400 × 300 px · the original as it was added');
+    // Nothing to apply yet, and no original to restore: the picture is as it was added.
+    expect(await apply().isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: 'Restore original' }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Rotate right' }).click();
+    // Turned, the stage is tall and the crop still covers the whole picture.
+    const { stage, crop } = await boxes();
+    expect(stage.height).toBeGreaterThan(stage.width);
+    expect(crop).toEqual(stage);
+    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('300 × 400 px from the 400 × 300 original');
+    await apply().click();
+    expect(await applied()).toEqual([{ rotate: 90 }]);
+  });
+
+  it('holds a chosen shape, its direction following a turn', async () => {
+    await open(photo());
+    await page.getByRole('radio', { name: '16:9' }).click();
+    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('400 × 225 px from the 400 × 300 original');
+    // Only corners resize a held shape.
+    expect(await page.locator('.crop-dialog-handle').count()).toBe(4);
+    await page.getByRole('radio', { name: 'Tall' }).click();
+    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('168 × 300 px from the 400 × 300 original');
+    // Turned, a tall crop of the wide picture is a wide crop of the tall one.
+    await page.getByRole('button', { name: 'Rotate left' }).click();
+    expect(await page.getByRole('radio', { name: 'Wide' }).getAttribute('aria-checked')).toBe('true');
+    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('300 × 168 px from the 400 × 300 original');
+    // A square, as large as the turned picture holds, centred where the crop was.
+    await page.getByRole('radio', { name: '1:1' }).click();
+    await apply().click();
+    expect(await applied()).toEqual([{ rotate: 270, crop: { x: 0, y: 50, width: 300, height: 300 } }]);
+  });
+
+  it('drags a corner and the box within the picture, and Escape puts a drag back without closing', async () => {
+    await open(photo());
+    const { stage } = await boxes();
+    const scale = stage.width / 400;
+    const corner = (await page.getByRole('button', { name: 'Bottom right corner' }).boundingBox())!;
+    const cx = corner.x + corner.width / 2;
+    const cy = corner.y + corner.height / 2;
+    // In by a quarter of the picture each way.
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx - 100 * scale, cy - 75 * scale, { steps: 4 });
+    await page.mouse.up();
+    // To the pixel, as far as the pointer's own rounding allows.
+    const [w, h] = (await page.locator('.crop-dialog-size').textContent())!.match(/^(\d+) × (\d+) px/)!.slice(1).map(Number);
+    expect(Math.abs(w - 300)).toBeLessThanOrEqual(1);
+    expect(Math.abs(h - 225)).toBeLessThanOrEqual(1);
+    // The box moves, and stops at the picture's edge.
+    const box = (await page.locator('.crop-dialog-crop').boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 500, box.y + box.height / 2 + 500, { steps: 4 });
+    await page.mouse.up();
+    // A drag Escaped ends where it began, and the dialog stays.
+    const before = (await page.locator('.crop-dialog-crop').boundingBox())!;
+    await page.mouse.move(before.x + 10, before.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(before.x - 60, before.y - 60, { steps: 3 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    expect(await page.locator('.crop-dialog-crop').boundingBox()).toEqual(before);
+    expect(await page.evaluate(() => (globalThis as unknown as { dismissed: number }).dismissed)).toBe(0);
+    await apply().click();
+    // Moved as far as the picture lets it: to its bottom right corner.
+    expect(await applied()).toEqual([{ rotate: 0, crop: { x: 400 - w, y: 300 - h, width: w, height: h } }]);
+  });
+
+  it('moves the box and its edges with the arrow keys', async () => {
+    await open(photo());
+    await page.getByRole('button', { name: 'Left edge' }).focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+    const { scale } = await boxes().then((b) => ({ scale: b.stage.width / 400 }));
+    const step = Math.max(1, Math.round(10 / scale));
+    await page.getByRole('group', { name: /^Crop,/ }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await apply().click();
+    // The left edge went in three steps; the box then moved back one pixel's step, as far as the picture let it.
+    const [edit] = await applied();
+    expect(edit).toEqual({ rotate: 0, crop: { x: 3 * step - Math.max(1, Math.round(1 / scale)), y: 0, width: 400 - 3 * step, height: 300 } });
+  });
+
+  it('starts from an image’s edit, made of its source, and restores the original', async () => {
+    const edited = photo({ file: 'static/assets/team-5e6f7a8b.jpg', hash: '2'.repeat(64), width: 200, height: 100, edit: { rotate: 90, crop: { x: 10, y: 20, width: 200, height: 100 }, source: { file: 'static/assets/team-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 40_000, hash: '1'.repeat(64), width: 400, height: 300 } } });
+    await open(edited);
+    // The source is shown, never the edited picture.
+    expect(loaded).toEqual(['/assets/team-1a2b3c4d.jpg']);
+    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('200 × 100 px from the 400 × 300 original');
+    expect(await apply().isDisabled()).toBe(true);
+    await page.getByRole('button', { name: 'Restore original' }).click();
+    expect(await applied()).toEqual([null]);
+    // Reset is the dialog's own: back to the whole picture, unturned, which Apply would then restore.
+    await page.getByRole('button', { name: 'Reset' }).click();
+    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('400 × 300 px · the original as it was added');
+    await apply().click();
+    expect(await applied()).toEqual([null, null]);
+  });
+});

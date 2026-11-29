@@ -131,6 +131,17 @@ export function fitRatio(within: CropRect, ratio: number): CropRect {
   return { x: within.x + (within.width - width) / 2, y: within.y + (within.height - height) / 2, width, height };
 }
 
+/**
+ * The crop when a shape is chosen: the largest of that shape the picture holds, centred where the crop was as far as
+ * the picture allows, so the part already chosen stays in view and the author drags it smaller from there.
+ */
+export function shapeCrop(crop: CropRect, ratio: number, bounds: Size): CropRect {
+  const largest = fitRatio(wholeRect(bounds), ratio);
+  const x = Math.min(Math.max(0, crop.x + crop.width / 2 - largest.width / 2), bounds.width - largest.width);
+  const y = Math.min(Math.max(0, crop.y + crop.height / 2 - largest.height / 2), bounds.height - largest.height);
+  return { x, y, width: largest.width, height: largest.height };
+}
+
 /** The parts of a crop that can be dragged: the whole of it, an edge, or a corner (by compass point). */
 export type CropHandle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 

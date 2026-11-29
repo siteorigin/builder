@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cropHandles, dragRect, editProblem, fitRatio, nextTurn, roundRect, sameEdit, settleEdit, turnedSize, turnRect, type CropRect, type Size } from '@shared/image-edit';
+import { cropHandles, dragRect, editProblem, fitRatio, nextTurn, roundRect, sameEdit, settleEdit, shapeCrop, turnedSize, turnRect, type CropRect, type Size } from '@shared/image-edit';
 
 /** Where a pixel of the source lands once the picture is turned a quarter clockwise. */
 const turnPoint = (x: number, y: number, size: Size) => ({ x: size.height - y, y: x });
@@ -62,6 +62,15 @@ describe('image edit geometry (#1932)', () => {
   it('fits a shape inside the chosen part, centred on it', () => {
     expect(fitRatio({ x: 0, y: 0, width: 400, height: 300 }, 1)).toEqual({ x: 50, y: 0, width: 300, height: 300 });
     expect(fitRatio({ x: 0, y: 0, width: 400, height: 300 }, 16 / 9)).toEqual({ x: 0, y: 37.5, width: 400, height: 225 });
+  });
+
+  it('gives a chosen shape the largest crop the picture holds, centred where the crop was', () => {
+    const bounds = { width: 400, height: 300 };
+    // A small crop near the right edge: the square stays as close to it as the picture allows.
+    expect(shapeCrop({ x: 300, y: 100, width: 80, height: 80 }, 1, bounds)).toEqual({ x: 100, y: 0, width: 300, height: 300 });
+    expect(shapeCrop({ x: 150, y: 100, width: 100, height: 100 }, 1, bounds)).toEqual({ x: 50, y: 0, width: 300, height: 300 });
+    // A tall shape on a wide picture.
+    expect(shapeCrop({ x: 0, y: 0, width: 400, height: 300 }, 3 / 4, bounds)).toEqual({ x: 87.5, y: 0, width: 225, height: 300 });
   });
 
   describe('dragging', () => {
