@@ -5,7 +5,7 @@
  * Svelte routes, components and stylesheets are derived from them by the generator.
  */
 import { LATEST_SCHEMA_VERSION } from './migrations';
-import type { RichListType, RichText } from './richtext';
+import type { RichListType, RichSpan, RichText } from './richtext';
 import type { CrawlerPolicy } from './crawler-policy';
 import type { CollectionQuery } from './collection-query';
 import type { ImageEdit } from './image-edit';
@@ -386,6 +386,11 @@ export interface ListProp extends PropBase {
   default: ListItem[];
   min?: number;
   max?: number;
+  /**
+   * For a menu whose items can show under the link above (a `sub` switch, see menuGroups in engine/tree.ts): the most
+   * items shown at its top level, its bar. `max` still counts every item, submenu links included.
+   */
+  maxTopLevel?: number;
   /** Items are cards for pages of the site: fields left empty show the linked page's own values (see shared/page-teasers.ts). */
   pageTeaser?: PageTeaser;
   /**
@@ -415,17 +420,26 @@ export interface PageTeaser {
   image?: string;
 }
 /**
- * A table of plain text: named columns and rows whose cells are keyed by column ID, so moving or removing a
- * column keeps every other cell where it belongs. IDs are local to the table (`col_…`, `row_…`).
+ * A table: named columns and rows whose cells are keyed by column ID, so moving or removing a column keeps every
+ * other cell where it belongs. IDs are local to the table (`col_…`, `row_…`). A column's name is plain text; a cell
+ * is one line of words that may be bold, italic or linked (a booking page, a PDF on another site).
  */
 export interface TableColumn {
   id: string;
   label: string;
+  /**
+   * Where the column's header and cells sit across it. Absent: at the start, as text reads. `end` lines figures up
+   * on their last digit (prices, times, capacities) with every digit the same width.
+   */
+  align?: TableAlign;
 }
+/** A column's alignment other than the start (the default, which is stored as no alignment at all). */
+export type TableAlign = 'center' | 'end';
+export const TABLE_ALIGNS: readonly TableAlign[] = ['center', 'end'];
 export interface TableRow {
   id: string;
-  /** One text per column, keyed by column ID. */
-  cells: Record<string, string>;
+  /** One cell per column, keyed by column ID: its words as spans, as one paragraph of rich text holds them (`[]` when empty). */
+  cells: Record<string, RichSpan[]>;
 }
 export interface TableValue {
   columns: TableColumn[];
@@ -588,8 +602,9 @@ export interface IconNode extends NodeBase {
 }
 /**
  * How a divider is drawn: `line` (the default, also when absent) is a plain rule, a real separator. The others are
- * decorative bands drawn as inline SVG in the divider's text color, hidden from assistive technology: `angle` and
- * `wave` are section transitions, `icon` is a hairline either side of an icon.
+ * decorative rules inside content, drawn in the divider's text color and hidden from assistive technology: `wave` a
+ * fine wavy line and `angle` a fine zigzag one (see the generator's BAND_PATHS), `icon` a hairline either side of an
+ * icon.
  */
 export const DIVIDER_SHAPES = ['line', 'angle', 'wave', 'icon'] as const;
 export type DividerShape = (typeof DIVIDER_SHAPES)[number];
@@ -1051,6 +1066,36 @@ export interface EntrySeo {
   searchHidden?: boolean;
   /** The address search engines are told is its own, as a page's canonical override is. */
   canonical?: string;
+  /**
+   * What this entry's page is about for search engines, where it is not what its collection's entries are (one
+   * service among a collection of products), read with that type's fields (CollectionStructuredData). Absent: its
+   * collection's type.
+   */
+  structuredType?: EntryStructuredType;
+}
+
+/**
+ * The Schema.org entity an entry's page is about (shared/entry-structured-data.ts): an article or a blog posting, a
+ * product, a service, an event, a person, a course, a local business, or nothing beyond the web page itself.
+ */
+export type EntryStructuredType = 'Article' | 'BlogPosting' | 'Product' | 'Service' | 'Event' | 'Person' | 'Course' | 'LocalBusiness' | 'WebPage';
+
+/** A fact an entry states for its entity, read from one of its custom fields. */
+export type EntryStructuredFact = 'price' | 'availability' | 'offerUrl' | 'serviceType' | 'areaServed' | 'startDate' | 'endDate' | 'venue' | 'address' | 'telephone' | 'jobTitle' | 'courseCode';
+
+/**
+ * What a collection's entries are for search engines and AI answer engines, and the custom fields that state each
+ * type's facts, by the field's name: `{ type: "Product", currency: "USD", fields: { Product: { price: "retailPrice" } } }`.
+ * Each type has fields of its own, so an entry set to another type reads that type's. A fact read from no field is not
+ * stated. Absent: a blog's posts are blog postings, another editorial collection's entries articles, and a structured
+ * collection's records web pages.
+ */
+export interface CollectionStructuredData {
+  /** Absent: as the collection's kind says. */
+  type?: EntryStructuredType;
+  /** The currency every entry's price is in, as its three-letter code. */
+  currency?: string;
+  fields?: Partial<Record<Exclude<EntryStructuredType, 'Article' | 'BlogPosting' | 'WebPage'>, Partial<Record<EntryStructuredFact, string>>>>;
 }
 
 export interface PageDoc extends NodeTree {
@@ -1157,14 +1202,10 @@ export interface SiteDoc {
    * API endpoints (`src/routes/**\/+server.js` or `.ts`) when visitors ask, while its pages stay prerendered.
    */
   deployTarget?: 'node';
-  /** The not-found page's heading, message and Home link label; the defaults are used while these are unset. */
-  notFoundHeading?: string;
-  notFoundMessage?: string;
-  notFoundLinkLabel?: string;
   /**
-   * The author's wording for what the site says on its own (the skip link, the menu button, a form's progress), by
-   * lower-case language code and then by piece (src/shared/visitor-text.ts). Anything left out uses the built-in
-   * wording for the language.
+   * The author's wording for what the site says on its own (the skip link, the menu button, a form's progress, the
+   * not-found page), by lower-case language code and then by piece (src/shared/visitor-text.ts). Anything left out uses
+   * the built-in wording for the language.
    */
   visitorText?: Record<string, Record<string, string>>;
   /**
@@ -1641,6 +1682,8 @@ export interface CollectionTerm {
    * category, the collection and the site (see shared/archives.ts).
    */
   description?: string;
+  /** A tag's archive asks search engines not to list it: it stays on the website for visitors. Absent: it can be listed. */
+  noindex?: true;
 }
 
 /**
@@ -1680,6 +1723,8 @@ export interface CollectionDoc {
   taxonomies: Record<string, CollectionTaxonomy>;
   /** Custom fields every entry can fill in, by stable name. An entry without a value of its own shows the default. */
   fields: Record<string, CollectionFieldSchema>;
+  /** What its entries' pages are about for search engines, and the fields that say it (shared/entry-structured-data.ts). */
+  structuredData?: CollectionStructuredData;
   /**
    * An editorial order chosen for the entries, listing each exactly once. Absent, entries go newest first by
    * `publishedAt` (then by ID), as dated articles do.

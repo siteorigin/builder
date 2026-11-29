@@ -711,12 +711,12 @@ describe('a full header menu', () => {
     const menu = headerMenu(s)!;
     const links = (menu.node.props.links ?? menu.schema.default) as Array<Record<string, unknown>>;
     expect(menu.schema.max).toBeGreaterThan(links.length);
-    expect(headerMenuRoom(s)).toEqual({ links, max: menu.schema.max, full: false });
+    expect(headerMenuRoom(s)).toEqual({ links, count: links.length, max: menu.schema.max, topLevel: links.length, maxTopLevel: menu.schema.maxTopLevel, top: true, sub: true });
     // Filled to the cap, a submenu link counted like any other.
     const filled = structuredClone(s);
     const node = headerMenu(filled)!.node;
-    node.props.links = Array.from({ length: menu.schema.max! }, (_, i) => ({ ...links[0], id: `it_${i}`, ...(i === 1 ? { sub: true } : {}) }));
-    expect(headerMenuRoom(filled)?.full).toBe(true);
+    node.props.links = Array.from({ length: menu.schema.max! }, (_, i) => ({ ...links[0], id: `it_${i}`, ...(i % 4 ? { sub: true } : {}) }));
+    expect(headerMenuRoom(filled)).toMatchObject({ top: false, sub: false });
     const r = applyOperations(filled, [{ type: 'page.create', title: 'Extra', addToNavigation: true }]);
     expect(r.results[0].addedToNavigation).toBe(false);
     expect(applyOperations(s, [{ type: 'page.create', title: 'Extra', addToNavigation: true }]).results[0].addedToNavigation).toBe(true);

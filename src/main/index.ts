@@ -58,6 +58,7 @@ import { desktopForLaunch, headlessSwitches, launchMode } from './headless-deskt
 import { setEditorHandOff } from './external-editor';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
+import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
 import { installSourceTestHosts } from './sources/test-hosts';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
@@ -580,6 +581,7 @@ const orchestrator = new Orchestrator({
     if (!busy) controller.aiEnded();
   },
   codeEnabled: async () => (await loadSettings()).settings.developerMode,
+  library: () => controller.agentLibrary(),
   perf
 });
 // Only a request that may change the site holds it: a read-only question leaves the author editing, exporting
@@ -593,6 +595,7 @@ aiJournal?.onSpent(() => {
 controller.aiBusy = () => orchestrator.editing;
 controller.aiRunId = () => (orchestrator.editing ? orchestrator.runId : null);
 controller.admitSave = (runId) => orchestrator.admitSave(runId);
+controller.admitAnswerImage = (runId, questionId) => orchestrator.admitAnswerImage(runId, questionId);
 controller.onSessionOpened = async (s) => {
   orchestrator.reset();
   // Another app took the project over: stop the assistant (the session already refuses its writes).
@@ -629,12 +632,17 @@ controller.live.ai = liveHostAi({
 
 /** An import review's confirmed choices from the renderer, kept only as far as they are well formed. */
 function importChoices(v: unknown): ImportChoices | undefined {
-  const c = v as { opening?: unknown; files?: unknown } | null | undefined;
+  const c = v as { opening?: unknown; files?: unknown; answering?: { runId?: unknown; questionId?: unknown } | null } | null | undefined;
+  // An answer's image is never added as an ordinary import, however malformed the rest: no project opening matches ''.
+  if (c && typeof c === 'object' && c.answering !== undefined && (typeof c.opening !== 'string' || !Array.isArray(c.files))) return { opening: '', files: [], answering: { runId: '', questionId: '' } };
   if (!c || typeof c.opening !== 'string' || !Array.isArray(c.files)) return undefined;
   const files = c.files.flatMap((f: { path?: unknown; fingerprint?: unknown; webCopy?: unknown }) =>
     f && typeof f.path === 'string' && typeof f.fingerprint === 'string' ? [{ path: f.path, fingerprint: f.fingerprint, webCopy: f.webCopy === true }] : []
   );
-  return { opening: c.opening, files };
+  if (c.answering === undefined) return { opening: c.opening, files };
+  // A malformed one still names a question, which none matches: the image is never added as an ordinary import.
+  const { runId, questionId } = c.answering && typeof c.answering === 'object' ? c.answering : {};
+  return { opening: c.opening, files, answering: typeof runId === 'string' && typeof questionId === 'string' ? { runId, questionId } : { runId: '', questionId: '' } };
 }
 // Let a running request finish reverting, and its turn be saved, before the project lock is released.
 controller.onSessionClosing = () => orchestrator.close();
@@ -932,7 +940,7 @@ function registerIpc() {
   );
   const kindOf = (only: unknown) => (only === 'image' || only === 'font' || only === 'document' ? only : undefined);
   const pathList = (paths: unknown) => (Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : undefined);
-  handle('project:reviewImport', (paths?: unknown, only?: unknown) => controller.reviewImport(pathList(paths), kindOf(only)));
+  handle('project:reviewImport', (paths?: unknown, only?: unknown, single?: unknown) => controller.reviewImport(pathList(paths), kindOf(only), single === true));
   handle('project:importAssets', (paths?: unknown, only?: unknown, choices?: unknown) => {
     const files = pathList(paths);
     // A pasted picture being imported stays on disk until the importer has read it, whatever happens to the editor.
@@ -955,11 +963,21 @@ function registerIpc() {
     if (typeof id !== 'string' || typeof digest !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision)) return { ok: false, message: 'That place can’t take a component.' };
     return controller.insertSavedComponent(id, digest, at, opening, revision as number);
   });
-  handle('project:reviewPostImport', (kind: unknown, opening: unknown) => controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? '')));
+  handle('project:reviewPostImport', (kind: unknown, opening: unknown, collectionId: unknown) =>
+    // Null makes Posts when the project has none; anything else names a collection, which must be there.
+    controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? ''), collectionId === null ? null : String(collectionId ?? ''))
+  );
   handle('project:commitPostImport', (id: unknown, opening: unknown, addToNavigation: unknown, existing: unknown) =>
     controller.commitPostImport(String(id ?? ''), String(opening ?? ''), addToNavigation === true, existing === 'update' ? 'update' : 'skip')
   );
   handle('project:cancelPostImport', (id: unknown) => controller.cancelPostImport(String(id ?? '')));
+  // Records from a spreadsheet or JSON file, and a collection out to a spreadsheet (#1917): the editor plans and commits the import.
+  handle('project:readRecordFile', (opening: unknown, collectionId: unknown) =>
+    typeof opening === 'string' && typeof collectionId === 'string' ? controller.readRecordFile(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
+  );
+  handle('project:exportCollectionCsv', (opening: unknown, collectionId: unknown) =>
+    typeof opening === 'string' && typeof collectionId === 'string' ? controller.exportCollectionCsv(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
+  );
   handle('project:fontFile', (assetId: unknown, opening: unknown) => (typeof assetId === 'string' && typeof opening === 'string' ? controller.fontFile(assetId, opening) : null));
   // External sources (#678): tested, saved and synced by the main process, with secrets that never reach the editor.
   const sourceDraft = (d: unknown): SourceSettingsDraft | null => (d && typeof d === 'object' && !Array.isArray(d) && typeof (d as SourceSettingsDraft).sourceId === 'string' && typeof (d as SourceSettingsDraft).name === 'string' ? (d as SourceSettingsDraft) : null);
@@ -1220,6 +1238,11 @@ function registerIpc() {
     return readOnlyReason() ? (await orchestrator.loadConversations()).active : orchestrator.clearHistory();
   });
   // A question may be asked of a project another app is editing; the orchestrator decides (it writes nothing).
+  // Text files to attach to a message (#1925): only those the chooser returned are read.
+  handle('ai:chooseTextFiles', async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Attach text files', properties: ['openFile', 'multiSelections'], filters: TEXT_FILE_FILTERS });
+    return r.canceled || !r.filePaths.length ? null : readChosenTextFiles(r.filePaths);
+  });
   handle('ai:send', (text: string, ctx, conversationId?: string, recipient?: unknown) => sendAi(text, ctx, typeof conversationId === 'string' ? conversationId : undefined, recipient));
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
   handle('ai:stop', (runId?: unknown) => (typeof runId === 'string' ? orchestrator.stopRun(runId) : orchestrator.stop()));

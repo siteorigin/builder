@@ -13,7 +13,7 @@ export interface RoutingDialogRequest {
   key: string;
   title: string;
   body: string;
-  icon: 'email';
+  icon: 'email' | 'code';
   confirmLabel: string;
   cancelLabel: string;
   formRouting: FormRoutingPrompt;
@@ -31,19 +31,28 @@ export function routingQuestion(q: WaitingQuestion | null): RoutingQuestion | nu
 /** Names the dialog for one question of one run, so it is asked once and taken back once that question is gone. */
 export const routingKey = (q: WaitingQuestion) => `form-routing:${q.runId}:${q.question.id}`;
 
-/** The dialog for the question: its review, its two answers as the question words them, and what each one does. */
+/**
+ * The dialog for the question: its review, its two answers as the question words them, and what each one does. A
+ * review of the site's head code (#2048) says what that code does, alone or beside the forms the batch changes too.
+ */
 export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
   const [keep, allow] = q.question.choices;
-  const many = q.question.formRouting.forms.length > 1;
+  const forms = q.question.formRouting.forms.length;
+  const head = !!q.question.formRouting.headCode;
+  const many = forms > 1;
   const details: RoutingDialogRequest['details'] = [
-    { kind: 'risk', text: 'Whoever owns an address below receives what visitors write. Allow only addresses you recognize.' },
+    ...(forms ? [{ kind: 'risk' as const, text: 'Whoever owns an address below receives what visitors write. Allow only addresses you recognize.' }] : []),
+    ...(head ? [{ kind: 'risk' as const, text: 'Head code runs in every visitor’s browser on the published website, and never in the editor’s preview. Allow it only if you recognize every script and address in it.' }] : []),
     { kind: 'keep', text: `${keep}: nothing in this change is applied, and the AI carries on without it.` }
   ];
+  const formsWhat = `where ${many ? 'these contact forms send' : 'this contact form sends'} visitors’ messages`;
+  const title = head && forms ? 'Change your forms and head code?' : head ? 'Change published head code?' : many ? 'Change where your forms send?' : 'Change where your form sends?';
+  const what = head && forms ? `${formsWhat}, and the head code of every page of the published website` : head ? 'the head code of every page of the published website' : formsWhat;
   return {
     key: routingKey(q),
-    title: many ? 'Change where your forms send?' : 'Change where your form sends?',
-    body: `The AI wants to change where ${many ? 'these contact forms send' : 'this contact form sends'} visitors’ messages. Nothing changes unless you allow it.`,
-    icon: 'email',
+    title,
+    body: `The AI wants to change ${what}. Nothing changes unless you allow it.`,
+    icon: head && !forms ? 'code' : 'email',
     confirmLabel: allow,
     cancelLabel: keep,
     formRouting: q.question.formRouting,

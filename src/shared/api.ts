@@ -3,6 +3,7 @@ import type { EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse,
 import type { EndpointEnvironment, EnvChange } from './endpoint-env';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
+import type { RecordTable } from './record-table';
 import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, ElementRef, OwnerRef, ProjectState } from './types';
@@ -502,6 +503,8 @@ export interface LocalWorkspaceState {
   chatDrafts?: Record<string, string>;
   /** Library images attached to those unsent messages, by asset ID, keyed the same way. */
   chatImages?: Record<string, string[]>;
+  /** Text files attached to those unsent messages (#1925), keyed the same way: kept whole, since nothing else holds them. */
+  chatTextFiles?: Record<string, ChatTextFile[]>;
   /** The AI conversations in which the author allowed the whole site, by ID (#1412): they keep it when reopened. */
   chatSiteGrants?: Record<string, true>;
   /** The AI conversation that was open, shown again (with its draft) when the project reopens. */
@@ -679,8 +682,9 @@ export type ExportFormat = 'folder' | 'zip';
 export type EditorDestination =
   | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
   | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' }
-  | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' }
-  | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'body'; picture?: number }
+  /** A page's own setting, shown when the page itself is selected: Search & sharing, Structured data, Page, or Header & footer. */
+  | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' | 'route' | 'draft' | 'showHeader' | 'showFooter' }
+  | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body'; picture?: number }
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
   /** Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one. */
   | { kind: 'colors'; scheme: 'light' | 'dark'; token?: string }
@@ -830,6 +834,21 @@ export const codeModeOff = (name: string): string => `The AI can change ${name}â
 /** What the SEO view had chosen when a request was sent from it with no page or post (see ChatContext.seo). */
 export type ChatSeoView = { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string }; title: string };
 
+/** What an `@` mention in an AI chat message names (#1999). */
+export type ChatMentionKind = 'page' | 'section' | 'component' | 'collection' | 'entry' | 'asset';
+/**
+ * One item an AI chat message names with `@`, by the IDs that make it that item and the name it had when it was named.
+ * A section is one of a page's top-level sections; a component is one of the project's own; an asset is a library
+ * image or document.
+ */
+export type ChatMention =
+  | { kind: 'page'; pageId: string; label: string }
+  | { kind: 'section'; pageId: string; nodeId: string; label: string }
+  | { kind: 'component'; definitionId: string; label: string }
+  | { kind: 'collection'; collectionId: string; label: string }
+  | { kind: 'entry'; collectionId: string; entryId: string; label: string }
+  | { kind: 'asset'; assetId: string; label: string };
+
 export interface ChatContext {
   pageId: string;
   pageTitle: string;
@@ -876,22 +895,30 @@ export interface ChatContext {
   viewport: number;
   /** Library images the author attached to the request, by asset ID. The AI is told their names and IDs alone, never the pictures or their files (search_assets reads what the library says about them). */
   assetIds?: string[];
+  /**
+   * Text files the author attached as source copy (#1925), each its name and exact text as it was when attached. The
+   * AI is given their names and text like the message's own words; they are never imported into Assets or exported.
+   */
+  textFiles?: ChatTextFile[];
+  /**
+   * The items the message names with `@` (#1999), each once, as its `@[Name](kind:ids)` tokens name them
+   * (shared/chat-mentions): the AI is told their IDs and current names, so it never guesses between items that share a
+   * name. They say what the message is about, never what it may change. Absent when it names none.
+   */
+  mentions?: ChatMention[];
   /** Absent in messages sent before questions existed, which were all edits. */
   mode?: ChatMode;
   /** What the request is for, when the editor says: "component" builds a new project component (Create component). */
   task?: 'component';
 }
 
-/** A content field the AI located while answering a question, opened from the answer with "Open in inspector". */
+/** What the AI can point an author to while answering a question: a site setting, a colour, a page's setting, an entry's field, or a placement's content field. */
+export type LocatedDestination = Extract<EditorDestination, { kind: 'site' | 'colors' | 'pageSeo' | 'entry' | 'prop' }>;
+
+/** A place in the editor the AI located while answering a question, opened from the answer with its own button. */
 export interface FieldLocation {
-  owner: OwnerRef;
-  /** The placed component the field belongs to. */
-  nodeId: string;
-  prop: string;
-  /** For a field of one list item: the item, and its field. */
-  itemId?: string;
-  field?: string;
-  /** The Inspector labels that led to it when it was located: page, component, Content, group or list, item, field. */
+  destination: LocatedDestination;
+  /** The labels that led to it when it was located, as the editor shows them: for a placement, page, component, Content, group or list, item, field. */
   path: string[];
 }
 
@@ -906,6 +933,14 @@ export interface ChatImageRef {
   kind?: 'document';
   /** What a document is ("PDF", "Excel spreadsheet"). */
   format?: string;
+}
+
+/** A text file attached to a message as source copy (#1925): its name and its text as read when it was attached. */
+export interface ChatTextFile {
+  /** `tf_` and a short random ID: two files with the same name are told apart by it. */
+  id: string;
+  name: string;
+  text: string;
 }
 
 export interface ChatActivity {
@@ -1058,8 +1093,13 @@ export interface ChatQuestion {
   widen?: boolean;
   /** Library images offered as choices, shown as pictures before the text choices. */
   images?: ChatImageRef[];
-  /** The offered image the user chose; `answered` is then its name. */
+  /** The image the user chose, offered or their own; `answered` is then its name. */
   answeredAssetId?: string;
+  /**
+   * The user's own image that answered, one the question did not offer: picked from Assets, or dropped, pasted or
+   * uploaded as the answer (#1968). Absent when an offered image answered.
+   */
+  answeredImage?: ChatImageRef;
   /**
    * Set only by the app itself, never by the model: the question asks the user to allow an AI batch that changes where
    * contact forms send visitors' messages (#1130), and the editor shows it in its own dialog, each form's destination
@@ -1080,6 +1120,11 @@ export interface FormRoutingPrompt {
     /** Something the rows cannot say: that code decides where it sends. */
     note?: string;
   }>;
+  /**
+   * The site's head code, when the batch changes it (#2048, engine/head-code-review.ts): the markup exactly as it is
+   * stored before (empty when there was none) and after, which runs on every page of the published website.
+   */
+  headCode?: { before: string; after: string };
 }
 
 /** Plain affirmative answers that grant a scope-widening question (or the app's own) when typed instead of clicked. */
@@ -1088,6 +1133,20 @@ export const TYPED_YES = /^\s*(y|yes|yeah|yep|ok|okay|sure|allow( it)?|go ahead|
 /** Whether an answer to a scope-widening question allows it: its first choice, or a plain typed yes. */
 export function grantsWider(q: Pick<ChatQuestion, 'widen' | 'choices'> | null | undefined, answer: unknown): boolean {
   return !!q?.widen && typeof answer === 'string' && (answer === q.choices?.[0] || TYPED_YES.test(answer));
+}
+
+/**
+ * The image that answered a question: one it offered, or the user's own (`answeredImage`), by `answeredAssetId`. Null
+ * for a text answer, or anything malformed in a transcript read back from disk. `offered` is the question's images as
+ * the caller has already read them.
+ */
+export function answeredImage(q: Pick<ChatQuestion, 'answeredAssetId' | 'answeredImage'>, offered: readonly ChatImageRef[]): ChatImageRef | null {
+  const id = q.answeredAssetId;
+  if (typeof id !== 'string') return null;
+  const picked = offered.find((i) => i?.assetId === id);
+  if (picked) return picked;
+  const own = q.answeredImage;
+  return own && typeof own === 'object' && own.assetId === id && typeof own.name === 'string' ? { assetId: id, name: own.name } : null;
 }
 
 /** A turn's questions in order, including one stored by an earlier version as `question`. */
@@ -1334,7 +1393,8 @@ export interface PostImportPreview {
   source: string;
   /** The old site's address, when the export says. */
   site?: string;
-  collection: { name: string; route: string; create: boolean };
+  /** The collection the posts go into: made by the import when `create`. */
+  collection: { id: string; name: string; route: string; create: boolean };
   posts: PostImportPreviewPost[];
   /** How many of the posts are already in the project. The other counts are those of importing with them skipped. */
   existing: number;
@@ -1383,6 +1443,17 @@ export type PostImportExisting = 'skip' | 'update';
 /** A review of posts to import, or why there is none. Neither: the chooser was closed. */
 export type PostImportReviewResult = { ok: true; preview: PostImportPreview } | { ok: false; message?: string };
 
+/** A file of records read for a collection's import (see readRecordFile), or why it could not be. Neither: the chooser was closed. */
+export type RecordFileResult = { ok: true; table: RecordTable } | { ok: false; message?: string };
+
+/** A collection saved as a spreadsheet (see exportCollectionCsv): where, and how many entries it holds. */
+export interface CollectionCsvResult {
+  ok: boolean;
+  path?: string;
+  entries?: number;
+  message?: string;
+}
+
 /** Posts imported (see commitPostImport), with the history entry that undoes them. */
 export interface PostImportResult {
   ok: boolean;
@@ -1397,6 +1468,8 @@ export interface PostImportResult {
   firstEntryId?: string;
   /** Whether the new blog's link joined the header menu; absent when none was asked for. */
   addedToNavigation?: boolean;
+  /** Whether it joined the footer's links (#1882); absent when none was asked for. */
+  addedToFooter?: boolean;
   /** The pictures that did not come through (the library refused them): the file, the posts that show it, and why. */
   notes?: Array<{ file: string; posts: string[]; reason: string }>;
   message?: string;
@@ -1407,6 +1480,11 @@ export interface ImportChoices {
   opening: string;
   /** The reviewed photos (convert or offer), with the fingerprint of what the review saw: one that has changed since is skipped. */
   files: Array<{ path: string; fingerprint: string; webCopy: boolean }>;
+  /**
+   * The image is the author's answer to question `questionId` of AI request `runId` (#1968): it is added while that
+   * request waits on that question, beside it as an edit saved while it asks is (#1281), and refused once it no longer does.
+   */
+  answering?: { runId: string; questionId: string };
 }
 
 /** A theme pack that was found but not loaded, and why. */
@@ -1795,7 +1873,8 @@ export interface BuilderApi {
      * Choose files to import (the file chooser, unless `paths` are given) and say what importing each would produce,
      * without writing anything. Null when the chooser was closed or no project is open.
      */
-    reviewImport(paths?: string[], only?: 'image' | 'font' | 'document'): Promise<ImportReview | null>;
+    /** `single`: the chooser takes one file (an image answering the AI's question, #1968). */
+    reviewImport(paths?: string[], only?: 'image' | 'font' | 'document', single?: boolean): Promise<ImportReview | null>;
     /**
      * Import files (the file chooser, unless `paths` are given). `choices` carries what the author confirmed in a
      * review: which photos become web-sized copies, and the opening the review was made in. `note` says what was
@@ -1831,14 +1910,22 @@ export interface BuilderApi {
      */
     insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number): Promise<SavedInsertResult>;
     /**
-     * Choose a WordPress export or a folder of Markdown posts and read it, writing nothing: what importing it into the
-     * project open as `opening` would do. The review holds until it is imported, cancelled, or another takes its place.
+     * Choose a WordPress export or a folder of Markdown posts and read it, writing nothing: what importing it into
+     * collection `collectionId` of the project open as `opening` would do (null: Posts, which the import makes when the
+     * project has none). The review holds until it is imported, cancelled, or another takes its place.
      */
-    reviewPostImport(kind: PostImportKind, opening: string): Promise<PostImportReviewResult>;
+    reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null): Promise<PostImportReviewResult>;
     /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported. */
     cancelPostImport(id: string): Promise<void>;
+    /**
+     * Choose a spreadsheet (.csv) or JSON file of records for collection `collectionId` of the project open as
+     * `opening`, and read it as a table, writing nothing. The editor maps its columns and commits the import.
+     */
+    readRecordFile(opening: string, collectionId: string): Promise<RecordFileResult>;
+    /** Save collection `collectionId` as a spreadsheet (.csv) outside the project, chosen in a save dialog. */
+    exportCollectionCsv(opening: string, collectionId: string): Promise<CollectionCsvResult>;
     /**
      * An imported font file's bytes and the alphabets it covers, for samples drawn in the file itself. Null once the
      * project (`opening`, its workspace key) has closed, or when the file can't be read.
@@ -2057,6 +2144,12 @@ export interface BuilderApi {
      * `recipient` is the model the composer named for it: a run that would go to another one sends nothing.
      */
     send(text: string, context: ChatContext, conversationId?: string, recipient?: Recipient): Promise<{ ok: boolean; runId?: string; message?: string }>;
+    /**
+     * Choose text files to attach to a message (#1925): Markdown, text, CSV, TSV or JSON, each read and checked once.
+     * `files` are those that can be attached (without IDs: the message gives them theirs); `refused` says why each
+     * other one can't be. Null when nothing was chosen.
+     */
+    chooseTextFiles(): Promise<{ files: Array<{ name: string; text: string }>; refused: string[] } | null>;
     /** Stop the AI. Given the request's ID, resolves once that request has ended and its changes are
      *  rolled back; `stopped` is false when it had already ended (or another request is running). */
     stop(): Promise<void>;
@@ -2214,6 +2307,8 @@ export interface BuilderApi {
   on(channel: 'remote:notes', cb: (notes: { joinId: string; notes: LiveNotes }) => void): () => void;
   /** The shown project's pinned notes changed, or whether guests may leave them (#770). */
   on(channel: 'notes:changed', cb: (notes: LiveNotes) => void): () => void;
+  /** The personal component library changed outside the editor's own controls: an AI request saved to it (#1970). */
+  on(channel: 'library:changed', cb: () => void): () => void;
   inspectResult(requestId: string, report: unknown): void;
   componentPreviewResult(requestId: string, results: ComponentPreviewResult[]): void;
   previewControlResult(requestId: string, result: PreviewControlResult): void;

@@ -14,7 +14,7 @@ import { checkCanonicalUrl, seoLength, seoText } from '@shared/seo';
 import type { Collection, EntryDoc, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { slotChildren } from '@shared/types';
 import { isImageBlock, isRichBlock } from '@shared/richtext';
-import { archivePages } from '@shared/archives';
+import { archiveNoindex, archivePages } from '@shared/archives';
 import { isDraftEntry, isSyncedCollection, siteEntries } from '@shared/collections';
 import { checkPublicUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
@@ -26,6 +26,7 @@ import { webMcpOn } from '@shared/webmcp';
 import { isLibraryImage } from '@generator/seo-graph';
 import { sitePublisher } from '@shared/site-identity';
 import { inspectPageStructuredData, typePhrase } from '@shared/page-structured-data';
+import { inspectEntryStructuredData, typePhrase as entryTypePhrase, type EntryStructuredIssue } from '@shared/entry-structured-data';
 import { liveRedirects, publishedState } from '@generator/index';
 import { loopEntries } from '@generator/collection-loops';
 import { bodyImageProblems } from './collections';
@@ -664,6 +665,76 @@ const pageStructuredData: SeoAuditRule = {
 };
 
 /**
+ * What the audit says of one entry's structured data (shared/entry-structured-data.ts), or null: an entry its
+ * collection (or the entry itself) says is a product, an event, a local business or another entity whose structured
+ * data can't say so yet, because a fact it needs is read from no field, left empty, or contradicts another, or one of
+ * its values can't be used. `only` keeps the issues that are the collection's or the entry's own. Only the author knows
+ * the facts, so the AI is not offered to fill them in.
+ */
+export function entryStructuredDataFinding(state: ProjectState, d: EffectiveSeo, only?: (i: EntryStructuredIssue) => boolean, count = 1): SeoFinding | null {
+  if (d.subject.kind !== 'entry' || !d.visibility.indexable) return null;
+  const e = entryOf(state, d);
+  if (!e?.entry || !e.collection?.settings) return null;
+  const found = inspectEntryStructuredData(e.collection.settings, e.entry);
+  const issues = found.issues.filter((i) => !only || only(i));
+  if (!issues.length) return null;
+  // Whether these issues keep the entity out; and whether anything does (another of its issues, said apart).
+  const ready = !issues.some((i) => i.blocking);
+  const what = entryTypePhrase(found.type);
+  const collectionName = seoText(e.collection.settings.name) || e.collection.settings.id;
+  const several = count > 1;
+  const whose = several ? `${count} entries of ${collectionName}, ${named(state, d)} among them,` : named(state, d);
+  // Only the collection's settings put right what every entry of it lacks: the field a fact is read from, the currency.
+  const shared = issues.every((i) => i.collection);
+  return finding('entity', {
+    severity: 'warning',
+    code: ready ? 'SEO_ENTRY_STRUCTURED_DATA_UNUSABLE' : 'SEO_ENTRY_STRUCTURED_DATA_INCOMPLETE',
+    message: ready
+      ? `${whose} ${several ? 'have' : 'has'} structured data that can’t all be used: ${issues.map((i) => i.message).join(' ')}`
+      : `${whose} ${several ? 'are' : 'is'} marked as ${what}, but ${several ? 'their' : 'its'} structured data can’t name ${several ? 'them' : 'it'} until the facts are complete: ${issues.map((i) => i.message).join(' ')}`,
+    owner: ownerOf(d),
+    // Apart from the entry's own issues, which the same entry may have too.
+    site: shared ? `structuredData|${e.collection.settings.id}` : 'structuredType',
+    explanation: `Search engines and AI answer engines compare products, events, courses and places by the facts their pages state. ${
+      found.ready
+        ? 'A fact that can’t be used is left out on its own; the rest is written as before.'
+        : 'Until the facts it needs (a price and its currency, a start date, an address) are there, the page’s structured data leaves the entity out; the rest of it is written as before.'
+    }${shared ? ` The type, the field each fact is read from and the currency are chosen in the ${collectionName} collection’s settings.` : ''}`,
+    aiFixable: false,
+    ...(shared ? {} : { destination: { kind: 'entry' as const, collectionId: e.collection.settings.id, entryId: e.entry.id, field: issues.some((i) => i.fact === 'title') ? ('title' as const) : ('structuredType' as const) } })
+  });
+}
+
+/**
+ * Entries whose structured data can't name what they are. A fact read from no field (or a currency left unchosen) is
+ * the collection's to put right: it is said once for every entry of the type it keeps out, on the first of them, not
+ * once an entry. A value an entry leaves empty or can't use is said of that entry.
+ */
+const entryStructuredData: SeoAuditRule = {
+  id: 'entry-structured-data',
+  check({ state, documents }) {
+    const out: SeoFinding[] = [];
+    const shared = new Map<string, EffectiveSeo[]>();
+    for (const d of documents) {
+      const own = entryStructuredDataFinding(state, d, (i) => !i.collection);
+      if (own) out.push(own);
+      const e = entryOf(state, d);
+      if (!e?.entry || !e.collection?.settings || !d.visibility.indexable) continue;
+      const found = inspectEntryStructuredData(e.collection.settings, e.entry);
+      const gaps = found.issues.filter((i) => i.collection);
+      if (!gaps.length) continue;
+      const key = `${e.collection.settings.id}\n${found.type}\n${gaps.map((i) => i.message).join('\n')}`;
+      shared.set(key, [...(shared.get(key) ?? []), d]);
+    }
+    for (const docs of shared.values()) {
+      const f = entryStructuredDataFinding(state, docs[0], (i) => i.collection, docs.length);
+      if (f) out.push(f);
+    }
+    return out;
+  }
+};
+
+/**
  * Links the website shows to a stand-in address: a reserved example or test domain (`example.com`, `shop.test`) left
  * from a template or a draft, or this computer (`localhost`, `127.0.0.1`), which only ever worked on the author's own.
  * Visitors who follow one reach nothing, or whatever their own computer answers. Email and telephone links are not
@@ -770,7 +841,7 @@ const canonicalOverrides: SeoAuditRule = {
       const live = publishedState(state);
       const at = new Map<string, boolean>();
       for (const d of documents) at.set(d.route.toLowerCase(), d.noindex);
-      for (const p of archivePages(live)) if (!at.has(p.route.toLowerCase())) at.set(p.route.toLowerCase(), false);
+      for (const p of archivePages(live)) if (!at.has(p.route.toLowerCase())) at.set(p.route.toLowerCase(), archiveNoindex(live, p));
       const kept = new Map(liveRedirects(live).map((r) => [r.from.toLowerCase(), r.to.toLowerCase()]));
       const drafts = new Set<string>();
       for (const p of Object.values(state.pages)) if (typeof p.route === 'string' && p.draft === true && p.id !== state.site.homePageId) drafts.add(p.route.toLowerCase());
@@ -974,6 +1045,7 @@ export const BASELINE_SEO_RULES: readonly SeoAuditRule[] = [
   publisherAddresses,
   localBusinessDetails,
   pageStructuredData,
+  entryStructuredData,
   agenticDiscovery,
   webMcpReadiness,
   crawlerPolicy

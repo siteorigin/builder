@@ -70,6 +70,14 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: 'no-changes', summary: text, changes: [], validation: [], checks: [], canUndo: false, ask: true, needs: 'developer-mode' } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'ask' });",
   '  }),',
+  // A photo in the project's library, which the answer box can answer a question with (#1968).
+  "  library: () => flushSync(() => {",
+  "    const snap = useStore.getState().snapshot;",
+  "    const photo = { id: 'a_photo1', name: 'Mateo portrait', file: 'static/assets/mateo-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 64, height: 48, hash: 'h', kind: 'image', createdAt: time };",
+  "    const added = { ...photo, id: 'a_new1', name: 'Pasted image', hash: 'h2' };",
+  "    useStore.setState({ snapshot: { ...snap, state: { ...snap.state, assets: { ...snap.state.assets, assets: { ...snap.state.assets.assets, a_photo1: photo, a_new1: added } } } } });",
+  '  }),',
+  "  chatImages: () => useStore.getState().chatImages,",
   // The live turn, an edit, captures the client review edition it queued (#1984), then ends with it captured.
   "  capturing: () => flushSync(() => {",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), activities: [{ id: 'a1', label: 'Capturing the client review edition', status: 'running', tool: 'review_capture' }] } });",
@@ -109,6 +117,7 @@ const BRIDGE = `
     apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : path === 'pathForFile' ? '' : Promise.resolve(path === 'ai.openConversation' ? structuredClone(window.liveConv) : answers[path]))
   });
   window.builder = any('');
+  window.answers = answers;
 `;
 
 async function bundle(): Promise<string> {
@@ -442,5 +451,38 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // Released only once the review has read it.
     const order = await page.evaluate<string[]>("window.calls.map((c) => c[0]).filter((p) => p.startsWith('project.'))");
     expect(order.indexOf('project.releasePastedImages')).toBeGreaterThan(order.indexOf('project.reviewImport'));
+  });
+
+  it('answers a waiting question with a library image, or with a picture pasted into the answer box (#1968)', async () => {
+    await page.evaluate('so.library()');
+    await page.evaluate("so.ask('Which photo shows Mateo?')");
+    await page.getByRole('textbox', { name: 'Your answer', exact: true }).waitFor();
+    // The image menu answers the question: the library photo, or one added from the computer.
+    await page.getByRole('button', { name: 'Answer with an image', exact: true }).click();
+    expect(await page.getByRole('menuitem', { name: 'Add an image from your computer…' }).count()).toBe(1);
+    await page.getByRole('menuitem', { name: 'Mateo portrait' }).click();
+    await page.waitForFunction("so.calls('ai.answer').length === 1");
+    expect(await page.evaluate("so.calls('ai.answer')")).toEqual([['run_live', 'q1', { assetId: 'a_photo1' }]]);
+    // A library choice puts the caret back in the answer box once the menu closes.
+    await page.waitForFunction("document.activeElement?.getAttribute('aria-label') === 'Your answer'");
+    // A picture pasted into the answer box is imported for that question and answers it, never joining the next message.
+    await page.evaluate(`Object.assign(window.answers, { 'project.reviewImport': { paths: ['/tmp/paste/Pasted image.png'], rows: [] }, 'project.importAssets': { ok: true, assetIds: ['a_new1'] } })`);
+    const prevented = await page.evaluate<boolean>(`(() => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'image.png', { type: 'image/png' }));
+      const e = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      document.querySelector('.composer textarea').dispatchEvent(e);
+      return e.defaultPrevented;
+    })()`);
+    expect(prevented).toBe(true);
+    await page.waitForFunction("so.calls('ai.answer').length === 2");
+    const imported = await page.evaluate<Array<[string[], string, { answering?: unknown }]>>("so.calls('project.importAssets')");
+    expect(imported).toHaveLength(1);
+    expect(imported[0][0]).toEqual(['/tmp/paste/Pasted image.png']);
+    expect(imported[0][1]).toBe('image');
+    expect(imported[0][2].answering).toEqual({ runId: 'run_live', questionId: 'q1' });
+    // Answered with the image the import returned, never another in the library.
+    expect(await page.evaluate("so.calls('ai.answer')[1]")).toEqual(['run_live', 'q1', { assetId: 'a_new1' }]);
+    expect(await page.evaluate('so.chatImages()')).toEqual({});
   });
 });

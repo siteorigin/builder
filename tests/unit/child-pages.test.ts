@@ -249,9 +249,10 @@ describe('a page inside another in the header menu', () => {
   it('goes under its parent’s link, after the links already there, when it joins the menu', () => {
     const s = lookbook();
     expect(menuRows(s)).toEqual(['Home', 'About', 'Contact', 'Lookbook', '  Kitchens']);
-    // Spring sits inside Kitchens, which is itself under Lookbook: it is not added under a submenu link.
+    // Autumn sits inside Kitchens, which is itself under Lookbook: a submenu is one level deep, so it joins
+    // Lookbook's submenu rather than the top level (#1931).
     const t = applyOperations(s, [{ type: 'page.create', pageId: 'pg_baths001', title: 'Baths', route: '/lookbook/baths/', addToNavigation: true }, { type: 'page.create', title: 'Autumn', route: '/lookbook/kitchens/autumn/', addToNavigation: true }]).state;
-    expect(menuRows(t)).toEqual(['Home', 'About', 'Contact', 'Lookbook', '  Kitchens', '  Baths', 'Autumn']);
+    expect(menuRows(t)).toEqual(['Home', 'About', 'Contact', 'Lookbook', '  Kitchens', '  Baths', '  Autumn']);
     expect(menu(t)[5]).toMatchObject({ label: 'Baths', link: { type: 'page', target: 'pg_baths001' }, sub: true });
   });
 

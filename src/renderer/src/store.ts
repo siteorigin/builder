@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
+import type { RecordTable } from '@shared/record-table';
 import type { AiEvent, AppSettings, EditorOpening, BuilderApi, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { LiveAiContext } from '@shared/live/ai';
@@ -13,11 +14,11 @@ import { panelAfterSeo, rememberPanelBeforeSeo } from './lib/workspace';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
-import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages } from './lib/chatDrafts';
+import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages, type ChatTextFiles } from './lib/chatDrafts';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, sendTyped, setDraft, trackApply, type ApplyOutcome } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
-import { checkHeld, fieldKey, placeOf, readFields, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
+import { checkHeld, fieldKey, placeOf, readFields, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
 import type { RevealedItem } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -78,7 +79,7 @@ export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth
   viewport: restoreViewport(saved.viewport),
   zoom: restoreZoom(saved.zoom)
 });
-export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' } | { kind: 'export'; section?: 'review' } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'paste-style'; ref: ElementRef; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string };
+export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' } | { kind: 'export'; section?: 'review' } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable } | { kind: 'paste-style'; ref: ElementRef; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string };
 
 export interface Rect {
   x: number;
@@ -448,6 +449,8 @@ export interface State {
   chatDrafts: ChatDrafts;
   /** Library images attached to those unsent messages, by asset ID (see lib/chatDrafts). */
   chatImages: ChatImages;
+  /** Text files attached to those unsent messages as source copy (#1925), kept whole (see lib/chatDrafts). */
+  chatTextFiles: ChatTextFiles;
   /** The answer being typed to the waiting question (by its run and question), so leaving the project can keep it. */
   chatAnswer: { key: string; text: string };
   /**
@@ -637,6 +640,7 @@ const live = create<State>((set) => ({
   runCapturing: false,
   chatDrafts: {},
   chatImages: {},
+  chatTextFiles: {},
   chatAnswer: { key: '', text: '' },
   chatRequest: null,
   chatContextEnabled: { page: true, scope: 'selection' },
@@ -1176,8 +1180,8 @@ export function attachToChat(opening: string, assetId: string) {
 /** Save drafts and the open conversation to the project they belong to, as they change. */
 export function persistChatState(s: State, prev: State) {
   const out = chatStatePatch(
-    { key: prev.snapshot?.workspaceKey ?? null, drafts: prev.chatDrafts, images: prev.chatImages, conversationId: prev.conversation?.id ?? null, grants: prev.chatSiteGrants },
-    { key: s.snapshot?.workspaceKey ?? null, drafts: s.chatDrafts, images: s.chatImages, conversationId: s.conversation?.id ?? null, grants: s.chatSiteGrants }
+    { key: prev.snapshot?.workspaceKey ?? null, drafts: prev.chatDrafts, images: prev.chatImages, files: prev.chatTextFiles, conversationId: prev.conversation?.id ?? null, grants: prev.chatSiteGrants },
+    { key: s.snapshot?.workspaceKey ?? null, drafts: s.chatDrafts, images: s.chatImages, files: s.chatTextFiles, conversationId: s.conversation?.id ?? null, grants: s.chatSiteGrants }
   );
   if (out) void api.project.saveLocalState(out.patch, out.key);
 }
@@ -1528,7 +1532,7 @@ async function writeTyped(
       const rowNameSave = rowName ? ownSaves.get(fieldOf(base.workspaceKey, [rowName])) : undefined;
       const ownRowName =
         rowName && rowNameSave && rowNameSave.revision > base.revision && rowNameSave.revision <= snap.revision &&
-        rowNameSave.text === typedText(rowName);
+        savedRowName(rowNameSave.text, rowName, snap.state);
       // Typed over text the page showed before it caught up: written only while the field holds just that text.
       const words = (t: string) => t.replace(/\s+/g, ' ').trim();
       const now = operations.length === 1 ? shownField(operations[0], current[0]) : null;
@@ -2304,7 +2308,7 @@ export function markDraft(key: string, on: boolean, note?: string) {
   }
 }
 
-export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning';
+export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning' | 'code';
 export interface ConfirmDetail {
   kind: 'lose' | 'risk' | 'keep' | 'undo' | 'final' | 'note';
   text: string;

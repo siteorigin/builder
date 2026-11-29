@@ -178,6 +178,16 @@ export function defaultArchiveDescription(state: Pick<ProjectState, 'site' | 'co
   return term.taxonomy === 'tags' ? fillWords(words.archiveTagDescription, { ...fills, tag: label }) : fillWords(words.archiveCategoryDescription, { ...fills, category: label });
 }
 
+/** Whether an archive asks search engines not to list it: only a tag's archive can, by its tag's own setting. */
+export function archiveNoindex(state: Pick<ProjectState, 'collections'>, archive: Pick<ArchivePage, 'collectionId' | 'term'>): boolean {
+  const term = archive.term;
+  if (!term || term.taxonomy !== 'tags') return false;
+  const collection = Object.hasOwn(state.collections ?? {}, archive.collectionId) ? state.collections[archive.collectionId] : undefined;
+  const found = collection ? archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id) : undefined;
+  const stored = found ? collection!.settings.taxonomies?.[term.taxonomy]?.terms?.[found.id] : undefined;
+  return stored?.noindex === true;
+}
+
 /**
  * What one archive page is called and says of itself, in the site's language: its heading (the collection's name, or
  * the category's or tag's), its name in a trail (the heading, then its page number after the first), its browser

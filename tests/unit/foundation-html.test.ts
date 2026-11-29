@@ -546,9 +546,22 @@ describe('team.grid', () => {
     expect(people).toHaveLength(3);
     expect(out).not.toContain('so-img--placeholder');
     expect(out.match(/<img\b/g)).toHaveLength(1);
-    expect(people[0]).toMatch(/^<img\b[^>]*src="\/media\/hannah\.jpg"[^>]*alt="Hannah Wells smiling"[^>]*\/?> <h3\b[^>]*>Hannah Wells<\/h3> <p\b[^>]*>Founder<\/p>$/);
-    expect(people[1]).toMatch(/^<h3\b[^>]*>Marcus Lee<\/h3> <p\b[^>]*>Project manager<\/p>$/);
-    expect(people[2]).toMatch(/^<h3\b[^>]*>Sofia Alvarez<\/h3>$/);
+    expect(people[0]).toMatch(/^<img\b[^>]*src="\/media\/hannah\.jpg"[^>]*alt="Hannah Wells smiling"[^>]*\/?> <h3\b[^>]*><span\b[^>]*>Hannah Wells<\/span><\/h3> <p\b[^>]*>Founder<\/p>$/);
+    expect(people[1]).toMatch(/^<h3\b[^>]*><span\b[^>]*>Marcus Lee<\/span><\/h3> <p\b[^>]*>Project manager<\/p>$/);
+    expect(people[2]).toMatch(/^<h3\b[^>]*><span\b[^>]*>Sofia Alvarez<\/span><\/h3>$/);
+  });
+  it('links a name to the person\'s profile when they have a link, and leaves it as text when not', () => {
+    const out = html('team.grid', {
+      people: [
+        { id: 'a', name: 'Hannah Wells', role: '', bio: '', link: { href: 'https://example.com/hannah' } },
+        { id: 'b', name: 'Marcus Lee', role: '', bio: '', link: { href: 'mailto:marcus@example.com' } },
+        { id: 'c', name: 'Sofia Alvarez', role: '', bio: '', link: { href: '' } }
+      ]
+    });
+    const [hannah, marcus, sofia] = [...out.matchAll(member)].map((m) => m[1]);
+    expect(hannah).toMatch(/<h3\b[^>]*>\s*<a\b[^>]*href="https:\/\/example\.com\/hannah"[^>]*>Hannah Wells<\/a>\s*<\/h3>/);
+    expect(marcus).toMatch(/<a\b[^>]*href="mailto:marcus@example\.com"[^>]*>Marcus Lee<\/a>/);
+    expect(sofia).not.toContain('<a');
   });
 });
 
@@ -1139,6 +1152,51 @@ describe('data.table', () => {
     const odder = bare(html('data.table', { table: { columns: [{ id: 'col_a', label: { toString: null } }], rows: [{ id: 'row_1', cells: { col_a: { toString: null } } }] } }));
     expect(rowsOf(odder)).toEqual([['td:']]);
     expect(() => html('data.table', { table: null })).not.toThrow();
+  });
+
+  it('lines up a column of figures at its end, centres another, and keeps a cell’s bold, italic and links (issue #1901)', () => {
+    const about = Object.values(bundle.state.pages).find((p) => p.route === '/about/')!;
+    const priced = {
+      columns: [
+        { id: 'col_class', label: 'Class' },
+        { id: 'col_price', label: 'Price', align: 'end' },
+        { id: 'col_book', label: 'Booking', align: 'center' }
+      ],
+      rows: [
+        {
+          id: 'row_1',
+          cells: {
+            col_class: [{ text: 'Raku', strong: true }, { text: ' firing, ' }, { text: 'outdoors', em: true }],
+            col_price: [{ text: '$25.00' }],
+            col_book: [{ text: 'Book', link: { type: 'page', target: about.id } }, { text: ' or ' }, { text: 'call', link: { type: 'tel', target: '+1 555 0100' } }]
+          }
+        }
+      ]
+    };
+    const out = authoredHtml('data.table', { table: priced, rowHeaders: true }).replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+(?=")/g, '');
+    // Each header sits over its column's cells, where they sit.
+    const heads = [...tags(out, 'thead')[0].matchAll(/<th class="([^"]*)"/g)].map((m) => m[1].split(' ').filter((c) => c.startsWith('so-table__cell--')));
+    expect(heads).toEqual([[], ['so-table__cell--end'], ['so-table__cell--center']]);
+    const cells = [...tags(out, 'tbody')[0].matchAll(/<(th|td) class="([^"]*)"[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => ({ tag: m[1], align: m[2].split(' ').filter((c) => c.startsWith('so-table__cell--')), html: m[3] }));
+    expect(cells.map((c) => [c.tag, c.align])).toEqual([
+      ['th', []],
+      ['td', ['so-table__cell--end']],
+      ['td', ['so-table__cell--center']]
+    ]);
+    expect(cells[0].html).toBe('<strong>Raku</strong> firing, <em>outdoors</em>');
+    expect(cells[1].html).toBe('$25.00');
+    // A page link goes to the page's current address; a telephone link dials.
+    expect(cells[2].html).toMatch(/^<a [^>]*href="\/about\/"[^>]*>Book<\/a> or <a [^>]*href="tel:\+15550100"[^>]*>call<\/a>$/);
+    // The figures' column gives every digit the same width.
+    const source = bundle.files.get(defFile(bundle.defs['data.table']))!;
+    expect(source).toMatch(/\.so-table__cell:where\(\.so-table__cell--end\)\s*\{[^}]*text-align:\s*end;[^}]*font-variant-numeric:\s*tabular-nums/);
+    expect(source).toMatch(/\.so-table__cell:where\(\.so-table__cell--center\)\s*\{[^}]*text-align:\s*center/);
+    // Words in a cell are text, whatever they hold; a link that goes nowhere now leaves its words.
+    const odd = authoredHtml('data.table', { table: { columns: [{ id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: { col_a: [{ text: '<b>x</b> ', strong: true }, { text: 'gone', link: { type: 'page', target: 'pg_gone' } }] } }] } });
+    expect(odd).toMatch(/<strong>&lt;b>x&lt;\/b><\/strong> gone<\/td>/);
+    // A saved column whose ID is not text is left out, so the page still renders.
+    const broken = authoredHtml('data.table', { table: { columns: [{ id: { toString: null }, label: 'Odd' }, { id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: { col_a: [{ text: 'kept' }] } }] } });
+    expect(tags(tags(broken, 'thead')[0], 'th')).toEqual(['A']);
   });
 });
 

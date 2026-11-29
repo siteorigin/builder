@@ -370,6 +370,9 @@ export function linkToTarget(link: LinkValue, pages: RichPages): string {
       return `${ENTRY_LINK_PREFIX}${link.target}${link.query ?? ''}`;
     case 'collection':
       return `${COLLECTION_LINK_PREFIX}${link.target}`;
+    // Only a table cell's text keeps one (see engine/values.ts tableCell).
+    case 'document':
+      return `${DOCUMENT_LINK_PREFIX}${link.target}`;
     default:
       return link.target;
   }
@@ -872,7 +875,7 @@ export function mergeLists(blocks: RichText): RichText {
 // Text output
 // ---------------------------------------------------------------------------
 
-const spansText = (spans: RichSpan[]) => spans.map((s) => s.text).join('');
+export const spansText = (spans: RichSpan[]) => spans.map((s) => s.text).join('');
 
 /** What a picture says in words: its caption, or else its description (none when it is decorative). */
 const imageWords = (b: RichImageBlock) => b.caption || (b.decorative ? '' : b.alt);
@@ -930,6 +933,18 @@ function spansToMarkdown(spans: RichSpan[], pages: RichPages, cell = false): str
     })
     .join('');
 }
+
+/**
+ * One line of the text form read as a single paragraph, whatever it starts with: a table cell is never a list or a
+ * heading, so "- 10%" or "1. Arrive" are its words. parseRichText with `markdown` reads its marks and links.
+ */
+export const asPlainLine = (line: string) => SEPARATOR + line;
+
+/**
+ * Words with their marks and links in the text form, as one line: what a table cell's field shows and the AI reads,
+ * read back by parseRichText (with `markdown`) from asPlainLine.
+ */
+export const spansToText = (spans: RichSpan[], pages: RichPages): string => spansToMarkdown(spans, pages);
 
 /** One string per paragraph or list item with ** and * marks: the form older code components were written for. */
 export function richTextToParagraphs(blocks: RichText): string[] {

@@ -1,4 +1,5 @@
 import { axesOf, selectedVariants } from '@shared/variants';
+import { collectionEntryType } from '@shared/entry-structured-data';
 import { storedBrowse } from '@shared/collection-browse';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { agentDiscovery, oneLine } from '@shared/llms';
@@ -11,12 +12,13 @@ import { crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
 import type { CollectionFieldSchema, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, SlotDef } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
 import { partStyleControls } from '@shared/styles';
-import { isRichBlock, richTextToMarkdown, type RichPages } from '@shared/richtext';
+import { isRichBlock, richTextToMarkdown, spansToText, type RichPages } from '@shared/richtext';
+import { cellSpans } from '@shared/table-cells';
 import { childLists, displayName, enclosingRepeatProp, getTree, subtreeIds } from '@engine/tree';
 import { slotDecl } from '@engine/slots';
 import { shownSlots } from '@engine/theme-updates';
 import { TABLE_LIMITS } from '@engine/table';
-import { effectiveTokens, isDraftPage } from '@generator/index';
+import { effectiveTokens, isDraftPage, notFoundLanguageSections } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict } from '@generator/static-pages';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { catalogueEntries, getTheme } from '@catalogue/index';
@@ -47,14 +49,15 @@ const TABLE_TEXT_BUDGET = 9000;
 const TABLE_FULL_CHARS = 18000;
 
 /**
- * A table as its column IDs and names, then every row's ID and texts in column order, so any row or column can be
- * addressed by ID. Long cells are cut to fit; a summary that cuts anything says so, and the engine refuses it if
- * it is written back as the whole table.
+ * A table as its column IDs, names and alignments, then every row's ID and cells in column order, each in the text
+ * form setCell takes (**bold**, *italic*, [label](/route/)), so any row or column can be addressed by ID. Long cells
+ * are cut to fit; a summary that cuts anything says so, and the engine refuses it if it is written back as the whole
+ * table.
  */
-export function summarizeTable(t: unknown, budget = TABLE_TEXT_BUDGET) {
+export function summarizeTable(t: unknown, pages: RichPages, budget = TABLE_TEXT_BUDGET) {
   if (!isEntry(t)) return t;
-  const plain = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
-  const columns = (Array.isArray(t.columns) ? t.columns : []).filter(isEntry).map((c) => ({ id: c.id, label: plain(c.label) }));
+  const plain = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : Array.isArray(v) ? spansToText(cellSpans(v), pages) : '');
+  const columns = (Array.isArray(t.columns) ? t.columns : []).filter(isEntry).map((c) => ({ id: c.id, label: plain(c.label), ...(c.align === 'center' || c.align === 'end' ? { align: c.align } : {}) }));
   const rowsIn = (Array.isArray(t.rows) ? t.rows : []).filter(isEntry);
   const share = Math.max(4, Math.min(220, Math.floor(budget / Math.max(1, rowsIn.length * columns.length))));
   let clipped = false;
@@ -92,7 +95,7 @@ export function agentProps(def: ComponentDefinition | undefined, props: Record<s
   const table = (v: unknown) => {
     const size = JSON.stringify(v ?? null).length;
     if (full && size <= room) return (room -= size), v;
-    return summarizeTable(v, TABLE_TEXT_BUDGET / Math.max(1, tables));
+    return summarizeTable(v, pages, TABLE_TEXT_BUDGET / Math.max(1, tables));
   };
   for (const [k, v] of Object.entries(props)) out[k] = Object.hasOwn(schemas, k) && schemas[k].type === 'table' && !isBinding(v) ? table(v) : full ? v : summarizeValue(v, pages, 1);
   for (const [k, schema] of Object.entries(schemas)) if (schema.type === 'table' && !Object.hasOwn(props, k)) out[k] = table(schema.default);
@@ -131,6 +134,12 @@ function summarizeValue(v: unknown, pages: RichPages, depth = 0): unknown {
 function pageLanguageSummary(state: ProjectState, p: PageDoc): { language?: string; translations?: string[] } {
   const peers = translationPeers(state, p);
   return { ...(isLanguageCode(p.language) ? { language: p.language } : {}), ...(peers.length ? { translations: peers.map((t) => t.id) } : {}) };
+}
+
+/** What the not-found page says in the site's language, and in each language section it changes to (see notFoundLanguageSections). */
+function notFoundPageSummary(state: ProjectState) {
+  const sections = notFoundLanguageSections(state).map((s) => ({ under: s.route, language: s.language, ...notFoundCopy(state.site, s.language) }));
+  return { ...notFoundCopy(state.site), ...(sections.length ? { sections } : {}) };
 }
 
 /** The pieces of visitor text with the author's own wording, by language, or nothing when there are none. */
@@ -298,7 +307,10 @@ export function projectSummary(state: ProjectState, revision: number) {
       seo: siteSeoSummary(state),
       // Who publishes the site, as its pages tell search engines (site.update identity changes it).
       ...(state.site.identity ? { identity: state.site.identity } : {}),
-      notFoundPage: notFoundCopy(state.site),
+      // The not-found page's wording (visitor text notFoundHeading, notFoundMessage, notFoundLinkLabel) in the site's
+      // language, and in each language section's: at a missing address under a translated Home it reads in that Home's
+      // language and leads to it.
+      notFoundPage: notFoundPageSummary(state),
       // What the website offers AI agents beside its pages (site.update llmsTxt, llmsFull, markdownMirrors, llmsSummary, webmcp).
       ...agentDiscoverySummary(state.site),
       // Which search Site search runs, once it is not the site's own index (site.update search).
@@ -397,7 +409,16 @@ export function collectionsSummary(state: ProjectState) {
         ...(isSyncedCollection(s) ? { sourceId: s.sourceId, readOnly: true } : {}),
         entries: entries.length,
         published: entries.filter((e) => e?.draft === false).length,
+        // Its entries in an order of their own (reorder_collection_entries sets it), and its index's settings when not the default.
+        ...(Array.isArray(s?.entryOrder) ? { order: 'manual' } : {}),
+        ...(typeof s?.pageSize === 'number' ? { pageSize: s.pageSize } : {}),
+        ...(s?.termArchives === false ? { termArchives: false } : {}),
+        ...(typeof s?.description === 'string' && s.description ? { description: s.description } : {}),
         ...(fields.length ? { fields } : {}),
+        // What its entries' pages are about for search engines, and the fields that state each type's facts
+        // (define_collection's structuredData replaces it whole).
+        ...(s ? { entryType: collectionEntryType(s) } : {}),
+        ...(s?.structuredData && typeof s.structuredData === 'object' ? { structuredData: s.structuredData } : {}),
         taxonomies,
         // What visitors can do on its index and in the listings that browse it (define_collection's browse replaces it
         // whole), and whether the index's own design keeps it from the index: one with no loop over the page's entries.
@@ -813,6 +834,8 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
           })
         ),
         max: s.max,
+        // A menu with submenus: the most links at its top level; the rest go under a link above (sub: true).
+        ...(s.maxTopLevel !== undefined ? { maxTopLevel: s.maxTopLevel } : {}),
         // A page list: these fields, left empty, show the linked page's own values and follow its later edits.
         ...(s.pageTeaser ? { fromLinkedPage: { link: s.pageTeaser.link, ...Object.fromEntries(teaserFields(s.pageTeaser).map(([f, what]) => [f, `page ${what} when empty`])) } } : {})
       };
@@ -985,7 +1008,7 @@ function designSummary(state: ProjectState, def: ComponentDefinition, nested: (i
 }
 
 /** How a table is written whole, and its limits. */
-const TABLE_SIGNATURE = `table{columns:string[], rows:string[][]} max ${TABLE_LIMITS.columns} columns, ${TABLE_LIMITS.rows} rows`;
+const TABLE_SIGNATURE = `table{columns:string[], rows:string[][]} max ${TABLE_LIMITS.columns} columns, ${TABLE_LIMITS.rows} rows; a cell may hold **bold**, *italic* and [label](/route/) links`;
 
 /** One property as a short type signature: "string", "link", "enum(a|b)", "list<title:required string, icon:icon>". */
 function propSignature(s: PropSchema): string {
@@ -996,7 +1019,7 @@ function propType(s: PropSchema): string {
   if (s.type === 'enum') return `enum(${s.options.map((o) => o.value).join('|')})`;
   if (s.type === 'table') return TABLE_SIGNATURE;
   if (s.type === 'list' && s.feed) return `computed from ${s.feed === 'articles' ? "the site's dated articles" : s.feed === 'entries' ? "a collection's published entries, chosen by collection, category, tag and count" : "the site's page"}: never send`;
-  if (s.type === 'list') return `list<${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}>${s.max ? ` max ${s.max}` : ''}`;
+  if (s.type === 'list') return `list<${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}>${s.max ? ` max ${s.max}` : ''}${s.maxTopLevel !== undefined ? ` (top level max ${s.maxTopLevel})` : ''}`;
   if (s.type === 'object') return `object{${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}}`;
   if (s.type === 'token') return `token(${s.tokenGroup})`;
   return s.type;

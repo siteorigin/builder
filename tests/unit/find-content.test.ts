@@ -116,8 +116,74 @@ describe('finding content', () => {
     const table = applyOperations(st, [{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'data.table' }]);
     const tableId = table.results[0].nodeId as string;
     const tableFields = contentFields(table.state).filter((f) => f.owner.id === contact.id && f.nodeId === tableId);
-    expect([...new Set(tableFields.map((f) => (f.source?.kind === 'prop' ? f.source.prop : '?')))].sort()).toEqual(['caption', 'eyebrow', 'heading', 'lead']);
+    // Its column names and cells are its words too, each by its own IDs (issue #1901).
+    expect([...new Set(tableFields.map((f) => (f.source?.kind === 'prop' ? f.source.prop : (f.source?.kind ?? '?'))))].sort()).toEqual(['caption', 'eyebrow', 'heading', 'lead', 'tableCell', 'tableColumn']);
+    expect(tableFields.filter((f) => f.source?.kind === 'tableColumn').map((f) => f.value)).toEqual(['Day', 'Workshop', 'Start time']);
+    expect(tableFields.filter((f) => f.source?.kind === 'tableCell')).toHaveLength(9);
+    expect(new Set(tableFields.map((f) => f.key)).size).toBe(tableFields.length);
     expect(tableFields.some((f) => f.custom)).toBe(false);
+  });
+
+  describe('a data table’s column names and cells (issue #1901)', () => {
+    const withTable = () => {
+      const s0 = fresh();
+      const contact = pageAt(s0, '/contact/');
+      const owner = { kind: 'page' as const, id: contact.id };
+      const r = applyOperations(s0, [{ type: 'node.insert', owner, componentId: 'data.table' }]);
+      return { s: r.state, owner, nodeId: r.results[0].nodeId as string, contact };
+    };
+    const tableOf = (s: ProjectState, pageId: string, nodeId: string) => (s.pages[pageId].nodes[nodeId] as InstanceNode).props.table as { columns: Array<{ id: string; label: string }>; rows: Array<{ id: string; cells: Record<string, unknown> }> };
+
+    it('finds and replaces words in a column name and in cells, each by its own IDs, as one undoable batch', () => {
+      const { s, nodeId, contact } = withTable();
+      const ms = findContent(s, 'Start').filter((m) => m.field.nodeId === nodeId);
+      expect(ms.map((m) => m.field.label)).toEqual(['Table › Column name › Start time']);
+      const cells = findContent(s, 'ing').filter((m) => m.field.nodeId === nodeId);
+      expect(cells.map((m) => m.field.label)).toEqual(['Table › Workshop › Monday · Wheel throwing', 'Table › Workshop › Wednesday · Hand building', 'Table › Workshop › Saturday · Glazing']);
+      const { plan, after } = apply(s, [...ms, ...cells.slice(0, 2)], 'X');
+      expect(plan.operations.map((op) => (op.type === 'instance.editTable' ? [op.action, op.rowId ?? null, op.columnId] : op.type))).toEqual([
+        ['renameColumn', null, 'col_time'],
+        ['setCell', 'row_1', 'col_workshop'],
+        ['setCell', 'row_2', 'col_workshop']
+      ]);
+      const t = tableOf(after, contact.id, nodeId);
+      expect(t.columns[2].label).toBe('X time');
+      expect(t.rows.map((r) => r.cells.col_workshop)).toEqual([[{ text: 'Wheel throwX' }], [{ text: 'Hand buildX' }], [{ text: 'Glazing' }]]);
+      expect(t.rows[0].cells.col_day).toEqual([{ text: 'Monday' }]);
+    });
+
+    it('keeps a cell’s marks and links, never reads the replacement as marks, and refuses removing a link', () => {
+      const { s: s0, owner, nodeId, contact } = withTable();
+      const s = applyOperations(s0, [{ type: 'instance.editTable', owner, nodeId, prop: 'table', action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: '**Wheel** throwing, [book now](/about/)' }]).state;
+      const book = findContent(s, 'book').filter((m) => m.field.nodeId === nodeId && m.kind === 'text');
+      expect(book).toHaveLength(1);
+      const { after } = apply(s, book, 'Book [VIP]');
+      const about = pageAt(s, '/about/').id;
+      expect(tableOf(after, contact.id, nodeId).rows[0].cells.col_workshop).toEqual([{ text: 'Wheel', strong: true }, { text: ' throwing, ' }, { text: 'Book [VIP] now', link: { type: 'page', target: about } }]);
+      // A cell's link is a destination Find lists too, by the page it goes to.
+      expect(findContent(s, '/about/').some((m) => m.field.nodeId === nodeId && m.kind === 'link')).toBe(true);
+      // Replacing all of a link's words would remove the link: refused, as in any rich text.
+      const whole = findContent(s, 'book now').filter((m) => m.field.nodeId === nodeId && m.kind === 'text');
+      expect(planReplace(s, whole, '').error).toContain('would remove a link');
+      // A cell emptied by a replacement holds nothing; a column name emptied is refused, as the editor refuses it.
+      const glazing = findContent(s, 'Glazing').filter((m) => m.field.nodeId === nodeId);
+      expect(tableOf(apply(s, glazing, '').after, contact.id, nodeId).rows[2].cells.col_workshop).toEqual([]);
+      expect(planReplace(s, findContent(s, 'Day').filter((m) => m.field.nodeId === nodeId && m.field.source?.kind === 'tableColumn'), '').error).toContain('needs a name');
+    });
+
+    it('opens a match on the table field of its section', () => {
+      const { s, nodeId, contact } = withTable();
+      const [m] = findContent(s, 'Glazing').filter((x) => x.field.nodeId === nodeId);
+      expect(contentTarget(s, m.field, contact.id)).toMatchObject({ pageId: contact.id, section: 'content', focus: 'table', table: { prop: 'table', rowId: 'row_3', columnId: 'col_workshop' } });
+      const [name] = findContent(s, 'Start time').filter((x) => x.field.nodeId === nodeId);
+      expect(contentTarget(s, name.field, contact.id)?.table).toEqual({ prop: 'table', columnId: 'col_time' });
+    });
+
+    it('is in the words site search reads, once, in the table’s order', () => {
+      const { s, contact } = withTable();
+      const text = pageText(s, s.pages[contact.id]);
+      expect(text.split('\n').filter((l) => ['Day', 'Workshop', 'Start time', 'Monday', 'Wheel throwing', '10:00'].includes(l))).toEqual(['Day', 'Workshop', 'Start time', 'Monday', 'Wheel throwing', '10:00']);
+    });
   });
 
   it('matches the words in order across spacing, case-insensitively unless asked, and never as a pattern', () => {

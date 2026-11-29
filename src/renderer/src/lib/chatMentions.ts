@@ -1,0 +1,183 @@
+import type { ChatMention } from '@shared/api';
+import type { ProjectState } from '@shared/types';
+import { mentionSpans, mentionToken, messageMentions } from '@shared/chat-mentions';
+import { entryRoute, orderedEntries } from '@shared/collections';
+import { displayName } from '@engine/tree';
+import { attachableRef } from './chatDrafts';
+import { pageChoices } from './page-switch';
+
+/**
+ * The `@` menu of the AI chat composer (#1999): what is being typed after an `@`, the project's items that match it,
+ * and the message with the chosen one written in as its token (shared/chat-mentions).
+ */
+
+/** The `@` being typed at the caret: where it starts, and the words typed after it. */
+export interface MentionQuery {
+  start: number;
+  end: number;
+  query: string;
+}
+
+/** The longest query the menu follows: past it, the `@` was not the start of a name. */
+const MAX_QUERY = 40;
+
+/**
+ * The `@` the caret is typing a name after, or null. It starts the text or follows a space or an opening bracket, so
+ * an email address is never one; the words after it stay on one line, can hold spaces but never start with one, and
+ * never reach into a token already written.
+ */
+export function mentionQuery(text: string, caret: number | null): MentionQuery | null {
+  if (caret === null || caret < 1 || caret > text.length) return null;
+  const from = Math.max(0, caret - MAX_QUERY - 1);
+  const at = text.lastIndexOf('@', caret - 1);
+  if (at < from) return null;
+  if (at > 0 && !/[\s([{"'“‘]/.test(text[at - 1])) return null;
+  const query = text.slice(at + 1, caret);
+  if (/[\n@[\]()]/.test(query) || /^\s/.test(query)) return null;
+  if (mentionSpans(text).some((s) => caret > s.start && caret <= s.end)) return null;
+  return { start: at, end: caret, query };
+}
+
+export type MentionGroup = 'Pages' | 'Sections' | 'Components' | 'Collections' | 'Entries' | 'Images and documents';
+
+/** One row of the menu: what it names, how it reads, and the item it writes in. */
+export interface MentionOption {
+  key: string;
+  group: MentionGroup;
+  label: string;
+  /** What tells it apart: a page's address, the page a section is on, an entry's collection. */
+  detail: string;
+  mention: ChatMention;
+}
+
+/** The most rows one group lists, with and without words typed, and in all. */
+const PER_GROUP = 6;
+const PER_GROUP_BROWSING = 4;
+/** Room for every group's best matches, so an exact name in the last group is never cut. */
+const MAX_OPTIONS = PER_GROUP * 6;
+
+const words = (q: string) => q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+/** How well a row matches: 0 for its name starting with the query, 1 for a word of it starting so, 2 for anything else, null for no match. */
+function rank(q: string[], label: string, detail: string): number | null {
+  if (!q.length) return 2;
+  const name = label.toLowerCase();
+  const hay = `${name} ${detail.toLowerCase()}`;
+  if (!q.every((w) => hay.includes(w))) return null;
+  const phrase = q.join(' ');
+  if (name.startsWith(phrase)) return 0;
+  return name.split(/[\s\-_/.,:·]+/).some((w) => w.startsWith(q[0])) ? 1 : 2;
+}
+
+/**
+ * Rows that share a name, told apart by their IDs in their detail, as attached images are (two images called "Roof
+ * install" are otherwise the same row to the eye and to a screen reader).
+ */
+function withTwinIds(rows: Array<Omit<MentionOption, 'group'>>, field: 'definitionId' | 'assetId'): Array<Omit<MentionOption, 'group'>> {
+  const counts = new Map<string, number>();
+  for (const r of rows) counts.set(r.label.toLowerCase(), (counts.get(r.label.toLowerCase()) ?? 0) + 1);
+  return rows.map((row) => {
+    const id = (row.mention as Record<string, unknown>)[field];
+    return (counts.get(row.label.toLowerCase()) ?? 0) > 1 && typeof id === 'string' ? { ...row, detail: `${row.detail} · ${id}` } : row;
+  });
+}
+
+const text = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
+
+/**
+ * The project's items an `@` can name that match the query, by group: pages with their addresses; the sections of the
+ * page shown and of any page the message already names; the project's own components; collections and their entries;
+ * and library images and documents. Each group lists its best matches first, a few of them while nothing is typed.
+ */
+export function mentionOptions(state: ProjectState, query: string, opts: { pageId?: string | null; text?: string } = {}): MentionOption[] {
+  const q = words(query);
+  const cap = q.length ? PER_GROUP : PER_GROUP_BROWSING;
+  const groups: Array<{ group: MentionGroup; rows: Array<Omit<MentionOption, 'group'>> }> = [];
+  const add = (group: MentionGroup, rows: Array<Omit<MentionOption, 'group'>>) => groups.push({ group, rows });
+
+  const pages = pageChoices(state);
+  add(
+    'Pages',
+    pages.map((p) => ({ key: `page:${p.id}`, label: text(p.title, 'Untitled page'), detail: p.address, mention: { kind: 'page', pageId: p.id, label: text(p.title, 'Untitled page') } }))
+  );
+
+  // The page shown first, then those the message names, each once.
+  const named = opts.text ? messageMentions(opts.text).flatMap((m) => (m.kind === 'page' || m.kind === 'section' ? [m.pageId] : [])) : [];
+  const sectionPages = [...new Set([opts.pageId, ...named].filter((id): id is string => !!id && Object.hasOwn(state.pages, id)))];
+  add(
+    'Sections',
+    sectionPages.flatMap((pageId) => {
+      const page = state.pages[pageId];
+      const title = text(page.title, 'Untitled page');
+      const roots = (page.rootIds ?? []).filter((id) => Object.hasOwn(page.nodes, id));
+      return roots.map((nodeId, i) => {
+        const node = page.nodes[nodeId];
+        const label = text(displayName(state, node), 'Section');
+        return { key: `section:${pageId}/${nodeId}`, label, detail: `${title} · section ${i + 1} of ${roots.length}`, mention: { kind: 'section', pageId, nodeId, label } };
+      });
+    })
+  );
+
+  add(
+    'Components',
+    withTwinIds(
+      Object.values(state.components)
+      .filter((d) => d && d.owner === 'project')
+      .sort((a, b) => text(a.name, '').localeCompare(text(b.name, '')))
+      .map((d) => ({ key: `component:${d.id}`, label: text(d.name, 'Untitled component'), detail: d.kind === 'code' ? 'Code component' : 'Component', mention: { kind: 'component', definitionId: d.id, label: text(d.name, 'Untitled component') } })),
+      'definitionId'
+    )
+  );
+
+  const collections = Object.entries(state.collections ?? {}).filter(([, c]) => c && c.settings && c.entries);
+  add(
+    'Collections',
+    collections.map(([id, c]) => {
+      const count = Object.keys(c.entries).length;
+      const name = text(c.settings.name, id);
+      return { key: `collection:${id}`, label: name, detail: `${count} ${count === 1 ? 'entry' : 'entries'}`, mention: { kind: 'collection', collectionId: id, label: name } };
+    })
+  );
+  add(
+    'Entries',
+    collections.flatMap(([id, c]) => {
+      const name = text(c.settings.name, id);
+      return orderedEntries(c)
+        .filter((e) => e && typeof e.id === 'string')
+        .map((e) => {
+          const label = text(e.title, 'Untitled');
+          const route = entryRoute(c, e);
+          return { key: `entry:${id}/${e.id}`, label, detail: route ? `${name} · ${route}` : name, mention: { kind: 'entry', collectionId: id, entryId: e.id, label } };
+        });
+    })
+  );
+
+  add(
+    'Images and documents',
+    withTwinIds(Object.values(state.assets?.assets ?? {}).flatMap((a) => {
+      const ref = attachableRef(a);
+      if (!ref) return [];
+      return [{ key: `asset:${ref.assetId}`, label: ref.name, detail: ref.kind === 'document' ? (ref.format ?? 'Document') : 'Image', mention: { kind: 'asset', assetId: ref.assetId, label: ref.name } as ChatMention }];
+    }), 'assetId')
+  );
+
+  const out: MentionOption[] = [];
+  for (const { group, rows } of groups) {
+    const ranked = rows.flatMap((r, i) => {
+      const score = rank(q, r.label, r.detail);
+      return score === null ? [] : [{ r, score, i }];
+    });
+    ranked.sort((a, b) => a.score - b.score || a.i - b.i);
+    for (const { r } of ranked.slice(0, cap)) out.push({ ...r, group });
+  }
+  return out.slice(0, MAX_OPTIONS);
+}
+
+/** The message with the `@` being typed replaced by the chosen item's token and a space, and where the caret goes. */
+export function insertMention(text: string, at: MentionQuery, mention: ChatMention): { text: string; caret: number } {
+  const token = mentionToken(mention);
+  const after = text.slice(at.end);
+  const gap = /^\s/.test(after) ? '' : ' ';
+  const next = `${text.slice(0, at.start)}${token}${gap}${after}`;
+  return { text: next, caret: at.start + token.length + (gap ? 1 : /^\s/.test(after) ? 1 : 0) };
+}

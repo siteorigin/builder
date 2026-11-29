@@ -663,9 +663,9 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Check the page’s heading outline',
     start: 'A page open',
     routes: ['command:outline'],
-    outcome: 'The outline lists the page’s headings in order, with the shared header and footer around them, and leaves out a heading with no words',
+    outcome: 'The outline lists the page’s headings in order, with the shared header and footer around them, and leaves out a heading with no words; a skipped subheading inside rich text is made Heading 3 in one step, changing only its block',
     scenario: 'unit fixtures · none',
-    proof: [{ test: 'tests/unit/heading-outline.test.ts', kind: 'unit' }],
+    proof: [{ test: 'tests/unit/heading-outline.test.ts', kind: 'unit', step: 'changes a skipping subheading’s level in its rich text, leaving the rest of the text as it was' }],
     gaps: [{ missing: 'No e2e script opens the page outline', owner: 'pages' }]
   },
   {
@@ -877,10 +877,10 @@ export const INTERACTIONS: Interaction[] = [
   {
     id: 'inspector.edit-text',
     area: 'inspector',
-    intent: 'Change the words on the page, with bold, links and lists',
+    intent: 'Change the words on the page, with bold, links, subheadings, quotes and lists',
     start: 'Business site Home, the hero heading or a paragraph selected',
     routes: ['canvas:double-click text', 'item:Canvas:Edit text', 'inspector:Content › Heading', 'canvas:rich text toolbar', 'inspector:Content › rich text toolbar'],
-    outcome: 'Typed text is committed to the page document and shown in the Inspector; bold, italic, a page link, line breaks and lists are saved as the field’s rich text, from buttons alone too; rich text the project refuses goes back to what was saved',
+    outcome: 'Typed text is committed to the page document and shown in the Inspector; bold, italic, a page link, line breaks and lists are saved as the field’s rich text, from buttons alone too, and the Inspector’s buttons also make Heading 3, Heading 4 and Quote blocks where the text can show them; rich text the project refuses goes back to what was saved',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'edited after a double click, typed over and committed' },
@@ -2285,9 +2285,43 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/ai-images.mjs', kind: 'e2e', step: 'choosing the other photo from its preview answers with that exact photo' },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'with the image attached from the composer’s picker' },
       { test: 'tests/unit/chat-drafts.test.ts', kind: 'unit', step: 'attaches an image once per message, up to four, and takes one out again' },
-      { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'offers the picker when Assets holds only documents' }
+      { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'offers the attach button whatever Assets holds' }
     ],
     gaps: [{ missing: 'Browse in Assets… in the composer’s image menu is never chosen by a test', owner: 'assistant' }]
+  },
+  {
+    id: 'assistant.answer-image',
+    area: 'assistant',
+    intent: 'Answer the assistant’s question with a photo of my own, from my library or my computer',
+    start: 'The AI waits on a question about which photo to use, and the photo is not among those it offered',
+    routes: ['item:Chat:Add an image from your computer…'],
+    outcome: 'A library photo picked from the answer box’s image menu, or one image dropped, pasted or added from the computer, answers the question; a new one is imported into Assets beside the waiting request, kept when it is stopped, and never attached to the next message; the model gets its asset ID, size and alt suggestion; a question about scope or where forms send, or one already answered, takes no image (issue #1968)',
+    scenario: 'Blank starter · scripted model',
+    proof: [
+      { test: 'tests/unit/chat-renders-browser.test.ts', kind: 'unit', step: 'answers a waiting question with a library image, or with a picture pasted into the answer box (#1968)' },
+      { test: 'tests/unit/chat-drop-documents.test.ts', kind: 'unit', step: 'opens the chooser for one file, and adds none when more than one was chosen' },
+      { test: 'tests/unit/save-while-asking-run.test.ts', kind: 'unit', step: 'imports a new photo during an edit request, answers with it, and keeps it when the request is stopped' },
+      { test: 'tests/unit/agent.test.ts', kind: 'unit', step: 'takes the author’s own library image as the answer, one the question did not offer (#1968)' }
+    ],
+    gaps: [{ missing: 'Add an image from your computer… is never chosen in the built app by an e2e script; the chooser path is proved only with the review mocked', owner: 'assistant' }]
+  },
+  {
+    id: 'assistant.text-files',
+    area: 'assistant',
+    intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',
+    start: 'terms.md and a pricing CSV on this computer',
+    routes: ['item:Chat:Text files…'],
+    outcome: 'Each file joins the unsent message as a removable chip and stays with it as it moves, is sent and is tried again; binary, invalid, oversized and extra files are refused by name; the model gets each file whole or its start, reads the rest with read_attached_file, and nothing goes into Assets or an export',
+    scenario: 'Business starter · fake model adapter',
+    proof: [
+      { test: 'tests/unit/chat-text-files.test.ts', kind: 'unit', step: 'a chosen file read by main' },
+      { test: 'tests/unit/chat-text-files.test.ts', kind: 'unit', step: 'attaching text files to the composer' },
+      { test: 'tests/unit/chat-text-files.test.ts', kind: 'unit', step: 'text files with the unsent message' },
+      { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'shows an attached text file by name, kind and size' },
+      { test: 'tests/unit/agent-attached-files.test.ts', kind: 'unit', step: 'gives the model a short file whole and a long one in part' },
+      { test: 'tests/unit/agent-attached-files.test.ts', kind: 'unit', step: 'refuses a request whose files are malformed' }
+    ],
+    gaps: [{ missing: 'No e2e script answers the Text files… chooser or drops a text file on the composer', owner: 'assistant' }]
   },
   {
     id: 'assistant.conversations',

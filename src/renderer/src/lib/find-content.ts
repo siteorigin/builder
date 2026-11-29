@@ -6,13 +6,14 @@
 import type { EditorDestination } from '@shared/api';
 import type { ElementRef, GraphNode, InstanceNode, LinkValue, ListItem, NodeTree, OwnerRef, ProjectState, RichListType, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
-import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isListBlock, isTextBlock, spanRuns, toRichText } from '@shared/richtext';
+import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isTextBlock, spanRuns, toRichText } from '@shared/richtext';
 import { collectionIndexRoutes } from '@shared/archives';
 import { renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@engine/apply';
 import { normalizeImage, normalizeLink } from '@engine/values';
 import { childLists, displayName, itemLinkPairs } from '@engine/tree';
 import { partIdFor } from './model';
+import { columnTitle, readTable, rowTitle } from './table-editor';
 import { pageShowing, pagesShowing } from '@shared/page-shell';
 import { SAMPLE_CONTACT, SAMPLE_CONTACT_VALUES, SAMPLE_PATTERNS, type SampleContactKind } from '@shared/sample-contact';
 import { dialString } from '@shared/contact-links';
@@ -160,6 +161,8 @@ const shownText = (t: string) => t.replace(/[ \t\r\n\f]+/g, ' ').replace(/^ | $/
 function sourceKey(c: RenderedContent): unknown[] {
   const s = c.source;
   if (!s) return ['design', c.at ?? null];
+  if (s.kind === 'tableColumn') return ['tableColumn', s.prop, s.columnId];
+  if (s.kind === 'tableCell') return ['tableCell', s.prop, s.rowId, s.columnId];
   return s.kind === 'node' ? ['node', s.field] : ['prop', s.prop, s.itemId ?? null, s.field ?? null];
 }
 
@@ -197,6 +200,16 @@ function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { 
   const def = node.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
   const schema = def ? own(def.properties, s.prop) : undefined;
   if (!schema) return { label: s.prop };
+  // A table's column name, or a cell by its column and its row's name ("Table › Price › Monday · Clay").
+  if (s.kind === 'tableColumn' || s.kind === 'tableCell') {
+    if (schema.type !== 'table' || node.kind !== 'instance') return { label: schema.label };
+    const table = readTable(own(node.props, s.prop) ?? schema.default, schema.default);
+    const ci = table.columns.findIndex((c) => c.id === s.columnId);
+    const column = ci >= 0 ? columnTitle(table.columns[ci], ci) : 'Column';
+    if (s.kind === 'tableColumn') return { label: `${schema.label} › Column name › ${column}` };
+    const ri = table.rows.findIndex((r) => r.id === s.rowId);
+    return { label: `${schema.label} › ${column} › ${ri >= 0 ? rowTitle(table, table.rows[ri], ri) : 'Row'}` };
+  }
   if (!s.itemId && s.field !== undefined && schema.type === 'object') {
     const field = own(schema.fields, s.field);
     return { label: field ? `${schema.label} ${field.label.toLowerCase()}` : schema.label, plainAs: field?.type === 'richtext' ? field.plainAs : undefined };
@@ -1008,6 +1021,14 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       entryEdits.set(k, edit);
     } else if (!s || owner.kind === 'site') continue;
     else if (s.kind === 'node') operations.push({ type: 'node.setContent', owner, nodeId: f.nodeId, field: s.field, value: next.value });
+    // A table's column name and cell, each changed by its own IDs: the rest of the table stays as it is.
+    else if (s.kind === 'tableColumn') operations.push({ type: 'instance.editTable', owner, nodeId: f.nodeId, prop: s.prop, action: 'renameColumn', columnId: s.columnId, value: next.value as string });
+    else if (s.kind === 'tableCell') {
+      // A cell is one paragraph: emptied, it holds nothing.
+      const [block] = next.value as RichText;
+      const spans = block && isTextBlock(block) ? block.spans : [];
+      operations.push({ type: 'instance.editTable', owner, nodeId: f.nodeId, prop: s.prop, action: 'setCell', rowId: s.rowId, columnId: s.columnId, value: spans });
+    }
     // One field of an object property is replaced alone; the object's other fields stay as they are.
     else if (!s.itemId || !s.field) operations.push({ type: 'instance.setProp', owner, nodeId: f.nodeId, prop: s.prop, ...(!s.itemId && s.field !== undefined ? { field: s.field } : {}), value: next.value });
     else {
@@ -1175,6 +1196,8 @@ export interface ContentTarget {
   focus?: string;
   /** A field of the selected placement's list to open in the inspector (the selection alone does not show it). */
   reveal?: { prop: string; itemId?: string; field?: string };
+  /** A table's cell to open (its row, then its field) or, without a row, a column's name to focus. */
+  table?: { prop: string; rowId?: string; columnId: string };
 }
 
 /**
@@ -1203,6 +1226,8 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
     return { pageId, selection: part, section: 'part-content', ...(focus ? { focus } : {}) };
   }
   if (!s) return { pageId, selection, section: 'content' };
+  // A table's cells and column names are in its table field: the cell's row opens at the cell, a column's name is focused.
+  if (s.kind === 'tableColumn' || s.kind === 'tableCell') return { pageId, selection, section: 'content', focus: s.prop, table: { prop: s.prop, columnId: s.columnId, ...(s.kind === 'tableCell' ? { rowId: s.rowId } : {}) } };
   if (!s.itemId) return { pageId, selection, section: 'content', focus: s.prop };
   return { pageId, selection, section: 'content', reveal: { prop: s.prop, itemId: s.itemId, ...(s.field ? { field: s.field } : {}) } };
 }

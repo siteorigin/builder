@@ -23,6 +23,7 @@ import { showsPart } from '@shared/page-shell';
 import { isBackgroundPath } from './image-uses';
 import type { Diagnostic, SampleNaming } from './validate';
 import type { CheckedTree, Keeper } from './validation-cache';
+import { cellWords } from '@shared/table-cells';
 
 /** The codes of these findings: a design's sample default, an element's first words, the Business starter's copy and photos. */
 export const SAMPLE_CODES: ReadonlySet<string> = new Set(['SAMPLE_DEFAULT', 'SAMPLE_ELEMENT_STUB', 'SAMPLE_STARTER_COPY', 'SAMPLE_STARTER_PHOTO']);
@@ -198,7 +199,7 @@ function starterPhotos(state: ProjectState): Map<string, StarterAsset> {
   return new Map(STARTER_ASSETS.flatMap((a) => (Object.hasOwn(state.assets.assets, a.id) && state.assets.assets[a.id]?.kind === 'image' && !state.assets.assets[a.id].originalName ? [[a.id, a] as const] : [])));
 }
 
-/** A table cell's or column's words, as the table shows them: text or a number, anything else nothing. */
+/** A column's name, as the table shows it: text or a number, anything else nothing. */
 const cellText = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 
 /** The rows and columns a table shows, in order, and the words in it. */
@@ -208,7 +209,8 @@ function tableShown(v: unknown): { shape: { head: string[]; cells: string[][] };
   const columns = (Array.isArray(t.columns) ? t.columns : []).filter((c): c is { id: string; label?: unknown } => !!c && typeof c === 'object' && typeof (c as { id?: unknown }).id === 'string');
   const rows = (Array.isArray(t.rows) ? t.rows : []).filter((r): r is { cells: Record<string, unknown> } => !!r && typeof r === 'object' && !!(r as { cells?: unknown }).cells && typeof (r as { cells: unknown }).cells === 'object');
   const head = columns.map((c) => cellText(c.label));
-  const cells = rows.map((r) => columns.map((c) => cellText(own(r.cells, c.id))));
+  // A cell's words: emphasis or a link alone leaves the sample's words as they were.
+  const cells = rows.map((r) => columns.map((c) => cellWords(own(r.cells, c.id))));
   return { shape: { head, cells }, words: [...head, ...cells.flat()] };
 }
 

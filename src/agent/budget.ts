@@ -10,6 +10,7 @@ import { estimateTokens } from '@shared/tokens';
 import type { CanonicalItem, ContextOverflow, ModelCapabilities, ToolDefinition } from './types';
 import { envelopeInstructions } from './constrained';
 import { layoutScope } from './layout-targets';
+import { readsBriefNotes } from './brief-tools';
 
 export { estimateTokens };
 
@@ -72,6 +73,8 @@ interface ReadInfo {
   entryId?: string;
   /** inspect_layout: the elements it was narrowed to (see layoutScope), absent for a check of the whole page. */
   scope?: string;
+  /** read_attached_file: the characters of the file it returned, from the first to just past the last. */
+  range?: [number, number];
 }
 
 /** What read_project adds to the summary on request; pages and the shared header and footer come with every read. */
@@ -158,12 +161,25 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const field = body?.field ?? args.field;
     return entryId ? { ...base, target: `entry:${JSON.stringify([collectionId, entryId, offset, ...(typeof field === 'string' ? [field] : [])])}`, collectionId, entryId } : null;
   }
+  if (readsBriefNotes(item.name, args)) {
+    // Each page of the notes is its own read; a later read of the same page, or a change to the notes, replaces it.
+    return { ...base, target: `brief-notes:${Number(body?.offset ?? args.offset ?? 0)}`, ...(typeof body?.version === 'string' ? { hash: body.version } : {}) };
+  }
   if (item.name === 'audit_seo') {
     // The page it was narrowed to as the result names it (a route and its page's ID are one page), the pillar, and
     // which part of each list it showed: each is its own read, never made out of date by a part or a scope it did not show.
     const pageId = body?.scope?.pageId ?? args.pageId ?? null;
     const pillar = body?.scope?.pillar ?? args.pillar ?? null;
     return { ...base, target: `seo-audit:${JSON.stringify([pageId, pillar, Number(args.offset ?? 0), Number(args.linkOffset ?? 0)])}` };
+  }
+  if (item.name === 'read_attached_file') {
+    // A part of a file the user attached (#1925): only a later read that returned at least the same characters stands in
+    // for it. One cut short says nothing certain about what it returned, so it never stands in for another.
+    const fileId = String(body?.fileId ?? args.fileId ?? '');
+    if (!fileId) return null;
+    const from = Number(body?.offset ?? args.offset ?? 0);
+    const range: [number, number] = [from, typeof body?.text === 'string' ? from + body.text.length : from];
+    return { ...base, ...(typeof body?.text === 'string' ? {} : { partial: true }), target: `attached:${fileId}`, range };
   }
   if (item.name === 'audit_performance') {
     // The page it was narrowed to, the part it showed, and the measurement it read: a newer export is a new read.
@@ -188,6 +204,8 @@ function replaces(newer: ReadInfo, older: ReadInfo): boolean {
   if (newer.name === 'read_project') return older.extras!.every((s) => newer.extras!.includes(s));
   // A check of some elements never stands in for one of the page, nor of other elements.
   if (newer.name === 'inspect_layout' && newer.scope !== undefined) return newer.scope === older.scope;
+  // A part of an attached file is replaced only by one that returned all of its characters.
+  if (newer.name === 'read_attached_file') return !newer.partial && newer.range![0] <= older.range![0] && newer.range![1] >= older.range![1];
   // Only a complete read is known to show every line it covers.
   if (newer.name === 'read_source') return !newer.partial && newer.lines![0] <= older.lines![0] && newer.lines![1] >= older.lines![1];
   return true;
@@ -208,6 +226,7 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     const more = list.length > 12 ? `, and ${list.length - 12} more` : '';
     return `read_page ${id}${title}${rev}.${sections ? ` Sections: ${sections}${more}.` : ''} Read it again before relying on its content.`;
   }
+  if (readsBriefNotes(read.name, args)) return `update_project_brief read_notes from offset ${Number(body?.offset ?? args.offset ?? 0)}${rev}. Read the notes again before copying find from them.`;
   if (read.name === 'read_component') return `read_component ${args.definitionId ?? args.componentId ?? body?.definitionId}. Read it again if you need its contract.`;
   // The hash is left out: only a fresh read gives one a patch can use.
   if (read.name === 'read_source') {
@@ -242,6 +261,13 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     const at = Number(body?.offset ?? args.offset ?? 0);
     const total = typeof body?.total === 'number' ? `, ${body.total} entries` : '';
     return `list_collection_entries ${String(body?.collectionId ?? args.collectionId).slice(0, 60)}${at ? ` from offset ${at}` : ''}${total}${rev}. List it again for the current entries.`;
+  }
+  if (read.name === 'read_attached_file') {
+    const at = Number(body?.offset ?? args.offset ?? 0);
+    const end = typeof body?.text === 'string' ? at + body.text.length : at;
+    const of = typeof body?.chars === 'number' ? ` of ${body.chars}` : '';
+    const name = typeof body?.name === 'string' ? ` "${body.name.slice(0, 60)}"` : '';
+    return `read_attached_file${name} (fileId ${String(body?.fileId ?? args.fileId).slice(0, 40)}), characters ${at}–${end}${of}. Read this part again (offset ${at}) before relying on its text.`;
   }
   if (read.name === 'audit_seo') {
     // A page the model named that no result confirmed is shown as far as a line allows.
@@ -289,6 +315,11 @@ export function applyContextBudget(
     isMutation: (toolName: string) => boolean;
     /** The project's revision now. Some changes (links connected when a page is created) are not a tool's result. */
     revision?: number;
+    /**
+     * Whether parts of attached files may go when the request would not fit otherwise (default true). A run first sheds
+     * its earlier conversation, which can be summarised, and only then the parts, which the model has to read again.
+     */
+    evictAttached?: boolean;
   }
 ): BudgetResult {
   const { contextWindowTokens: window, maxOutputTokens } = opts.capabilities;
@@ -311,13 +342,24 @@ export function applyContextBudget(
     const changes: Array<{ index: number; text: string }> = [];
     /** Each post a write landed on, as its result names it: never words in a post that happen to name another. */
     const entryWrites: Array<{ index: number; collectionId: string; entryId: string }> = [];
+    /** Each collection whose order, or one of whose terms, a change set (#1953), as its result names it. */
+    const collectionWrites: Array<{ index: number; collectionId: string; kind: 'order' | 'term' }> = [];
+    /** The version of the notes each brief result gives: a read's, or the one a change of them left. */
+    const noteVersions: Array<{ index: number; version: string }> = [];
     items.forEach((it, i) => {
       if (it.kind !== 'tool_result') return;
-      if (!it.isError && opts.isMutation(it.name)) {
+      if (!it.isError && opts.isMutation(it.name) && !readsBriefNotes(it.name, argsByCall.get(it.callId))) {
         lastMutation = i;
         changes.push({ index: i, text: `${JSON.stringify(argsByCall.get(it.callId) ?? {})} ${it.content}` });
         const written = it.name === 'upsert_collection_entry' ? parse(it.content) : null;
         if (written?.ok === true && typeof written.collectionId === 'string' && typeof written.entryId === 'string') entryWrites.push({ index: i, collectionId: written.collectionId, entryId: written.entryId });
+        const kind = it.name === 'reorder_collection_entries' ? 'order' : it.name === 'update_collection_term' ? 'term' : null;
+        const changed = kind ? parse(it.content) : null;
+        if (kind && changed?.ok === true && typeof changed.collectionId === 'string') collectionWrites.push({ index: i, collectionId: changed.collectionId, kind });
+      }
+      if (!it.isError && it.name === 'update_project_brief') {
+        const version = parse(it.content)?.version;
+        if (typeof version === 'string') noteVersions.push({ index: i, version });
       }
       const read = describeRead(it, i, argsByCall.get(it.callId) ?? {});
       if (read) reads.push(read);
@@ -344,9 +386,14 @@ export function applyContextBudget(
     const stale = (r: ReadInfo): boolean => {
       const changedAfter = (id: string) => changes.some((c) => c.index > r.index && c.text.includes(id));
       if (r.name === 'read_page') return changedAfter(r.pageId!);
+      // A page of the notes, once a later read or change of them gives another version: nothing else changes them.
+      if (r.target.startsWith('brief-notes:')) return noteVersions.some((v) => v.index > r.index && v.version !== r.hash);
       // A post goes out of date when a later write lands on it, and a list of a collection when one lands on any of its posts.
-      if (r.name === 'read_collection_entry') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.entryId === r.entryId);
-      if (r.name === 'list_collection_entries') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId);
+      // So does a post's read when one of its collection's terms is renamed or removed (it names its terms), and a list
+      // when its collection is reordered.
+      const collectionChanged = (kind: 'order' | 'term') => collectionWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.kind === kind);
+      if (r.name === 'read_collection_entry') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.entryId === r.entryId) || collectionChanged('term');
+      if (r.name === 'list_collection_entries') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId) || collectionChanged('order');
       // A patch names its component; a later read with another hash shows a change made some other way.
       if (r.name === 'read_source') return changedAfter(r.definitionId!) || (!!r.hash && reads.some((n) => n.index > r.index && n.target === r.target && !!n.hash && n.hash !== r.hash));
       // A measurement, an element's props, an audit and the project summary all describe the revision they were read at:
@@ -368,11 +415,50 @@ export function applyContextBudget(
         if (collapsed.has(r) || r.index >= protectedFrom || estimate <= available * HARD_LIMIT) continue;
         if ((r.name === 'read_component' || r.name === 'read_source') && r.index < lastMutation) collapse(r);
       }
+      // A part of a file the user attached never goes stale, and the model may need several parts at once, so they go
+      // last, oldest first, and only while the request would otherwise not fit: a small window can then still read a
+      // long file through, and parts that fit together are never given up (#1925).
+      for (const r of reads) {
+        if (opts.evictAttached === false || collapsed.has(r) || r.index >= protectedFrom || window - estimate >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) continue;
+        if (r.name === 'read_attached_file') {
+          collapse(r);
+          collapsed.add(r);
+        }
+      }
     }
   }
   // The compaction target leaves generous room; the hard limit is whether a useful answer still fits at all.
   const room = window - estimate;
   return { estimate, available, tombstoned, overflow: room < Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens), maxOutputTokens: Math.max(1, Math.min(maxOutputTokens, room)) };
+}
+
+/**
+ * After the provider refused a request as too long, by its own count: the oldest part of an attached file outside the
+ * latest turns, collapsed as the budget collapses one, so the request can be asked again smaller (#1925). False when
+ * there is none left to give up.
+ */
+export function collapseOldestAttached(items: CanonicalItem[], revision?: number): boolean {
+  const argsByCall = new Map<string, Record<string, any>>();
+  const assistants: number[] = [];
+  items.forEach((it, i) => {
+    if (it.kind !== 'assistant') return;
+    assistants.push(i);
+    for (const c of it.toolCalls) argsByCall.set(c.id, parse(c.arguments) ?? {});
+  });
+  const protectedFrom = assistants.length ? assistants[Math.max(0, assistants.length - PROTECTED_TURNS)] : 0;
+  for (let i = 0; i < protectedFrom; i++) {
+    const it = items[i];
+    if (it.kind !== 'tool_result' || it.name !== 'read_attached_file') continue;
+    const args = argsByCall.get(it.callId) ?? {};
+    const read = describeRead(it, i, args);
+    if (!read) continue;
+    const text = tombstoneFor(read, it.content, args).replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ');
+    const line = JSON.stringify({ ok: true, revision: read.revision ?? revision ?? 0, [SUPERSEDED]: text });
+    if (line.length >= it.content.length) continue;
+    it.content = line;
+    return true;
+  }
+  return false;
 }
 
 /** Room for a request's reads and edits as well as its first reply: the window the local default profile assumes. */

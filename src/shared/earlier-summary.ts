@@ -5,7 +5,7 @@
  * messages always give the same summary: the main process stores and extends one with the conversation, and the
  * composer works out the same one from the messages it shows.
  */
-import { turnQuestions, type ChatMessage } from './api';
+import { answeredImage, turnQuestions, type ChatMessage } from './api';
 import { MAX_REPLAYED_ANSWER, REPLAYED_MESSAGES } from './turn-model';
 import { resultAsSaid, runStanding, withoutKeptClaims, type TurnHistory } from './turns';
 
@@ -68,10 +68,18 @@ function attachedNames(raw: unknown): string[] {
   return Array.isArray(raw) ? raw.filter((i) => !!i && typeof i.name === 'string' && i.name.trim()).map((i) => brief(i.name, 60)) : [];
 }
 
+/**
+ * The text files a request attached (#1925), by name and ID: read_attached_file still reads one from a summarised
+ * exchange, by that ID.
+ */
+function attachedFiles(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((f) => !!f && typeof f.id === 'string' && typeof f.name === 'string' && f.name.trim()).map((f) => `text file "${brief(f.name, 60)}" (fileId: ${brief(f.id, 40)})`) : [];
+}
+
 /** The author's part of an exchange. */
 function askedOf(m: ChatMessage): string {
   const said = brief(m.text, ASKED_CHARS);
-  const names = attachedNames(m.images);
+  const names = [...attachedNames(m.images), ...attachedFiles(m.context?.textFiles)];
   return names.length ? `${said}${said ? ' ' : ''}(attached ${names.join(', ')})` : said;
 }
 
@@ -81,7 +89,7 @@ function askedOf(m: ChatMessage): string {
  */
 function answerOf(q: NonNullable<ChatMessage['questions']>[number]): string | undefined {
   if (typeof q.answered !== 'string') return undefined;
-  const picked = typeof q.answeredAssetId === 'string' && Array.isArray(q.images) ? q.images.find((i) => i?.assetId === q.answeredAssetId) : undefined;
+  const picked = answeredImage(q, Array.isArray(q.images) ? q.images : []);
   if (picked && typeof picked.name === 'string') return `image "${brief(picked.name, 60)}" (assetId: ${picked.assetId})`;
   return brief(q.answered.slice(0, MAX_REPLAYED_ANSWER), ANSWER_CHARS);
 }

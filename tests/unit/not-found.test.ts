@@ -13,12 +13,14 @@ import type { LinkNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateOperation } from '@shared/ops';
-import { ERROR_PAGE_FILE, NOT_FOUND_COMPONENT, NOT_FOUND_DIR, NOT_FOUND_PAGE_JS, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, generateLayout, generateNotFound, generateProject, generateServerHook, generateSiteHandle } from '@generator/index';
+import { ERROR_PAGE_FILE, NOT_FOUND_COMPONENT, NOT_FOUND_DIR, NOT_FOUND_PAGE_JS, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, VISITOR_TEXT_FILE, generateLayout, generateNotFound, generateProject, generateServerHook, generateSiteHandle, generateVisitorTextJs } from '@generator/index';
 import { notFoundSectionRoutes, pageIds } from '@generator/checks';
+import { visibleReach } from '@agent/preview-check';
 import { GenerationCache } from '@generator/cache';
 import { NOT_FOUND_JS } from '@generator/runtime-files';
-import { NOT_FOUND_DEFAULTS, NOT_FOUND_ROUTE, clipText, notFoundCopy, notFoundPath } from '@shared/not-found';
-import { editedGeneratedFile, settleServerHook, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, ownNotFoundFileStop, pageRelativeAddresses, readNotFoundPage, srcsetUrls } from '../../src/main/export';
+import { NOT_FOUND_DEFAULTS, NOT_FOUND_ROUTE, notFoundCopy, notFoundPath } from '@shared/not-found';
+import { clipText } from '@shared/visitor-text';
+import { editedGeneratedFile, projectReadme, settleServerHook, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, ownNotFoundFileStop, pageRelativeAddresses, readNotFoundPage, srcsetUrls } from '../../src/main/export';
 import { StaticPreviews } from '../../src/main/static-preview';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -83,10 +85,12 @@ async function renderNotFound(s: ProjectState): Promise<{ head: string; body: st
   const dir = scratch('not-found-page');
   const paths = join(dir, 'app-paths.js');
   writeFileSync(paths, 'export const resolve = (p) => "." + p; export const asset = (p) => "./" + p;\n');
+  writeFileSync(join(dir, 'app-state.js'), 'export const page = { url: new URL("http://sveltekit-prerender/404.html") };\n');
+  writeFileSync(join(dir, VISITOR_TEXT_FILE), generateVisitorTextJs(s));
   const out = join(dir, 'page.svelte.js');
   mkdirSync(dirname(out), { recursive: true });
   const code = compile(generateNotFound(s), { filename: `${NOT_FOUND_DIR}/+page.svelte`, generate: 'server', runes: true }).js.code;
-  writeFileSync(out, code.replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths)));
+  writeFileSync(out, code.replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths)).replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))));
   const Page = (await import(/* @vite-ignore */ out)).default as Component<Record<string, unknown>>;
   const r = render(Page, { props: {} });
   return { head: r.head, body: r.body.replace(/<!--[\s\S]*?-->/g, '') };
@@ -115,6 +119,7 @@ async function renderRoute(s: ProjectState, route: string, status = 404, message
     return out;
   };
   build(NOT_FOUND_COMPONENT);
+  writeFileSync(join(dir, RUNTIME_DIR, VISITOR_TEXT_FILE), generateVisitorTextJs(s));
   const Page = (await import(/* @vite-ignore */ build(route))).default as Component<Record<string, unknown>>;
   const r = render(Page, { props: {} });
   return { head: r.head, body: r.body.replace(/<!--[\s\S]*?-->/g, '') };
@@ -154,38 +159,79 @@ const builtDocument = ({ head, body }: { head: string; body: string }) => `<!doc
 </html>
 `;
 
+/** A site's not-found wording in one language, as visitor text keeps it. */
+const wording = (language: string, text: Record<string, unknown>) => ({ visitorText: { [language]: text } as Record<string, Record<string, string>> });
+
 describe('not-found page wording', () => {
   it('uses the defaults until the author sets their own, and keeps the link home named', () => {
     expect(notFoundCopy({})).toEqual(NOT_FOUND_DEFAULTS);
-    expect(notFoundCopy({ notFoundHeading: '  Lost?  ', notFoundMessage: 'Try the menu.', notFoundLinkLabel: 'Accueil' })).toEqual({ heading: 'Lost?', message: 'Try the menu.', linkLabel: 'Accueil' });
+    expect(notFoundCopy(wording('en', { notFoundHeading: '  Lost?  ', notFoundMessage: 'Try the menu.', notFoundLinkLabel: 'Accueil' }))).toEqual({ heading: 'Lost?', message: 'Try the menu.', linkLabel: 'Accueil' });
     // site.json edited by hand: blank, too long or not text at all.
-    const odd = notFoundCopy({ notFoundHeading: '   ', notFoundMessage: 42 as unknown as string, notFoundLinkLabel: 'x'.repeat(500) });
+    const odd = notFoundCopy(wording('en', { notFoundHeading: '   ', notFoundMessage: 42, notFoundLinkLabel: 'x'.repeat(500) }));
     expect(odd.heading).toBe(NOT_FOUND_DEFAULTS.heading);
     expect(odd.message).toBe(NOT_FOUND_DEFAULTS.message);
     expect(odd.linkLabel).toHaveLength(60);
+    expect(notFoundCopy(wording('en', { notFoundMessage: 'x'.repeat(500) })).message).toHaveLength(400);
+    expect(notFoundCopy(wording('en', { notFoundHeading: 'x'.repeat(500) })).heading).toHaveLength(120);
     // Text that shows nothing, and text cut at the limit without splitting a character.
-    expect(notFoundCopy({ notFoundLinkLabel: '\u200b\u2060 \ufeff', notFoundMessage: '  Try again.  ' })).toMatchObject({ linkLabel: NOT_FOUND_DEFAULTS.linkLabel, message: 'Try again.' });
-    expect(notFoundCopy({ notFoundLinkLabel: `${'x'.repeat(59)}😀` }).linkLabel).toBe('x'.repeat(59));
+    expect(notFoundCopy(wording('en', { notFoundLinkLabel: '\u200b\u2060 \ufeff', notFoundMessage: '  Try again.  ' }))).toMatchObject({ linkLabel: NOT_FOUND_DEFAULTS.linkLabel, message: 'Try again.' });
+    expect(notFoundCopy(wording('en', { notFoundLinkLabel: `${'x'.repeat(59)}😀` })).linkLabel).toBe('x'.repeat(59));
     expect(clipText(`ab😀c`, 3)).toBe('ab');
     expect(clipText(`ab😀c`, 4)).toBe('ab😀');
   });
 
-  it('is set through site.update: trimmed, and cleared back to the default with empty text', () => {
+  it('#1910: has wording in each language: the author’s for it, then for its primary language, then the built-in wording', () => {
+    const site = { language: 'en', visitorText: { en: { notFoundHeading: 'Lost?' }, ur: { notFoundHeading: 'صفحہ نہیں ملا' }, 'ar-eg': { notFoundLinkLabel: 'الرئيسية' }, ar: { notFoundLinkLabel: 'العودة' } } };
+    expect(notFoundCopy(site)).toEqual({ ...NOT_FOUND_DEFAULTS, heading: 'Lost?' });
+    expect(notFoundCopy(site, 'ur')).toEqual({ ...NOT_FOUND_DEFAULTS, heading: 'صفحہ نہیں ملا' });
+    expect(notFoundCopy(site, 'ur-PK').heading).toBe('صفحہ نہیں ملا');
+    // The exact language's wording comes ahead of its primary language's.
+    expect(notFoundCopy(site, 'ar-EG')).toEqual({ heading: 'الصفحة غير موجودة', message: notFoundCopy({}, 'ar').message, linkLabel: 'الرئيسية' });
+    expect(notFoundCopy(site, 'ar-MA').linkLabel).toBe('العودة');
+    expect(notFoundCopy(site, 'he').heading).toBe('הדף לא נמצא');
+  });
+
+  it('is set through site.update visitor text, per language: trimmed, and cleared back to the default with empty text', () => {
     const s = fresh();
-    const set = applyOperations(s, [{ type: 'site.update', notFoundHeading: ' Nothing here ', notFoundMessage: 'Have a look around.', notFoundLinkLabel: 'Back home' }]).state;
-    expect(set.site).toMatchObject({ notFoundHeading: 'Nothing here', notFoundMessage: 'Have a look around.', notFoundLinkLabel: 'Back home' });
-    // Changing one field leaves the others as they are.
-    const one = applyOperations(set, [{ type: 'site.update', notFoundMessage: 'Try the menu above.' }]).state;
-    expect(one.site).toMatchObject({ notFoundHeading: 'Nothing here', notFoundMessage: 'Try the menu above.', notFoundLinkLabel: 'Back home' });
-    const cleared = applyOperations(set, [{ type: 'site.update', notFoundHeading: '', notFoundMessage: '  ', notFoundLinkLabel: '' }]).state;
+    const set = applyOperations(s, [{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: ' Nothing here ', notFoundMessage: 'Have a look around.', notFoundLinkLabel: 'Back home' } } }]).state;
+    expect(set.site.visitorText).toEqual({ en: { notFoundHeading: 'Nothing here', notFoundMessage: 'Have a look around.', notFoundLinkLabel: 'Back home' } });
+    // Changing one field leaves the others, and other languages, as they are.
+    const one = applyOperations(set, [
+      { type: 'site.update', visitorText: { language: 'en', text: { notFoundMessage: 'Try the menu above.' } } },
+      { type: 'site.update', visitorText: { language: 'ur', text: { notFoundHeading: 'صفحہ نہیں ملا' } } }
+    ]).state;
+    expect(notFoundCopy(one.site)).toEqual({ heading: 'Nothing here', message: 'Try the menu above.', linkLabel: 'Back home' });
+    expect(notFoundCopy(one.site, 'ur').heading).toBe('صفحہ نہیں ملا');
+    const cleared = applyOperations(set, [{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: '', notFoundMessage: '  ', notFoundLinkLabel: '' } } }]).state;
     expect(notFoundCopy(cleared.site)).toEqual(NOT_FOUND_DEFAULTS);
-    expect(JSON.parse(JSON.stringify(cleared.site))).not.toHaveProperty('notFoundHeading');
-    expect(validateOperation({ type: 'site.update', notFoundHeading: 'Lost?', notFoundMessage: '', notFoundLinkLabel: 'Home' }).ok).toBe(true);
-    expect(validateOperation({ type: 'site.update', notFoundHeading: 'x'.repeat(120), notFoundLinkLabel: 'x'.repeat(60) }).ok).toBe(true);
-    expect(validateOperation({ type: 'site.update', notFoundHeading: 'x'.repeat(121) }).ok).toBe(false);
-    expect(validateOperation({ type: 'site.update', notFoundMessage: 'x'.repeat(400) }).ok).toBe(true);
-    expect(validateOperation({ type: 'site.update', notFoundMessage: 'x'.repeat(401) }).ok).toBe(false);
-    expect(validateOperation({ type: 'site.update', notFoundLinkLabel: 'x'.repeat(61) }).ok).toBe(false);
+    expect(JSON.parse(JSON.stringify(cleared.site))).not.toHaveProperty('visitorText');
+    // Clearing one language's wording leaves the others'.
+    const kept = applyOperations(one, [{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: '', notFoundMessage: '', notFoundLinkLabel: '' } } }]).state;
+    expect(kept.site.visitorText).toEqual({ ur: { notFoundHeading: 'صفحہ نہیں ملا' } });
+    // A message as long as its limit is kept whole, past the 300 characters of the rest of the visitor text.
+    const long = 'x'.repeat(400);
+    expect(notFoundCopy(applyOperations(s, [{ type: 'site.update', visitorText: { language: 'en', text: { notFoundMessage: long } } }]).state.site).message).toBe(long);
+    // Each piece keeps its own limit, beyond the rest of the visitor text's.
+    const text = (t: Record<string, string>) => ({ type: 'site.update', visitorText: { language: 'en', text: t } });
+    expect(validateOperation(text({ notFoundHeading: 'Lost?', notFoundMessage: '', notFoundLinkLabel: 'Home' })).ok).toBe(true);
+    expect(validateOperation(text({ notFoundHeading: 'x'.repeat(120), notFoundLinkLabel: 'x'.repeat(60) })).ok).toBe(true);
+    expect(validateOperation(text({ notFoundHeading: 'x'.repeat(121) })).ok).toBe(false);
+    expect(validateOperation(text({ notFoundMessage: 'x'.repeat(400) })).ok).toBe(true);
+    expect(validateOperation(text({ notFoundMessage: 'x'.repeat(401) })).ok).toBe(false);
+    expect(validateOperation(text({ notFoundLinkLabel: 'x'.repeat(61) })).ok).toBe(false);
+    expect(validateOperation(text({ menu: 'x'.repeat(301) })).ok).toBe(false);
+  });
+});
+
+describe('a check of the pages after a change to the not-found wording', () => {
+  it('knows no page shows it, and that the rest of the visitor text shows on every page', () => {
+    const s = fresh();
+    const reach = (text: Record<string, string>) => visibleReach([{ type: 'site.update', visitorText: { language: 'en', text } }], s);
+    expect(reach({ notFoundHeading: 'Lost?', notFoundLinkLabel: 'Home' })).toMatchObject({ shared: false, unreachable: new Set(['not-found']) });
+    expect(reach({ notFoundHeading: 'Lost?', menu: 'Open menu' })).toMatchObject({ shared: true, unreachable: new Set(['not-found']) });
+    expect(reach({ menu: 'Open menu' })).toMatchObject({ shared: true, unreachable: new Set() });
+    // The site's name, changed in the same operation, still shows on every page.
+    expect(visibleReach([{ type: 'site.update', name: 'Other Studio', visitorText: { language: 'en', text: { notFoundHeading: 'Lost?' } } }], s)).toMatchObject({ shared: true, unreachable: new Set(['not-found']) });
   });
 });
 
@@ -236,7 +282,7 @@ describe('built-in English wording on a page that is not in English', () => {
   it.each(['ur-PK', 'sv-SE'])('is marked as English, read left to right, on a %s site, beside the author’s own', async (language) => {
     const s = fresh();
     s.site.language = language;
-    s.site.notFoundHeading = 'Perdu';
+    s.site.visitorText = { [language.toLowerCase()]: { notFoundHeading: 'Perdu' } };
     const { body } = await renderNotFound(s);
     expect(phrases(body)).toEqual(['Perdu', english(NOT_FOUND_DEFAULTS.message), english(NOT_FOUND_DEFAULTS.linkLabel)]);
     // The blocks themselves are not marked, so their lines still start where the page's do.
@@ -246,10 +292,8 @@ describe('built-in English wording on a page that is not in English', () => {
   it('marks only built-in wording: the author’s own stays unmarked even when it reads the same', async () => {
     const s = fresh();
     s.site.language = 'ur-PK';
-    s.site.notFoundMessage = NOT_FOUND_DEFAULTS.message;
-    s.site.notFoundLinkLabel = 'Accueil';
     // Wording that shows nothing leaves the built-in phrase in its place.
-    s.site.notFoundHeading = '\u200b ';
+    s.site.visitorText = { 'ur-pk': { notFoundMessage: NOT_FOUND_DEFAULTS.message, notFoundLinkLabel: 'Accueil', notFoundHeading: '\u200b ' } };
     const { body } = await renderNotFound(s);
     expect(phrases(body)).toEqual([english(NOT_FOUND_DEFAULTS.heading), NOT_FOUND_DEFAULTS.message, 'Accueil']);
   });
@@ -280,12 +324,14 @@ describe('built-in English wording on a page that is not in English', () => {
     const cache = new GenerationCache();
     const component = (s: ProjectState) => generateProject(s, {}, cache).get(NOT_FOUND_COMPONENT)!;
     const s = fresh();
-    expect(component(s)).not.toContain('lang="en"');
+    const all = ['notFoundHeading', 'notFoundMessage', 'notFoundLinkLabel'];
+    const marked = (c: string) => JSON.parse(/const ENGLISH = (.*);/.exec(c)![1]);
+    expect(marked(component(s))).toEqual({});
     const rtl = applyOperations(s, [{ type: 'site.update', direction: 'rtl' }]).state;
-    expect(component(rtl).match(/<span lang="en" dir="ltr">/g)).toHaveLength(3);
+    expect(marked(component(rtl))).toEqual({ en: all });
     const urdu = applyOperations(s, [{ type: 'site.update', language: 'ur-PK' }]).state;
-    expect(component(urdu).match(/<span lang="en" dir="ltr">/g)).toHaveLength(3);
-    expect(component(s)).not.toContain('lang="en"');
+    expect(marked(component(urdu))).toEqual({ 'ur-pk': all });
+    expect(marked(component(s))).toEqual({});
   });
 });
 
@@ -381,8 +427,9 @@ describe('generated not-found page', () => {
     delete anchored.anchor;
     run(linked);
     expect(run(linked)).toEqual([]);
-    const worded = applyOperations(linked, [{ type: 'site.update', notFoundHeading: 'Lost?' }]).state;
-    expect(run(worded)).toEqual(['not-found']);
+    // The wording is visitor text: the page reads it from there.
+    const worded = applyOperations(linked, [{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: 'Lost?' } } }]).state;
+    expect(run(worded)).toEqual(['visitor-text.js']);
     const sectioned = structuredClone(worded);
     sectioned.pages[sectioned.site.homePageId].nodes[anchored.id].anchor = 'pricing';
     expect(run(sectioned)).toEqual(expect.arrayContaining(['not-found', 'site-handle']));
@@ -418,9 +465,7 @@ describe('generated not-found page', () => {
 
   it('shows the wording as text, asks not to be indexed, and always links home', async () => {
     const s = fresh();
-    s.site.notFoundHeading = 'Lost? {oops} </script>';
-    s.site.notFoundMessage = 'Use import("./help") or href="./x" to find it.';
-    s.site.notFoundLinkLabel = 'Back <home>';
+    s.site.visitorText = { en: { notFoundHeading: 'Lost? {oops} </script>', notFoundMessage: 'Use import("./help") or href="./x" to find it.', notFoundLinkLabel: 'Back <home>' } };
     const { head, body } = await renderNotFound(s);
     expect(head).toContain('<title>Lost? {oops} &lt;/script> · Test Studio</title>');
     expect(head).toContain('<meta name="robots" content="noindex"/>');
@@ -440,7 +485,7 @@ describe('generated not-found page', () => {
 describe("the site's error page", () => {
   it('#882: shows the site\'s own not-found page at a missing address, as the 404.html route does', async () => {
     const s = fresh();
-    s.site.notFoundHeading = 'Nothing at this address';
+    s.site.visitorText = { en: { notFoundHeading: 'Nothing at this address' } };
     const own = await renderNotFound(s);
     for (const route of [ERROR_PAGE_FILE, `${NOT_FOUND_DIR}/+page.svelte`]) {
       const { head, body } = await renderRoute(s, route);
@@ -473,7 +518,7 @@ describe("the site's error page", () => {
 describe('not-found page addresses', () => {
   it('makes every address relative to the root start from the sub-path, and leaves text and other addresses alone', async () => {
     const s = fresh();
-    s.site.notFoundMessage = 'Use import("./help") or href="./x" to find it.';
+    s.site.visitorText = { en: { notFoundMessage: 'Use import("./help") or href="./x" to find it.' } };
     const built = builtDocument(await renderNotFound(s));
     expect(pageRelativeAddresses(built).length).toBeGreaterThan(10);
     const html = await publishNotFound(built, '/studio', { pricing: '/' });
@@ -577,6 +622,14 @@ describe('exporting the not-found page', () => {
     expect(notFoundHostNote('/a/b-c', 'cloudflare')).toContain('ErrorDocument 404 /a/b-c/404.html');
   });
 
+  it('#1910: says the page changes language under a translated Home, so the host must show it at the missing address', () => {
+    expect(notFoundHostNote('/exchange', 'netlify', ['/ar/', '/ur/'])).toBe(
+      `${notFoundHostNote('/exchange', 'netlify')} At a missing address under a translated Home (/exchange/ar/…, /exchange/ur/…), the page changes to that Home’s language once it has started in the browser, so the host must show it at the missing address itself, never redirect to it.`
+    );
+    expect(notFoundHostNote('', 'cloudflare', [])).toBe(notFoundHostNote('', 'cloudflare'));
+    expect(projectReadme('Studio')).toContain('the page reads in the language of the translated Home that a missing address is under');
+  });
+
   it('#817: says only what applies to the host the Redirects setting names', () => {
     const netlify = notFoundHostNote('', 'netlify');
     expect(netlify).toBe('Addresses your site does not have show its not-found page, 404.html. Netlify uses it automatically when it publishes the exported website as it is.');
@@ -647,7 +700,7 @@ describe('exporting the not-found page', () => {
   for (const base of ['', '/studio']) {
     it(`serves it with status 404 at a nested missing address${base ? ' under a sub-path' : ''}, and everything it names loads from there`, async () => {
       const s = fresh();
-      s.site.notFoundHeading = 'Nothing at this address';
+      s.site.visitorText = { en: { notFoundHeading: 'Nothing at this address' } };
       const built = builtDocument(await renderNotFound(s));
       const p = new StaticPreviews();
       previews.push(p);
@@ -684,15 +737,15 @@ describe('a project with a server hook of its own', () => {
       const generated = join(dir, SERVER_HOOK_FILE);
       expect(existsSync(generated)).toBe(true);
       writeFileSync(join(dir, 'src/hooks.server.ts'), 'export const handle = ({ event, resolve }) => resolve(event);\n');
-      await s.apply({ operations: [{ type: 'site.update', notFoundHeading: 'Lost?' }] }, { label: 'Not-found heading' });
+      await s.apply({ operations: [{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: 'Lost?' } } }] }, { label: 'Not-found heading' });
       expect(existsSync(generated)).toBe(false);
       expect(readFileSync(join(dir, 'src/hooks.server.ts'), 'utf8')).toContain('resolve(event)');
       expect(s.conflicts).toEqual([]);
-      expect(readFileSync(join(dir, NOT_FOUND_COMPONENT), 'utf8')).toContain('"Lost?"');
+      expect(readFileSync(join(dir, RUNTIME_DIR, VISITOR_TEXT_FILE), 'utf8')).toContain('"Lost?"');
       // The site's server hook stays in the library for theirs to run.
       expect(readFileSync(join(dir, HANDLE), 'utf8')).toBe(generateSiteHandle(s.state));
       rmSync(join(dir, 'src/hooks.server.ts'));
-      await s.apply({ operations: [{ type: 'site.update', notFoundHeading: 'Lost again?' }] }, { label: 'Not-found heading' });
+      await s.apply({ operations: [{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: 'Lost again?' } } }] }, { label: 'Not-found heading' });
       expect(readFileSync(generated, 'utf8')).toBe(generateServerHook());
     } finally {
       await s.close();
@@ -712,7 +765,7 @@ describe('a project with a server hook of its own', () => {
     writeFileSync(join(dir, SERVER_HOOK_FILE), '// mine\n');
     const s = await ProjectSession.open(dir, 'test');
     try {
-      await s.apply({ operations: [{ type: 'site.update', notFoundHeading: 'Lost?' }] }, { label: 'Not-found heading' });
+      await s.apply({ operations: [{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: 'Lost?' } } }] }, { label: 'Not-found heading' });
       expect(readFileSync(join(dir, SERVER_HOOK_FILE), 'utf8')).toBe('// mine\n');
       expect(s.conflicts).toEqual([]);
     } finally {

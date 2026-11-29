@@ -1,8 +1,9 @@
 /**
  * The structured data a generated page or collection entry carries: one connected Schema.org graph (seo-graph.ts)
  * with what the website itself says about the document. The Home page is about the site's publisher; an entry's page
- * says when it was last revised, and is about a blog posting (or another collection's article) with its headline,
- * dates, author, description and image;
+ * says when it was last revised, and is about a blog posting (or another editorial collection's article) with its
+ * headline, dates, author, description and image, or the product, service, event, person, course or local business its
+ * collection says its records are, with the facts its fields state;
  * a page's FAQ makes it an FAQ page with its questions in order, and each contact section it shows is a part of the
  * page with the contact details it gives (who they belong to is not said, since a page can show a venue's box office
  * as well as the publisher's own); a page the author says is an About or Contact page is one, and a page about one of
@@ -15,17 +16,17 @@
 import type { NodeTree, ProjectState } from '@shared/types';
 import type { SeoSubject } from '@shared/seo';
 import { isArticleDate } from '@shared/articles';
-import { partsShown } from '@shared/page-shell';
+import { partsShown, showsPart, type ShellPart } from '@shared/page-shell';
 import { isHomeVersion } from '@shared/languages';
 import { seoText } from '@shared/seo';
-import { POSTS_COLLECTION_ID } from '@shared/collections';
-import { buildArchiveGraph, buildSeoGraph, graphScriptText, type GraphContribution, type GraphContributor, type JsonValue, type SeoGraph } from './seo-graph';
+import { inspectEntryStructuredData } from '@shared/entry-structured-data';
+import { buildArchiveGraph, buildSeoGraph, graphScriptText, type GraphContext, type GraphContribution, type GraphContributor, type JsonValue, type SeoGraph } from './seo-graph';
 import { derived } from './cache';
 import { archiveMetadata, createSeoResolver, type SeoResolver } from './seo-metadata';
 import { siteArchives } from './archive';
-import type { ArchivePage } from '@shared/archives';
+import { archiveNoindex, type ArchivePage } from '@shared/archives';
 import { publicUrl } from '@shared/public-url';
-import { structuredContent } from './checks';
+import { archiveLayout, entryArticle as entryPageTree, shellStructuredContent, structuredContent } from './checks';
 import { searchesFromAddress } from './search';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
 
@@ -44,45 +45,104 @@ const revised: GraphContributor = ({ state, meta, ids }) => {
 };
 
 /**
- * An entry's page is about the entry it shows, the main thing on that page, published by the site's publisher: a
- * BlogPosting for a post of the blog, an Article for an entry of another collection (a project, a case study). Its
- * headline is the entry's own title (a browser title may carry the site's name); it was last modified when its author
- * says it was revised, else the day it was published; its image is the one it is shared with. Each property is left
- * out when the entry has nothing to say for it.
+ * An entry's page is about the entry it shows, the main thing on that page (shared/entry-structured-data.ts says what
+ * it is). A blog's post is a BlogPosting and another editorial collection's entry an Article, published by the site's
+ * publisher: its headline is the entry's own title (a browser title may carry the site's name); it was last modified
+ * when its author says it was revised, else the day it was published; its image is the one it is shared with. Each
+ * property is left out when the entry has nothing to say for it.
+ *
+ * A record is what its collection (or the entry itself) says it is, named by its title, with the facts its fields
+ * state: a Product with its offer, a Service, an Event with its place, a Person with their role, a Course, a
+ * LocalBusiness with its address. Nothing says the site's publisher sells, provides, organizes or employs it: a
+ * collection may list other people's events or a dealer's shops. Its image is the entry's own (its sharing image or
+ * featured image) and its description its own (its search description or excerpt), never the site's. It is written only once the facts it needs are there; a web page is about
+ * nothing more than itself.
  */
-const entryArticle: GraphContributor = ({ state, meta, ids }) => {
+const entryEntity: GraphContributor = ({ state, meta, ids }) => {
   if (meta.subject.kind !== 'entry') return null;
-  const entry = state.collections[meta.subject.collectionId]?.entries[meta.subject.entryId];
+  const collection = state.collections[meta.subject.collectionId];
+  const entry = collection?.entries[meta.subject.entryId];
   if (!entry) return null;
-  const blog = meta.subject.collectionId === POSTS_COLLECTION_ID;
-  const modified = meta.modified ?? meta.published;
+  const { type, facts, ready } = inspectEntryStructuredData(collection.settings, entry);
+  if (type === 'WebPage' || !ready) return null;
+  if (type === 'Article' || type === 'BlogPosting') {
+    const modified = meta.modified ?? meta.published;
+    return {
+      nodes: [
+        {
+          '@type': type,
+          '@id': ids.page(type.toLowerCase()),
+          mainEntityOfPage: { '@id': ids.webpage },
+          ...opt('headline', seoText(entry.title) || seoText(meta.socialTitle) || undefined),
+          ...opt('description', seoText(meta.description) || undefined),
+          ...opt('datePublished', meta.published ?? undefined),
+          ...opt('dateModified', modified ?? undefined),
+          ...opt('author', meta.author ? { '@type': 'Person', name: meta.author } : undefined),
+          ...opt('image', meta.imageUrl ? { '@type': 'ImageObject', url: meta.imageUrl } : undefined),
+          publisher: { '@id': ids.publisher }
+        }
+      ]
+    };
+  }
+  const name = seoText(entry.title);
+  if (!name) return null;
+  const offer = (): Record<string, JsonValue> =>
+    facts.price && facts.currency
+      ? { offers: { '@type': 'Offer', price: facts.price, priceCurrency: facts.currency, ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined), ...opt('url', facts.offerUrl) } }
+      : {};
+  const own: Record<Exclude<typeof type, 'WebPage' | 'Article' | 'BlogPosting'>, () => Record<string, JsonValue>> = {
+    Product: offer,
+    Course: () => ({ ...opt('courseCode', facts.courseCode), ...offer() }),
+    Service: () => ({ serviceType: facts.serviceType!, ...opt('areaServed', facts.areaServed) }),
+    Event: () => ({ startDate: facts.startDate!, ...opt('endDate', facts.endDate), location: { '@type': 'Place', ...opt('name', facts.venue), ...opt('address', facts.address) } }),
+    Person: () => ({ ...opt('jobTitle', facts.jobTitle) }),
+    LocalBusiness: () => ({ address: facts.address!, ...opt('telephone', facts.telephone) })
+  };
   return {
     nodes: [
       {
-        '@type': blog ? 'BlogPosting' : 'Article',
-        '@id': ids.page(blog ? 'blogposting' : 'article'),
+        '@type': type,
+        '@id': ids.page(type.toLowerCase()),
+        name,
+        // Its own words: the site's description, which its page falls back to, describes the site.
+        ...opt('description', seoText(entry.seo?.description) || seoText(entry.excerpt) || undefined),
+        ...opt('image', meta.imageUrl && meta.imageSource !== 'site' ? { '@type': 'ImageObject', url: meta.imageUrl } : undefined),
         mainEntityOfPage: { '@id': ids.webpage },
-        ...opt('headline', seoText(entry.title) || seoText(meta.socialTitle) || undefined),
-        ...opt('description', seoText(meta.description) || undefined),
-        ...opt('datePublished', meta.published ?? undefined),
-        ...opt('dateModified', modified ?? undefined),
-        ...opt('author', meta.author ? { '@type': 'Person', name: meta.author } : undefined),
-        ...opt('image', meta.imageUrl ? { '@type': 'ImageObject', url: meta.imageUrl } : undefined),
-        publisher: { '@id': ids.publisher }
+        ...own[type]()
       }
     ]
   };
 };
 
 /**
- * A page's FAQ and contact sections, as the page shows them (`structuredContent`). Its questions make the page an FAQ
- * page too, with each question and its answer in the order shown. Each contact section is a part of the page
- * (`#contact`, `#contact-2`, …) about the contact point and places it shows.
+ * What a document shows of FAQ and contact sections (`structuredContent`): a page's content; an entry's page, its
+ * collection's layout as it is shown for the entry; a page of a collection's index or category archive, the archive
+ * layout it shows (the ready-made cards show neither); each with the shared header and footer it shows.
+ */
+function contentShown(state: ProjectState, subject: GraphContext['meta']['subject']) {
+  // The shared header and footer show the same on every document: read once per generator run, not once a page.
+  const shell = (part: ShellPart) => perRun(state, `structured-shell:${part}`, (s) => shellStructuredContent(s, part));
+  if (subject.kind === 'page') {
+    const page = Object.hasOwn(state.pages, subject.pageId) ? state.pages[subject.pageId] : undefined;
+    return page ? structuredContent(state, page, (part) => showsPart(page, part), shell) : null;
+  }
+  const collection = state.collections[subject.collectionId];
+  if (!collection) return null;
+  if (subject.kind === 'entry') {
+    const entry = collection.entries[subject.entryId];
+    return entry ? structuredContent(state, entryPageTree(state, collection, entry, { body: true }), undefined, shell) : null;
+  }
+  return structuredContent(state, archiveLayout(state, subject.collectionId) ?? { rootIds: [], nodes: {} }, undefined, shell);
+}
+
+/**
+ * A document's FAQ and contact sections, as it shows them (contentShown). Its questions make the page an FAQ page too,
+ * with each question and its answer in the order shown. Each contact section is a part of the page (`#contact`,
+ * `#contact-2`, …) about the contact point and places it shows.
  */
 const pageContent: GraphContributor = ({ state, meta, ids }) => {
-  if (meta.subject.kind !== 'page') return null;
-  const page = state.pages[meta.subject.pageId];
-  const found = structuredContent(state, page);
+  const found = contentShown(state, meta.subject);
+  if (!found) return null;
   const extend: NonNullable<GraphContribution['extend']> = [];
   if (found.faq.length)
     extend.push({
@@ -211,7 +271,7 @@ const siteSearch: GraphContributor = ({ state, resolver, ids }) => {
 const archivePage: GraphContributor = ({ meta, ids }) => (meta.subject.kind === 'archive' ? { extend: [{ id: ids.webpage, add: { '@type': 'CollectionPage' } }] } : null);
 
 /** What the generated website says about its documents, beyond the graph's own entities. */
-export const SITE_CONTRIBUTORS: readonly GraphContributor[] = [homeAbout, revised, entryArticle, pageContent, typedPage, archivePage, siteSearch];
+export const SITE_CONTRIBUTORS: readonly GraphContributor[] = [homeAbout, revised, entryEntity, pageContent, typedPage, archivePage, siteSearch];
 
 /**
  * The resolver of each project state a generator run is working from, while one is (`inGenerationRun`): every page's
@@ -310,7 +370,7 @@ export function archiveGraphScript(state: ProjectState, collectionId: string, ro
           (t) => {
             const resolver = resolverFor(t);
             const archive = archiveAt(t, resolver, collectionId, route);
-            const graph = archive ? buildArchiveGraph(t, resolver, archiveMetadata(t, archive), SITE_CONTRIBUTORS) : null;
+            const graph = archive && !archiveNoindex(t, archive) ? buildArchiveGraph(t, resolver, archiveMetadata(t, archive), SITE_CONTRIBUTORS) : null;
             return graph ? `<script type="application/ld+json">${graphScriptText(graph)}</script>` : null;
           },
           { opaque: true }
