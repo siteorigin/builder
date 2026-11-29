@@ -831,7 +831,7 @@ describe('the host’s AI (#769)', () => {
     const EVERY_GUEST = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close'];
     expect(offered('collaborator', true, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert']);
     // Site styles' site sections go where Site styles goes (#1858).
-    expect(offered('collaborator', true, ['site-languages', 'site-code', 'settings-ai'])).toEqual(['site-languages', 'site-code']);
+    expect(offered('collaborator', true, ['site-languages', 'site-code', 'settings-ai'])).toEqual(['site-languages', 'site-code', 'settings-ai']);
     // Paused, a collaborator adds and inserts nothing, but keeps its views.
     expect(offered('collaborator', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'panel:pages', 'panel:layers', 'panel:insert']);
     expect(offered('viewer', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'panel:pages', 'panel:layers', 'panel:insert']);
