@@ -273,6 +273,10 @@ describe('running the definition tools', () => {
     expect(def().insertAs).toBe('element');
     expect((await run(host, 'set_component_placement', { insertAs: null })).ok).toBe(true);
     expect(def()).not.toHaveProperty('insertAs');
+    // Only this component's: the same edits to another are outside what the run may change.
+    const authority = authorityOf(session.state, id, null);
+    expect(checkAuthority(session.state, [{ type: 'component.orderProperties', definitionId: 'proj.other', order: [] }], authority)).toMatch(/outside/);
+    expect(checkAuthority(session.state, [{ type: 'component.setInsertAs', definitionId: 'proj.other', insertAs: 'section' }], authority)).toMatch(/outside/);
   });
 
   it('adds an element to a container, which the next step can bind, and removes one', async () => {
