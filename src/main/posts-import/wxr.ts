@@ -182,6 +182,14 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const at = known && Object.hasOwn(known.paths, path) ? known.paths[path] : undefined;
     return at && at.site === siteKey ? at.entryId : undefined;
   };
+  // An address of the old site as the website's own route, with the folder the website is published in taken off (it
+  // adds that to each of its addresses); null for one outside it, which no page or entry of the website is at.
+  const mount = known?.mount ?? '';
+  const websitePath = (pathname: string): string | null => {
+    const path = sitePath(pathname);
+    if (!mount) return path;
+    return path.startsWith(`${mount}/`) ? path.slice(mount.length) : null;
+  };
   // Within the site's own installation: another one on the same host has posts of its own.
   const home = siteKey ? new URL(siteKey).pathname.replace(/\/+$/, '') : '';
   const inSite = (url: URL) => url.protocol !== 'relative:' && `${url.pathname.replace(/\/+$/, '')}/`.startsWith(`${home}/`);
@@ -269,10 +277,11 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       const query = p === null ? url.search : `?${url.search.slice(1).split('&').filter((pair) => !new URLSearchParams(`&${pair}`).has(selector)).join('&')}`;
       if (post) return postLink(post, t, query, section, newTab, links);
       // A post this export leaves out that the project already has: its entry, its query going with it as a post's does.
-      const earlier = !inSite(url) ? undefined : p !== null ? (atHome(url) && earlierIds && Object.hasOwn(earlierIds, p) ? earlierIds[p] : undefined) : selected ? undefined : earlierPath(sitePath(url.pathname).toLowerCase());
+      const route = websitePath(url.pathname);
+      const earlier = !inSite(url) ? undefined : p !== null ? (atHome(url) && earlierIds && Object.hasOwn(earlierIds, p) ? earlierIds[p] : undefined) : selected || route === null ? undefined : earlierPath(route.toLowerCase());
       if (earlier) return entryLink(earlier, t, query, section, newTab, links);
       // A page of the project at the same address, its section kept; never for an address WordPress read by its query.
-      const page = selected ? null : pageLink(sitePath(url.pathname), t, url.search, section, pages, newTab, links);
+      const page = selected || route === null ? null : pageLink(route, t, url.search, section, pages, newTab, links);
       if (page) return page;
       // Somewhere else on the old site: kept at its full address, which the review lists with the others the posts keep
       // (see planPostImport), since the new site may replace the old one there.

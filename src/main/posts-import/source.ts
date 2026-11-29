@@ -68,6 +68,9 @@ export interface SourcePost {
 export interface KnownPosts {
   ids: Record<string, Record<string, string>>;
   paths: Record<string, { entryId: string; site: string }>;
+  /** The folder the website is published in ("/reading", or "" at the host's root): the old site's addresses under it
+   *  are the website's own routes once it is taken off. */
+  mount: string;
 }
 
 /** A picture a post shows: the file found for it inside the chosen folder, or why there is none. */

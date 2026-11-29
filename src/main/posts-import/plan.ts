@@ -114,6 +114,9 @@ export interface PostImportPlan {
    * updated too (`pending` says so for skipping them).
    */
   archiveSources: Record<string, { keys: string[]; updatePending?: true }>;
+  /** The posts that bring each lost address's term, by its spelling in lowercase, kept apart from `archiveSources`: a
+   *  lost address is the old site's spelling, a kept one the website's route, and the two can read alike. */
+  archiveLostSources: Record<string, string[]>;
   /** The folder the website is published in ("/reading", or "" at the host's root), which old addresses are read under. */
   mount: string;
   /** What stops the import. Nothing is imported while there is one. */
@@ -225,10 +228,9 @@ function alreadyImported(state: ProjectState, source: ParsedSource, route: strin
 
 /** The posts of `state` imported before, for the reader to link to (see KnownPosts). */
 export function knownPosts(state: ProjectState): KnownPosts {
-  const out: KnownPosts = { ids: {}, paths: {} };
+  const out: KnownPosts = { ids: {}, paths: {}, mount: siteMount(state.site) };
   const c = Object.hasOwn(state.collections, POSTS_COLLECTION_ID) ? state.collections[POSTS_COLLECTION_ID] : undefined;
   if (!c) return out;
-  const mount = siteMount(state.site);
   const origin = (e: EntryDoc | undefined) => (e?.imported && typeof e.imported.site === 'string' && typeof e.imported.postId === 'string' ? e.imported : undefined);
   for (const e of Object.values(c.entries)) {
     const from = origin(e);
@@ -238,8 +240,7 @@ export function knownPosts(state: ProjectState): KnownPosts {
   }
   for (const r of redirectRecords(state)) {
     const from = r.entryId !== undefined && Object.hasOwn(c.entries, r.entryId) ? origin(c.entries[r.entryId]) : undefined;
-    // Kept by the website's address, read by the old site's: the folder it is published in goes before it.
-    if (from) out.paths[lower(`${mount}${r.from}`)] = { entryId: r.entryId!, site: from.site };
+    if (from) out.paths[lower(r.from)] = { entryId: r.entryId!, site: from.site };
   }
   return out;
 }
@@ -284,7 +285,7 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
     const pending = existing === 'update' ? !!plan.archiveSources[lower(r.from)]?.updatePending : !!r.pending;
     return [{ from: r.from, to: r.to, ...(pending ? { pending: true as const } : {}) }];
   });
-  const archiveRedirectsLost = plan.archiveRedirectsLost.filter((r) => brought(r.from));
+  const archiveRedirectsLost = plan.archiveRedirectsLost.filter((r) => (plan.archiveLostSources[lower(r.from)] ?? []).some((k) => keys.has(k)));
   // The old site's links of the posts imported, each saying where it is sent when it is one of those.
   const sent = new Map(archiveRedirects.map((r) => [lower(r.from), r]));
   const home = plan.source.kind === 'wordpress' && plan.source.siteKey ? homeOf(plan.source.siteKey) : null;
@@ -602,6 +603,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const archiveRedirects: PostImportPlan['archiveRedirects'] = [];
   const archiveRedirectsLost: PostImportPlan['archiveRedirectsLost'] = [];
   const archiveSources: PostImportPlan['archiveSources'] = {};
+  const archiveLostSources: PostImportPlan['archiveLostSources'] = {};
   // The old site's own installation: a Markdown folder names none, so it has no archive addresses to keep.
   const home = source.kind === 'wordpress' && source.siteKey ? homeOf(source.siteKey) : null;
   if (home !== null) {
@@ -636,17 +638,18 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const sent = new Map<string, string | null>();
     // `address` is the old site's, as it spelled it from its host's root.
     const keep = (address: string, tax: TaxonomyId, term: { id: string; keys: string[] }): string | null => {
-      const asked = lower(address);
+      const from = websiteRoute(mount, address);
+      // Once by the website's route; one outside the folder (matched as it is spelled) by its own spelling.
+      const asked = from === null ? `\0${address}` : lower(from);
       if (sent.has(asked)) return sent.get(asked)!;
       sent.set(asked, null);
       const to = archiveRoute(route, { taxonomy: tax, id: term.id }, 1);
       // The review names it as the old site spelled it.
       const lose = (reason: string) => {
         archiveRedirectsLost.push({ from: address, to, reason });
-        archiveSources[asked] = { keys: term.keys };
+        archiveLostSources[lower(address)] = term.keys;
         return null;
       };
-      const from = websiteRoute(mount, address);
       if (from === null) return lose(outside(mount));
       const k = lower(from);
       // An imported post's own old address goes on to that post.
@@ -708,6 +711,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     archiveRedirects,
     archiveRedirectsLost,
     archiveSources,
+    archiveLostSources,
     mount,
     problems,
     updateProblems
@@ -749,7 +753,8 @@ function oldTermAddress(url: string, home: string, mount: string): { address: st
   } catch {
     return null;
   }
-  if (u.search) return null;
+  // A part that reads as two once decoded (`events%2Fsoil`) is no address a route can spell.
+  if (u.search || /%2f/i.test(u.pathname)) return null;
   let typed = u.pathname;
   try {
     typed = decodeURIComponent(typed);
