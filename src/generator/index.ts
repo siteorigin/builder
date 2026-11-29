@@ -5088,11 +5088,14 @@ function translationVersions(state: ProjectState, page: PageDoc): Array<{ langua
   return distinctVersions(publishedVersions(state, page));
 }
 
-/** Every published version of a page in its translation set, itself among them, in page order, clashing or not. */
+/**
+ * Every published version of a page in its translation set, itself among them, in page order, clashing or not. A page
+ * listed twice in a hand-edited page order is still one version, as the website has it once.
+ */
 function publishedVersions(state: ProjectState, page: PageDoc): Array<{ language: string; route: string; pageId: string }> {
   const group = translationGroup(page);
   if (!group || isDraftPage(state, page)) return [];
-  return translationMembers(state, group)
+  return [...new Set(translationMembers(state, group))]
     .filter((p) => state.site.pageOrder.includes(p.id) && !isDraftPage(state, p))
     .map((p) => ({ language: pageLanguage(state.site, p), route: p.route, pageId: p.id }));
 }
@@ -5455,15 +5458,21 @@ export function generateSitemap(state: ProjectState): string | null {
 
 /**
  * The alternate-language links each listed page carries in the sitemap, by page ID: the ones its head carries
- * (see pageAlternates), at their full addresses, so the two never disagree.
+ * (see pageAlternates), at their full addresses, so the two never disagree. Every listed version of a set names the
+ * same links, so they are worked out once per set.
  */
 function sitemapAlternates(state: ProjectState, listed: Array<EffectiveSeo & { url: string }>): Map<string, Array<{ language: string; url: string }>> {
   const base = publicUrl(state.site);
   const out = new Map<string, Array<{ language: string; url: string }>>();
   if (!base) return out;
+  const sets = new Map<string, Array<{ language: string; url: string }>>();
   for (const meta of listed) {
     if (meta.subject.kind !== 'page') continue;
-    const links = pageAlternates(state, state.pages[meta.subject.pageId]).map((a) => ({ language: a.language, url: base + routeUrl(a.route) }));
+    const page = state.pages[meta.subject.pageId];
+    const group = translationGroup(page);
+    if (!group) continue;
+    if (!sets.has(group)) sets.set(group, pageAlternates(state, page).map((a) => ({ language: a.language, url: base + routeUrl(a.route) })));
+    const links = sets.get(group)!;
     if (links.length) out.set(meta.subject.pageId, links);
   }
   return out;

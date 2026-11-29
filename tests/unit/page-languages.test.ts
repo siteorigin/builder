@@ -700,6 +700,10 @@ describe('page languages in the website', () => {
     const hand = structuredClone(apply(extra.s, { type: 'page.update', pageId: extra.id, route: '/fr/extra/', language: 'fr', noindex: true }));
     hand.pages[extra.id].translationGroup = hand.pages[en].translationGroup;
     check(hand, [en, fr, de]);
+    // A version listed twice in a hand-edited page order is still one version: both lists keep the set.
+    const twice = structuredClone(published);
+    twice.site.pageOrder.push(fr);
+    check(twice, [en, fr, de]);
     expect(alternatesIn(generateProject(hand).get(pageFile(hand.pages[fr]))!).map(([language]) => language)).toEqual(['en', 'fr', 'de', 'x-default']);
   });
 
