@@ -819,7 +819,9 @@ export function Chat() {
   // chosen, or the writer with no post open, nothing: a change waits for one (#700, #895), and a question reads the site.
   const workspace = activeWorkspace({ leftTab, postView, mode: editorMode, post: openPostRef });
   const shownPost = workspace === 'write' || workspace === 'preview' ? postShown(st, workspace, openPostRef, postPreviewAt, listed) : null;
-  const seoChosen = workspace === 'seo' ? seoDocument(st, seoSubject)?.subject : undefined;
+  const seoPicked = workspace === 'seo' ? seoDocument(st, seoSubject)?.subject : undefined;
+  // An index or archive (#1802) has no settings of its own for an edit to reach: as with nothing chosen, a change waits.
+  const seoChosen = seoPicked?.kind === 'archive' ? undefined : seoPicked;
   const seoPage = seoChosen?.kind === 'page' ? seoChosen.pageId : null;
   const scope = composerScope(st, {
     pageId: seoPage ?? (shownPost?.kind === 'page' ? shownPost.pageId : pageId),
@@ -1229,7 +1231,8 @@ export function Chat() {
     // A change asked from the SEO view is about the page or post chosen there; with none (or the one chosen gone), it
     // would reach the page under the view, so it waits for one (#700). The draft stays. One from the writer with no
     // post open goes to the whole site instead (#1424, lib/chatTarget editScope).
-    if (!context && changeWithoutDocument(workspace, !!seoChosen, askMode)) return (toast('Choose a page or post in the SEO list first: the change is made to the one chosen there.', 'info'), false);
+    if (!context && changeWithoutDocument(workspace, !!seoChosen, askMode))
+      return (toast(seoPicked?.kind === 'archive' ? 'An index or archive has no settings of its own for the AI to change. Choose a page or post in the SEO list, or edit its description in the SEO view.' : 'Choose a page or post in the SEO list first: the change is made to the one chosen there.', 'info'), false);
     // The message belongs to the conversation (and project) it was written in.
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;

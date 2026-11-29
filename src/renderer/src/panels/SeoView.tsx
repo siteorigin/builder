@@ -5,20 +5,23 @@ import { publicUrl } from '@shared/public-url';
 import { inspectPageStructuredData, PAGE_STRUCTURED_TYPE_LABELS } from '@shared/page-structured-data';
 import type { ProjectState } from '@shared/types';
 import type { SeoSubject } from '@shared/seo';
-import { leaveSeoView, setState, useStore } from '../store';
-import { seoDocument, seoDocuments, seoSubjectKey, type SeoDocument } from '../lib/seo-view';
+import { commitOps, getState, leaveSeoView, setState, useStore } from '../store';
+import { archiveOwnDescription, seoDocument, seoDocuments, seoSubjectKey, type ArchiveViewSubject, type SeoDocument, type SeoViewSubject } from '../lib/seo-view';
 import { seoOverviewOnce, seoOverviewProblems, type SeoImageStatus, type SeoOverviewLevel, type SeoOverviewProblem, type SeoOverviewRow, type SeoOverviewText } from '../lib/seo-overview';
 import { isDraftPage } from '@generator/index';
 import { isReadOnlyCollection } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
 import { leaveField } from '../lib/leave-field';
-import { SeoAiAction, SeoPreview, useDocumentPreview, useTypedSeo, type TypedSeoOn } from './SeoPreview';
+import { LengthMeter, SeoAiAction, SeoPreview, useDocumentPreview, useTypedSeo, type TypedSeoOn } from './SeoPreview';
 import { openSiteSharing } from './SharingPreview';
-import type { DocumentPreview } from '../lib/seo-preview';
+import { previewArchive, type DocumentPreview } from '../lib/seo-preview';
 import { StructuredDataFields } from '../components/StructuredDataFields';
 import { PageSearchFields } from './PageSearchFields';
 import { pageUpdater } from '../lib/page-settings';
-import { LockedFields, useLockedFields } from '../components/ui';
+import { DraftInput, Field, LockedFields, useLockedFields } from '../components/ui';
+import { TEXT_LIMITS } from '@shared/text-limits';
+import { defaultArchiveDescription } from '@shared/archives';
+import { hasArchivePages } from '@shared/collections';
 import { postAt } from '../lib/posts';
 import { savePostSeo } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
@@ -106,6 +109,7 @@ export function SeoPanel() {
                       </span>
                       <span className="seo-row-meta">
                         <span className="seo-row-address ellipsis">{d.address}</span>
+                        {d.subject.kind === 'archive' && <span className="badge">{archiveLabel(d.subject)}</span>}
                         {d.draft && <span className="badge amber">Draft</span>}
                       </span>
                     </button>
@@ -133,10 +137,14 @@ function LevelMark({ level, draft }: { level: SeoOverviewLevel | undefined; draf
   return null;
 }
 
-/** What a document is, in words: the home page, a page, or an entry of its collection. */
+/** An archive in a word or two, as its row's badge says it: a collection's index, or a category's or tag's archive. */
+const archiveLabel = (s: ArchiveViewSubject) => (!s.term ? 'Index' : s.term.taxonomy === 'tags' ? 'Tag' : 'Category');
+
+/** What a document is, in words: the home page, a page, an entry of its collection, or one of its archives. */
 function kindOf(d: SeoDocument, collectionName: string | undefined): string {
   if (d.subject.kind === 'page') return d.home ? 'Home page' : d.draft ? 'Draft page' : 'Page';
   const of = collectionName ? ` in ${collectionName}` : '';
+  if (d.subject.kind === 'archive') return !d.subject.term ? `Index${collectionName ? ` of ${collectionName}` : ''}` : `${d.subject.term.taxonomy === 'tags' ? 'Tag' : 'Category'} archive${of}`;
   return `${d.draft ? 'Draft' : 'Published'}${of}`;
 }
 
@@ -173,11 +181,13 @@ const PROBLEM_LABELS: Record<SeoOverviewProblem, string> = {
   'description-missing': 'No description',
   'description-duplicate': 'Description repeated',
   'image-missing': 'No sharing image',
+  'archive-empty': 'Index lists nothing',
+  'archive-unlinked': 'Nothing links to it',
   'title-length': 'Search title length',
   'description-length': 'Description length'
 };
 const PROBLEM_ORDER = Object.keys(PROBLEM_LABELS) as SeoOverviewProblem[];
-const WARNING_PROBLEMS: ReadonlySet<SeoOverviewProblem> = new Set(['home-hidden', 'title-missing', 'title-duplicate', 'description-missing', 'description-duplicate', 'image-missing']);
+const WARNING_PROBLEMS: ReadonlySet<SeoOverviewProblem> = new Set(['home-hidden', 'title-missing', 'title-duplicate', 'description-missing', 'description-duplicate', 'image-missing', 'archive-empty', 'archive-unlinked']);
 
 /** What a row leads with under its name: its first problem, how many more, or why search engines can't list it. */
 function rowSummary(r: SeoOverviewRow): { tone: 'warn' | 'note' | 'quiet'; label: string } | null {
@@ -397,19 +407,19 @@ function SeoViewPageSettings({ state, pageId, on, preview, action }: { state: Pr
  * previews (#701) read the same answers as the previews beside its settings in the Inspector, with that typed text laid
  * over the saved settings; a page's settings sit beside them (#702), and a post's under them (#703).
  */
-function SeoViewDocument({ state, doc, collection, shown, locked }: { state: ProjectState; doc: SeoDocument; collection: string | undefined; shown: boolean; locked: boolean }) {
+function SeoViewDocument({ state, doc, subject, shown, locked }: { state: ProjectState; doc: SeoDocument; subject: SeoSubject; shown: boolean; locked: boolean }) {
   const { typed, on } = useTypedSeo(doc.key);
   // Put away, the view's findings and previews are held as they were (lib/hideable), worked out from the project as it
   // last showed: they are for reading alone, and each change would work them out over the whole site. Its settings stay
   // live, since the post writer reads what they could not save, and they follow what the project saves meanwhile.
   const seen = useShownValue(state, !shown);
-  const { overlay, doc: preview } = useDocumentPreview(seen, doc.subject, typed);
-  const page = doc.subject.kind === 'page' ? doc.subject.pageId : null;
+  const { overlay, doc: preview } = useDocumentPreview(seen, subject, typed);
+  const page = subject.kind === 'page' ? subject.pageId : null;
   // A post synced from an external source is changed there, as the post writer says, whatever the project allows.
-  const synced = doc.subject.kind === 'entry' && isReadOnlyCollection(Object.hasOwn(state.collections, doc.subject.collectionId) ? state.collections[doc.subject.collectionId] : undefined);
+  const synced = subject.kind === 'entry' && isReadOnlyCollection(Object.hasOwn(state.collections, subject.collectionId) ? state.collections[subject.collectionId] : undefined);
   const settingsLocked = locked || synced;
   // Optimize with AI, with the settings it writes: left out where they can't be changed (read-only, a synced post).
-  const ai = settingsLocked ? null : <SeoAiAction subject={doc.subject} overlay={overlay} typed={typed} from="view" hint={false} />;
+  const ai = settingsLocked ? null : <SeoAiAction subject={subject} overlay={overlay} typed={typed} from="view" hint={false} />;
   // What the overview says of it, carried here so a finding is in sight, a click from the field that fixes it.
   const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
   // The page type's own details, as its field checks them: what the overview doesn't rank, said here too, so the
@@ -505,7 +515,7 @@ function SeoViewDocument({ state, doc, collection, shown, locked }: { state: Pro
             {noAddress && (
               <li>
                 <Status tone="note">
-                  The site has no public URL yet, so search results and shared links can’t give this {doc.subject.kind === 'page' ? 'page' : 'post'}’s address.{' '}
+                  The site has no public URL yet, so search results and shared links can’t give this {subject.kind === 'page' ? 'page' : 'post'}’s address.{' '}
                   <button type="button" className="link-btn seo-finding-go" onClick={() => openSiteSharing('baseUrl')}>
                     {settingsLocked ? 'Show Site details' : 'Set the public URL'}
                   </button>
@@ -525,7 +535,7 @@ function SeoViewDocument({ state, doc, collection, shown, locked }: { state: Pro
         </button>
       </div>
       <div className="seo-doc-previews" ref={previewsRef}>
-        <SeoPreview state={seen} subject={doc.subject} overlay={overlay} doc={preview} shown={shown} onEditType={page ? () => goTo('structured') : undefined} />
+        <SeoPreview state={seen} subject={subject} overlay={overlay} doc={preview} shown={shown} onEditType={page ? () => goTo('structured') : undefined} />
       </div>
       </Hideable>
       {/* Locked (a project open read-only, a synced post), the settings stay in sight: their text read-only, still
@@ -539,7 +549,125 @@ function SeoViewDocument({ state, doc, collection, shown, locked }: { state: Pro
       >
         <LockedFields value={settingsLocked}>
         {page && shown && <SeoViewPageSettings state={state} pageId={page} on={on} preview={preview} action={action} />}
-        {doc.subject.kind === 'entry' && <SeoViewPostSettings state={state} subject={doc.subject} preview={preview} on={on} action={action} />}
+        {subject.kind === 'entry' && <SeoViewPostSettings state={state} subject={subject} preview={preview} on={on} action={action} />}
+        </LockedFields>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A collection's index, or a category's or tag's archive, in the view (#1802): its previews and findings as for any
+ * other document, and what it says of itself, which no setting of its own decides. Its search title is its name and the
+ * site's, its sharing image the site's, and search engines may always list it while the website publishes it; its
+ * description is its collection's (an index) or its category's own, edited here as in the collection's settings, else
+ * the wording the website writes for it. A tag has no description of its own to edit.
+ */
+function SeoViewArchive({ state, doc, subject, shown, locked }: { state: ProjectState; doc: SeoDocument; subject: ArchiveViewSubject; shown: boolean; locked: boolean }) {
+  const headId = useId();
+  const seen = useShownValue(state, !shown);
+  const archive = seoDocument(seen, subject)?.archive ?? doc.archive;
+  const preview = useMemo(() => (archive ? previewArchive(seen, archive, !!archiveOwnDescription(seen, subject)) : null), [seen, archive, subject]);
+  const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
+  const findings = row ? docFindings(row) : [];
+  const noAddress = !publicUrl(seen.site);
+  const clear = !!row && !findings.length && !noAddress;
+  const { collectionId, term } = subject;
+  const collection = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
+  if (!collection) return null;
+  const name = collection.settings.name || collectionId;
+  const termLabel = term ? (doc.title || term.id) : '';
+  const description = archiveOwnDescription(state, subject);
+  const fallback = defaultArchiveDescription(state, collectionId, term);
+  const titleFrom = !term ? `The collection’s name, “${name}”, and the site’s. Rename the collection to change it.` : `The ${term.taxonomy === 'tags' ? 'tag' : 'category'}’s name, “${termLabel}”, and the site’s. Rename the ${term.taxonomy === 'tags' ? 'tag' : 'category'} to change it.`;
+  return (
+    <div className="seo-doc" data-seo-doc={doc.key}>
+      <Hideable hidden={!shown}>
+        <div className="seo-doc-head">
+          <p className="seo-note">
+            {!term ? `The website writes this page from ${name}: it lists its published entries, newest first.` : `The website writes this page from ${name}: it lists the published entries in “${termLabel}”, newest first.`}
+            {archive && archive.pages > 1 ? ` Its ${archive.pages} pages say the same, each at its own address.` : ''}
+          </p>
+          {(findings.length > 0 || noAddress) && (
+            <ul className="seo-findings" aria-label="What to fix">
+              {findings.map((f) => (
+                <li key={f.label}>
+                  <Status tone={f.tone}>{f.label}</Status>
+                </li>
+              ))}
+              {noAddress && (
+                <li>
+                  <Status tone="note">
+                    The site has no public URL yet, so search results and shared links can’t give this page’s address.{' '}
+                    <button type="button" className="link-btn seo-finding-go" onClick={() => openSiteSharing('baseUrl')}>
+                      {locked ? 'Show Site details' : 'Set the public URL'}
+                    </button>
+                  </Status>
+                </li>
+              )}
+            </ul>
+          )}
+          {clear && (
+            <p className="seo-clear">
+              <Status tone="ok">Nothing to fix for search or sharing.</Status>
+            </p>
+          )}
+        </div>
+        <div className="seo-doc-previews">
+          <SeoPreview state={seen} subject={subject} overlay={seen} doc={preview} shown={shown} />
+        </div>
+      </Hideable>
+      <div className="seo-doc-settings" data-locked={locked || undefined}>
+        <LockedFields value={locked}>
+          <div className="seo-settings">
+            <section className="seo-settings-group" aria-labelledby={headId}>
+              <SettingsHead id={headId}>Search & sharing</SettingsHead>
+              <Field label="Search title" hint={<LengthMeter kind="title" doc={preview} />} info={titleFrom}>
+                <p className="seo-archive-value">{preview?.meta.title}</p>
+              </Field>
+              {term?.taxonomy === 'tags' ? (
+                <Field label="Description" hint={<LengthMeter kind="description" doc={preview} />} info="Tags have no description of their own: search results and link previews show the wording written for each one.">
+                  <p className="seo-archive-value">{preview?.meta.description}</p>
+                </Field>
+              ) : (
+                <Field label="Description" hint={<LengthMeter kind="description" doc={preview} />} info={`For search results and link previews of ${doc.address}. Left empty, they get the wording shown.`}>
+                  <DraftInput
+                    id="seo-view-description"
+                    multiline
+                    quietCount
+                    limit={TEXT_LIMITS.pageDescription}
+                    // The same draft as the collection's settings keep for it, so text refused in one is offered in the other.
+                    keep={term ? `collection:${collectionId}:category:${term.id}:description` : `collection:${collectionId}:description`}
+                    keepWhile={() => {
+                      const c = getState().snapshot?.state.collections[collectionId];
+                      return !!c && hasArchivePages(c.settings) && (!term || (c.settings.termArchives !== false && Object.hasOwn(c.settings.taxonomies?.categories?.terms ?? {}, term.id)));
+                    }}
+                    value={description}
+                    placeholder={fallback}
+                    onCommit={(v) =>
+                      commitOps(
+                        [term ? { type: 'collection.update', collectionId, categoryDescription: { termId: term.id, description: v } } : { type: 'collection.update', collectionId, description: v }],
+                        term ? `Change the “${termLabel}” archive description` : `Change the ${name} index description`
+                      )
+                    }
+                  />
+                </Field>
+              )}
+              <Field label="Sharing image" info="Every collection index and category or tag archive is shared with the site’s sharing image.">
+                <div className="field-hint seo-image-status">
+                  <span>{preview?.card.image ? 'The site’s sharing image' : 'None: the site has no sharing image'}</span>
+                  {!locked && (
+                    <button type="button" className="link-btn" onClick={() => openSiteSharing('socialImage')}>
+                      {preview?.card.image ? 'Change site image' : 'Set a site image'}
+                    </button>
+                  )}
+                </div>
+              </Field>
+              <Field label="Search engines" info="While the website publishes it, search engines may list it. Turn the collection’s index or its category and tag pages off in its settings to leave it out of the website.">
+                <p className="seo-archive-value">Can be listed</p>
+              </Field>
+            </section>
+          </div>
         </LockedFields>
       </div>
     </div>
@@ -562,6 +690,7 @@ function structuredFinding(state: ProjectState, pageId: string): Array<{ tone: '
   return [{ tone: 'note', label, field: 'structured' }];
 }
 const FINDING_FIELDS: Partial<Record<SeoOverviewProblem, FindingField>> = {
+  // An archive's findings are fixed in its collection and on the rest of the site, not in a field here.
   'home-hidden': 'noindex',
   'title-missing': 'title',
   'title-duplicate': 'title',
@@ -576,7 +705,7 @@ const FINDING_FIELDS: Partial<Record<SeoOverviewProblem, FindingField>> = {
 function docFindings(r: SeoOverviewRow): Array<{ tone: 'warn' | 'note'; label: string; field?: FindingField }> {
   // Amber only for what counts in search results now: anything a document search engines can't list would need is a
   // note, Home hidden aside, which is the problem itself.
-  const tone = (p: SeoOverviewProblem) => (p === 'home-hidden' ? 'warn' : !r.listed || !['title-missing', 'title-duplicate', 'description-missing', 'description-duplicate', 'image-missing'].includes(p) ? 'note' : 'warn');
+  const tone = (p: SeoOverviewProblem) => (p === 'home-hidden' ? 'warn' : !r.listed || !WARNING_PROBLEMS.has(p) ? 'note' : 'warn');
   // The documents it shares words with, by name while they are few.
   const others = (t: SeoOverviewText, verb: boolean) => {
     const names = t.peers.length && t.peers.length <= 3 ? t.peers.map((n) => `“${n}”`) : null;
@@ -591,7 +720,9 @@ function docFindings(r: SeoOverviewRow): Array<{ tone: 'warn' | 'note'; label: s
     'description-missing': 'It has no description.',
     'description-duplicate': `${others(r.description, true)} the same description${r.description.fallback ? `: this one uses ${r.description.from === 'excerpt' ? 'its excerpt' : 'the site’s description'}, so write one of its own` : ''}.`,
     'description-length': `Its description is ${r.description.status === 'short' ? 'short' : 'long'} at ${plural(r.description.chars, 'character')}.`,
-    'image-missing': r.image === 'gone' ? 'Its sharing image is missing from Assets.' : 'It has no sharing image, so shared links show no picture.'
+    'image-missing': r.image === 'gone' ? 'Its sharing image is missing from Assets.' : 'It has no sharing image, so shared links show no picture.',
+    'archive-empty': 'It is in the sitemap with no published entries to list. Publish an entry, or turn the collection’s index off until it has one.',
+    'archive-unlinked': 'No link on the rest of the site leads to it or to any of its entries, so visitors and search engines may never find it. Link to it from a menu or a page.'
   };
   return PROBLEM_ORDER.filter((p) => r.problems.includes(p)).map((p) => ({ tone: tone(p) as 'warn' | 'note', label: said[p], field: FINDING_FIELDS[p] }));
 }
@@ -628,7 +759,7 @@ export function SeoView({ shown }: { shown: boolean }) {
       useStore.subscribe((s, prev) => {
         const was = activeWorkspace(prev) === 'seo';
         const is = activeWorkspace(s) === 'seo';
-        const subject = (x: SeoSubject | null) => (x ? seoSubjectKey(x) : null);
+        const subject = (x: SeoViewSubject | null) => (x ? seoSubjectKey(x) : null);
         if (was && (!is || subject(s.seoSubject) !== subject(prev.seoSubject))) leaveField(root.current);
       }),
     []
@@ -638,7 +769,7 @@ export function SeoView({ shown }: { shown: boolean }) {
   const state = snap?.state;
   const readOnly = snap?.readOnly ?? null;
   const doc = seoDocument(state, subject);
-  const collection = doc?.subject.kind === 'entry' && state ? state.collections[doc.subject.collectionId]?.settings.name : undefined;
+  const collection = doc && doc.subject.kind !== 'page' && state ? state.collections[doc.subject.collectionId]?.settings.name : undefined;
   // The overview's filter is kept while a document is open, so Back returns to the list as it was.
   const [problemsOnly, setProblemsOnly] = useState(false);
   const returnTo = useRef<string | null>(null);
@@ -696,7 +827,7 @@ export function SeoView({ shown }: { shown: boolean }) {
               Overview
             </button>
             <span className="seo-bar-sep" aria-hidden="true" />
-            {doc.subject.kind === 'page' ? <FileText aria-hidden="true" /> : <Newspaper aria-hidden="true" />}
+            {doc.subject.kind === 'page' ? <FileText aria-hidden="true" /> : doc.subject.kind === 'archive' ? <LayoutList aria-hidden="true" /> : <Newspaper aria-hidden="true" />}
             <h2 className="seo-title ellipsis">{doc.title}</h2>
             <span className="seo-address ellipsis" title={doc.address}>
               {doc.address}
@@ -728,7 +859,11 @@ export function SeoView({ shown }: { shown: boolean }) {
       )}
       <div className="seo-scroll" ref={scrollRef}>
         {doc && state && snap ? (
-          <SeoViewDocument key={`${snap.workspaceKey}\n${doc.key}`} state={state} doc={doc} collection={collection} shown={shown} locked={!!readOnly} />
+          doc.subject.kind === 'archive' ? (
+            <SeoViewArchive key={`${snap.workspaceKey}\n${doc.key}`} state={state} doc={doc} subject={doc.subject} shown={shown} locked={!!readOnly} />
+          ) : (
+            <SeoViewDocument key={`${snap.workspaceKey}\n${doc.key}`} state={state} doc={doc} subject={doc.subject} shown={shown} locked={!!readOnly} />
+          )
         ) : state && !hidden ? (
           <SeoOverview
             state={state}

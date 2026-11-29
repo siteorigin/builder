@@ -18,10 +18,12 @@
 import type { EffectiveSeo, SeoSubject } from '@shared/seo';
 import { seoLength, seoText } from '@shared/seo';
 import type { ProjectState } from '@shared/types';
-import { createSeoResolver } from '@generator/seo-metadata';
+import { archiveMetadata, createSeoResolver } from '@generator/seo-metadata';
 import { readableState } from '@engine/seo-audit';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE, seoDuplicateKey } from '@engine/seo-rules';
-import { seoDocuments } from './seo-view';
+import { archiveOwnDescription, seoDocuments, seoSubjectKey, type SeoViewSubject } from './seo-view';
+import type { ArchivePage } from '@shared/archives';
+import { auditOnce } from './seo-health';
 import { ownSettings } from './seo-preview';
 
 /** How a title or description measures up: none at all, shorter or longer than reads well, or within the range. */
@@ -38,8 +40,11 @@ export interface SeoOverviewText {
   status: SeoTextStatus;
   /** Whether the words are a fallback (a page's default title, the site's description, an entry's excerpt). */
   fallback: boolean;
-  /** Where fallback words come from: the document's name, the site's description, or an entry's excerpt. */
-  from?: 'name' | 'site' | 'excerpt';
+  /**
+   * Where fallback words come from: the document's name, the site's description, an entry's excerpt, or a sentence
+   * the website writes for an archive (naming it, its collection and the site).
+   */
+  from?: 'name' | 'site' | 'excerpt' | 'written';
   /** How many other documents search engines may list have the same words in the same language. */
   duplicates: number;
   /** Those documents by name, in the view's order, for a document's findings to say which they are. */
@@ -47,17 +52,29 @@ export interface SeoOverviewText {
 }
 
 /** Something that keeps a document from reading well in search results or when shared. */
-export type SeoOverviewProblem = 'title-missing' | 'title-duplicate' | 'title-length' | 'description-missing' | 'description-duplicate' | 'description-length' | 'image-missing' | 'home-hidden';
+export type SeoOverviewProblem =
+  | 'title-missing'
+  | 'title-duplicate'
+  | 'title-length'
+  | 'description-missing'
+  | 'description-duplicate'
+  | 'description-length'
+  | 'image-missing'
+  | 'home-hidden'
+  /** A collection's index lists no published entries (the audit's SEO_ARCHIVE_EMPTY). */
+  | 'archive-empty'
+  /** No link on the rest of the site leads to the collection (the audit's SEO_ARCHIVE_UNLINKED). */
+  | 'archive-unlinked';
 
 export interface SeoOverviewRow {
-  subject: SeoSubject;
+  subject: SeoViewSubject;
   /** Tells rows apart, as the SEO view's list does (seoSubjectKey). */
   key: string;
   /** The document as the author knows it: a page's or entry's own title. */
   name: string;
   /** Where it is published: `/` for Home, else its route. */
   address: string;
-  /** The collection an entry belongs to, by name; empty for a page. */
+  /** The collection an entry or archive belongs to, by name; empty for a page. */
   collection: string;
   home: boolean;
   draft: boolean;
@@ -76,7 +93,13 @@ export interface SeoOverviewRow {
   level: SeoOverviewLevel;
 }
 
-const WARNINGS: ReadonlySet<SeoOverviewProblem> = new Set(['title-missing', 'title-duplicate', 'description-missing', 'description-duplicate', 'image-missing', 'home-hidden']);
+const WARNINGS: ReadonlySet<SeoOverviewProblem> = new Set(['title-missing', 'title-duplicate', 'description-missing', 'description-duplicate', 'image-missing', 'home-hidden', 'archive-empty', 'archive-unlinked']);
+
+/** The audit's findings about a collection's index, as the problems the overview names them by. */
+const ARCHIVE_FINDINGS: Readonly<Record<string, SeoOverviewProblem>> = { SEO_ARCHIVE_EMPTY: 'archive-empty', SEO_ARCHIVE_UNLINKED: 'archive-unlinked' };
+
+const levelOf = (problems: readonly SeoOverviewProblem[], listed: boolean): SeoOverviewLevel =>
+  problems.includes('home-hidden') ? 'warning' : !listed ? 'excluded' : problems.some((p) => WARNINGS.has(p)) ? 'warning' : problems.length ? 'note' : 'ok';
 export type SeoOverviewLevel = 'warning' | 'note' | 'ok' | 'excluded';
 const LEVEL_RANK: Record<SeoOverviewLevel, number> = { warning: 0, note: 1, ok: 2, excluded: 3 };
 
@@ -88,7 +111,7 @@ export function seoTextStatus(value: string, field: 'title' | 'description'): Pi
   return { text, chars, status: !chars ? 'missing' : chars < range.min ? 'short' : chars > range.max ? 'long' : 'good' };
 }
 
-function imageStatus(meta: EffectiveSeo): SeoImageStatus {
+function imageStatus(meta: Pick<EffectiveSeo, 'imageSource' | 'image'>): SeoImageStatus {
   if (meta.imageSource === 'none') return 'none';
   return meta.image ? meta.imageSource : 'gone';
 }
@@ -129,6 +152,10 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
       // Once each, however often a hand-edited entry order names it.
       if (seen.has(doc.key)) continue;
       seen.add(doc.key);
+      if (doc.subject.kind === 'archive') {
+        if (doc.archive) rows.push(archiveRow(project, state, doc.subject, doc.archive, doc.title, group.label));
+        continue;
+      }
       const meta = resolve(doc.subject);
       if (!meta) continue;
       const listed = meta.visibility.website && meta.visibility.indexable;
@@ -171,15 +198,15 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
         description,
         image,
         problems,
-        level: problems.includes('home-hidden') ? 'warning' : !listed ? 'excluded' : problems.some((p) => WARNINGS.has(p)) ? 'warning' : problems.length ? 'note' : 'ok'
+        level: levelOf(problems, listed)
       };
       rows.push(row);
       keys.set(row, { title: seoDuplicateKey(meta, 'title') || null, description: seoDuplicateKey(meta, 'description') || null });
     }
   for (const row of rows)
     for (const f of ['title', 'description'] as const) {
-      const key = keys.get(row)![f];
-      if (row[f].duplicates > 0 && key) row[f].peers = rows.filter((o) => o !== row && o.listed && keys.get(o)![f] === key).map((o) => o.name);
+      const key = keys.get(row)?.[f];
+      if (row[f].duplicates > 0 && key) row[f].peers = rows.filter((o) => o !== row && o.listed && keys.get(o)?.[f] === key).map((o) => o.name);
     }
   // A stable sort: each level keeps the view's order.
   return rows.map((row, i) => ({ row, i })).sort((a, b) => LEVEL_RANK[a.row.level] - LEVEL_RANK[b.row.level] || a.i - b.i).map(({ row }) => row);
@@ -187,6 +214,58 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
 
 /** The overview's rows with something to fix, in the same order: never one search engines can't list. */
 export const seoOverviewProblems = (rows: readonly SeoOverviewRow[]): SeoOverviewRow[] => rows.filter((r) => r.level === 'warning' || r.level === 'note');
+
+/**
+ * A collection's index or a category's or tag's archive as the overview lists it, judged on what its first page says
+ * (the rest of its series says the same). The audit judges no archive's words, so neither is ever counted as repeated:
+ * a length is a note, a missing sharing image a warning as on every row, and what the audit finds about a collection's
+ * index (nothing published to list, nothing linking to it) is its index's warning.
+ */
+function archiveRow(project: ProjectState, state: ProjectState, subject: Extract<SeoViewSubject, { kind: 'archive' }>, archive: ArchivePage, name: string, collection: string): SeoOverviewRow {
+  const meta = archiveMetadata(state, archive);
+  const ownDescription = !!archiveOwnDescription(state, subject);
+  const title: SeoOverviewText = { ...seoTextStatus(meta.title, 'title'), fallback: true, from: 'name', duplicates: 0, peers: [] };
+  const description: SeoOverviewText = {
+    ...seoTextStatus(meta.description, 'description'),
+    fallback: !ownDescription,
+    from: ownDescription ? undefined : !subject.term && seoText(state.site.description) ? 'site' : 'written',
+    duplicates: 0,
+    peers: []
+  };
+  const image = imageStatus(meta);
+  const problems: SeoOverviewProblem[] = [];
+  for (const [f, t] of [
+    ['title', title],
+    ['description', description]
+  ] as const)
+    if (t.status === 'missing') problems.push(`${f}-missing`);
+    else if (t.status !== 'good') problems.push(`${f}-length`);
+  if (image === 'none' || image === 'gone') problems.push('image-missing');
+  if (!subject.term) {
+    const audit = auditOnce(project);
+    if (audit.ok)
+      for (const f of audit.findings) {
+        const problem = ARCHIVE_FINDINGS[f.code];
+        if (problem && f.owner?.kind === 'collection' && f.owner.id === subject.collectionId && !problems.includes(problem)) problems.push(problem);
+      }
+  }
+  return {
+    subject,
+    key: seoSubjectKey(subject),
+    name,
+    address: archive.route,
+    collection,
+    home: false,
+    draft: false,
+    noindex: meta.noindex,
+    listed: meta.visibility.website && meta.visibility.indexable,
+    title,
+    description,
+    image,
+    problems,
+    level: levelOf(problems, meta.visibility.website && meta.visibility.indexable)
+  };
+}
 
 /** Whether an entry has an excerpt of its own, which a post's description falls back to before the site's. */
 function entryExcerpt(state: ProjectState, subject: Extract<SeoSubject, { kind: 'entry' }>): boolean {

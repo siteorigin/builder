@@ -15,6 +15,8 @@ const row = (rows: SeoOverviewRow[], key: string) => rows.find((r) => r.key === 
 const HOME = (s: ProjectState) => `page:${s.site.homePageId}`;
 const SERVICES = 'page:pg_services';
 const SPRING = 'entry:posts:en_spring';
+/** The posts collection's index at /blog/, which the website publishes as a page of its own (#1802). */
+const BLOG = 'archive:posts';
 
 /** The text findings the audit makes, as `{key} {code}`, and the ones the overview's listed rows make. */
 const TEXT_CODES = /^SEO_(TITLE|DESCRIPTION)_(MISSING|DUPLICATE|LENGTH)$/;
@@ -27,10 +29,11 @@ function auditText(s: ProjectState): string[] {
     })
     .sort();
 }
+/** The overview's text findings on pages and entries: the audit judges no archive's words. */
 function overviewText(s: ProjectState): string[] {
   const code = { 'title-missing': 'SEO_TITLE_MISSING', 'title-duplicate': 'SEO_TITLE_DUPLICATE', 'title-length': 'SEO_TITLE_LENGTH', 'description-missing': 'SEO_DESCRIPTION_MISSING', 'description-duplicate': 'SEO_DESCRIPTION_DUPLICATE', 'description-length': 'SEO_DESCRIPTION_LENGTH' } as Record<string, string>;
   return seoOverview(s)
-    .filter((r) => r.listed)
+    .filter((r) => r.listed && r.subject.kind !== 'archive')
     .flatMap((r) => r.problems.filter((p) => code[p]).map((p) => `${r.key} ${code[p]}`))
     .sort();
 }
@@ -39,7 +42,7 @@ describe('seoOverview', () => {
   it('gives a well set-up site a row per document, each in order and with nothing to fix', () => {
     const { state } = auditSite();
     const rows = seoOverview(state);
-    expect(rows.map((r) => r.key)).toEqual([HOME(state), SERVICES, SPRING]);
+    expect(rows.map((r) => r.key)).toEqual([HOME(state), SERVICES, BLOG, SPRING]);
     expect(rows.every((r) => r.level === 'ok' && r.problems.length === 0 && r.listed)).toBe(true);
     expect(row(rows, HOME(state))).toMatchObject({ name: 'Home', address: '/', home: true, draft: false, noindex: false, collection: '', image: 'site' });
     expect(row(rows, HOME(state)).title).toEqual({ text: 'Riverside Studio · Pottery classes and handmade work', chars: 52, status: 'good', fallback: false, duplicates: 0, peers: [] });
@@ -87,7 +90,7 @@ describe('seoOverview', () => {
     expect(row(rows, HOME(dup)).problems).toEqual(['title-duplicate']);
     expect(row(rows, SERVICES).level).toBe('warning');
     // Problems first, then the rest in the view's order.
-    expect(rows.map((r) => r.key)).toEqual([HOME(dup), SERVICES, SPRING]);
+    expect(rows.map((r) => r.key)).toEqual([HOME(dup), SERVICES, BLOG, SPRING]);
     // Two pages left to the site's description share it, and a draft with the same words repeats both.
     const inherited = run(
       state,
@@ -182,9 +185,11 @@ describe('seoOverview', () => {
     expect(rows.map((r) => [r.key, r.level])).toEqual([
       [SPRING, 'warning'],
       [SERVICES, 'note'],
+      // The index's description, written for it with no site description to use, is short: a note.
+      [BLOG, 'note'],
       [HOME(s), 'ok']
     ]);
-    expect(seoOverviewProblems(rows).map((r) => r.key)).toEqual([SPRING, SERVICES]);
+    expect(seoOverviewProblems(rows).map((r) => r.key)).toEqual([SPRING, SERVICES, BLOG]);
   });
 
   it('leaves out a record too damaged to read, and still lists the rest', () => {
@@ -194,7 +199,7 @@ describe('seoOverview', () => {
     (damaged.pages as Record<string, unknown>).pg_broken = { id: 'pg_broken', title: 'Broken' };
     damaged.site.pageOrder.push('pg_broken');
     (damaged.collections.posts.entries as Record<string, unknown>).en_broken = null;
-    expect(seoOverview(damaged).map((r) => r.key)).toEqual([HOME(state), SERVICES, SPRING]);
+    expect(seoOverview(damaged).map((r) => r.key)).toEqual([HOME(state), SERVICES, BLOG, SPRING]);
   });
 
   it('leaves out a draft the resolver can’t read, where the audit never looks', () => {
@@ -202,7 +207,7 @@ describe('seoOverview', () => {
     const s = copy(run(state, { type: 'page.create', pageId: 'pg_draft', title: 'Prices', route: '/prices/' }, { type: 'page.update', pageId: 'pg_draft', draft: true }));
     (s.pages.pg_draft.seo as Record<string, unknown>).socialImage = { toString: null };
     expect(() => runSeoAudit(s)).not.toThrow();
-    expect(seoOverview(s).map((r) => r.key)).toEqual([HOME(state), SERVICES, SPRING]);
+    expect(seoOverview(s).map((r) => r.key)).toEqual([HOME(state), SERVICES, BLOG, SPRING]);
   });
 
   it('lists a document once however often a hand-edited entry order names it', () => {
@@ -210,7 +215,7 @@ describe('seoOverview', () => {
     const s = copy(run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: 'Short.' }));
     s.collections.posts.settings.entryOrder = ['en_spring', 'en_spring'];
     const rows = seoOverview(s);
-    expect(rows.map((r) => r.key)).toEqual([SPRING, HOME(state), SERVICES]);
+    expect(rows.map((r) => r.key)).toEqual([SPRING, HOME(state), SERVICES, BLOG]);
     expect(overviewText(s)).toEqual(auditText(s));
   });
 
@@ -246,7 +251,7 @@ describe('seoOverview', () => {
     const start = performance.now();
     const rows = seoOverview(big);
     expect(performance.now() - start).toBeLessThan(1000);
-    expect(rows).toHaveLength(303);
+    expect(rows).toHaveLength(304);
     // The published posts sharing an excerpt each repeat the others; the drafts among them repeat all of those.
     const shared = rows.filter((r) => r.key.startsWith('entry:posts:en_') && r.key !== SPRING && r.description.text.startsWith('The same excerpt'));
     const listedCount = shared.filter((r) => r.listed).length;
