@@ -15,7 +15,7 @@ import { chatContextFor, codeDesign, composerScope, editScope, layoutName, reque
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
 import { chatSuggestions } from '../lib/chatSuggestions';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
-import { isTextFileName, readTextFile } from '@shared/chat-text-files';
+import { readTextFile } from '@shared/chat-text-files';
 import { auditOnce } from '../lib/seo-health';
 import { headroomWarning, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
 import { contentChoiceCount, openCollectionList, openComponentStudio, openFromChat, openLayout, openPost, selectPage, showArchiveLayout } from '../lib/actions';
@@ -39,7 +39,7 @@ import { confirmOpenExternal } from '../lib/open-external';
 import { Spinner, useMenu, type MenuItem } from '../components/ui';
 import { ImageChips, ImageChoices, TextFileChips } from '../components/ChatImages';
 import { CopyText } from '../components/CopyText';
-import { attachTextFilesToChat, readDroppedTextFiles } from '../lib/chat-text-attach';
+import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { ConversationsModal } from './Conversations';
 import { activityHint, runLabel } from '../lib/conversations';
@@ -1989,9 +1989,8 @@ export function Chat() {
             if (!conversation) return;
             if (asking) return void toast('Answer the question first. Files can go with your next message.', 'info');
             // Text files are source copy for the AI to read (#1925): attached whole, never imported into Assets.
-            const dropped = [...e.dataTransfer.files];
-            const texts = dropped.filter((f) => isTextFileName(f.name));
-            const paths = dropped.filter((f) => !isTextFileName(f.name)).map((f) => api.pathForFile(f)).filter(Boolean);
+            const { texts, others } = splitDrop([...e.dataTransfer.files]);
+            const paths = others.map((f) => api.pathForFile(f)).filter(Boolean);
             // The composer is focused for what was added only while it shows their message, and nothing else has focus.
             const refocus = (added: number, to: string | null) => added && to === getState().conversation?.id && (document.activeElement === document.body || document.activeElement === taRef.current) && focusComposer();
             if (texts.length) {

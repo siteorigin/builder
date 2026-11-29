@@ -4,7 +4,7 @@
  * to be UTF-8 text no larger than a file can be, and kept whole with the unsent message of the conversation it was
  * attached to, wherever that message moves while it is read. It is never imported into Assets.
  */
-import { decodeTextFile, MAX_TEXT_FILE_BYTES } from '@shared/chat-text-files';
+import { decodeTextFile, isTextFileName, MAX_TEXT_FILE_BYTES } from '@shared/chat-text-files';
 import { getState, setState, toast } from '../store';
 import { forDraft } from './chat-drop';
 import { attachTextFiles } from './chatDrafts';
@@ -16,6 +16,11 @@ export interface DroppedFile {
   name: string;
   size: number;
   slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> };
+}
+
+/** A drop's text files, attached as source copy, and the rest, imported into Assets as images or documents. */
+export function splitDrop<F extends { name: string }>(files: readonly F[]): { texts: F[]; others: F[] } {
+  return { texts: files.filter((f) => isTextFileName(f.name)), others: files.filter((f) => !isTextFileName(f.name)) };
 }
 
 /** Dropped files read as text: those that can be attached, and why each other one can't be. */
