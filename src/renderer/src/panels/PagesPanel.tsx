@@ -1318,9 +1318,9 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
         settings={settings}
         note={
           !designed
-            ? 'On the first page of the index, working on every published entry, and in each list of it that browses.'
+            ? 'On every page of the index, working on every published entry, and in each list of it that browses.'
             : archiveLoopIds(settings.archiveTemplate).length
-              ? 'On the first page of the index, in its design’s lists of the page’s entries, working on every published entry; and in each list of it that browses.'
+              ? 'On every page of the index, in its design’s lists of the page’s entries, working on every published entry; and in each list of it that browses.'
               : 'The index’s own design has no list of the page’s entries, so the index has none of it. Each list of it that browses still does.'
         }
       />
