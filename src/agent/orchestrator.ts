@@ -3,7 +3,7 @@ import { installedFonts } from '@catalogue/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatMode, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
+import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
@@ -26,13 +26,16 @@ import { narrowedInspection } from './layout-targets';
 import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, updateBriefTool, withoutBriefAsks } from './brief-tools';
 import type { BriefWriteGrant } from '@shared/brief';
 import { activityLabel } from './activity-label';
-import { asksForThisPage, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
+import { asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
+import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
 import { libraryAttachment, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
+import { attachedFileChars, attachedFileLabel, attachedFileMap, attachedFilesContext, messageTextFiles } from './attached-files';
+import { checkTextFiles } from '@shared/chat-text-files';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { authorityCheck, authorityLabel, canEditContracts, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, widenChoices, type Authority } from './scope';
@@ -48,7 +51,7 @@ import { sourceHash, walkChecks } from '@engine/apply';
 import { getTree } from '@engine/tree';
 import { selectionTarget } from './selection';
 import { definitionTarget } from './definition';
-import { applyContextBudget, contextVerdict, estimateRequestTokens, MIN_OUTPUT_TOKENS } from './budget';
+import { applyContextBudget, collapseOldestAttached, contextVerdict, estimateRequestTokens, MIN_OUTPUT_TOKENS } from './budget';
 import { completenessNudge, describePage, findStubPages, missingPages, pageCreatesIn, rememberPage, savedPage, upsertCreatesIn, type MissingPage, type WantedPage } from './completeness';
 import { blueprintSection, exampleSection, retrieveBlueprints, retrieveExamples } from './examples';
 import { changedComponents, introducedReusability, reusabilityNudge } from './reusability';
@@ -102,7 +105,7 @@ const QUESTION_TOOLS = new Set(['request_clarification', 'request_wider_scope'])
  * Reads of the project, the catalogue, images and the live preview: none changes anything or asks the author, so the
  * ones a response asks for one after another run together (#976), each still reported in its turn.
  */
-const OVERLAPPING_TOOLS = new Set(['read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'list_collection_entries', 'read_collection_entry', 'audit_seo', 'audit_performance', 'locate_field', 'inspect_layout']);
+const OVERLAPPING_TOOLS = new Set(['read_attached_file', 'read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'list_collection_entries', 'read_collection_entry', 'audit_seo', 'audit_performance', 'locate_field', 'inspect_layout']);
 /** A message that only asks to carry on with the previous request, as the Continue button sends it. */
 const CONTINUE = /^\s*(please )?(continue|carry on|keep going|go on|resume|finish( it| the rest| up)?)( please)?[\s.!]*$/i;
 
@@ -211,6 +214,13 @@ export interface OrchestratorDeps {
   perf?: AgentPerf;
   /** Learning mode's recorder (#1566), asked as each request is admitted: null or absent while it is off. */
   learning?: () => ChatRecorder | null;
+  /** The open project's client review editions, newest first (#1984); without it and captureReviewEdition, neither review tool is offered. */
+  reviewEditions?(): Promise<ReviewEditionManifest[]>;
+  /**
+   * Capture a client review edition for run `runId` (#1984), once the run's changes are kept and while it still holds
+   * the app: the export checks apply, except the one that waits for the AI to finish. `signal` (the run's Stop) stops it.
+   */
+  captureReviewEdition?(runId: string, request: { routes: string[]; widths: ReviewWidth[] }, signal: AbortSignal): Promise<ReviewEditionResult>;
 }
 
 /** The little of the main process's timing marks a run uses: a span, ended once with what was learned meanwhile. */
@@ -276,6 +286,8 @@ interface ActiveRun {
    * for. Null while learning mode is off.
    */
   learn: ((record: ChatRecord) => void) | null;
+  /** Capturing the client review edition it asked for (#1984), its changes already kept: Stop then stops only the capture. */
+  capturing?: boolean;
 }
 
 interface PendingQuestion {
@@ -398,10 +410,10 @@ function savedImages(raw: unknown): ChatImageRef[] {
   return Array.isArray(raw) ? raw.filter((i): i is ChatImageRef => !!i && typeof i.assetId === 'string' && typeof i.name === 'string') : [];
 }
 
-/** An earlier request as the model hears it again: its words, then the images and documents it attached. */
-function withAttachments(text: string, raw: unknown): string {
-  const images = savedImages(raw);
-  return images.length ? `${text}\n(Attached ${images.map(imageLabel).join(', ')})` : text;
+/** An earlier request as the model hears it again: its words, then the images, documents and text files it attached. */
+function withAttachments(text: string, raw: unknown, files: ChatTextFile[] = []): string {
+  const named = [...savedImages(raw).map(imageLabel), ...files.map(attachedFileLabel)];
+  return named.length ? `${text}\n(Attached ${named.join(', ')})` : text;
 }
 
 /** What a question tool hears when the user stops the request instead of answering. */
@@ -812,7 +824,7 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '');
+  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '');
 }
 
 /** Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the site. */
@@ -820,6 +832,12 @@ const OPEN_EDITOR_GUIDANCE =
   "\n\nWhen the author asks to open, go to, show or select an entry of a collection, a section on a page, a page's outline of headings, Find and replace, one of the project's components in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, or one of the editor's views (Site styles, the SEO view, Content, Pages, Layers, Insert, Assets, Settings, Project health, History, Versions, the Project brief, Export, Client review pages, Share, Redirects or the code workspace), call open_in_editor for it, and confirm in one short sentence what is open. The page outline is view outline, never layers; Search & sharing for one page is page_seo, the SEO view is seo. Asked for several, open each in the order they named them; asked for one or another, open the first that exists. The panel that lists a site's collections and their entries is called Content. Export, Client review pages and Share only open their controls: never say the site was exported, published, captured or shared; Find and replace only opens, replacing nothing. If nothing matches, say so; if more than one could, ask which. Never call open_in_editor for a request that only asks to change something.";
 
 /** Saving a named version the author asked for (#1406): no change to the site, and nothing to undo. */
+const REVIEW_EDITION_GUIDANCE =
+  '\n\nWhen the author asks which client review editions the project has, call list_review_editions and answer from it. When they ask to capture a client review edition (sign-off snapshots, pictures of pages for a client), call capture_review_edition once, with the route of every page they named (find each in read_project; ask if a name could be more than one page) and the widths they asked for (leave widths out for desktop and mobile). Make any changes they asked for in the same request as usual: the edition is captured after your reply, once those changes are kept, and the card then offers "Save HTML review sheet…". Say it will be captured once the changes are kept; never say it was captured or saved.';
+
+const REVIEW_LIST_GUIDANCE =
+  '\n\nWhen the author asks which client review editions the project has, call list_review_editions and answer from it. This request does not ask for a new edition: to capture one, the author asks for it in so many words.';
+
 const SAVE_VERSION_GUIDANCE =
   '\n\nWhen the author asks to save a version or snapshot of the site, call save_version with the name they gave, and once it succeeds say it was saved under that name. If they gave no name, ask for one. It saves the site as it is before this request changes anything: when they ask for it before their changes, or with none, save it first. When they ask for it after changes this request makes ("then save a version"), do not call it: make the changes, then tell them to save the version from History, Versions, once they are done. Never say a version was saved unless save_version succeeded.';
 
@@ -1146,7 +1164,7 @@ export class Orchestrator {
     const run = this.run;
     // Ended once its turn has a result, whatever the status says until the run is let go.
     if (!run || run.transcript.opening !== this.opening || run.message.result) return null;
-    return { runId: run.id, status: run.status, mode: run.mode, conversationId: run.transcript.conv.id, ...(this.saveable(run) ? { saveable: true } : {}) };
+    return { runId: run.id, status: run.status, mode: run.mode, conversationId: run.transcript.conv.id, ...(this.saveable(run) ? { saveable: true } : {}), ...(run.capturing ? { capturing: true } : {}) };
   }
 
   /**
@@ -1421,7 +1439,7 @@ export class Orchestrator {
   private setStatus(status: RunStatus) {
     if (!this.run) return;
     this.run.status = status;
-    this.deps.emit({ runId: this.run.id, conversationId: this.run.conversationId, kind: 'status', status, mode: this.run.mode, ...(this.saveable(this.run) ? { saveable: true } : {}) });
+    this.deps.emit({ runId: this.run.id, conversationId: this.run.conversationId, kind: 'status', status, mode: this.run.mode, ...(this.saveable(this.run) ? { saveable: true } : {}), ...(this.run.capturing ? { capturing: true } : {}) });
   }
 
   /** Whether `run` waits for an answer to a question the author's held edits can be saved beside (#1281). */
@@ -1570,11 +1588,17 @@ export class Orchestrator {
     // Attached images are checked against the project as it is now, before the request joins the conversation.
     const attached = attachedImages(session.state, context.assetIds);
     if ('error' in attached) return { ok: false, message: attached.error };
+    // So are its text files (#1925): each a whole, readable text file, within what a message carries.
+    const texts = checkTextFiles(context.textFiles);
+    if ('error' in texts) return { ok: false, message: texts.error };
     const runId = newId('run');
     // The request keeps the IDs it was checked with, so "Continue" and "Edit and try again" carry the same images.
     const stored = structuredClone(context);
     if (attached.images.length) stored.assetIds = attached.images.map((i) => i.assetId);
     else delete stored.assetIds;
+    // And the files as checked: their text is kept with the request alone, in the project's private conversation.
+    if (texts.files.length) stored.textFiles = texts.files;
+    else delete stored.textFiles;
     const userMsg: ChatMessage = { id: newId('m'), role: 'user', text: text.trim(), time: new Date().toISOString(), context: stored, ...(attached.images.length ? { images: attached.images } : {}) };
     const assistant: ChatMessage = { id: newId('m'), role: 'assistant', text: '', time: new Date().toISOString(), runId, activities: [] };
     // A collaborator's turn says whose it is, in the host's conversation and on the guest's (#769).
@@ -1721,6 +1745,8 @@ export class Orchestrator {
   async undoTurn(runId: string): Promise<{ ok: boolean; message?: string }> {
     const session = this.deps.session();
     if (!session) return { ok: false };
+    // A request still running holds the project, even once its changes are kept while it captures a review edition (#1984).
+    if (this.editing) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
     const r = await session.undoGroup(runId);
     return r.ok ? { ok: true } : { ok: false, message: r.error?.message };
   }
@@ -1749,6 +1775,10 @@ export class Orchestrator {
     const endRun = perf ? perf.span('ai.run', { mode: run.mode }) : NO_SPAN;
     /** The versions this request saved (#1406), by name: the same one asked for twice is saved once. */
     const savedVersions = new Map<string, { ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>();
+    /** The client review edition this request queued (capture_review_edition, #1984): captured once its changes are kept. */
+    let reviewQueued: { pages: ReviewPage[]; widths: ReviewWidth[] } | null = null;
+    /** The last change the run tried was refused and none landed after it: an edition now would show the site without it. */
+    let editRefused = false;
     const finish = async (status: RunStatus, summary: string, extra: Partial<NonNullable<ChatMessage['result']>> = {}) => {
       endRun({ status });
       if (!drafts.reverted && drafts.applied.length) {
@@ -1760,7 +1790,10 @@ export class Orchestrator {
       const sourceDrafts = [...drafts.rejected, ...drafts.applied];
       // A version the request saved stays however the run ends, and the card says so (#1406).
       const versionsSaved = [...savedVersions.values()].map((v) => v.name).filter((n): n is string => !!n);
-      const checks = [...(extra.checks ?? []), ...drafts.lost.map((text): ChatCheck => ({ status: 'issue', text })), ...versionsSaved.map((n): ChatCheck => ({ status: 'pass', text: `Saved the version "${n}" (History, Versions).` }))];
+      // A review edition queued by a request that never reached its capture (failed, stopped, out of steps) says so (#1984).
+      const reviewLeft: ChatCheck[] = reviewQueued ? [{ status: 'issue', text: 'The client review edition was not captured, because this request did not finish. Ask for it again.' }] : [];
+      reviewQueued = null;
+      const checks = [...(extra.checks ?? []), ...reviewLeft, ...drafts.lost.map((text): ChatCheck => ({ status: 'issue', text })), ...versionsSaved.map((n): ChatCheck => ({ status: 'pass', text: `Saved the version "${n}" (History, Versions).` }))];
       // A turn its model never answered (stopped before a reply, refused, never delivered) still says which model it
       // was for, and that it went unanswered: that model may not have its messages, so the next one still warns.
       if (!run.reached && msg.model) msg.model.unanswered = true;
@@ -1781,7 +1814,8 @@ export class Orchestrator {
         ...(extra.locations?.length ? { locations: extra.locations } : {}),
         ...(extra.repair ? { repair: extra.repair } : {}),
         ...(extra.needs ? { needs: extra.needs } : {}),
-        ...(sourceDrafts.length ? { sourceDrafts } : {})
+        ...(sourceDrafts.length ? { sourceDrafts } : {}),
+        ...(extra.reviewEdition ? { reviewEdition: extra.reviewEdition } : {})
       };
       for (const a of activities) if (a.status === 'running') a.status = status === 'completed' || status === 'partial' || status === 'no-changes' ? 'done' : 'error';
       this.setStatus(status);
@@ -1900,6 +1934,10 @@ export class Orchestrator {
     /** The author asks to open an entry, a section or an editor view, or to save a version (#1406): the same, for those tools. */
     const openAsked = !run.delegation && asksToOpenInEditor(userMsg.text, session.state);
     const versionAsked = !run.delegation && asksToSaveVersion(userMsg.text);
+    /** The author asks about client review editions (#1984): only their own request that may change the site lists or captures one. */
+    const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(userMsg.text);
+    /** And to capture one: asking which there are lists them, and captures nothing. */
+    const captureAsked = reviewAsked && asksToCaptureReviewEdition(userMsg.text);
     // Stopped while preparing: the run is ending, not running.
     if (!signal.aborted) this.setStatus('running');
     /** The build's errors as an edit starts (a question compiles nothing). */
@@ -1944,7 +1982,9 @@ export class Orchestrator {
     const completeRun = (named: string) => {
       // A run that changed only the brief is named for that, never with the request's (or the reply's) private words.
       const label = briefOnly(executedOps) ? BRIEF_RUN_LABEL : named;
-      return delegation ? session.completeRun(guestRunLabel(label, delegation.guestName), delegation.guestName, () => !run.abort.signal.aborted && !delegation.check()) : session.completeRun(label);
+      if (delegation) return session.completeRun(guestRunLabel(label, delegation.guestName), delegation.guestName, () => !run.abort.signal.aborted && !delegation.check());
+      // A request with a review edition to capture (#1984) is stopped, and undone, up to the moment its changes are kept.
+      return reviewQueued ? session.completeRun(label, undefined, () => !run.abort.signal.aborted) : session.completeRun(label);
     };
     const selected = selectionTarget(userMsg.context?.selection);
     if (selected && partTexts) selected.texts = partTexts;
@@ -1974,6 +2014,9 @@ export class Orchestrator {
       const cut = (l: string) => cutAtWord(l, 120);
       return { undoTakesBack: h.undoLabel ? cut(h.undoLabel) : null, redoPutsBack: h.redoLabel ? cut(h.redoLabel) : null };
     };
+    /** The text files this request attached (#1925), and every one its run may read: these and the earlier requests' it hears. */
+    const requestFiles = messageTextFiles(userMsg);
+    const attachedFiles = attachedFileMap([...earlier, userMsg]);
     /** The run's tools, with update_project_brief when the author's message asked to change the brief. A narrower scope
      *  keeps it: the project's scope check asks the author to widen before it changes anything. */
     const withBriefTool = (t: RunTools): RunTools => (briefAllowance && t.mode !== 'ask' && t.mode !== 'layout' ? { ...t, tools: [...t.tools, updateBriefTool(briefAllowance.actions)] } : t);
@@ -2006,7 +2049,10 @@ export class Orchestrator {
         ...(pageAsked ? { pageRequest: true } : {}),
         ...(openAsked ? { openRequest: true } : {}),
         ...(versionAsked && !!session.saveVersionForRun ? { versionRequest: true } : {}),
+        ...(reviewAsked ? { reviewRequest: true } : {}),
+        ...(captureAsked ? { captureRequest: true } : {}),
         attachedImages: !!userMsg.images?.length,
+        attachedFiles: attachedFiles.size > 0,
         ask,
         focused: onlyFocused,
         page: authority.kind === 'page' && Object.hasOwn(session.state.pages, authority.pageId) ? { route: session.state.pages[authority.pageId].route } : null,
@@ -2042,7 +2088,7 @@ export class Orchestrator {
         if (!h || typeof h !== 'object') continue;
         if (h.role === 'user') {
           // A transcript is read back from disk: only text is replayed, never anything else a malformed one holds.
-          const said = withAttachments(typeof h.text === 'string' ? h.text : '', h.images);
+          const said = withAttachments(typeof h.text === 'string' ? h.text : '', h.images, messageTextFiles(h));
           if (said) items.push({ kind: 'user', text: said });
         }
         else {
@@ -2096,6 +2142,8 @@ export class Orchestrator {
      * first: bounded by the model's window. A question, a selection and a component's design start from what they are about.
      */
     const glanceChars = pageGlanceChars(capabilities.contextWindowTokens);
+    /** The room the request's attached files have for their text (#1925): shrunk, like a page's, when it does not fit. */
+    let fileChars = attachedFileChars(capabilities.contextWindowTokens);
     /** The room a layout run's first look at its layout has: shrunk, like a page's, when the request does not fit. */
     let layoutChars = glanceChars;
     let glance = !ask && ctx && !ctx.seo && (authority.kind === 'page' || authority.kind === 'site') ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent) : null;
@@ -2147,6 +2195,8 @@ export class Orchestrator {
           // The library images and documents the user attached: their names, a document's format, and asset IDs only,
           // never the files (#679, #1924); search_assets reads what the library says about them.
           ...(userMsg.images?.length ? { attachedImages: userMsg.images.map((i) => { const live = libraryAttachment(session.state, i.assetId); return live ? imageRef(live) : { ...i, removed: true }; }) } : {}),
+          // The text files the user attached as source copy (#1925): each whole, or its start, within the window's room.
+          ...(requestFiles.length ? { attachedFiles: attachedFilesContext(requestFiles, fileChars) } : {}),
           // A constrained edit run without code has no code tool to steer away from; a question may still be about code.
           ...(constrainedJson && !ask && !codeEnabled ? {} : { customCode: codeEnabled ? 'allowed (code is checked before saving)' : `not available for components: use theme components, primitives and styles only (a source's converter is not component code)${delegation ? '' : '. Developer mode is off: when what the user asks needs code, say that it needs Developer mode, which they can turn on in Settings > General (you cannot)'}` }),
           allowedScope: ask
@@ -2273,7 +2323,12 @@ export class Orchestrator {
     const refused = (code: ToolErrorCode, message: string, recoverable: boolean, author?: string) => ({ ok: false as const, revision: readRevision(), error: { code, message, recoverable, ...(author ? { author } : {}) } });
     /** A call's result as the model receives it, in the one shape every tool result has. */
     // A change that worked landed, this time or the first time it was sent: a cut report of it never asks for it again.
-    const resultItem = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && MUTATING_TOOLS.has(call.name as never)), isError: !outcome.ok });
+    const resultItem = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => {
+      // (#1984) Every change to the site the model sends ends here, refused before it ran or not; only one that lands clears it.
+      if (MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief') editRefused = outcome.ok ? editRefused && !outcome.mutated : true;
+      return resultItemOf(call, outcome);
+    };
+    const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && MUTATING_TOOLS.has(call.name as never)), isError: !outcome.ok });
     /**
      * A tool call's result for learning mode: the item the model is sent, and what it did beside that (the edits it
      * applied, or its error whole, which the item may shorten).
@@ -2377,6 +2432,22 @@ export class Orchestrator {
               const r = await session.saveVersionForRun!(runId, name, () => signal.aborted);
               if (r.ok) savedVersions.set(key, r);
               return r;
+            }
+          }
+        : {}),
+      ...(reviewAsked && !delegation && !ask
+        ? {
+            reviewEditions: () => this.deps.reviewEditions!()
+          }
+        : {}),
+      ...(captureAsked && !delegation && !ask
+        ? {
+            queueReviewEdition: (pages: ReviewPage[], widths: ReviewWidth[]) => {
+              const asked = { pages, widths };
+              if (!reviewQueued) reviewQueued = asked;
+              else if (JSON.stringify(reviewQueued) !== JSON.stringify(asked))
+                return { ok: false as const, message: `This request already queued a client review edition of ${reviewQueued.pages.map((p) => p.route).join(', ')}: one edition per request. Tell the author they can ask for another once it is captured.` };
+              return { ok: true as const, ...reviewQueued };
             }
           }
         : {}),
@@ -2527,6 +2598,7 @@ export class Orchestrator {
       ...(this.deps.inspectComponent ? { inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => this.deps.inspectComponent!(steps, signal, scheme) } : {}),
       // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
       ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal) } : {}),
+      attachedFile: (id) => attachedFiles.get(id) ?? null,
       ask: (question, choices, widenScope, images) => askUser(question, choices, widenScope, images),
       authorEdits: () => {
         const saves = run.authorEdits.splice(0);
@@ -2572,6 +2644,43 @@ export class Orchestrator {
     };
     const notCreated = (w: MissingPage) => `The page ${describePage(w)} was not created.`;
     /** After a History step, the pages the request also asked for that it could not make: the step was its one change. */
+    /**
+     * Capture the client review edition this request queued (#1984), now that its changes are kept: never for a request
+     * left unfinished, whose edition would show pages it never made, nor once it was stopped. What came of it is said
+     * as checks; `outcome` says whether it was captured, stopped or not captured, for a request that changed nothing.
+     */
+    const captureReview = async (unfinished: boolean): Promise<{ checks: ChatCheck[]; reviewEdition?: ChatReviewEdition; outcome: 'none' | 'captured' | 'stopped' | 'failed' }> => {
+      const asked = reviewQueued;
+      reviewQueued = null;
+      if (!asked || !this.deps.captureReviewEdition) return { checks: [], outcome: 'none' };
+      const not = (why: string): ChatCheck[] => [{ status: 'issue', text: `The client review edition was not captured: ${why}` }];
+      if (unfinished) return { checks: not('this request is not finished. Ask for it again once the pages are as the client should see them.'), outcome: 'failed' };
+      if (editRefused) return { checks: not('a change this request tried was not made. Ask for it again once the pages are as the client should see them.'), outcome: 'failed' };
+      if (signal.aborted) return { checks: not('the request was stopped.'), outcome: 'stopped' };
+      const step = addActivity('Capturing the client review edition', REVIEW_CAPTURE_STEP);
+      // The editor learns its changes are kept, so Stop stops only the capture and says so (#1984).
+      run.capturing = true;
+      this.setStatus(run.status === 'stopping' ? 'stopping' : 'validating');
+      const r = await this.deps.captureReviewEdition(runId, { routes: asked.pages.map((p) => p.route), widths: asked.widths }, signal).catch((e: unknown): ReviewEditionResult => ({ ok: false, message: e instanceof Error ? e.message : String(e) }));
+      run.capturing = false;
+      step.status = r.ok ? 'done' : 'error';
+      this.emitMessage(msg, runId);
+      if (!r.ok) return r.stopped ? { checks: [{ status: 'issue', text: 'The client review edition was stopped: nothing of it was kept.' }], outcome: 'stopped' } : { checks: not(r.message), outcome: 'failed' };
+      const m = r.edition;
+      const captured = m.captures.filter((c) => c.status === 'captured').length;
+      const pages = m.routes.map((p) => p.title || p.route).join(', ');
+      const widths = m.widths.map((w) => w.label).join(' and ');
+      return {
+        checks: [{ status: 'pass', text: `Captured a client review edition of ${pages} at ${widths}. ${r.message}` }, ...reviewMissingPictures(m).map((p): ChatCheck => ({ status: 'issue', text: `Not pictured in the review edition: ${missingPictureWords(p)}` }))],
+        reviewEdition: { editionId: m.editionId, createdAt: m.createdAt, captured, total: m.captures.length },
+        outcome: 'captured'
+      };
+    };
+    /** What the summary says of an edition that was not captured, after the model's words, which said it would be. */
+    const reviewSaid = (review: Awaited<ReturnType<typeof captureReview>>) => (review.outcome === 'stopped' || review.outcome === 'failed' ? ` ${review.checks[0]?.text ?? ''}`.trimEnd() : '');
+    /** captureReview's result as the fields a result takes. */
+    const reviewFields = (review: Awaited<ReturnType<typeof captureReview>>, checks: ChatCheck[] = []) =>
+      review.outcome === 'none' ? (checks.length ? { checks } : {}) : { checks: [...checks, ...review.checks], ...(review.reviewEdition ? { reviewEdition: review.reviewEdition } : {}) };
     const notMade = (): ChatCheck[] => [...[...macros.drafts.keys()].map((r) => `The page ${r} was not built.`), ...missing().map(notCreated)].map((text) => ({ status: 'issue', text }));
     /** Links an earlier request left on other pages, which a run limited to one page may not connect. */
     const leftWaiting = (route: string) =>
@@ -2834,7 +2943,8 @@ export class Orchestrator {
         let tools = current.tools;
         let system = systemPrompt(readState(), current, constrainedJson, briefShown);
         const caps = ad.adapter.capabilities();
-        const fit = () => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never), revision: readRevision() });
+        // Parts of attached files are kept until everything else that can go has gone (see below).
+        const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never), revision: readRevision(), evictAttached });
         let budget = fit();
         // Too long before the first call: slot details go first, wherever they are, as a read shows them again.
         if (budget.overflow && turns === 1 && caps.contextWindowKnown) {
@@ -2863,6 +2973,13 @@ export class Orchestrator {
         for (const room of [Math.floor(diagnosticsRoom / 2), 0]) {
           if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || diagnosticsRoom <= 0 || !diagnostics()) break;
           diagnosticsRoom = room;
+          requestItem.text = requestMessage();
+          budget = fit();
+        }
+        // Still too long: the attached files' text is one read_attached_file away, so less of it is shown, then none.
+        for (const share of [4, 0]) {
+          if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || !requestFiles.length || fileChars <= 0) break;
+          fileChars = share ? Math.floor(attachedFileChars(capabilities.contextWindowTokens) / share) : 0;
           requestItem.text = requestMessage();
           budget = fit();
         }
@@ -2897,6 +3014,9 @@ export class Orchestrator {
           budget = fit();
           while (budget.overflow && foldHistory()) budget = fit();
         }
+        // Last, the older parts of files the user attached, which the model can read again (#1925): only once the
+        // earlier conversation is summarised as far as it goes, so parts that fit beside it are never given up.
+        if (budget.overflow && (turns > 1 || caps.contextWindowKnown)) budget = fit(true);
         // With only a guessed window the first request goes out regardless: only the server knows its exact count.
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown)) {
           if (session.runChanged() || !caps.contextWindowKnown) await stopAtLimit("the model's context limit", 'context limit');
@@ -2998,9 +3118,27 @@ export class Orchestrator {
             await stopAtLimit("the model's context limit", 'context limit');
             return;
           }
+          // The first request's attached files show less of their text (a quarter, then none), the rest one
+          // read_attached_file away, and the same step is asked again (#1925).
+          if (tooLong && turns === 1 && requestFiles.length && fileChars > 0) {
+            const quarter = Math.floor(attachedFileChars(capabilities.contextWindowTokens) / 4);
+            fileChars = fileChars > quarter ? quarter : 0;
+            requestItem.text = requestMessage();
+            turns--;
+            msg.text = finalText;
+            this.emitText(msg, runId);
+            continue outer;
+          }
           // Then the earlier conversation, summarised further and the same step asked again, as long as each refusal
           // leaves it smaller. Nothing has changed yet, so a refusal after that still loses no work.
           if (tooLong && foldForRefusal(system, tools, failed.context)) {
+            turns--;
+            msg.text = finalText;
+            this.emitText(msg, runId);
+            continue outer;
+          }
+          // Then an older part of a file the user attached, one per refusal, which the model can read again (#1925).
+          if (tooLong && collapseOldestAttached(items, readRevision())) {
             turns--;
             msg.text = finalText;
             this.emitText(msg, runId);
@@ -3184,29 +3322,35 @@ export class Orchestrator {
             const kept = unfinished.length ? (committed ? `The changes made so far are checked and kept.${again}` : `Nothing was changed.${again ? ' Press Continue, or reply "continue", to try again.' : ''}`) : '';
             const summary = unfinished.length ? `This request is not finished yet. ${unfinished.join(' ')} ${kept}` : finalText || 'Done.';
             const status = !unfinished.length ? 'completed' : committed ? 'partial' : 'no-changes';
-            await finish(status, summary, { changes: unfinished.length && !committed ? [] : changes, checks, canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...needs(finalText, !committed) });
+            const review = await captureReview(unfinished.length > 0);
+            // An unfinished request already says so; its check says why no edition was captured.
+            await finish(status, `${summary}${unfinished.length ? '' : reviewSaid(review)}`, { changes: unfinished.length && !committed ? [] : changes, ...reviewFields(review, checks), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...needs(finalText, !committed) });
           } else if (stepped) {
             // The request's change was the History step it took (#1405): the author's own step, which Undo and Redo
             // in the toolbar take back, never this turn's. The run already let go of the project for it.
             msg.text = finalText;
             const said = steppedText(stepped);
             const left = notMade();
-            await finish('completed', finalText || `${said}.`, { usage, changes: [{ label: said }], ...(left.length ? { checks: left } : {}) });
+            const review = await captureReview(left.length > 0);
+            await finish('completed', `${finalText || `${said}.`}${reviewSaid(review)}`, { usage, changes: [{ label: said }], ...reviewFields(review, left) });
           } else {
             await completeRun('AI (no changes)');
             msg.text = finalText;
             // Nothing landed, but the request asked for pages that a rejected or skipped change never made.
             const unfinished = [...[...macros.drafts.keys()].map((r) => `The page ${r} was not built.`), ...waiting.map((r) => `Links to ${r} do not go anywhere yet.`), ...(carried?.deferred ?? []).map(leftWaiting), ...missing().map(notCreated)];
+            const review = await captureReview(unfinished.length > 0);
             if (unfinished.length)
               await finish('no-changes', `This request is not finished: nothing was changed. ${unfinished.join(' ')}${carried?.deferred.length ? '' : ' Press Continue, or reply "continue", to try again.'}`, {
                 usage,
-                checks: [...inspections.checks(session.state), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))],
+                checks: [...inspections.checks(session.state), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text })), ...review.checks],
                 incomplete: true,
                 unfinished: unfinishedPages(),
                 pendingLinks: macros.pendingLinks,
                 ...needs(finalText, true)
               });
-            else await finish('no-changes', finalText || 'No changes were needed.', { usage, checks: inspections.checks(session.state), ...needs(finalText, true) });
+            // A request that only captured an edition changed nothing: stopped, it was stopped; not captured, it failed.
+            else if (review.outcome === 'stopped' || review.outcome === 'failed') await finish(review.outcome === 'stopped' ? 'cancelled' : 'failed', review.checks[0]?.text ?? 'The client review edition was not captured.', { usage, checks: inspections.checks(session.state) });
+            else await finish('no-changes', finalText || 'No changes were needed.', { usage, ...reviewFields(review, inspections.checks(session.state)), ...needs(finalText, true) });
           }
           return;
         }

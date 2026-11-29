@@ -19,7 +19,7 @@ import { isLanguageCode, languageKey, pageLanguage, shownValue, translationClash
 import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/variants';
 import { EngineError, allTrees, childLists, displayName, instancesOf, subtreeIds, templateTrees } from './tree';
 import { normalizeTable } from './table';
-import { normalizeObject } from './values';
+import { normalizeObject, tableCell } from './values';
 import { slotAccepts, slotDecl, slotDeclProblem, slotFill } from './slots';
 import { trackedNestingChecker, type NestingProblem } from './semantic-tags';
 import { requiredDefaults, requiredPlacementProblems, type RequiredProblem } from './required';
@@ -540,7 +540,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
           // A pure check of a saved value: whatever it throws, the project still opens and says what is wrong.
           let problem: string | null = null;
           try {
-            if (sortedJson(normalizeTable(n.props[k], schema.label)) !== sortedJson(n.props[k])) problem = 'it is not saved in the form the editor shows';
+            if (sortedJson(normalizeTable(n.props[k], schema.label, tableCell(state))) !== sortedJson(n.props[k])) problem = 'it is not saved in the form the editor shows';
           } catch (e) {
             problem = e instanceof EngineError ? e.message : 'it has a value that is not a table';
           }
@@ -1563,8 +1563,10 @@ function linksOf(schema: PropSchema | undefined, v: unknown): Array<{ type: unkn
       return link(v);
     case 'richtext':
       return (Array.isArray(v) ? v : []).flatMap((b) => {
-        const block = (b && typeof b === 'object' ? b : {}) as { spans?: unknown; items?: unknown };
-        const spans = [...(Array.isArray(block.spans) ? block.spans : []), ...(Array.isArray(block.items) ? block.items.flatMap((it) => (Array.isArray(it) ? it : [])) : [])];
+        const block = (b && typeof b === 'object' ? b : {}) as { spans?: unknown; items?: unknown; rows?: unknown };
+        // A table's cells are runs as a list's items are.
+        const cells = Array.isArray(block.rows) ? block.rows.flatMap((r) => (Array.isArray(r) ? r : [])) : [];
+        const spans = [...(Array.isArray(block.spans) ? block.spans : []), ...[...(Array.isArray(block.items) ? block.items : []), ...cells].flatMap((it) => (Array.isArray(it) ? it : []))];
         return spans.flatMap((sp) => link((sp as { link?: unknown } | null)?.link));
       });
     case 'list':

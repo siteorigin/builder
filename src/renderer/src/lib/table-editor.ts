@@ -1,9 +1,13 @@
 // What a table editor shows and says, and where focus goes after a change. Plain functions, so the wording and the
 // focus rules are tested without a renderer.
-import type { TableValue } from '@shared/types';
+import type { TableAlign, TableColumn, TableRow, TableValue } from '@shared/types';
 import { TABLE_LIMITS, cellText, columnTitle, readTable, rowTitle } from '@engine/table';
+import { spansToText, type RichPages } from '@shared/richtext';
+import { cellSpans, columnAlign } from '@shared/table-cells';
 
 export { cellText, columnTitle, readTable, rowTitle };
+
+const entry = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -11,6 +15,21 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export function tableCount(t: TableValue): string {
   return `${plural(t.columns.length, 'column')} · ${plural(t.rows.length, 'row')}`;
 }
+
+/** A cell in the text form its field edits: **bold**, *italic* and [label](/route/) links. */
+export function cellSource(row: TableRow, columnId: string, pages: RichPages): string {
+  return spansToText(cellSpans(entry(row.cells) ? row.cells[columnId] : undefined), pages);
+}
+
+/** The alignments a column offers, in the order its menu lists them. */
+export const ALIGN_OPTIONS: ReadonlyArray<{ value: 'start' | TableAlign; label: string }> = [
+  { value: 'start', label: 'Start' },
+  { value: 'center', label: 'Center' },
+  { value: 'end', label: 'End' }
+];
+
+/** Where a column's values sit, as its menu shows it. */
+export const columnAlignment = (column: TableColumn): 'start' | TableAlign => columnAlign(column);
 
 /** Why Add row does nothing, or null while there is room. */
 export function addRowNote(rows: number): string | null {

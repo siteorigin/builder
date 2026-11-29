@@ -26,19 +26,20 @@ const { Chat } = await import('../../src/renderer/src/panels/Chat');
 const settings = { ai: { provider: 'openai', models: { openai: 'gpt-6.2-sol', anthropic: '', local: 'm' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true }, developerMode: false };
 const guide = { id: 'a_guide2026', name: 'Exhibitor guide', file: 'static/assets/exhibitor-guide-1a2b.pdf', mime: 'application/pdf', bytes: 1000, hash: 'g', kind: 'document' as const, originalName: 'Guide 2026.pdf', createdAt: '2026-01-01T00:00:00Z' };
 
-function render(assets: Record<string, unknown>, attached: string[] = []) {
+function render(assets: Record<string, unknown>, attached: string[] = [], textFiles: Array<{ id: string; name: string; text: string }> = [], messages: unknown[] = []) {
   const state = createStarterState('business', 'Site', false);
   state.assets.assets = assets as typeof state.assets.assets;
   const snapshot = { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } };
-  const conversation = { id: 'c_home', title: '', messages: [], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' };
-  store.state = { snapshot, pageId: state.site.homePageId, selection: null, settings, providers: [{ id: 'openai', label: 'OpenAI', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'gpt-6.2-sol', label: 'GPT' }] }], conversation, chatDrafts: {}, chatImages: attached.length ? { c_home: attached } : {}, chatSiteGrants: {}, chatWidened: {}, chatMode: 'edit', runStatus: 'idle', activeRunId: null, viewport: 1280, chatContextEnabled: { page: true, selection: true, scope: null } };
+  const conversation = { id: 'c_home', title: '', messages, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' };
+  store.state = { snapshot, pageId: state.site.homePageId, selection: null, settings, providers: [{ id: 'openai', label: 'OpenAI', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'gpt-6.2-sol', label: 'GPT' }] }], conversation, chatDrafts: {}, chatImages: attached.length ? { c_home: attached } : {}, chatTextFiles: textFiles.length ? { c_home: textFiles } : {}, chatSiteGrants: {}, chatWidened: {}, chatMode: 'edit', runStatus: 'idle', activeRunId: null, viewport: 1280, chatContextEnabled: { page: true, selection: true, scope: null } };
   return renderToStaticMarkup(createElement(Chat));
 }
 
 describe('documents in the composer (#1924)', () => {
-  it('offers the picker when Assets holds only documents, and none when it holds nothing to attach', () => {
-    expect(render({ [guide.id]: guide })).toContain('aria-label="Add images or documents from Assets"');
-    expect(render({})).not.toContain('Add images or documents from Assets');
+  it('offers the attach button whatever Assets holds, since text files come from this computer (#1925)', () => {
+    expect(render({ [guide.id]: guide })).toContain('aria-label="Attach files"');
+    expect(render({})).toContain('aria-label="Attach files"');
+    expect(render({})).toContain('title="Attach text files, or images and documents from Assets"');
   });
 
   it('shows an attached document by name and format, with no picture, and lets it be removed', () => {
@@ -48,5 +49,17 @@ describe('documents in the composer (#1924)', () => {
     expect(html).toMatch(/class="image-chip-id">PDF</);
     expect(html).toContain('aria-label="Remove Exhibitor guide from the message"');
     expect(html).not.toContain('Not in Assets');
+  });
+
+  it('shows an attached text file by name, kind and size, removable, and the sent request’s read-only (#1925)', () => {
+    const terms = { id: 'tf_terms01', name: 'terms.md', text: '# Terms of Service\n\nBe nice.' };
+    const html = render({}, [], [terms]);
+    expect(html).toContain('aria-label="Text files in your next message"');
+    expect(html).toMatch(/class="image-chip document-chip text-file-chip removable" data-file-id="tf_terms01"/);
+    expect(html).toMatch(/class="image-chip-id">Markdown · 28 bytes</);
+    expect(html).toContain('aria-label="Remove terms.md from the message"');
+    const sent = render({}, [], [], [{ id: 'm1', role: 'user', text: 'Add these terms', time: '2026-01-01T00:00:00Z', context: { pageId: 'p', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, textFiles: [terms] } }]);
+    expect(sent).toContain('aria-label="Attached text files"');
+    expect(sent).toMatch(/class="image-chip document-chip text-file-chip" data-file-id="tf_terms01"/);
   });
 });

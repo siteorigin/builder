@@ -33,7 +33,7 @@ export function findField(panel: HTMLElement | null, req: FieldRequest): HTMLEle
     const row = table.querySelector<HTMLElement>(`[data-row="${CSS.escape(req.itemId)}"]`);
     if (!row || row.hidden) return null;
     // A whole row is revealed at its first cell, which is in view however tall the open row is.
-    return req.field === undefined ? (row.querySelector<HTMLElement>('[data-cell]') ?? row) : row.querySelector<HTMLElement>(`[data-cell="${CSS.escape(req.field)}"]`);
+    return req.field === undefined ? (row.querySelector<HTMLElement>('[data-cell-field]') ?? row) : row.querySelector<HTMLElement>(`[data-cell-field="${CSS.escape(req.field)}"]`);
   }
   // One field of an object, inside the object's own fields.
   if (own && !req.itemId && req.field !== undefined) return own.querySelector<HTMLElement>(`[data-object-field="${CSS.escape(req.field)}"]`) ?? own;

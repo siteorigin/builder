@@ -88,7 +88,7 @@ import { BUSINESS_DETAILS, carryBusinessDetails, detailTexts, fillBusinessDetail
 import { briefFilled, briefText } from '@shared/brief';
 import { MAX_TASKS, projectTasks } from '@shared/tasks';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
-import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, requireValue, storedAlt } from './values';
+import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState } from './schema';
 import { declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
@@ -3172,7 +3172,7 @@ function tableEdit(state: ProjectState, op: Op<'instance.editTable'>): OpResult 
   if (schema.type !== 'table') fail(`"${op.prop}" is not a table property.`);
   refuseBound(state, op.owner, node.props[op.prop], schema.label);
   const current = Object.hasOwn(node.props, op.prop) ? node.props[op.prop] : clone(schema.default);
-  const r = editTable(current, op, `${def.name} → ${schema.label}`);
+  const r = editTable(current, op, `${def.name} → ${schema.label}`, tableCell(state));
   node.props[op.prop] = requireValue(schema, r.value, `${def.name} → ${schema.label}`, current);
   return r.rowId ? { rowId: r.rowId } : r.columnId ? { columnId: r.columnId } : {};
 }
@@ -4304,7 +4304,16 @@ function withoutPageLinks(schema: PropSchema, v: unknown): unknown {
       return sitesLink(v as LinkValue) ? { type: 'none', target: '' } : v;
     case 'richtext':
       // Older strings and malformed blocks hold no links and pass through as they are.
-      return Array.isArray(v) ? v.map((b) => (!b || typeof b !== 'object' ? b : Array.isArray(b.items) ? { ...b, items: b.items.map((it: unknown) => (Array.isArray(it) ? it.map(unlinked) : it)) } : Array.isArray(b.spans) ? { ...b, spans: b.spans.map(unlinked) } : b)) : v;
+      return Array.isArray(v)
+        ? v.map((b) => {
+            if (!b || typeof b !== 'object') return b;
+            const run = (it: unknown) => (Array.isArray(it) ? it.map(unlinked) : it);
+            if (Array.isArray(b.items)) return { ...b, items: b.items.map(run) };
+            // A table's cells, each a run of its own.
+            if (Array.isArray(b.rows)) return { ...b, rows: b.rows.map((r: unknown) => (Array.isArray(r) ? r.map(run) : r)) };
+            return Array.isArray(b.spans) ? { ...b, spans: b.spans.map(unlinked) } : b;
+          })
+        : v;
     case 'list':
       return Array.isArray(v)
         ? v.map((it) => (it && typeof it === 'object' ? { ...it, ...Object.fromEntries(Object.entries(schema.fields).filter(([f]) => Object.hasOwn(it, f)).map(([f, fs]) => [f, withoutPageLinks(fs, (it as Record<string, unknown>)[f])])) } : it))

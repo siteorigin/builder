@@ -656,11 +656,14 @@ export const OPERATION_SCHEMAS = {
       owner,
       nodeId: z.string().describe('Instance node ID.'),
       prop: z.string().describe('The table property.'),
-      action: z.enum(['setCell', 'renameColumn', 'insertRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn']),
+      action: z.enum(['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn']),
       rowId: z.string().optional().describe('The row to change (setCell, removeRow, moveRow).'),
-      columnId: z.string().optional().describe('The column to change (setCell, renameColumn, removeColumn, moveColumn).'),
+      columnId: z.string().optional().describe('The column to change (setCell, renameColumn, alignColumn, removeColumn, moveColumn).'),
       index: z.number().int().min(0).optional().describe('Position for insert or move. Inserts default to the end.'),
-      value: z.string().optional().describe("setCell: the cell's text. renameColumn and insertColumn: the column's name."),
+      value: z
+        .union([z.string(), z.array(z.unknown())])
+        .optional()
+        .describe("setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links (or its spans). renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."),
       cells: z.array(z.string()).optional().describe("insertRow: the new row's cells in column order.")
     })
     .describe('Change one cell, row or column of a table property by its ID. Other cells stay where they are. Replace a whole table with instance.setProp.'),
@@ -822,7 +825,7 @@ export const OPERATION_SCHEMAS = {
         text: z.record(z.string(), z.string().max(VISITOR_TEXT_LIMIT)).describe(`Wording by key (${VISITOR_TEXT_KEYS.join(', ')}). "" goes back to the wording used without it. {braced} names are filled in.`)
       })
       .optional()
-      .describe('What the site says on its own (skip link, menu button, form progress, search, image viewer) in one language. Built in for en, ar, he.'),
+      .describe('What the site says on its own (skip link, menu button, form progress, search, image viewer) in one language. Built in for en, ar, he, es, fr, de, pt, it, nl, ja, zh (Simplified and Traditional) and ko; read_project sections ["visitorText"] shows the wording now.'),
     identity: z
       .object({
         kind: z.enum(['Organization', 'LocalBusiness', 'Person']).nullable().optional().describe('Who publishes the site. Unset: described as an organization named after the site.'),

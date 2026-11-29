@@ -46,7 +46,7 @@ const ENTRY = [
   '  const [openRow, setOpenRow] = useState(undefined);',
   '  ask = setOpenRow;',
   '  return h("div", { id: "dock-panel-inspect", className: "panel-body insp" },',
-  '    h("div", { "data-field": "table", style: { padding: "0 14px" } }, h(TableEditor, { name: "table", schema: { type: "table", label: "Table", default: value }, value, onTable: async () => true, openRow })));',
+  '    h("div", { "data-field": "table", style: { padding: "0 14px" } }, h(TableEditor, { name: "table", schema: { type: "table", label: "Table", default: value }, value, pages: {}, onTable: async () => true, openRow })));',
   '}',
   'let seq = 0;',
   'window.reveal = (req) => new Promise((done) => {',

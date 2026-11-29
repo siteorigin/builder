@@ -195,6 +195,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     return `Opening ${typeof a.view === 'string' ? (own(EDITOR_VIEW_NAMES, a.view) ?? 'the editor view') : 'the editor view'}`;
   },
   save_version: (a) => `Saving the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),
+  list_review_editions: () => 'Listing the client review editions',
+  capture_review_edition: () => 'Queuing a client review edition',
   upsert_page_with_sections: (a) => (text(a.title) ? `Building the ${text(a.title)} page` : 'Building a page'),
   update_site_brand: () => 'Updating the site brand',
   update_page_seo: (a, { state }) => `Updating search settings for ${pageTitle(state, a.pageId) ?? 'a page'}`,
@@ -235,6 +237,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     return `${a.action === 'start' ? 'Starting' : 'Changing'} the ${collectionName(state, o?.id) ?? 'collection'} ${which}`;
   },
   update_theme_component: (a, { state }) => `Updating ${componentName(state, a.definitionId) ?? 'a component'} to the theme's newer version`,
+  read_attached_file: () => 'Reading an attached file',
   set_preview: (a) => previewLabel(a),
   step_history: (a) => {
     const n = Number.isInteger(a.steps) && (a.steps as number) > 1 ? (a.steps as number) : 1;

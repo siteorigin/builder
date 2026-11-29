@@ -33,7 +33,7 @@ const ENTRY = [
   "  useEffect(() => head.current.parentElement.style.setProperty('--insp-head-h', Math.ceil(head.current.offsetHeight) + 32 + 'px'), []);",
   '  return h("div", { className: "panel-body insp", style: { height: "460px" } },',
   '    h("div", { className: "insp-head insp-sel", ref: head, style: { height: "200px", boxSizing: "border-box" } }, "Data table"),',
-  '    h("div", { style: { padding: "0 14px" } }, h(TableEditor, { name: "table", schema: { type: "table", label: "Table", default: value }, value, onTable: async () => true })),',
+  '    h("div", { style: { padding: "0 14px" } }, h(TableEditor, { name: "table", schema: { type: "table", label: "Table", default: value }, value, pages: {}, onTable: async () => true })),',
   '    h("div", { style: { height: "600px" } }));',
   '}',
   "createRoot(document.getElementById('root')).render(h(Panel));"

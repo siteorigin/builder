@@ -1,15 +1,19 @@
 /**
- * Data tables: named columns and rows of plain text (`TableValue` in shared/types.ts).
+ * Data tables: named columns and rows of cells (`TableValue` in shared/types.ts). A column's name is plain text; a
+ * cell is one line of words that may be bold, italic or linked, stored as spans and read by a `CellReader`
+ * (engine/values.ts `tableCell`), which checks its links against the project.
  *
  * Cells are keyed by column ID, so a column moved or removed keeps every other cell where it was. Whole tables
  * are checked here on every write, and the editor changes them one step at a time by ID (`editTable`), so a
  * change made from an older copy of the table can never put back text that was changed since.
  */
-import type { TableColumn, TableRow, TableValue } from '@shared/types';
+import { TABLE_ALIGNS, type RichSpan, type TableAlign, type TableColumn, type TableRow, type TableValue } from '@shared/types';
 import { newId } from '@shared/ids';
+import { cellWords } from '@shared/table-cells';
 import { fail } from './tree';
 
-export const TABLE_LIMITS = { columns: 12, rows: 60, label: 80, cell: 300 } as const;
+/** `cell` counts the words a visitor reads; `cellSource`, a cell's text form, its marks and link destinations included. */
+export const TABLE_LIMITS = { columns: 12, rows: 60, label: 80, cell: 300, cellSource: 2000 } as const;
 
 const entry = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -21,10 +25,9 @@ export function readTable(value: unknown, fallback: TableValue): TableValue {
   return { columns, rows };
 }
 
-/** A cell's text, or '' when the row has none for that column. */
+/** A cell's words as visitors read them (no marks, no destinations), or '' when the row has none for that column. */
 export function cellText(row: TableRow, columnId: string): string {
-  const v = entry(row.cells) ? row.cells[columnId] : undefined;
-  return typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
+  return cellWords(entry(row.cells) ? row.cells[columnId] : undefined);
 }
 
 /** A row's name in the editor: its first two filled cells, else its position ("Row 2"). */
@@ -40,6 +43,9 @@ export function columnTitle(column: TableColumn, index: number): string {
 
 const COLUMN_ID = /^col_[a-z0-9]{1,32}$/;
 const ROW_ID = /^row_[a-z0-9]{1,32}$/;
+
+/** A cell as stored, from what a caller sends (text, a number or spans); `what` names it in a refusal. */
+export type CellReader = (raw: unknown, what: string) => RichSpan[];
 
 /** What a model or caller can send in place of a table, shown with every refusal. */
 const TABLE_SHAPE = '{ columns: ["Day", "Workshop"], rows: [["Monday", "Clay basics"]] }';
@@ -58,6 +64,16 @@ function columnName(v: unknown, what: string): string {
   const s = line(v, TABLE_LIMITS.label, what).trim();
   if (!s) fail(`${what}: every column needs a name, so readers know what its cells are.`);
   return s;
+}
+
+/**
+ * A column's alignment as stored: `center` or `end`, or none for the start (the default, which `start` names too).
+ * Anything else is refused, so a misspelt alignment is reported rather than shown at the start.
+ */
+function columnAlign(v: unknown, what: string): TableAlign | undefined {
+  if (v === undefined || v === null || v === '' || v === 'start') return undefined;
+  if (typeof v === 'string' && (TABLE_ALIGNS as readonly string[]).includes(v)) return v as TableAlign;
+  return fail(`${what}: "${shown(v).slice(0, 40)}" is not an alignment. Use start, center or end.`);
 }
 
 /** A value named in a refusal: text as it is, anything else by its kind, so naming it can never fail. */
@@ -92,7 +108,7 @@ function onlyKeys(v: Record<string, unknown>, allowed: string[], what: string, s
 }
 
 /** A row's cells for these columns, from a list in column order or a map by column ID. */
-function cellsFor(raw: unknown, columns: TableColumn[], what: string): Record<string, string> {
+function cellsFor(raw: unknown, columns: TableColumn[], what: string, cell: CellReader): Record<string, RichSpan[]> {
   let byId: Record<string, unknown>;
   if (raw === undefined || raw === null) byId = {};
   else if (Array.isArray(raw)) {
@@ -103,14 +119,14 @@ function cellsFor(raw: unknown, columns: TableColumn[], what: string): Record<st
     for (const k of Object.keys(raw)) if (!columns.some((c) => c.id === k)) fail(`${what}: no column has the ID "${k.slice(0, 40)}".`);
     byId = raw;
   } else return fail(`${what}: cells are a list of texts in column order, or { columnId: text }.`);
-  return Object.fromEntries(columns.map((c) => [c.id, line(Object.hasOwn(byId, c.id) ? byId[c.id] : '', TABLE_LIMITS.cell, `${what} → ${c.label}`)]));
+  return Object.fromEntries(columns.map((c) => [c.id, cell(Object.hasOwn(byId, c.id) ? byId[c.id] : '', `${what} → ${c.label}`)]));
 }
 
 /**
  * A table in its stored form, from the stored form itself or the short form models write
  * (`{ columns: ["Day", …], rows: [["Monday", …], …] }`). IDs given are kept; missing ones are made.
  */
-export function normalizeTable(v: unknown, label: string): TableValue {
+export function normalizeTable(v: unknown, label: string, cell: CellReader): TableValue {
   if (!isRecord(v)) fail(`${label}: expected a table such as ${TABLE_SHAPE}.`);
   if (PARTIAL_KEYS.some((k) => Object.hasOwn(v, k)))
     fail(`${label}: this is a shortened view of the table, and writing it back would lose what it leaves out. Change cells, rows or columns by ID with instance.editTable.`);
@@ -121,20 +137,23 @@ export function normalizeTable(v: unknown, label: string): TableValue {
   if (!Array.isArray(rowsIn)) fail(`${label}: rows are a list, as in ${TABLE_SHAPE}.`);
   if (rowsIn.length > TABLE_LIMITS.rows) fail(`${label}: a table has at most ${TABLE_LIMITS.rows} rows.`);
   const cols: Array<Record<string, unknown>> = colsIn.map((c) => (isRecord(c) ? c : { label: c }));
-  cols.forEach((c, i) => onlyKeys(c, ['id', 'label'], `${label} → column ${i + 1}`, 'a column, which is a name or { id, label }'));
+  cols.forEach((c, i) => onlyKeys(c, ['id', 'label', 'align'], `${label} → column ${i + 1}`, 'a column, which is a name or { id, label, align }'));
   const colIds = settleIds(cols.map((c) => c.id), COLUMN_ID, 'col', (i) => `${label} → column ${i + 1}`);
-  const columns = cols.map((c, i) => ({ id: colIds[i], label: columnName(c.label, `${label} → column ${i + 1}`) }));
+  const columns = cols.map((c, i): TableColumn => {
+    const align = columnAlign(c.align, `${label} → column ${i + 1}`);
+    return { id: colIds[i], label: columnName(c.label, `${label} → column ${i + 1}`), ...(align ? { align } : {}) };
+  });
   for (const [i, r] of rowsIn.entries()) {
     if (!Array.isArray(r) && !isRecord(r)) fail(`${label} → row ${i + 1}: expected a list of cell texts or { id, cells }.`);
     if (isRecord(r)) onlyKeys(r, ['id', 'cells'], `${label} → row ${i + 1}`, 'a row, which is a list of cell texts in column order or { id, cells }');
   }
   const rowIds = settleIds(rowsIn.map((r) => (isRecord(r) ? r.id : undefined)), ROW_ID, 'row', (i) => `${label} → row ${i + 1}`);
-  const rows: TableRow[] = rowsIn.map((r, i) => ({ id: rowIds[i], cells: cellsFor(Array.isArray(r) ? r : (r as Record<string, unknown>).cells, columns, `${label} → row ${i + 1}`) }));
+  const rows: TableRow[] = rowsIn.map((r, i) => ({ id: rowIds[i], cells: cellsFor(Array.isArray(r) ? r : (r as Record<string, unknown>).cells, columns, `${label} → row ${i + 1}`, cell) }));
   return { columns, rows };
 }
 
-export type TableAction = 'setCell' | 'renameColumn' | 'insertRow' | 'removeRow' | 'moveRow' | 'insertColumn' | 'removeColumn' | 'moveColumn';
-export const TABLE_ACTIONS: readonly TableAction[] = ['setCell', 'renameColumn', 'insertRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn'];
+export type TableAction = 'setCell' | 'renameColumn' | 'alignColumn' | 'insertRow' | 'removeRow' | 'moveRow' | 'insertColumn' | 'removeColumn' | 'moveColumn';
+export const TABLE_ACTIONS: readonly TableAction[] = ['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn'];
 
 /** One step of an edit, naming the row and column it changes by ID (see `instance.editTable`). */
 export interface TableEdit {
@@ -142,9 +161,12 @@ export interface TableEdit {
   rowId?: string;
   columnId?: string;
   index?: number;
-  /** The cell's text (setCell) or the column's name (renameColumn, insertColumn). */
-  value?: string;
-  /** insertRow: the new row's cells in column order. */
+  /**
+   * The cell (setCell: its text form, with **bold**, *italic* and [label](/route/) links, or its spans), the column's
+   * name (renameColumn, insertColumn) or its alignment (alignColumn: start, center or end).
+   */
+  value?: string | RichSpan[] | unknown[];
+  /** insertRow: the new row's cells in column order, in the text form. */
   cells?: string[];
 }
 
@@ -156,20 +178,36 @@ function moveTo<T>(list: T[], from: number, index: number): T[] {
 }
 
 /**
- * Apply one step to `current` (a stored table) and return the table it makes. A new row or column also returns
- * its ID. Steps that name a row or column the table no longer has are refused, never applied somewhere else.
- */
-/**
  * A stored table read leniently before a step is applied: entries that are not rows or columns, and cells under a
  * column the table does not have, are left out. One damaged entry in a saved file never blocks fixing the rest.
  */
-function readStored(v: unknown): unknown {
+function readStored(v: unknown, read: CellReader): unknown {
   if (!isRecord(v) || !Array.isArray(v.columns)) return isRecord(v) ? { columns: v.columns, rows: v.rows } : v;
   // Each column that is kept, with its place in the saved list: cells saved in column order follow their column.
-  const kept = v.columns.flatMap((c, i) => (isRecord(c) ? [{ id: c.id, label: c.label, at: i }] : []));
+  // An alignment that is not one is dropped here, as a damaged cell is: the column shows at the start until set again.
+  const kept = v.columns.flatMap((c, i) => (isRecord(c) ? [{ id: c.id, label: c.label, align: typeof c.align === 'string' && (TABLE_ALIGNS as readonly string[]).includes(c.align) ? c.align : undefined, at: i }] : []));
   const ids = new Set(kept.map((c) => c.id));
-  // A cell that is not text cannot be shown, so it reads as empty rather than blocking every step.
-  const cell = (x: unknown) => (typeof x === 'string' || typeof x === 'number' ? x : '');
+  // A cell that cannot be read keeps what it can, span by span: a span whose link no longer checks out (a hand edit)
+  // keeps its words and marks, and one that is no span at all is left out, rather than blocking every step.
+  const readable = (t: unknown) => {
+    try {
+      read(t, '');
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const cell = (x: unknown): unknown => {
+    if (readable(x)) return x;
+    if (!Array.isArray(x)) return '';
+    const spans = x.flatMap((sp): unknown[] => {
+      if (readable([sp])) return [sp];
+      const s = sp && typeof sp === 'object' ? (sp as RichSpan) : null;
+      const plain = s && typeof s.text === 'string' ? { text: s.text, ...(s.strong === true ? { strong: true } : {}), ...(s.em === true ? { em: true } : {}) } : null;
+      return plain && readable([plain]) ? [plain] : [];
+    });
+    return readable(spans) ? spans : '';
+  };
   const inOrder = (cells: unknown[]) => kept.map((c) => cell(cells[c.at]));
   const rows = Array.isArray(v.rows)
     ? v.rows.flatMap((r): unknown[] => {
@@ -179,18 +217,23 @@ function readStored(v: unknown): unknown {
         return [{ id: r.id, cells }];
       })
     : v.rows;
-  return { columns: kept.map(({ id, label }) => ({ id, label })), rows };
+  return { columns: kept.map(({ id, label, align }) => ({ id, label, ...(align ? { align } : {}) })), rows };
 }
 
-export function editTable(current: unknown, edit: TableEdit, label: string): { value: TableValue; rowId?: string; columnId?: string } {
-  const r = applyStep(normalizeTable(readStored(current), label), edit, label);
+/**
+ * Apply one step to `current` (a stored table) and return the table it makes. A new row or column also returns
+ * its ID. Steps that name a row or column the table no longer has are refused, never applied somewhere else.
+ */
+export function editTable(current: unknown, edit: TableEdit, label: string, cell: CellReader): { value: TableValue; rowId?: string; columnId?: string } {
+  const r = applyStep(normalizeTable(readStored(current, cell), label, cell), edit, label, cell);
   // Stored in its usual form: cells in column order, every limit checked on the result.
-  return { ...r, value: normalizeTable(r.value, label) };
+  return { ...r, value: normalizeTable(r.value, label, cell) };
 }
 
-function applyStep(table: TableValue, edit: TableEdit, label: string): { value: TableValue; rowId?: string; columnId?: string } {
+function applyStep(table: TableValue, edit: TableEdit, label: string, cell: CellReader): { value: TableValue; rowId?: string; columnId?: string } {
   // Text is required where it is written: a missing value never clears a cell by accident.
-  if ((edit.action === 'setCell' || edit.action === 'renameColumn') && typeof edit.value !== 'string') fail(`${label}: ${edit.action} needs a value${edit.action === 'setCell' ? ' ("" clears the cell)' : ''}.`);
+  if (edit.action === 'setCell' && typeof edit.value !== 'string' && !Array.isArray(edit.value)) fail(`${label}: setCell needs a value ("" clears the cell).`);
+  if ((edit.action === 'renameColumn' || edit.action === 'alignColumn') && typeof edit.value !== 'string') fail(`${label}: ${edit.action} needs a value.`);
   const rowAt = () => {
     if (!edit.rowId) fail(`${label}: ${edit.action} needs a rowId.`);
     const i = table.rows.findIndex((r) => r.id === edit.rowId);
@@ -210,7 +253,7 @@ function applyStep(table: TableValue, edit: TableEdit, label: string): { value: 
       const c = columnAt();
       const column = table.columns[c];
       const rows = [...table.rows];
-      rows[r] = { ...rows[r], cells: { ...rows[r].cells, [column.id]: line(edit.value ?? '', TABLE_LIMITS.cell, `${label} → row ${r + 1} → ${column.label}`) } };
+      rows[r] = { ...rows[r], cells: { ...rows[r].cells, [column.id]: cell(edit.value ?? '', `${label} → row ${r + 1} → ${column.label}`) } };
       return { value: { ...table, rows } };
     }
     case 'renameColumn': {
@@ -219,12 +262,20 @@ function applyStep(table: TableValue, edit: TableEdit, label: string): { value: 
       columns[c] = { ...columns[c], label: columnName(edit.value, `${label} → column ${c + 1}`) };
       return { value: { ...table, columns } };
     }
+    case 'alignColumn': {
+      const c = columnAt();
+      const { align: _was, ...column } = table.columns[c];
+      const align = columnAlign(edit.value, `${label} → column ${c + 1}`);
+      const columns = [...table.columns];
+      columns[c] = align ? { ...column, align } : column;
+      return { value: { ...table, columns } };
+    }
     case 'insertRow': {
       if (table.rows.length >= TABLE_LIMITS.rows) fail(`${label}: a table has at most ${TABLE_LIMITS.rows} rows.`);
       let rowId = newId('row');
       while (table.rows.some((r) => r.id === rowId)) rowId = newId('row');
       const rows = [...table.rows];
-      rows.splice(index(rows.length), 0, { id: rowId, cells: cellsFor(edit.cells ?? [], table.columns, `${label} → new row`) });
+      rows.splice(index(rows.length), 0, { id: rowId, cells: cellsFor(edit.cells ?? [], table.columns, `${label} → new row`, cell) });
       return { value: { ...table, rows }, rowId };
     }
     case 'removeRow': {
@@ -243,7 +294,7 @@ function applyStep(table: TableValue, edit: TableEdit, label: string): { value: 
       const name = edit.value === undefined || !String(edit.value).trim() ? `Column ${table.columns.length + 1}` : columnName(edit.value, `${label} → new column`);
       const columns = [...table.columns];
       columns.splice(index(columns.length), 0, { id: columnId, label: name });
-      return { value: { columns, rows: table.rows.map((r) => ({ ...r, cells: { ...r.cells, [columnId]: '' } })) }, columnId };
+      return { value: { columns, rows: table.rows.map((r) => ({ ...r, cells: { ...r.cells, [columnId]: [] } })) }, columnId };
     }
     case 'removeColumn': {
       const c = columnAt();

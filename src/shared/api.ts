@@ -501,6 +501,8 @@ export interface LocalWorkspaceState {
   chatDrafts?: Record<string, string>;
   /** Library images attached to those unsent messages, by asset ID, keyed the same way. */
   chatImages?: Record<string, string[]>;
+  /** Text files attached to those unsent messages (#1925), keyed the same way: kept whole, since nothing else holds them. */
+  chatTextFiles?: Record<string, ChatTextFile[]>;
   /** The AI conversations in which the author allowed the whole site, by ID (#1412): they keep it when reopened. */
   chatSiteGrants?: Record<string, true>;
   /** The AI conversation that was open, shown again (with its draft) when the project reopens. */
@@ -692,6 +694,39 @@ export interface ExportNote {
   destination?: EditorDestination;
 }
 
+/** A page of a delivered website, at its address on the website (under the base path) and with its title, and why. */
+export interface ExportCheckedPage {
+  route: string;
+  title: string;
+  /** Why it was not checked, or what it showed: lower case, with no closing full stop ("the export ran out of time to open it"). */
+  detail: string;
+}
+
+/**
+ * What the browser check of a delivered website left to do (#1890): the pages it could not open, which nobody has
+ * yet seen start in a browser, and those a later check found showing the site's error page. Kept with the export it
+ * describes, under an id of its own, so checking the pages again updates that delivery and no other.
+ */
+export interface ExportBrowserCheck {
+  id: string;
+  /** How many pages the website has to check, all told. */
+  total: number;
+  /** The site's public address path ('' or "/studio"): where the pages are once it is served. */
+  basePath: string;
+  /** Built as a Node.js server, which only starting it serves. */
+  nodeServer?: boolean;
+  unchecked: ExportCheckedPage[];
+  failed: ExportCheckedPage[];
+  /**
+   * Where in `unchecked` the next check begins: just after the pages the last one had time to begin, so pages that
+   * keep running out of time never keep the rest from being checked.
+   */
+  next?: number;
+}
+
+/** Checking a delivered website's unchecked pages again: what is left to check now, or why it could not be done. */
+export type RecheckExportResult = { ok: true; check: ExportBrowserCheck; passed: number } | { ok: false; message: string };
+
 /** A production build's failure when nothing in its output names where it was: no page, address or component (#1395). */
 export const BUILD_FAILED_UNPLACED = 'The production build failed.';
 /** What a website export the author called off says (#1891): it delivered nothing, and touched nothing delivered before. */
@@ -737,6 +772,8 @@ export interface ExportResult {
    * author or a collaborator. The export delivers the snapshot `revision` stands for; exporting again includes the edit.
    */
   laterEdits?: true;
+  /** A delivered website some of whose pages the browser check could not open: never one of the warnings. */
+  browserCheck?: ExportBrowserCheck;
 }
 
 /** A collection layout an export failure leads to (ExportResult.layout): an entry's layout on that entry, or the index layout. */
@@ -770,6 +807,8 @@ export interface RecentExport {
   netlifyForms?: boolean;
   /** Website content edited while it was built is missing from it (#1892, ExportResult.laterEdits). */
   laterEdits?: true;
+  /** What the browser check left to do on this website, as ExportResult's, updated as its pages are checked again. */
+  browserCheck?: ExportBrowserCheck;
 }
 
 // ---------------------------------------------------------------------------
@@ -838,6 +877,11 @@ export interface ChatContext {
   viewport: number;
   /** Library images the author attached to the request, by asset ID. The AI is told their names and IDs alone, never the pictures or their files (search_assets reads what the library says about them). */
   assetIds?: string[];
+  /**
+   * Text files the author attached as source copy (#1925), each its name and exact text as it was when attached. The
+   * AI is given their names and text like the message's own words; they are never imported into Assets or exported.
+   */
+  textFiles?: ChatTextFile[];
   /** Absent in messages sent before questions existed, which were all edits. */
   mode?: ChatMode;
   /** What the request is for, when the editor says: "component" builds a new project component (Create component). */
@@ -868,6 +912,14 @@ export interface ChatImageRef {
   kind?: 'document';
   /** What a document is ("PDF", "Excel spreadsheet"). */
   format?: string;
+}
+
+/** A text file attached to a message as source copy (#1925): its name and its text as read when it was attached. */
+export interface ChatTextFile {
+  /** `tf_` and a short random ID: two files with the same name are told apart by it. */
+  id: string;
+  name: string;
+  text: string;
 }
 
 export interface ChatActivity {
@@ -937,6 +989,11 @@ export interface ChatMessage {
     canUndo: boolean;
     /** Versions of the site the request saved when the author asked (#1406), by name: kept however it ended, and no change to Undo. */
     versionsSaved?: string[];
+    /**
+     * The client review edition the request captured once its changes were kept (#1984): offered on the card as "Save
+     * HTML review sheet…", which saves that edition by its ID. Kept however the turn's changes end, as the edition is.
+     */
+    reviewEdition?: ChatReviewEdition;
     error?: string;
     /** The run's tokens in all, and each answered model turn's in order: null where the provider did not report them. */
     usage?: TokenUsage & { turns?: Array<TokenUsage | null> };
@@ -985,6 +1042,14 @@ export interface ChatMessage {
    * the admission it came under (a guest's later requests hear that admission's turns alone).
    */
   guest?: { name: string; id: string };
+}
+
+/** A client review edition an AI request captured (#1984): its ID, when it was made, and how many of its pictures were taken. */
+export interface ChatReviewEdition {
+  editionId: string;
+  createdAt: string;
+  captured: number;
+  total: number;
 }
 
 /** A version of a code component's source that an AI run wrote, kept after the project let it go. */
@@ -1068,7 +1133,7 @@ export interface Conversation {
  */
 export interface ConversationState {
   conversation: Conversation;
-  run: { runId: string; status: RunStatus; mode: ChatMode; conversationId: string; saveable?: boolean } | null;
+  run: { runId: string; status: RunStatus; mode: ChatMode; conversationId: string; saveable?: boolean; capturing?: boolean } | null;
 }
 
 export interface ConversationSummary {
@@ -1098,6 +1163,8 @@ export interface AiEvent {
    * (project.saveWhileAsking, #1281). Absent for the app's own question about where forms send.
    */
   saveable?: boolean;
+  /** With a status: the request is capturing the client review edition it asked for, its changes kept (#1984), so Stop undoes nothing. */
+  capturing?: boolean;
   /**
    * With `text`: the turn's text, whole; or, with `at`, the piece it gained, which follows its first `at` characters
    * (the text sent before). A turn streams as pieces, so what is sent grows with the reply, not with its square.
@@ -1869,6 +1936,8 @@ export interface BuilderApi {
      * ends `cancelled`, having delivered and recorded nothing. Any other export, or one already saving, goes on.
      */
     stopExport(id: string): Promise<void>;
+    /** Open a delivered website folder's unchecked pages in a browser again, from its preview (RecentExport.browserCheck). */
+    recheckExportPages(id: string): Promise<RecheckExportResult>;
     /** The project's review editions (#1133), newest first. */
     reviewEditions(): Promise<ReviewEditionManifest[]>;
     /**
@@ -1991,6 +2060,12 @@ export interface BuilderApi {
      * `recipient` is the model the composer named for it: a run that would go to another one sends nothing.
      */
     send(text: string, context: ChatContext, conversationId?: string, recipient?: Recipient): Promise<{ ok: boolean; runId?: string; message?: string }>;
+    /**
+     * Choose text files to attach to a message (#1925): Markdown, text, CSV, TSV or JSON, each read and checked once.
+     * `files` are those that can be attached (without IDs: the message gives them theirs); `refused` says why each
+     * other one can't be. Null when nothing was chosen.
+     */
+    chooseTextFiles(): Promise<{ files: Array<{ name: string; text: string }>; refused: string[] } | null>;
     /** Stop the AI. Given the request's ID, resolves once that request has ended and its changes are
      *  rolled back; `stopped` is false when it had already ended (or another request is running). */
     stop(): Promise<void>;

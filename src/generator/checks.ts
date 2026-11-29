@@ -5,7 +5,8 @@ import { hasBackgroundImage } from '@shared/background-image';
 import type { Binding, Collection, ComponentDefinition, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { repeatProp, CONTAINER_SCOPES, TEXT_TAGS, conditionHolds, conditionRef, isBinding, isComparison, isEntryBinding, isStateRef, slotChildren, slotFallback, stateInitial, type Condition } from '@shared/types';
-import { isImageBlock, isListBlock, isRichBlock, richTextToPlain, spanRuns, toRichText, type RichSpan } from '@shared/richtext';
+import { isImageBlock, isListBlock, isRichBlock, isTextBlock, richTextToPlain, spanRuns, toRichText, type RichSpan } from '@shared/richtext';
+import { cellSpans } from '@shared/table-cells';
 import type { EditOperation } from '@shared/ops';
 import { slugify } from '@shared/routes';
 import { displayWinner, rangeDisplay } from '@shared/styles';
@@ -1514,7 +1515,13 @@ export function unlinkedMenuLinks(state: ProjectState, tree: NodeTree): Unlinked
 }
 
 /** Where a piece of shown content is stored: a field of the page or shell node itself, or a field of its placement. */
-export type ContentSource = { kind: 'node'; field: 'text' | 'label' | 'link' } | ({ kind: 'prop' } & PlacementField);
+export type ContentSource =
+  | { kind: 'node'; field: 'text' | 'label' | 'link' }
+  | ({ kind: 'prop' } & PlacementField)
+  /** A column's name in the placement's table property `prop`, by the column's ID. */
+  | { kind: 'tableColumn'; prop: string; columnId: string }
+  /** One cell of the placement's table property `prop`, by its row's and column's IDs. */
+  | { kind: 'tableCell'; prop: string; rowId: string; columnId: string };
 
 /** Visible words or a link destination a page or shell tree renders, and the field that holds it. */
 export interface RenderedContent {
@@ -1536,6 +1543,8 @@ export interface RenderedContent {
   itemPath?: string[];
   /** Shown by a component placed directly at `nodeId` (not one inside its design or a code component). */
   direct?: boolean;
+  /** A column name or cell of the theme's table, shown as part of the table rather than as a field of its own. */
+  inTable?: boolean;
   /** Stored as rich text (blocks of spans), and whether the links inside it render as links. */
   rich?: boolean;
   richLinks?: boolean;
@@ -1719,7 +1728,13 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
   const known = new Set<RenderedContent>();
   const guarded = new Set<string>();
   const keyOf = (c: RenderedContent) =>
-    JSON.stringify([c.kind, c.nodeId, c.source ? [c.source.kind, 'field' in c.source ? c.source.field : null, 'prop' in c.source ? c.source.prop : null, 'itemId' in c.source ? (c.source.itemId ?? null) : null] : [c.at ?? null]]);
+    JSON.stringify([
+      c.kind,
+      c.nodeId,
+      c.source
+        ? [c.source.kind, 'field' in c.source ? c.source.field : null, 'prop' in c.source ? c.source.prop : null, 'itemId' in c.source ? (c.source.itemId ?? null) : null, 'rowId' in c.source ? c.source.rowId : null, 'columnId' in c.source ? c.source.columnId : null]
+        : [c.at ?? null]
+    ]);
   const seen = new Map<string, RenderedContent>();
   const push = (c: RenderedContent) => {
     const k = keyOf(c);
@@ -1834,8 +1849,34 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
         if (!shows && schemas[labelKey]?.type === 'string' && !String(named ?? '').trim()) return;
         add('link', v, source, schema, at, custom, computed);
       };
+      /**
+       * The theme's Table shows its table: each column's name, then each row's cells, each a line of rich text whose
+       * links are links. Each is the placement's own when its table is (directly, or handed on whole by a design).
+       */
+      const table = (key: string, field: PlacementField | undefined) => {
+        const v = props[key];
+        const t = v && typeof v === 'object' && !Array.isArray(v) ? (v as { columns?: unknown; rows?: unknown }) : {};
+        const entry = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+        const columns = (Array.isArray(t.columns) ? t.columns : []).filter((c): c is Record<string, unknown> & { id: string } => entry(c) && typeof c.id === 'string');
+        const whole = !fromRows(key) && field && field.itemId === undefined && field.field === undefined ? field.prop : undefined;
+        const at = (...parts: string[]) => [placement, key, ...parts].join('|');
+        const common = { nodeId: reportId, kind: 'text' as const, inTable: true, ...(inDef ? { direct: false } : {}) };
+        for (const c of columns) push({ ...common, value: typeof c.label === 'string' ? c.label : '', ...(whole ? { source: { kind: 'tableColumn', prop: whole, columnId: c.id } } : { at: at('column', c.id) }) });
+        for (const r of Array.isArray(t.rows) ? t.rows : []) {
+          if (!entry(r) || typeof r.id !== 'string') continue;
+          for (const c of columns) {
+            const spans = cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []);
+            if (!spans.length) continue;
+            push({ ...common, value: [{ type: 'p', spans }], rich: true, richLinks: true, ...(whole ? { source: { kind: 'tableCell', prop: whole, rowId: r.id, columnId: c.id } } : { at: at('cell', r.id, c.id) }) });
+          }
+        }
+      };
       for (const [key, schema] of Object.entries(def.properties)) {
         const field = fieldOf(key);
+        if (schema.type === 'table' && which === 'data.table' && key === 'table') {
+          table(key, field);
+          continue;
+        }
         if (schema.type === 'object') {
           // Each field of an object, as a field of the placement's object: directly, or through a design handing on the
           // whole object (not one of its fields, nor a list item's).
@@ -1884,8 +1925,13 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
       }
     }
   });
-  // A field any custom code or setting reads stays out of reach, however else it is shown.
-  for (const c of out) if (c.source?.kind === 'prop' && guarded.has(JSON.stringify([c.nodeId, c.source.prop, c.source.itemId ?? null, c.source.field ?? null]))) c.custom = true;
+  // A field any custom code or setting reads stays out of reach, however else it is shown: a table's cells and column
+  // names with the table.
+  for (const c of out) {
+    const s = c.source;
+    if (s?.kind === 'prop' && guarded.has(JSON.stringify([c.nodeId, s.prop, s.itemId ?? null, s.field ?? null]))) c.custom = true;
+    if ((s?.kind === 'tableColumn' || s?.kind === 'tableCell') && guarded.has(JSON.stringify([c.nodeId, s.prop, null, null]))) c.custom = true;
+  }
   return { content: out, known };
 }
 
@@ -1899,8 +1945,7 @@ function drawsTable(state: ProjectState, def: ComponentDefinition): boolean {
 /**
  * The tables a page or shell tree renders, each once, by the placement's own table property that holds it: the theme's
  * Table (or a copy of it), whose markup shows its table, placed in the tree or handed a placement's table by the design
- * it is placed in. Its words are cells, which renderedContent does not list. Any other code's markup decides what it
- * shows of a table it is given.
+ * it is placed in. Any other code's markup decides what it shows of a table it is given.
  */
 export function renderedTables(state: ProjectState, tree: NodeTree): Array<{ nodeId: string; prop: string }> {
   const out: Array<{ nodeId: string; prop: string }> = [];
@@ -2892,12 +2937,26 @@ export const labelKeyFor = (key: string) => (key.endsWith('Link') ? `${key.slice
  * link paired with a label property is taken to show only when the label does, as the shipped header does. The
  * shipped header (`which`) shows its notice's link only beside the notice's words, which a label alone does not show.
  */
+/** The linked spans of a table's cells, row by row in its columns' order, each with its row and column. */
+function tableLinks(v: unknown): Array<{ span: RichSpan; rowId: string; columnId: string }> {
+  const t = v && typeof v === 'object' && !Array.isArray(v) ? (v as { columns?: unknown; rows?: unknown }) : {};
+  const entry = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+  const columns = (Array.isArray(t.columns) ? t.columns : []).filter((c): c is { id: string } => entry(c) && typeof c.id === 'string');
+  const out: Array<{ span: RichSpan; rowId: string; columnId: string }> = [];
+  for (const r of Array.isArray(t.rows) ? t.rows : [])
+    if (entry(r) && typeof r.id === 'string')
+      for (const c of columns) for (const span of cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : [])) if (span.link && isLinkValue(span.link)) out.push({ span, rowId: r.id as string, columnId: c.id });
+  return out;
+}
+
 function codeLinks(def: ComponentDefinition, props: Record<string, unknown>, reportId: string, placement: string, out: RenderedLink[], which?: string) {
   const take = (schemas: Record<string, PropSchema>, values: Record<string, unknown>, key: string, fallback: { text: string; shown: boolean }, at: string, inObject = false) => {
     const schema = schemas[key];
     // A list item without the field shows the field's default, as the site does.
     const v = Object.hasOwn(values, key) ? values[key] : (schema as { default?: unknown } | undefined)?.default;
     if (codeTakesBlocks(schema)) richLinks(v).forEach((sp, i) => out.push({ link: sp.link!, label: sp.text.trim(), reportId, key: `${at}:${i}`, inText: true }));
+    // The theme's Table shows its cells' links, each named by its words and changed in the cell's text.
+    if (schema?.type === 'table' && which === 'data.table' && key === 'table') tableLinks(v).forEach(({ span, rowId, columnId }, i) => out.push({ link: span.link!, label: span.text.trim(), reportId, key: `${at}:${rowId}:${columnId}:${i}`, inText: true }));
     if (schema?.type !== 'link' || !isLinkValue(v)) return;
     const labelKey = labelKeyFor(key);
     const paired = schemas[labelKey]?.type === 'string';
@@ -3860,7 +3919,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
           const v = evaluate(n.text, scope);
           for (const block of Array.isArray(v) || typeof v === 'string' ? toRichText(v) : []) {
             const level = levelOf(block.type);
-            if (level && !isListBlock(block) && !isImageBlock(block)) add({ level, text: block.spans.map((s) => s.text).join('').replace(/\s+/g, ' ').trim(), ...where, rich: true }, scope);
+            if (level && isTextBlock(block)) add({ level, text: block.spans.map((s) => s.text).join('').replace(/\s+/g, ' ').trim(), ...where, rich: true }, scope);
           }
           return;
         }

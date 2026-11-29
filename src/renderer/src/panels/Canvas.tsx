@@ -169,6 +169,8 @@ export function Canvas() {
   // A request the AI has started on, before its first status arrives (as Chat counts it).
   const turnOpen = useStore((s) => !!s.activeRunId && !!s.conversation?.messages.some((m) => m.role === 'assistant' && m.runId === s.activeRunId && !m.result));
   const reading = useStore((s) => s.runMode === 'ask');
+  /** Capturing the client review edition the request asked for, its changes kept (#1984): Stop undoes nothing. */
+  const capturing = useStore((s) => s.runCapturing);
   const activeRunId = useStore((s) => s.activeRunId);
   // The question waits in the thread that asked it: Answer in chat goes back to that thread, whichever the chat shows
   // (#1125). A request whose project closed mid-run belongs to no thread here.
@@ -3766,7 +3768,7 @@ export function Canvas() {
                   </>
                 )
               ) : runPhase(runStatus) === 'stopping' ? (
-                <strong>Stopping the AI and undoing its changes.</strong>
+                <strong>{capturing ? 'Stopping the review edition capture. The changes are kept.' : 'Stopping the AI and undoing its changes.'}</strong>
               ) : (
                 <>
                   <strong>{runPhase(runStatus) === 'checking' ? 'The AI is checking its changes.' : 'The AI is editing this site.'}</strong> <span className="canvas-notice-more">You can look around.</span>
@@ -3777,7 +3779,7 @@ export function Canvas() {
               <span className="canvas-notice-actions">
                 <button
                   className="btn btn-sm btn-ghost"
-                  title={reading ? 'Stop this question' : 'Stop this request and undo its changes'}
+                  title={reading ? 'Stop this question' : capturing ? 'Stop capturing the client review edition; the changes are kept' : 'Stop this request and undo its changes'}
                   onClick={() => {
                     // That request, and its thread as it is now (it may end before the thread opens): the chat goes
                     // back to it, where its outcome shows.
@@ -3786,7 +3788,7 @@ export function Canvas() {
                     void openRunThread(thread);
                   }}
                 >
-                  <Square fill="currentColor" aria-hidden="true" /> {reading ? 'Stop' : 'Stop and undo'}
+                  <Square fill="currentColor" aria-hidden="true" /> {reading ? 'Stop' : capturing ? 'Stop capture' : 'Stop and undo'}
                 </button>
                 {asked && (
                   <button
