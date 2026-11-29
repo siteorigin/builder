@@ -146,7 +146,7 @@ describe('the contact form’s code', () => {
       expect(source).toContain('\n\t\tleave(form, from);');
       expect(adapted).toContain('\n\t\tso_after(() => leave(form, from));');
       expect(adapted).not.toMatch(/\n\t\tleave\(form, from\);/);
-      expect(adapted).toContain('HTMLFormElement.prototype.reset.call(form);\n\t\t\t\theld.next?.();');
+      expect(adapted).toContain("HTMLFormElement.prototype.reset.call(form);\n\t\t\t\t// Not while a newer message is on its way: the visitor stays to see how that one goes.\n\t\t\t\tif (status !== 'sending') held.next?.();");
     }
   });
 

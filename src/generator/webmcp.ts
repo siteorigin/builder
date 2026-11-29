@@ -200,7 +200,8 @@ export function adaptFormSource(source: string): string | null {
 \t\tconst reset = () => {
 \t\t\tif (expected === null || so_values(form) === expected) {
 \t\t\t\tHTMLFormElement.prototype.reset.call(form);
-\t\t\t\theld.next?.();
+\t\t\t\t// Not while a newer message is on its way: the visitor stays to see how that one goes.
+\t\t\t\tif (status !== 'sending') held.next?.();
 \t\t\t}
 \t\t\t// Kept as typed, the message sent is still done with: the page's draft keeper hears so, as from a reset. The
 \t\t\t// visitor stays with what they typed.

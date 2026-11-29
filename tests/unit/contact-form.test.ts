@@ -1226,7 +1226,8 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await post.respond(200);
         await expect.poll(status).toBe(SENT);
         expect(await page.locator('fieldset.so-form__choices input:checked').count()).toBe(0);
-        expect(await page.evaluate<number>(`document.getElementById([...document.querySelectorAll('main form label')].find((l) => l.textContent.trim() === 'Floor plan').htmlFor).files.length`)).toBe(0);
+        // The labelled chooser holds no file (its value names the file it holds).
+        expect(await field('Floor plan').inputValue()).toBe('');
       });
     }, 20_000);
 
@@ -1384,7 +1385,8 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await arrive([props], kept);
         expect(await field('Name').inputValue()).toBe('Ada');
         expect(await page.evaluate<string[]>(`[...document.querySelectorAll('fieldset.so-form__choices input:checked')].map((el) => el.value)`)).toEqual(['Kitchen', 'Garden']);
-        expect(await page.evaluate<number>(`document.getElementById([...document.querySelectorAll('main form label')].find((l) => l.textContent.trim() === 'Floor plan').htmlFor).files.length`)).toBe(0);
+        // The labelled chooser holds no file (its value names the file it holds).
+        expect(await field('Floor plan').inputValue()).toBe('');
         // A group the visitor has already answered on the page keeps their answer over the kept one.
         await leave();
         await arrive([props]);

@@ -525,6 +525,17 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     );
   }, 30_000);
 
+  it('lets the page’s own write to a Netlify form’s page after sending through, when no form was sent (issue #1914)', async () => {
+    await withPreview(
+      async ({ frame, service, preview }) => {
+        await preview();
+        expect(await frame.evaluate<number>(`fetch('/thanks/', { method: 'POST', body: 'unrelated' }).then((r) => r.status)`)).toBe(404);
+        expect(service.requests.map((r) => new URL(r.url).pathname)).toEqual(['/thanks/']);
+      },
+      { provider: 'netlify', formName: 'contact', redirect: { href: '/thanks/' } }
+    );
+  }, 30_000);
+
   it('practises a Netlify form of the page’s own code that sends only a file to its action (issue #1914)', async () => {
     await withPreview(async ({ frame, service, preview, addCustomForm, submitCustom, customResult }) => {
       await preview();

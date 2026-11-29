@@ -2073,7 +2073,8 @@ function sendingForm(url, method, body) {
   const recent = lastSubmit && Date.now() - lastSubmit.at < SUBMIT_WINDOW ? lastSubmit : null;
   if (write) {
     if (recent && postsForm(recent.form) && postsHere(recent.form, to)) return recent.form;
-    const posting = to && formsOnPage().find((f) => postsTo(f) === to);
+    // A Netlify form posts to its page, whatever its action names (the page Netlify shows after a send without JavaScript).
+    const posting = to && formsOnPage().find((f) => (isNetlify(f) ? destinationOf(location.href) : postsTo(f)) === to);
     if (posting) return posting;
   } else if (!to || new URL(to).origin === location.origin) return null;
   return recent && carriesAnswers(recent, url, body) ? recent.form : null;
