@@ -1535,7 +1535,7 @@ describe('addresses outside the site’s mount (#1867)', () => {
 
   it('reads a social image named by name as well as by property, and an address resolved through ..', () => {
     expect(explainBuildFailure(mounted('<meta name="twitter:image" content="/img/card.png">'), kit('/img/card.png')).message).toContain('Head code links to /img/card.png,');
-    expect(explainBuildFailure(mounted('<link rel="icon" href=" /assets/../icon.svg ">'), kit('/icon.svg')).message).toContain('Head code links to /assets/../icon.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/icon.svg in Head code');
+    expect(explainBuildFailure(mounted('<link rel="icon" href=" /assets/../icon.svg ">'), kit('/icon.svg')).message).toContain('Head code links to /icon.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/icon.svg in Head code');
     // Suggested as it resolves: /walk/../icon.svg would be outside the website again.
     expect(explainBuildFailure(mounted('<link rel="icon" href="/../icon.svg">'), kit('/icon.svg')).message).toContain('Change it to /walk/icon.svg in Head code');
   });
@@ -1557,9 +1557,24 @@ describe('addresses outside the site’s mount (#1867)', () => {
     expect(r.details).not.toContain('s3cr3tvalue123');
   });
 
+  it('never says the address as typed, which can carry a credential', () => {
+    const traversed = explainBuildFailure(mounted('<link rel="icon" href="/sk-fakeSecret123456/../icon.svg">'), kit('/icon.svg'));
+    expect(traversed.fixes?.[0]).toEqual({ kind: 'site', field: 'headCode' });
+    expect(traversed.message + traversed.details).not.toContain('fakeSecret');
+    // A redirect's location reaches the refusal whole, query and fragment too.
+    const redirected = explainBuildFailure(mounted(), kit('/icon.svg?token=?fakeSecret#access_token=fakeSecret', '/walk/'));
+    expect(redirected.message).toBe('A link on /walk/ goes to /icon.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/icon.svg, or change the Public URL, then export again.');
+  });
+
+  it('suggests an address that stays inside the website, escaped dot segments and all', () => {
+    expect(explainBuildFailure(mounted(), kit('/%2E%2E/icon.svg')).message).toContain('Change it to /walk/icon.svg,');
+    expect(explainBuildFailure(mounted(), kit('/files/a%2Fb.pdf')).message).toContain('Change it to /walk/files/a%2Fb.pdf,');
+  });
+
   it('finds an address among a srcset’s candidates, spelled with escapes', () => {
     const s = mounted('<link rel="preload" as="image" imagesrcset="/a.png 1x" href="/x.png" srcset="/small.png 480w, /big%20one.png 1200w">');
-    expect(explainBuildFailure(s, kit('/big one.png')).message).toContain('Head code links to /big%20one.png');
+    expect(explainBuildFailure(s, kit('/big one.png')).message).toContain('Head code links to /big one.png, which');
+    expect(explainBuildFailure(s, kit('/big one.png')).message).toContain('Change it to /walk/big%20one.png in Head code');
   });
 
   it('does not blame Head code for an address its crawler does not follow there', () => {

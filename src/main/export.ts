@@ -2231,11 +2231,10 @@ const decodeAddress = (s: string) => {
 };
 
 /**
- * The address in the site's Head code that is `path` as SvelteKit's prerender reads it (from the site's root, resolved,
- * its query and fragment aside, decoded): the path as the author typed it, and as it resolves. Undefined when Head
- * code links to no such address that the crawler follows.
+ * Whether the site's Head code links to `path` as SvelteKit's prerender reads it (from the site's root, resolved, its
+ * query and fragment aside, decoded) at an address the crawler follows.
  */
-export function headCodeAddress(site: ProjectState['site'], path: string): { typed: string; resolved: string } | undefined {
+export function headCodeLinksTo(site: ProjectState['site'], path: string): boolean {
   for (const found of crawledAddresses(headCodeWithoutComments(siteHeadCode(site)))) {
     const address = found.trim();
     if (!address.startsWith('/') || address.startsWith('//')) continue;
@@ -2245,16 +2244,29 @@ export function headCodeAddress(site: ProjectState['site'], path: string): { typ
     } catch {
       continue;
     }
-    if (decodeAddress(resolved) === path) return { typed: address.replace(/[?#][\s\S]*$/, ''), resolved };
+    if (decodeAddress(resolved) === path) return true;
   }
-  return undefined;
+  return false;
+}
+
+/** An address SvelteKit named, decoded, as a path to say and the path under the site's sub-path that works, both resolved and without a query or fragment. */
+function mountedAddress(path: string, mount: string): { shown: string; inside: string } {
+  // Spelled as an address again, keeping the escapes decodeURI keeps (%23, %2F), then resolved as a browser resolves it.
+  const spelled = encodeURI(path).replace(/%25([0-9A-Fa-f]{2})/g, '%$1');
+  let resolved: string;
+  try {
+    resolved = new URL(spelled, 'http://site.invalid').pathname;
+  } catch {
+    resolved = spelled.replace(/[?#][\s\S]*$/, '');
+  }
+  return { shown: decodeAddress(resolved), inside: `${mount}${resolved}` };
 }
 
 /**
  * A build that stopped at an address outside the site's sub-path (the Public URL's path), most often one typed from the
  * site's root in Head code, which is kept as typed where Custom CSS is moved under the sub-path (#1867): said with the
  * address, the sub-path and the address that works, and the way to Head code (when it holds it) and to Public URL.
- * Addresses are said without their query, which is not what needs to change and may hold a credential. Null for any
+ * Addresses are said as SvelteKit resolved them, without a query or fragment, never as typed. Null for any
  * other failure, and for a site at the root of its domain.
  */
 function outsideMountFailure(state: ProjectState, read: ExplainedBuild): { message: string; warnings: string[]; details: string; fixes: EditorDestination[] } | null {
@@ -2263,14 +2275,14 @@ function outsideMountFailure(state: ProjectState, read: ExplainedBuild): { messa
   const hit = outsideBaseRefusal(read.entries);
   if (!hit) return null;
   const { path, how, referrer } = hit;
-  const found = headCodeAddress(state.site, path);
-  // SvelteKit names the address decoded, keeping the escapes decodeURI keeps (%23, %2F): spelled as an address again.
-  const spelled = encodeURI(path).replace(/%25([0-9A-Fa-f]{2})/g, '%$1');
-  const inside = `${mount}${found?.resolved ?? spelled}`;
+  const found = headCodeLinksTo(state.site, path);
+  // Said as SvelteKit resolved it, never as typed: what the author typed can carry a credential (a user and password, a
+  // token in a segment that .. then leaves), and a query or fragment is not what needs to change.
+  const { shown, inside } = mountedAddress(path, mount);
   const from = how === 'fetched' ? `A request from ${referrer}` : referrer ? `A link on ${referrer}` : 'A link';
   const message = found
-    ? `Head code links to ${found.typed}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside} in Head code, or change the Public URL, then export again.`
-    : `${from} goes to ${path}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside}, or change the Public URL, then export again.`;
+    ? `Head code links to ${shown}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside} in Head code, or change the Public URL, then export again.`
+    : `${from} goes to ${shown}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside}, or change the Public URL, then export again.`;
   const warnings = found ? ['Addresses in Head code are kept as you typed them. Custom CSS is the only custom code moved under the Public URL’s path.'] : [];
   const fixes: EditorDestination[] = [...(found ? [{ kind: 'site', field: 'headCode' } as const] : []), { kind: 'site', field: 'baseUrl' }];
   return { message, warnings, details: read.report(message), fixes };
