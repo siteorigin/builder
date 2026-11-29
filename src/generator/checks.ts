@@ -854,6 +854,19 @@ export interface FormNameClash {
  * is on, counts once. With `parts`, the forms each of them shows are kept between states (CheckParts).
  */
 export function netlifyFormClashes(state: ProjectState, parts?: CheckParts): FormNameClash[] {
+  return [...netlifyFormsByName(state, parts)].filter(([, forms]) => forms.length > 1).map(([name, forms]) => ({ name, forms }));
+}
+
+/**
+ * Whether the website shows a contact form that sends to Netlify Forms, which only receive on a site published on
+ * Netlify: the export's own preview cannot deliver it (#1875).
+ */
+export function showsNetlifyForms(state: ProjectState): boolean {
+  return netlifyFormsByName(state).size > 0;
+}
+
+/** Each Netlify form name the website shows, with every form that sends under it, walked as netlifyFormClashes says. */
+function netlifyFormsByName(state: ProjectState, parts?: CheckParts): Map<string, FormNameClash['forms']> {
   const pages = state.site.pageOrder.flatMap((id) => (Object.hasOwn(state.pages, id) && !isDraftPage(state, state.pages[id]) ? [state.pages[id]] : []));
   // The collections' pages the website has, read from it as published (drafts left out before addresses are shared out).
   const collections = () => {
@@ -876,7 +889,7 @@ export function netlifyFormClashes(state: ProjectState, parts?: CheckParts): For
   for (const { owner, tree } of trees)
     for (const [name, form] of parts ? parts.tree({ owner, tree, label: '' }, 'netlifyForms', () => netlifyForms(state, owner, tree)) : netlifyForms(state, owner, tree))
       byName.set(name, [...(byName.get(name) ?? []), form]);
-  return [...byName].filter(([, forms]) => forms.length > 1).map(([name, forms]) => ({ name, forms }));
+  return byName;
 }
 
 /** The Netlify forms one page, header or footer shows, by form name, each time it renders one (netlifyFormClashes). */

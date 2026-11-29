@@ -24,7 +24,7 @@ import { heldSummary } from '../renderer/src/lib/held';
 import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, publishedState, siteEntries } from '@generator/index';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
-import { placeholderImageCount } from '@generator/checks';
+import { placeholderImageCount, showsNetlifyForms } from '@generator/checks';
 import { redirectHost, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { runsOnNode } from '@shared/deploy-target';
 import type { BuildFailureContext } from './build-failure';
@@ -6752,7 +6752,9 @@ export class Controller {
       return { ok: true, path: dest, message: `Exported ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`, warnings: warnings(), notes, revision, hosting };
     }
     // The export is done either way; a preview that cannot start only loses the preview button.
-    const previewUrl = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes }, basePath(state));
+    // Netlify Forms only receive on the published site: the preview's row says its forms can't be sent from it (#1875).
+    const netlifyForms = showsNetlifyForms(live) || undefined;
+    const previewUrl = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, netlifyForms }, basePath(state));
     return { ok: true, path: dest, message: `Exported ${exported}.`, warnings: warnings(), notes, revision, previewUrl, hosting };
   }
 

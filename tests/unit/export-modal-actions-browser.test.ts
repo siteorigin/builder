@@ -164,7 +164,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     return state;
   })();
 
-  const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE, state }: { quiet?: boolean; bridge?: string; state?: ProjectState } = {}) => {
+  const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE, state, recent }: { quiet?: boolean; bridge?: string; state?: ProjectState; recent?: object[] } = {}) => {
     page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -173,7 +173,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: (quiet ? quietBuilt : built).script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: (quiet ? quietBuilt : built).styles });
       if (path === '/ui-font.woff2') return route.fulfill({ contentType: 'font/woff2', body: UI_FONT });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${state ? JSON.stringify(state).replace(/</g, '\\u003c') : quiet ? quietProject : project}; window.__recent = ${quiet ? history : '[]'};</script><script src="/app.js"></script>` });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${state ? JSON.stringify(state).replace(/</g, '\\u003c') : quiet ? quietProject : project}; window.__recent = ${recent ? JSON.stringify(recent).replace(/</g, '\\u003c') : quiet ? history : '[]'};</script><script src="/app.js"></script>` });
     });
     await page.goto(`${SITE}/`);
     await page.locator('.export-card').first().waitFor();
@@ -401,6 +401,16 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.evaluate<number>('window.__exports')).toBe(1);
     expect(await result.innerText()).toMatch(/Try exporting again\./);
     expect(await result.innerText()).not.toMatch(/named above/);
+  });
+
+  it('says beside a website preview that it cannot send the Netlify forms its export has (#1875)', async () => {
+    const row = (i: number, netlifyForms?: boolean) => ({ kind: 'site', format: 'folder', path: `/exports/site-${i}`, exportedAt: '2026-01-01T00:00:00.000Z', revision: 1, notes: [], previewUrl: `http://127.0.0.1:${4000 + i}/`, ...(netlifyForms ? { netlifyForms } : {}) });
+    await open(1100, 700, { quiet: true, recent: [row(0, true), row(1)] });
+    const hints = await page.locator('.export-history-hint').allTextContents();
+    expect(hints).toEqual(['Runs until you close this project. It can’t send Netlify forms: to test delivery, send them from the site published on Netlify.', 'Runs until you close this project.']);
+    // Read with the preview button it describes.
+    const described = await page.getByRole('button', { name: 'Preview in browser' }).first().getAttribute('aria-describedby');
+    expect(await page.locator(`#${described!.split(' ')[1]}`).textContent()).toContain('Netlify forms');
   });
 
   it('opens on the format, not on a recent export below, when there is nothing to see to', async () => {

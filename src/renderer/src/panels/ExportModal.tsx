@@ -713,6 +713,7 @@ export function ExportModal() {
                     </button>
                     <span className="export-history-hint" id={`export-history-preview-${i}`}>
                       Runs until you close this project.
+                      {e.netlifyForms && ' It can’t send Netlify forms: to test delivery, send them from the site published on Netlify.'}
                     </span>
                   </>
                 )}

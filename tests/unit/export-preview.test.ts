@@ -26,6 +26,8 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { P, item } = await import('@catalogue/dsl');
 const { projectDesign } = await import('./fixtures/packs');
+const { installComponent, makeInstance } = await import('@engine/install');
+const { showsNetlifyForms } = await import('@generator/checks');
 
 const dirs: string[] = [];
 const cleanups: Array<() => unknown> = [];
@@ -185,6 +187,25 @@ describe('exported-site previews', () => {
     expect(body).toMatch(/Netlify/);
     // Reading the page is unchanged.
     await expectProof(url, 'Contact', '/docs');
+  });
+});
+
+describe('issue 1875: a website preview that cannot send its Netlify forms', () => {
+  /** The business starter with a contact form on a page of its own, sent through `provider`. */
+  function withForm(provider: string) {
+    const state = createStarterState('business', 'Forms Site', false);
+    const defId = installComponent(state, 'contact.form');
+    const node = makeInstance(state.components[defId], { provider, formName: 'contact', action: 'https://forms.example.test/f/abc' });
+    const page = state.pages[state.site.homePageId];
+    page.nodes[node.id] = node;
+    page.rootIds.push(node.id);
+    return state;
+  }
+
+  it('is told by whether the website shows a form sent through Netlify Forms', () => {
+    expect(showsNetlifyForms(withForm('netlify'))).toBe(true);
+    expect(showsNetlifyForms(withForm('endpoint'))).toBe(false);
+    expect(showsNetlifyForms(createStarterState('blank', 'No Forms', false))).toBe(false);
   });
 });
 

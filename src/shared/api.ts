@@ -726,6 +726,8 @@ export interface RecentExport {
   previewUrl?: string;
   /** What the export said about what it delivered, kept so the author can come back to it after fixing something. */
   notes?: ExportNote[];
+  /** A website that sends forms through Netlify Forms, which its preview cannot deliver (#1875). */
+  netlifyForms?: boolean;
 }
 
 // ---------------------------------------------------------------------------
