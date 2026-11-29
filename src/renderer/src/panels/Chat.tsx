@@ -1133,7 +1133,7 @@ export function Chat() {
     : component
     ? [
         ...(selLabel ? [{ value: 'selection' as const, label: selLabel, description: more ? 'Only these layers' : 'Only this element', icon: <MousePointerClick />, title: askMode ? `${groupWho}, in ${component.name}` : `Only ${groupWho}, in ${component.name} everywhere it is used`, chip: selLabel, where: `${component.name} everywhere` }] : []),
-        { value: 'site' as const, label: `All of ${component.name}`, description: 'Everywhere it is used', icon: <Component />, title: askMode ? `${component.name}, the component you are editing everywhere` : `All of ${component.name}, everywhere it is used`, chip: component.name, where: 'everywhere' }
+        { value: 'site' as const, label: `All of ${component.name}`, description: 'Everywhere it is used', icon: <Component />, title: askMode ? `${component.name}, the component you are editing everywhere` : `All of ${component.name}, everywhere it is used`, chip: component.name, where: 'everywhere' },
         ...wholeFrom
       ]
     : page
