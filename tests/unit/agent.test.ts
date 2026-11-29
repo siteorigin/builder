@@ -11,7 +11,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
 import { LIMITS, plainFailure } from '@agent/orchestrator';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
-import { asksAboutComponentLibrary, asksForReviewEdition, asksToCaptureReviewEdition, asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
+import { asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
 import { openingInSite } from '@shared/editor-opening';
 import { answerOnly } from '../../src/renderer/src/lib/result';
 import type { ReviewEditionManifest, ReviewEditionResult, ReviewWidth } from '@shared/review-edition';
@@ -591,17 +591,15 @@ describe('the personal component library from Chat (#1970)', () => {
     return (await session.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Solar Savings Estimator' }] }, { label: 'Create' })).results![0].definitionId as string;
   };
 
-  it('knows a request about the personal library from one about images or anything else', () => {
-    for (const yes of [
-      'Save the Solar Savings Estimator to my personal component library for reuse across projects',
-      'save it to my library',
-      'Add the pricing card to the library so I can use it in other projects',
-      'Insert the estimator from my component library on the About page',
-      'What saved components do I have?',
-      'use the hero I saved in my library'
-    ])
-      expect(asksAboutComponentLibrary(yes), yes).toBe(true);
-    for (const no of ['Make the hero background blue', 'Add a pricing section to the About page', 'Write a post about the local library opening', 'Save a version called Launch']) expect(asksAboutComponentLibrary(no), no).toBe(false);
+  it('knows a request to save to the library, or to use it, from one about anything else', () => {
+    for (const yes of ['Save the Solar Savings Estimator to my personal component library for reuse across projects', 'save it to my library', 'Add the pricing card to the library so I can use it in other projects', 'put this section in my component library'])
+      expect(asksToSaveToLibrary(yes), yes).toBe(true);
+    // Reading or using the library is not saving to it.
+    for (const no of ['What is in my component library?', 'Insert the estimator from my component library', 'Use a photo from my library', 'Save a version called Launch', 'Write a post about the local library opening'])
+      expect(asksToSaveToLibrary(no), no).toBe(false);
+    for (const yes of ['Insert the estimator from my component library on the About page', 'What saved components do I have?', 'Insert my saved pricing card', 'use the hero I saved in my library', 'add the components I saved'])
+      expect(asksToUseLibrary(yes), yes).toBe(true);
+    for (const no of ['Make the hero background blue', 'Add a pricing section to the About page', 'Write a post about the local library opening', 'Save a version called Launch']) expect(asksToUseLibrary(no), no).toBe(false);
   });
 
   it('lists saved components in search beside the theme and project ones, without code when Developer mode is off', async () => {
@@ -631,14 +629,44 @@ describe('the personal component library from Chat (#1970)', () => {
     id = await ownComponent(session);
     const revision = session.revision;
     const entries = session.historyInfo().entries.length;
-    const { result } = await run('Save the Solar Savings Estimator to my personal component library so I can reuse it across projects');
-    expect(offered(adapter)).toEqual(expect.arrayContaining(['save_component_to_library', 'insert_saved_component']));
+    const { result } = await run('Save the Solar Savings Estimator to my personal library so I can reuse it across projects');
+    expect(offered(adapter)).toContain('save_component_to_library');
     expect(seen.saved).toEqual([id, id]);
     expect(lastResult(adapter, 1)).toMatchObject({ ok: true, saved: { savedId: 'saved_new', name: 'Solar Savings Estimator' }, replaced: false, notes: ['Links to this site’s pages were left out.'] });
-    expect(lastResult(adapter, 2)).toMatchObject({ ok: true, replaced: true, note: expect.stringMatching(/replaced the copy saved/) });
+    expect(lastResult(adapter, 2)).toMatchObject({ ok: true, replaced: true, notes: ['Links to this site’s pages were left out.'], note: expect.stringMatching(/replaced the copy saved/) });
     expect(session.revision).toBe(revision);
     expect(session.historyInfo().entries).toHaveLength(entries);
     expect(result?.status).toBe('no-changes');
+  });
+
+  it('offers a request that only asks what the library holds nothing that saves to it, and says when it cannot be read', async () => {
+    const { library } = libraryWith();
+    const { run, adapter } = await setup([() => [call('s', 'search_components', { query: 'saved' })], () => finish('I could not read it.')], { library: { ...library, list: async () => Promise.reject(new Error('EACCES')) } });
+    await run('What is in my component library?');
+    expect(offered(adapter)).toContain('insert_saved_component');
+    expect(offered(adapter)).not.toContain('save_component_to_library');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, libraryNote: expect.stringMatching(/could not be read/) });
+  });
+
+  it('lists what Developer mode allows as it is set when the search runs', async () => {
+    const { library } = libraryWith();
+    let dev = false;
+    const { run, adapter, orch } = await setup(
+      [
+        () => [call('s1', 'search_components', { query: 'solar' })],
+        () => {
+          // The author turns Developer mode on while the request runs.
+          dev = true;
+          return [call('s2', 'search_components', { query: 'solar' })];
+        },
+        () => finish('Found them.')
+      ],
+      { library }
+    );
+    (orch as unknown as { deps: { codeEnabled: () => Promise<boolean> } }).deps.codeEnabled = async () => dev;
+    await run('Find something for solar savings');
+    expect(lastResult(adapter, 1).results.map((r: { savedId: string }) => r.savedId)).toEqual(['saved_est']);
+    expect(lastResult(adapter, 2).results.map((r: { savedId: string }) => r.savedId)).toEqual(['saved_est', 'saved_badge']);
   });
 
   it('saves only a component of the project’s own', async () => {
@@ -682,6 +710,7 @@ describe('the personal component library from Chat (#1970)', () => {
     expect(r.ok).toBe(true);
     while (g.orch.busy) await new Promise((res) => setTimeout(res, 10));
     expect(offered(g.adapter)).not.toContain('insert_saved_component');
+    expect(offered(g.adapter)).not.toContain('save_component_to_library');
     expect(lastResult(g.adapter, 1).results.some((x: { savedId?: string }) => x.savedId)).toBe(false);
     expect(guest.seen.listed).toBe(0);
     expect(seen.saved).toEqual([]);

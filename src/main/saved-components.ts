@@ -179,14 +179,22 @@ async function sweep(root: string, id: string, keep: string | null): Promise<voi
   }
 }
 
+/** A save no longer wanted when its turn came (the AI request that asked was stopped, #1970): nothing was written. */
+export class SaveCanceled extends Error {
+  constructor() {
+    super('Canceled');
+  }
+}
+
 /**
  * Save a component to the library: a component saved before from the same project replaces its earlier copy (even
  * renamed since), any other is added. The new package goes in beside the old, then the card that names it, and only
  * then is the old package removed. A card this app couldn't read back is refused before anything is replaced. Says
- * which it was.
+ * which it was. `stillWanted` is asked as the save's turn comes, before anything is written: false throws SaveCanceled.
  */
-export function saveToLibrary(root: string, input: SaveInput): Promise<{ card: SavedCard; replaced: boolean }> {
+export function saveToLibrary(root: string, input: SaveInput, stillWanted?: () => boolean): Promise<{ card: SavedCard; replaced: boolean }> {
   return serial(async () => {
+    if (stillWanted && !stillWanted()) throw new SaveCanceled();
     const id = savedIdFor(input.origin.projectId, input.origin.definitionId);
     const replaced = !!(await cardOf(root, id));
     const card: Card = {

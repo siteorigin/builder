@@ -1184,9 +1184,9 @@ function plainTool(name: ToolName): ToolDefinition {
   return { name, ...describe(name), parameters: schema };
 }
 
-/** The personal library's tools (#1970), offered by the orchestrator when the author's message is about the library. */
-export function libraryTools(): ToolDefinition[] {
-  return [plainTool('save_component_to_library'), plainTool('insert_saved_component')];
+/** The personal library's tools (#1970), offered by the orchestrator as the author's message asks: saving to it, using it. */
+export function libraryTools(wanted: { save: boolean; use: boolean }): ToolDefinition[] {
+  return [...(wanted.save ? [plainTool('save_component_to_library')] : []), ...(wanted.use ? [plainTool('insert_saved_component')] : [])];
 }
 
 /** read_component for the one design a run edits, with its structure read a part at a time. */
@@ -1335,7 +1335,7 @@ export interface ToolHost {
    * Insert a saved component at `place`, on `revision`, as one of the run's own changes (insert_saved_component); a
    * refusal of the run's (its scope, or a stop) is an error. `key`: the call, so a call made again is answered once.
    */
-  insertSaved?(saved: { id: string; digest: string }, place: SavedInsertPlace, revision: number, key: string): Promise<(SavedInsertResult & { ops?: EditOperation[]; results?: unknown[]; revision?: number }) | { ok: false; error: ToolError }>;
+  insertSaved?(saved: { id: string; digest: string }, place: SavedInsertPlace, revision: number, key: string): Promise<(SavedInsertResult & { stale?: boolean; rejected?: boolean; ops?: EditOperation[]; results?: unknown[]; revision?: number }) | { ok: false; error: ToolError }>;
   /** The page the editor showed when the request was sent, for a section open_in_editor looks for (#1406). */
   shownPageId?(): string;
   /** Whether the request asks for a section on that page alone ("on this page"), never one elsewhere. */
@@ -1772,7 +1772,13 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const project = searchProjectComponents(state, a.query, limit).map((d) => ({ score: searchScore(a.query, d.name, `${d.description ?? ''} ${(d.tags ?? []).join(' ')}`), hit: { definitionId: d.id, name: d.name, description: d.description, kind: d.kind, projectComponent: true } }));
       // The author's personal library, kept on this computer for every project (#1970): not in this project until inserted.
       // A library that cannot be read lists nothing of it, and the search still answers.
-      const library = host.savedComponents ? await host.savedComponents().catch(() => []) : [];
+      let unread = false;
+      const library = host.savedComponents
+        ? await host.savedComponents().catch(() => {
+            unread = true;
+            return [];
+          })
+        : [];
       const saved = searchSavedComponents(library, a.query, limit).map(({ c, score }) => ({
         score,
         hit: { savedId: c.id, digest: c.digest, name: c.name, ...(c.description ? { description: c.description } : {}), role: c.role, ...(c.code ? { code: true } : {}), ...(c.from ? { savedFrom: c.from } : {}), savedComponent: true }
@@ -1783,7 +1789,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         .sort((x, y) => y.score - x.score || x.i - y.i)
         .slice(0, limit)
         .map((r) => r.hit);
-      return { ok: true, content: { results } };
+      return { ok: true, content: { results, ...(unread ? { libraryNote: "The author's personal library could not be read, so none of their saved components are listed: say so rather than that they have none." } : {}) } };
     }
     case 'read_component': {
       const a = args as z.infer<(typeof TOOL_ARGS)['read_component']>;
@@ -2119,7 +2125,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       }
     case 'save_component_to_library': {
       const a = args as z.infer<(typeof TOOL_ARGS)['save_component_to_library']>;
-      if (!host.saveToLibrary) return toolError('SCOPE_MISMATCH', 'A component cannot be saved to the personal library from this request. The author can save one from its menu in Insert, Components.', { recoverable: false });
+      if (!host.saveToLibrary) return toolError('SCOPE_MISMATCH', 'A component cannot be saved to the personal library from this request. The author can save one with Save to personal library, on its menu in Insert.', { recoverable: false });
       const def = Object.hasOwn(state.components, a.definitionId) ? state.components[a.definitionId] : undefined;
       if (!def) return toolError('INVALID_ARGUMENT', `No component "${a.definitionId}" in this project. Use search_components for its definitionId.`);
       if (def.owner !== 'project' || def.category === 'shell') return toolError('INVALID_ARGUMENT', `"${def.name}" is not one of the project's own components, so it cannot be saved to the library: only a component made in this project can.`);
@@ -2137,7 +2143,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
     }
     case 'insert_saved_component': {
       const a = args as z.infer<(typeof TOOL_ARGS)['insert_saved_component']>;
-      if (!host.insertSaved) return toolError('SCOPE_MISMATCH', "A saved component cannot be inserted from this request. The author can insert it from Insert, My library.", { recoverable: false });
+      if (!host.insertSaved) return toolError('SCOPE_MISMATCH', "A saved component cannot be inserted from this request. The author can insert it from Insert, where their saved components are listed.", { recoverable: false });
       const pageId = pageIdFor(state, a.pageId);
       if (!pageId) return toolError('INVALID_ARGUMENT', `No page "${a.pageId}". Pages: ${state.site.pageOrder.join(', ')}`);
       const parentId = a.parentId ?? null;
@@ -2145,12 +2151,14 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const place: SavedInsertPlace = { owner: { kind: 'page', id: pageId }, parentId, ...(a.slot !== undefined ? { slot: a.slot } : {}), ...(a.index !== undefined ? { index: a.index } : {}) };
       const r = await host.insertSaved({ id: a.savedId, digest: a.digest }, place, a.expectedRevision, callId);
       if ('error' in r && r.error) return { ok: false, content: { revision: host.revision(), error: r.error } };
-      const done = r as SavedInsertResult & { ops?: EditOperation[]; results?: unknown[] };
+      const done = r as SavedInsertResult & { stale?: boolean; rejected?: boolean; ops?: EditOperation[]; results?: unknown[] };
       if (!done.ok) {
         const message = done.message ?? 'The saved component was not inserted.';
-        // Saved again or removed since it was listed, or the project moved on since it was read: search or read again.
+        // Saved again or removed since it was listed, the project moved on since it was read, or the place was refused:
+        // each can be put right. The author declining its code, Developer mode, or a stop cannot.
         if (done.gone) return toolError('INVALID_ARGUMENT', `${message} Nothing was inserted: search_components again for the copy saved now.`);
-        if (/changed/i.test(message)) return toolError('STALE_REVISION', `${message} Nothing was inserted: read the project again and retry.`);
+        if (done.stale) return toolError('STALE_REVISION', `${message} Nothing was inserted: read the project again and retry.`);
+        if (done.rejected) return toolError('INVALID_ARGUMENT', `${message} Nothing was inserted: read the page and choose another place.`);
         return toolError('CONFLICT', `${message} Nothing was inserted.`, { recoverable: false });
       }
       return {

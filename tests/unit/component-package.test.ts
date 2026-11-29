@@ -978,9 +978,11 @@ describe('component packages: export and import (#371)', () => {
     expect(ai.ok).toBe(false);
     expect(ai.error!.code).toBe('SCOPE_MISMATCH');
     expect(await dest.beginRun('run_x')).toBeNull();
-    const run = await dest.apply({ operations: [op] }, { label: 'AI', source: 'ai', runId: 'run_x', history: false });
-    expect(run.ok).toBe(false);
-    expect(run.error!.code).toBe('SCOPE_MISMATCH');
+    for (const opts of [{ source: 'ai' as const, runId: 'run_x' }, { runId: 'run_x' }]) {
+      const run = await dest.apply({ operations: [op] }, { label: 'AI', ...opts, history: false });
+      expect(run.ok).toBe(false);
+      expect(run.error!.code).toBe('SCOPE_MISMATCH');
+    }
     await dest.abortRun();
     const bare = await dest.apply({ operations: [op] }, { label: 'Edit', source: 'user' });
     expect(bare.ok).toBe(false);

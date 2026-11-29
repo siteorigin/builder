@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
+import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
@@ -120,7 +121,7 @@ import { newId } from '@shared/ids';
 import { packageFileName, type ComponentPackage } from '@shared/component-package';
 import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, type ImportPlacement } from '@engine/component-package';
 import { definitionRole } from '@engine/insert-role';
-import { findSaved, listSaved, removeSaved, saveToLibrary, savedPackagePath } from './saved-components';
+import { findSaved, listSaved, removeSaved, SaveCanceled, saveToLibrary, savedPackagePath } from './saved-components';
 import { buildComponentPackage, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
 import { perf, perfNow, serializedSize, timed } from './perf';
 import { trace, traced } from './trace';
@@ -679,11 +680,14 @@ function remoteFailed(e: unknown, secrets: readonly string[] = []): RemoteFailur
   return { ok: false, code: 'failed', message: 'The publication could not be pushed.' };
 }
 
-/** The AI request a package lands for (#1970): its run, and whether it was stopped. */
+/** The AI request a package lands for (#1970): its run, and its signal, aborted when it is stopped. */
 interface LandingRun {
   id: string;
-  stopped: () => boolean;
+  signal: AbortSignal;
 }
+
+/** Why a run's insert landed nothing, for the assistant to act on (#1970): the list or the project moved on, or the place was wrong. */
+type LandingFailure = { stale?: boolean; rejected?: boolean };
 
 export class Controller {
   session: ProjectSession | null = null;
@@ -4418,18 +4422,21 @@ export class Controller {
     s: ProjectSession,
     pkg: ComponentPackage,
     opts: { ask: boolean; closed: ComponentImportResult; opening?: string; place?: Omit<ImportPlacement, 'nodeId'>; revision?: number; label?: string; run?: LandingRun }
-  ): Promise<ComponentImportResult & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> {
+  ): Promise<ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> {
     const { closed, run } = opts;
     const current = () => this.session === s && !this.closing && (opts.opening === undefined || this.workspaceKey === opts.opening);
     // The editor's own import waits for the assistant; an AI run's insert (#1970) is that run's, while it still holds the project.
-    const held = () => (run ? (run.stopped() || this.aiRunId() !== run.id ? { ok: false, message: 'Canceled' } : null) : this.aiBusy() ? { ok: false, message: 'The AI is making changes. Stop it before importing a component.' } : null);
+    const held = () => (run ? (run.signal.aborted || this.aiRunId() !== run.id ? { ok: false, message: 'Canceled' } : null) : this.aiBusy() ? { ok: false, message: 'The AI is making changes. Stop it before importing a component.' } : null);
     const name = pkg.definitions.find((d) => d.id === pkg.rootId)?.name ?? 'the component';
     const verb = opts.place ? 'inserted' : 'imported';
-    const stale = { ok: false, message: opts.place ? STALE_INSERT : `The project changed while “${name}” was being imported. Import it again.` };
+    const stale = { ok: false, stale: true, message: opts.place ? STALE_INSERT : `The project changed while “${name}” was being imported. Import it again.` };
     // The code it brings, worked out for the project as the place to put it was: the revision named must be this one.
     if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
     const code = importedCode(s.state, { id: '', pkg, images: {} });
     if (code.length && opts.ask) {
+      // A run stopped while the package was read asks nothing.
+      const before = held();
+      if (run && before) return before;
       if (!(await loadSettings()).settings.developerMode) return { ok: false, message: `“${name}” includes code components, which need Developer mode. Turn on Developer mode in Settings to import it.` };
       const names = code.map((d) => `“${d.name}”`).join(', ');
       const r = await dialog.showMessageBox(this.getWindow()!, {
@@ -4437,9 +4444,12 @@ export class Controller {
         buttons: ['Cancel', 'Import code'],
         defaultId: 0,
         cancelId: 0,
+        // Stopping the AI request that asked closes the question, as Cancel.
+        ...(run ? { signal: run.signal } : {}),
         message: `“${name}” includes code`,
         detail: `This package brings code components (${names}). Their code runs on this computer whenever the site is previewed or built, and the checks it passes can't make code from someone else safe. Import it only from someone you trust.`
       });
+      if (run?.signal.aborted) return { ok: false, message: 'Canceled' };
       if (r.response !== 1) return run ? { ok: false, message: `The author chose not to let the code of “${name}” in, so nothing was inserted.` } : { ok: false };
       if (!current()) return closed;
     }
@@ -4472,7 +4482,7 @@ export class Controller {
         const operations: EditOperation[] = [...prepared.assets, { type: 'component.import', importId: prepared.input.id }];
         // An AI run's batch is one of its own changes, which the run's one History step takes back; it lands only while
         // that run still holds the project, asked again as the batch gets its turn.
-        const asRun = run ? { source: 'ai' as const, runId: run.id, history: false, guard: () => (run.stopped() || this.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) } : { source: 'user' as const };
+        const asRun = run ? { source: 'ai' as const, runId: run.id, history: false, guard: () => (run.signal.aborted || this.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) } : { source: 'user' as const };
         const r = await s.apply(
           // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
           { operations, expectedRevision: opts.revision ?? s.revision },
@@ -4481,7 +4491,9 @@ export class Controller {
         if (!r.ok) {
           if (r.error?.code === 'STALE_REVISION') return stale;
           if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
-          return { ok: false, message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+          // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.
+          if (run && formRoutingReview(r.error)) return { ok: false, message: `“${name}” would change where a contact form sends its messages, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.` };
+          return { ok: false, rejected: true, message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
         }
         const last = r.results?.at(-1);
         const definitionId = last?.definitionId;
@@ -4549,8 +4561,9 @@ export class Controller {
       // Only a package this app can bring up to date and import is kept (a project from a newer app, opened read-only,
       // could make one it can't), so a saved copy never replaces a working one with one that won't insert.
       migratePackage(pkg);
-      // An AI request stopped while the package was made, or its project closed, saves nothing.
-      if (stillWanted && (!stillWanted() || !this.openedAs(opening))) return { ok: false, message: 'Canceled' };
+      // An AI request stopped while the package was made or the save waited its turn, or its project closed, saves
+      // nothing: the copy saved before stays.
+      const wanted = stillWanted ? () => stillWanted() && !!this.openedAs(opening) : undefined;
       const { card, replaced } = await saveToLibrary(this.libraryRoot(), {
         text,
         name: def.name,
@@ -4559,9 +4572,10 @@ export class Controller {
         definitions: packagedDefinitions(pkg.definitions),
         from: projectDisplayName(state),
         origin: { projectId: state.manifest.projectId, definitionId }
-      });
+      }, wanted);
       return { ok: true, id: card.id, name: card.name, replaced, notes };
     } catch (e) {
+      if (e instanceof SaveCanceled) return { ok: false, message: 'Canceled' };
       return { ok: false, message: `“${def.name}” was not saved to your library: ${(e as Error).message}` };
     }
   }
@@ -4577,12 +4591,12 @@ export class Controller {
    * both back. A saved file may have been changed by anything on this computer since it was saved, so code it would
    * bring always needs Developer mode and the author's say-so, as a file chosen to import does.
    */
-  async insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number, run?: LandingRun): Promise<SavedInsertResult & { ops?: EditOperation[]; results?: unknown[] }> {
+  async insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number, run?: LandingRun): Promise<SavedInsertResult & LandingFailure & { ops?: EditOperation[]; results?: unknown[] }> {
     const s = this.openedAs(opening);
     const closed = { ok: false, message: 'The project was closed before the component could be inserted.' };
     if (!s) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    if (run ? run.stopped() || this.aiRunId() !== run.id : this.aiBusy()) return { ok: false, message: run ? 'Canceled' : 'The AI is making changes. Stop it before inserting a component.' };
+    if (run ? run.signal.aborted || this.aiRunId() !== run.id : this.aiBusy()) return { ok: false, message: run ? 'Canceled' : 'The AI is making changes. Stop it before inserting a component.' };
     const root = this.libraryRoot();
     const gone = { ok: false, gone: true, message: 'That component is no longer in your library.' };
     const card = await findSaved(root, id);
@@ -4619,7 +4633,7 @@ export class Controller {
         if (r.ok) this.send('library:changed');
         return r;
       },
-      insert: (runId, id, digest, place, revision, stopped) => this.insertSavedComponent(id, digest, place, opening, revision, { id: runId, stopped })
+      insert: (runId, id, digest, place, revision, signal) => this.insertSavedComponent(id, digest, place, opening, revision, { id: runId, signal })
     };
   }
 

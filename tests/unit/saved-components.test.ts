@@ -28,7 +28,7 @@ class FakeWorker extends EventEmitter {
   }
 }
 
-const env = vi.hoisted(() => ({ userData: '', answers: [] as number[], asked: [] as string[] }));
+const env = vi.hoisted(() => ({ userData: '', answers: [] as number[], asked: [] as string[], onAsk: null as null | (() => void) }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -39,6 +39,7 @@ vi.mock('electron', () => ({
     showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
     showMessageBox: async (_w: unknown, o: { message: string }) => {
       env.asked.push(o.message);
+      env.onAsk?.();
       return { response: env.answers.shift() ?? 0 };
     }
   },
@@ -70,6 +71,7 @@ afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
   env.answers = [];
   env.asked = [];
+  env.onAsk = null;
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
@@ -521,6 +523,10 @@ describe('the library through the app (#372)', () => {
     expect(await fromA.save(estimatorId, () => true)).toMatchObject({ ok: true, replaced: true });
     expect(await fromA.save(badgeId, () => true)).toMatchObject({ ok: true, name: 'Badge' });
     expect(sent).toEqual(['library:changed', 'library:changed', 'library:changed']);
+    // Stopped by the time the save's turn comes, the copy saved before stays.
+    const kept = await a.savedComponents(a.openingKey!);
+    expect(await fromA.save(estimatorId, () => false)).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(await a.savedComponents(a.openingKey!)).toEqual(kept);
     await a.close();
 
     const b = await opened(await projectFolder(blank('Studio B')));
@@ -543,10 +549,15 @@ describe('the library through the app (#372)', () => {
     const place: SavedInsertPlace = { owner: home(s), parentId: null };
     // The editor's own insert still waits for the assistant; another run's, or a stopped one's, lands nothing.
     expect(await b.insertSavedComponent(estimator.id, estimator.digest, place, b.openingKey!, s.revision)).toMatchObject({ ok: false, message: expect.stringMatching(/AI is making changes/) });
-    expect(await lib.insert('run_other', estimator.id, estimator.digest, place, s.revision, () => false)).toMatchObject({ ok: false, message: 'Canceled' });
-    expect(await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision, () => true)).toMatchObject({ ok: false, message: 'Canceled' });
+    const live = () => new AbortController().signal;
+    expect(await lib.insert('run_other', estimator.id, estimator.digest, place, s.revision, live())).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision, AbortSignal.abort())).toMatchObject({ ok: false, message: 'Canceled' });
+    // Out of date: refused as stale, for the run to read again.
+    expect(await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision - 1, live())).toMatchObject({ ok: false, stale: true });
+    // A place that cannot take it is refused as such, never as stale.
+    expect(await lib.insert('run_lib', estimator.id, estimator.digest, { owner: place.owner, parentId: 'n_missing' }, s.revision, live())).toMatchObject({ ok: false, rejected: true });
     expect(documents(s)).toEqual(before);
-    const r = await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision, () => false);
+    const r = await lib.insert('run_lib', estimator.id, estimator.digest, place, s.revision, live());
     expect(r).toMatchObject({ ok: true, name: 'Solar Savings Estimator' });
     expect(r.ops!.at(-1)).toEqual({ type: 'component.import', importId: expect.any(String) });
     expect(r.results!.at(-1)).toMatchObject({ definitionId: r.definitionId, nodeId: r.nodeId });
@@ -557,18 +568,24 @@ describe('the library through the app (#372)', () => {
     // Code asks the author first, every time: declined, or stopped while they were asked, nothing lands.
     env.answers = [0];
     const at = s.revision;
-    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, () => false)).toMatchObject({ ok: false, message: expect.stringMatching(/chose not to let the code of “Badge” in/) });
+    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live())).toMatchObject({ ok: false, message: expect.stringMatching(/chose not to let the code of “Badge” in/) });
+    // Stopped while the author is asked: nothing lands, whatever the answer.
+    const stop = new AbortController();
+    env.onAsk = () => stop.abort();
     env.answers = [1];
-    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, () => env.asked.length >= 2)).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, stop.signal)).toMatchObject({ ok: false, message: 'Canceled' });
+    env.onAsk = null;
+    // A run stopped before anything is asked asks nothing.
+    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, AbortSignal.abort())).toMatchObject({ ok: false, message: 'Canceled' });
     expect(env.asked).toEqual(['“Badge” includes code', '“Badge” includes code']);
     expect(s.revision).toBe(at);
     env.answers = [1];
-    const code = await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, () => false);
+    const code = await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live());
     expect(code).toMatchObject({ ok: true, name: 'Badge' });
     expect(s.state.components[code.definitionId!]).toMatchObject({ kind: 'code', owner: 'project' });
     // Without Developer mode, code is refused before anything is asked.
     await updateSettings({ developerMode: false });
-    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, () => false)).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
+    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live())).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
     expect(env.asked).toHaveLength(3);
 
     // The run is one History step: one Undo takes back both inserts, their components and placements.

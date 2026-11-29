@@ -26,7 +26,7 @@ import { narrowedInspection } from './layout-targets';
 import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, updateBriefTool, withoutBriefAsks } from './brief-tools';
 import type { BriefWriteGrant } from '@shared/brief';
 import { activityLabel } from './activity-label';
-import { asksAboutComponentLibrary, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
+import { asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
 import { libraryAttachment, libraryTools, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
@@ -186,13 +186,14 @@ export interface RunSession {
 /**
  * The author's personal component library (#1970), as the main process lets a request on the project open now reach
  * it: listed for the project as `state` has it, a project component saved, and a saved component inserted at `place`
- * on `revision` as one of run `runId`'s own changes (`stopped`: the run was stopped), asking the author first about any
- * code it brings.
+ * on `revision` as one of run `runId`'s own changes (`signal`: aborted when the run is stopped, which also closes the
+ * question about code), asking the author first about any code it brings. A refused insert says why: `gone` (the list
+ * is out of date), `stale` (the project moved on) or `rejected` (the place or the package was refused).
  */
 export interface AgentLibrary {
   list(state: ProjectState): Promise<SavedComponent[]>;
   save(definitionId: string, stillWanted: () => boolean): Promise<SaveToLibraryResult>;
-  insert(runId: string, id: string, digest: string, place: SavedInsertPlace, revision: number, stopped: () => boolean): Promise<SavedInsertResult & { ops?: EditOperation[]; results?: unknown[] }>;
+  insert(runId: string, id: string, digest: string, place: SavedInsertPlace, revision: number, signal: AbortSignal): Promise<SavedInsertResult & { stale?: boolean; rejected?: boolean; ops?: EditOperation[]; results?: unknown[] }>;
 }
 
 export interface OrchestratorDeps {
@@ -1954,8 +1955,9 @@ export class Orchestrator {
     const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(userMsg.text);
     /** And to capture one: asking which there are lists them, and captures nothing. */
     const captureAsked = reviewAsked && asksToCaptureReviewEdition(userMsg.text);
-    /** The author asks to save a component to their personal library, or to use one from it (#1970): only then may the run write to it or insert from it. */
-    const libraryAsked = !run.delegation && (asksAboutComponentLibrary(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksAboutComponentLibrary(request)));
+    /** The author asks to save a component to their personal library, or to use one from it (#1970): only then may the run write to it, or insert from it. */
+    const libraryAsked = (asks: (text: string) => boolean) => !run.delegation && (asks(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asks(request)));
+    const libraryWanted = { save: libraryAsked(asksToSaveToLibrary), use: libraryAsked(asksToUseLibrary) };
     // Stopped while preparing: the run is ending, not running.
     if (!signal.aborted) this.setStatus('running');
     /** The build's errors as an edit starts (a question compiles nothing). */
@@ -2045,8 +2047,8 @@ export class Orchestrator {
      * from it, which a run limited to less than the site asks to widen for. Never a question's, a guest's, or a run
      * limited to one post or layout.
      */
-    const offersLibrary = !ask && libraryAsked && !!library;
-    const withLibraryTools = (t: RunTools): RunTools => (offersLibrary && t.mode !== 'ask' && t.mode !== 'layout' && t.mode !== 'entry' ? { ...t, tools: [...t.tools, ...libraryTools().filter((x) => !t.tools.some((y) => y.name === x.name))] } : t);
+    const offersLibrary = !ask && !!library && (libraryWanted.save || libraryWanted.use);
+    const withLibraryTools = (t: RunTools): RunTools => (offersLibrary && t.mode !== 'ask' && t.mode !== 'layout' && t.mode !== 'entry' ? { ...t, tools: [...t.tools, ...libraryTools(libraryWanted).filter((x) => !t.tools.some((y) => y.name === x.name))] } : t);
     /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through. */
     const runTools = (): RunTools => withLibraryTools(withBriefTool(
       toolsForRun({
@@ -2447,33 +2449,41 @@ export class Orchestrator {
       if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
       const before = session.state;
       const at = session.revision;
-      const r = await library!.insert(runId, saved.id, saved.digest, place, revision, () => signal.aborted);
+      const r = await library!.insert(runId, saved.id, saved.digest, place, revision, signal);
       if (r.ok && session.revision !== at) {
-        const landed = [...(r.ops ?? []), ...placing];
-        const reach = preview.landed(landed, before, session.state);
-        inspections.invalidate(reach.shared || reach.lists ? 'all' : reach.pages, pagesTouched(landed, session.state));
+        const reach = preview.landed([...(r.ops ?? []), ...placing], before, session.state);
+        // The components it brings are new, so no earlier check of one vouched for a page: only its page changed.
+        inspections.invalidate(reach.shared || reach.lists ? 'all' : reach.pages, pagesTouched(placing, session.state));
       }
       return r;
     };
     /** Each insert by its call: a call delivered again is answered as it was, never inserted twice. */
     const insertsByCall = new Map<string, { args: string; result: Promise<Inserted> }>();
-    const libraryWrites = offersLibrary
-      ? {
-          saveToLibrary: async (definitionId: string): Promise<SaveToLibraryResult> => (signal.aborted ? { ok: false, message: 'Canceled' } : library!.save(definitionId, () => !signal.aborted)),
-          insertSaved: (saved: { id: string; digest: string }, place: SavedInsertPlace, revision: number, key: string): Promise<Inserted> => {
-            const args = JSON.stringify([saved.id, saved.digest, place, revision]);
-            const prior = insertsByCall.get(key);
-            if (prior) return prior.args === args ? prior.result : Promise.resolve(refused('INVALID_ARGUMENT', 'That tool call ID was already used for a different request.', true));
-            const result = landSaved(saved, place, revision);
-            insertsByCall.set(key, { args, result });
-            return result;
-          }
-        }
-      : {};
+    const insertSaved = (saved: { id: string; digest: string }, place: SavedInsertPlace, revision: number, key: string): Promise<Inserted> => {
+      const args = JSON.stringify([saved.id, saved.digest, place, revision]);
+      const prior = insertsByCall.get(key);
+      if (prior) return prior.args === args ? prior.result : Promise.resolve(refused('INVALID_ARGUMENT', 'That tool call ID was already used for a different request.', true));
+      const result = landSaved(saved, place, revision);
+      insertsByCall.set(key, { args, result });
+      return result;
+    };
+    /** What the request may do with the library besides reading it: save to it, or insert from it, as its message asked. */
+    const libraryWrites: Pick<ToolHost, 'saveToLibrary' | 'insertSaved'> = {
+      ...(offersLibrary && libraryWanted.save ? { saveToLibrary: async (definitionId: string): Promise<SaveToLibraryResult> => (signal.aborted ? { ok: false, message: 'Canceled' } : library!.save(definitionId, () => !signal.aborted)) } : {}),
+      ...(offersLibrary && libraryWanted.use ? { insertSaved } : {})
+    };
     const host: ToolHost = {
       macros,
-      // The author's personal library (#1970), listed for any request of theirs, without what Developer mode would refuse.
-      ...(library ? { savedComponents: async () => (await library.list(readState())).filter((c) => codeEnabled || !c.code) } : {}),
+      // The author's personal library (#1970), listed for any request of theirs, without what Developer mode would refuse
+      // as it is set now.
+      ...(library
+        ? {
+            savedComponents: async () => {
+              const [list, code] = await Promise.all([library.list(readState()), this.deps.codeEnabled?.() ?? Promise.resolve(true)]);
+              return list.filter((c) => code || !c.code);
+            }
+          }
+        : {}),
       ...libraryWrites,
       // Stays valid for the rest of a turn in which the user widens the scope.
       selection: () => selected,

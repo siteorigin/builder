@@ -345,7 +345,7 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     queueReviewEdition: (pages, widths) => ({ ok: true, pages, widths }),
     savedComponents: () => libraryOf(session, design).list(session.state),
     saveToLibrary: (definitionId) => libraryOf(session, design).save(definitionId, () => true),
-    insertSaved: (saved, place, revision) => libraryOf(session, design).insert('', saved.id, saved.digest, place, revision, () => false),
+    insertSaved: (saved, place, revision) => libraryOf(session, design).insert('', saved.id, saved.digest, place, revision, new AbortController().signal),
     macros: newMacroMemory(),
     selection: () => (sel ? { owner: sel.owner, nodeId: sel.nodeId } : null),
     definitionTarget: () => (where === 'design' ? { definitionId: design } : null),

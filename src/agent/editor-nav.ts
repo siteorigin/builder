@@ -124,6 +124,9 @@ export function asksToSaveVersion(text: string): boolean {
   );
 }
 
+/** The library, as a request names it: "my library", "the component library", "my personal library". */
+const LIBRARY = String.raw`(?:the\s+|my\s+|our\s+|your\s+)?(?:(?:personal|own|component|components|saved)\s+){0,2}librar(?:y|ies)\b`;
+
 /**
  * A client review edition named (#1984): "a review edition", "the client review snapshots", "sign-off screenshots",
  * "screenshots for the client". Pictures of pages for a client to approve, kept in the project. The words naming it sit
@@ -164,17 +167,23 @@ export function asksToCaptureReviewEdition(text: string): boolean {
 }
 
 /**
- * Whether a request is about the author's personal component library (#1970), kept on this computer for every project:
- * saving a component to it ("save it to my library for other projects") or using one saved there ("insert the pricing
- * card from my component library", "my saved components"). Only then are the tools that write to it, or insert from
- * it, offered; any request's component search lists what it holds.
+ * Whether a request asks to save a component to the author's personal component library (#1970), kept on this computer
+ * for every project: "save it to my library for other projects", "add the pricing card to my component library". Only
+ * then is the tool that writes to it offered.
  */
-export function asksAboutComponentLibrary(text: string): boolean {
-  const library = String.raw`(?:the\s+|my\s+|our\s+|your\s+)?(?:personal\s+|own\s+|component\s+|components\s+|saved\s+)?librar(?:y|ies)\b`;
+export function asksToSaveToLibrary(text: string): boolean {
+  return new RegExp(String.raw`\b(?:save|add|put|keep|store|copy)\b[^.?!\n]{0,60}?\b(?:to|in|into)\s+` + LIBRARY, 'iu').test(text);
+}
+
+/**
+ * Whether a request is about using a component from the author's personal library (#1970): "insert the estimator from
+ * my component library", "my saved pricing card", "the components I saved". Only then is the tool that inserts one
+ * offered; any request's component search lists what the library holds.
+ */
+export function asksToUseLibrary(text: string): boolean {
   return (
-    /\b(?:my|personal|component|components)\s+librar(?:y|ies)\b|\bsaved\s+components?\b|\bcomponents?\s+(?:i|we)(?:'ve|\s+have)?\s+saved\b/iu.test(text) ||
-    new RegExp(String.raw`\b(?:save|add|put|keep|store|copy)\b[^.?!\n]{0,60}?\b(?:to|in|into)\s+` + library, 'iu').test(text) ||
-    new RegExp(String.raw`\b(?:from|in)\s+` + library, 'iu').test(text)
+    /\b(?:my|personal|component|components)\s+librar(?:y|ies)\b|\bsaved\s+components?\b|\b(?:my|our)\s+saved\b|\bcomponents?\s+(?:i|we)(?:'ve|\s+have)?\s+saved\b/iu.test(text) ||
+    new RegExp(String.raw`\b(?:from|in)\s+` + LIBRARY, 'iu').test(text)
   );
 }
 
