@@ -42,7 +42,7 @@ import { changedComponents, componentWarnings, introducedReusability } from './r
 import { runValidateProject, VALIDATE_ARGS, VALIDATE_BRIEF, VALIDATE_DESCRIPTION, VALIDATE_FOCUSED_BRIEF } from './validation';
 import { runUpdateBrief, UPDATE_BRIEF_ARGS, UPDATE_BRIEF_BRIEF, UPDATE_BRIEF_DESCRIPTION, type BriefWriteAllowance } from './brief-tools';
 import { readTasks, runUpdateTasks, UPDATE_TASKS_ARGS, UPDATE_TASKS_BRIEF, UPDATE_TASKS_DESCRIPTION, type TaskWriteAllowance } from './task-tools';
-import { executeNoteTool, NOTE_TOOL_ARGS, NOTE_TOOL_BRIEFS, NOTE_TOOL_DESCRIPTIONS, NOTE_TOOLS, type NoteToolHost } from './note-tools';
+import { executeNoteTool, NOTE_TOOL_ARGS, NOTE_TOOL_BRIEFS, NOTE_TOOL_DESCRIPTIONS, NOTE_TOOLS, type NoteToolHost, type NoteToolName } from './note-tools';
 import { layoutLabel, OP_REACH, type AuthorityGrants, type RequestedScope } from './scope';
 import { collectionRouteOwner, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { digestComponentInspection, inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from './component-inspection';
@@ -2343,7 +2343,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
     case 'list_notes':
     case 'pin_note':
     case 'resolve_notes':
-      return executeNoteTool(name, args, host, findPageToOpen);
+      return executeNoteTool(name as NoteToolName, args, host, findPageToOpen);
     case 'list_review_editions': {
       if (!host.reviewEditions) return toolError('SCOPE_MISMATCH', 'Review editions cannot be listed from this request. The author can see them in Client review.', { recoverable: false });
       const editions = await host.reviewEditions();

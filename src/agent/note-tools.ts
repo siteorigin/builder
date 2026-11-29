@@ -12,7 +12,7 @@
 import { z } from 'zod';
 import { displayName } from '@engine/tree';
 import { MAX_NOTES, NOTE_ID_RE, withoutNoteFeedback, type LiveNote, type NoteChange } from '@shared/live/notes';
-import type { ComponentDefinition, ElementRef, NodeTree, ProjectState } from '@shared/types';
+import type { ComponentDefinition, ElementRef, GraphNode, NodeTree, ProjectState } from '@shared/types';
 import { findSectionToOpen } from './editor-nav';
 import { toolError, type ToolOutcome } from './result';
 
@@ -298,7 +298,7 @@ function noteElement(state: ProjectState, ref: ElementRef, pageId: string): { la
   if (!tree) return null;
   let def: ComponentDefinition | undefined;
   for (const id of ref.instancePath) {
-    const n = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
+    const n: GraphNode | undefined = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
     if (n?.kind !== 'instance') return null;
     def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
     if (!def?.tree) return def && ref.partId && Object.hasOwn(def.parts ?? {}, ref.partId) ? { label: def.parts[ref.partId].label, section: ref.instancePath[0], where: ref.owner.kind === 'shell' ? (ref.owner.id as 'header' | 'footer') : 'page' } : null;
