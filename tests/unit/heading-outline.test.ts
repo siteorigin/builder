@@ -320,6 +320,9 @@ describe('heading outline', () => {
       [2, 'Write to us', false, true],
       [2, 'Opening hours', false, true]
     ]);
+    // The subheading's level is changed in its text, at the block it is.
+    expect(tail[1].textSource).toMatchObject({ kind: 'prop', prop: 'body', block: 0 });
+    expect(tail[1].levels).toEqual([3, 4]);
     // Shipped code whose markup is known leaves the review able to judge the page.
     expect(pageOutline(r.state, about.id).uninspected).toBe(false);
   });
@@ -716,7 +719,47 @@ describe('page outline rows and fixes', () => {
     expect(own[1].heading.instancePath).toBeUndefined();
   });
 
-  it('offers no fix where the level is fixed: rich text, the contact form, an older design', () => {
+  it('changes a skipping subheading’s level in its rich text, leaving the rest of the text as it was', () => {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    const owner = { kind: 'page' as const, id: about.id };
+    withHeadings(s, about.id, [{ id: 'n_title', tag: 'h1', text: 'About' }]);
+    const body = [
+      { type: 'p', spans: [{ text: 'Words.' }] },
+      { type: 'h4', spans: [{ text: 'Planning', strong: true }] },
+      { type: 'h4', spans: [{ text: 'Planning' }] },
+      { type: 'blockquote', spans: [{ text: 'Said.' }] }
+    ];
+    const placed = applyOperations(s, [{ type: 'node.insert', owner, componentId: 'content.text', props: { heading: 'How we work', body } }]).state;
+    const before = pageOutline(placed, about.id).rows.filter((x) => x.heading.text === 'Planning');
+    expect(before.map((x) => [x.skip?.suggest, x.fix])).toEqual([
+      [3, 3],
+      [undefined, undefined]
+    ]);
+    const nodeId = before[0].heading.nodeId;
+    const fixed = applyOperations(placed, headingLevelOps(before[0].heading, before[0].fix!)!).state;
+    const stored = (fixed.pages[about.id].nodes[nodeId] as InstanceNode).props.body as Array<{ type: string }>;
+    const was = (placed.pages[about.id].nodes[nodeId] as InstanceNode).props.body as Array<{ type: string }>;
+    expect(stored).toEqual(was.map((b, i) => (i === 1 ? { ...b, type: 'h3' } : b)));
+    const after = pageOutline(fixed, about.id).rows;
+    expect(after.filter((x) => x.skip)).toEqual([]);
+    expect(after.find((x) => x.heading.text === 'Planning')!.key).toBe(before[0].key);
+  });
+
+  it('changes a subheading in a rich text node of the page’s own', () => {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    withHeadings(s, about.id, [{ id: 'n_title', tag: 'h2', text: 'About' }]);
+    const node: TextNode = { id: 'n_rich', kind: 'text', tag: 'div', rich: true, text: [{ type: 'h4', spans: [{ text: 'Deep' }] }], styles: {} };
+    s.pages[about.id].nodes[node.id] = node;
+    s.pages[about.id].rootIds.push(node.id);
+    const row = pageOutline(s, about.id).rows.find((x) => x.heading.text === 'Deep')!;
+    expect(row.fix).toBe(3);
+    const fixed = applyOperations(s, headingLevelOps(row.heading, 3)!).state;
+    expect((fixed.pages[about.id].nodes.n_rich as TextNode).text).toEqual([{ type: 'h3', spans: [{ text: 'Deep' }] }]);
+  });
+
+  it('offers no fix where the level is fixed: rich text under a missing Heading 2, the contact form, an older design', () => {
     const s = fresh();
     const about = pageAt(s, '/about/');
     withHeadings(s, about.id, [{ id: 'n_a', tag: 'h1', text: 'About' }]);

@@ -265,6 +265,13 @@ describe('Inspector subheading and quote commands', () => {
     expect(after(b, toggleBlock(b, 'h3'))).toBe('- A\n- B|\n- C');
   });
 
+  it('keeps the caret on its words when a line needs an escape inside them', () => {
+    const a = at('### 1|0. Reasons');
+    expect(after(a, toggleBlock(a, 'h3'))).toBe('1|0\\. Reasons');
+    const b = at('### 10. Rea|sons');
+    expect(after(b, toggleBlock(b, 'h3'))).toBe('10\\. Rea|sons');
+  });
+
   it('keeps a line break inside the block it is made from', () => {
     const a = at('One\\\ntw|o');
     const e = toggleBlock(a, 'blockquote')!;

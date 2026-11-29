@@ -201,8 +201,16 @@ function keepPlace(at: TextAt, src: Line[], next: string[], e: TextEdit): TextEd
     const k = src.findIndex((l) => x <= l.to);
     if (k < 0) return x - e.to + e.from + e.insert.length;
     const l = src[k];
-    const marker = next[k].length - content(l).length;
-    return Math.min(starts[k] + next[k].length, starts[k] + marker + Math.max(0, x - l.from - l.marker.length));
+    const words = content(l);
+    let into = Math.max(0, x - l.from - l.marker.length);
+    let marker = next[k].length - words.length;
+    // "10. Reasons" kept literal takes its escape inside the words ("10\\. Reasons"), which a caret after it passes.
+    const escaped = escapeLineStart(words);
+    if (!next[k].endsWith(words) && next[k].endsWith(escaped)) {
+      marker = next[k].length - escaped.length;
+      if (into > escaped.indexOf('\\')) into++;
+    }
+    return Math.min(starts[k] + next[k].length, starts[k] + marker + into);
   };
   return { ...e, start: place(at.start), end: place(at.end) };
 }
