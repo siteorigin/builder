@@ -1,0 +1,228 @@
+/**
+ * The map and the embed frame as a visitor uses them, in a real browser (#1933): nothing loads from the provider
+ * until Show is pressed, unless an embed's placement loads it at once; the directions link is there before anything
+ * loads; focus moves into the frame. The editor's map shows only in Preview and the way back to Edit closes it; the
+ * editor's embed never loads.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { posix, resolve } from 'node:path';
+import { compile } from 'svelte/compiler';
+import { chromium, type Browser, type Frame, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte } from '@generator/map';
+import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte } from '@generator/embed';
+import { generateVisitorTextJs } from '@generator/index';
+import { createStarterState } from '@catalogue/starters';
+import { EMBED_SANDBOX } from '@shared/embed';
+import { mapDirectionsUrl, mapFrameUrl, readMap } from '@shared/map';
+
+const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
+const browserInstalled = existsSync(chromium.executablePath());
+const ORIGIN = 'http://map.test';
+const SESSION = 'so-test';
+const GEN = '\0gen:';
+const PLACE = { provider: 'openstreetmap', latitude: '51.4545', longitude: '-2.5879', address: '12 Harbour Street' };
+const MAP = mapFrameUrl(readMap(PLACE)!);
+const BOOKING = 'https://cal.com/harbour-studio/consultation';
+
+const HARNESS = `<script>
+	import CleanMap from './clean/${MAP_FRAME_FILE}';
+	import DevMap from './dev/${MAP_FRAME_FILE}';
+	import CleanEmbed from './clean/${EMBED_FRAME_FILE}';
+	import DevEmbed from './dev/${EMBED_FRAME_FILE}';
+	let { kind = 'map', variant = 'clean', ...first } = $props();
+	let props = $state(first);
+	window.setProps = (next) => (props = { ...props, ...next });
+</script>
+
+{#if kind === 'map'}{#if variant === 'dev'}<DevMap {...props} />{:else}<CleanMap {...props} />{/if}
+{:else if variant === 'dev'}<DevEmbed {...props} />{:else}<CleanEmbed {...props} />{/if}
+`;
+
+async function bundle(): Promise<string> {
+  const text = generateVisitorTextJs(createStarterState('business', 'Test Studio', false));
+  const files = new Map<string, string>([['Harness.svelte', HARNESS]]);
+  for (const v of ['clean', 'dev'] as const) {
+    files.set(`${v}/${MAP_FRAME_FILE}`, mapFrameSvelte(v === 'dev'));
+    files.set(`${v}/${MAP_HELPER_FILE}`, MAP_JS);
+    files.set(`${v}/${EMBED_FRAME_FILE}`, embedFrameSvelte(v === 'dev'));
+    files.set(`${v}/${EMBED_HELPER_FILE}`, EMBED_JS);
+    files.set(`${v}/visitor-text.js`, text);
+  }
+  const entry = [
+    "import { mount } from 'svelte';",
+    `import Harness from ${JSON.stringify(GEN + 'Harness.svelte')};`,
+    "window.mountFrame = (props) => mount(Harness, { target: document.getElementById('app'), props });"
+  ].join('\n');
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [
+      {
+        name: 'frames',
+        enforce: 'pre',
+        resolveId(id, importer) {
+          if (id === '\0entry' || id.startsWith(GEN)) return id;
+          if (importer?.startsWith(GEN) && id.startsWith('.')) {
+            const path = posix.join(posix.dirname(importer.slice(GEN.length)), id);
+            if (files.has(path)) return GEN + path;
+          }
+          return null;
+        },
+        load(id) {
+          if (id === '\0entry') return entry;
+          if (!id.startsWith(GEN)) return null;
+          const path = id.slice(GEN.length);
+          const source = files.get(path)!;
+          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'client', runes: true, css: 'injected' }).js.code : source;
+          return { code, moduleType: 'js' };
+        }
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The frames did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () => {
+  let browser: Browser;
+  let script: string;
+  beforeAll(async () => {
+    script = await bundle();
+    browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+  }, 60_000);
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  interface Opened {
+    page: Page;
+    site: Frame;
+    /** Every request made anywhere but the test's own origin. */
+    hosts: string[];
+  }
+
+  async function open(props: Record<string, unknown>, opts: { editor?: boolean } = {}): Promise<Opened> {
+    const page = await browser.newPage();
+    const hosts: string[] = [];
+    const site = `<!doctype html><html><head></head><body><div id="app"></div></body></html>`;
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === ORIGIN) {
+        if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: script });
+        if (url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
+        if (url.pathname === '/site') return route.fulfill({ contentType: 'text/html', body: site });
+        return route.fulfill({ contentType: 'text/html', body: opts.editor ? `<!doctype html><iframe name="${SESSION}" src="/site" style="width:800px;height:600px;border:0"></iframe>` : site });
+      }
+      hosts.push(route.request().url());
+      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Provider</title><button>Inside</button>' });
+    });
+    await page.goto(`${ORIGIN}/`);
+    let frame = page.mainFrame();
+    if (opts.editor) {
+      await expect.poll(() => page.frame({ name: SESSION })?.url()).toBe(`${ORIGIN}/site`);
+      frame = page.frame({ name: SESSION })!;
+      await frame.waitForLoadState();
+    }
+    await frame.addScriptTag({ url: '/app.js', type: 'module' });
+    await frame.waitForFunction('typeof window.mountFrame === "function"');
+    await frame.evaluate(`window.mountFrame(${JSON.stringify(props)})`);
+    if (opts.editor) {
+      await frame.addScriptTag({ url: '/bridge.js', type: 'module' });
+      await frame.waitForFunction('window.__siteoriginBridge === true && document.documentElement.hasAttribute("data-so-editing")');
+    }
+    return { page, site: frame, hosts };
+  }
+
+  async function mode({ page, site }: Opened, to: 'edit' | 'preview') {
+    await page.evaluate(`document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type: 'mode', payload: { mode: to } })}, '*')`);
+    await site.waitForFunction(`document.documentElement.hasAttribute('data-so-editing') === ${to === 'edit'}`);
+  }
+
+  const frames = (site: Frame) => site.locator('iframe').count();
+  const settle = (site: Frame) => site.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+
+  it('shows the map only on a press, with directions before it and focus moved into it', async () => {
+    const { page, site, hosts } = await open({ kind: 'map', ...PLACE, title: 'Our studio' });
+    try {
+      const directions = site.getByRole('link', { name: 'Get directions' });
+      expect(await directions.getAttribute('href')).toBe(mapDirectionsUrl(readMap(PLACE)!));
+      expect(await site.getByText('12 Harbour Street').count()).toBe(1);
+      const button = site.getByRole('button', { name: /Show map\s*Our studio\s*Loads the map from OpenStreetMap/ });
+      await button.focus();
+      await settle(site);
+      expect(await frames(site)).toBe(0);
+      expect(hosts).toEqual([]);
+      await page.keyboard.press('Enter');
+      await expect.poll(() => frames(site)).toBe(1);
+      expect(await site.locator('iframe').getAttribute('src')).toBe(MAP);
+      expect(await site.locator('iframe').getAttribute('title')).toBe('Our studio');
+      await expect.poll(() => site.evaluate('document.activeElement?.tagName')).toBe('IFRAME');
+      await expect.poll(() => hosts).toEqual([MAP]);
+      // Another place shows its own button again, and going back never loads the first unasked.
+      await site.evaluate(`window.setProps({ latitude: '48.8566', longitude: '2.3522' })`);
+      await expect.poll(() => frames(site)).toBe(0);
+      await site.evaluate(`window.setProps({ latitude: '51.4545', longitude: '-2.5879' })`);
+      await settle(site);
+      expect(await frames(site)).toBe(0);
+      expect(hosts).toEqual([MAP]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('frames embedded content sandboxed on a press, or at once when the placement says so', async () => {
+    const pressed = await open({ kind: 'embed', url: BOOKING, title: 'Book a consultation' });
+    try {
+      await settle(pressed.site);
+      expect(await frames(pressed.site)).toBe(0);
+      expect(await pressed.site.getByRole('link', { name: 'Open on cal.com' }).getAttribute('href')).toBe(BOOKING);
+      await pressed.site.getByRole('button', { name: /Show content\s*Book a consultation\s*Loads from cal\.com/ }).click();
+      await expect.poll(() => frames(pressed.site)).toBe(1);
+      const frame = pressed.site.locator('iframe');
+      expect(await frame.getAttribute('src')).toBe(BOOKING);
+      expect(await frame.getAttribute('sandbox')).toBe(EMBED_SANDBOX);
+      await expect.poll(() => pressed.hosts).toEqual([BOOKING]);
+    } finally {
+      await pressed.page.close();
+    }
+    const atOnce = await open({ kind: 'embed', url: BOOKING, title: 'Book', clickToLoad: false, size: 'fixed', height: 650 });
+    try {
+      await expect.poll(() => frames(atOnce.site)).toBe(1);
+      expect(await atOnce.site.getByRole('button').count()).toBe(0);
+      expect(Math.round((await atOnce.site.locator('.so-embed__frame').boundingBox())!.height)).toBe(650);
+    } finally {
+      await atOnce.page.close();
+    }
+  });
+
+  it('in the editor, shows a map only in Preview and closes it in Edit, and never loads embedded content', async () => {
+    const map = await open({ kind: 'map', variant: 'dev', ...PLACE }, { editor: true });
+    try {
+      const button = map.site.locator('.so-map__show');
+      await button.click({ force: true });
+      await settle(map.site);
+      expect(await frames(map.site)).toBe(0);
+      await mode(map, 'preview');
+      await button.click();
+      await expect.poll(() => frames(map.site)).toBe(1);
+      await mode(map, 'edit');
+      await expect.poll(() => frames(map.site)).toBe(0);
+    } finally {
+      await map.page.close();
+    }
+    const embed = await open({ kind: 'embed', variant: 'dev', url: BOOKING, title: 'Book', clickToLoad: false }, { editor: true });
+    try {
+      await mode(embed, 'preview');
+      await settle(embed.site);
+      expect(await frames(embed.site)).toBe(0);
+      expect(await embed.site.getByText(/Loads from cal\.com on your published site/).count()).toBe(1);
+      expect(embed.hosts).toEqual([]);
+    } finally {
+      await embed.page.close();
+    }
+  });
+});

@@ -180,6 +180,7 @@ export function embedFrameSvelte(instrument = false): string {
 	/* As wide as its column, in the shape the author chose; it never gets so short its button is cut off. */
 	.so-embed__frame {
 		position: relative;
+		box-sizing: border-box;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		width: 100%;

@@ -407,7 +407,9 @@ describe('instance.swapComponent', () => {
       ['Other blocks', 'block.download'],
       ['Other blocks', 'block.facts'],
       ['Other blocks', 'block.signup'],
-      ['Other blocks', 'block.video']
+      ['Other blocks', 'block.video'],
+      ['Other blocks', 'block.map'],
+      ['Other blocks', 'block.embed']
     ]);
     expect(choices.some((c) => !c.group.endsWith('blocks') && c.group !== 'Your components')).toBe(false);
     // A section is offered sections, as before.

@@ -196,6 +196,7 @@ export function mapFrameSvelte(instrument = false): string {
 	   nothing is fetched to fill it. It grows taller when large text needs it. */
 	.so-map__frame {
 		position: relative;
+		box-sizing: border-box;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		min-height: 220px;
