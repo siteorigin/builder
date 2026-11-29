@@ -365,6 +365,20 @@ describe('adding a family from the font library to a project', () => {
     expect(names).toEqual(['Newsreader Variable', 'Newsreader Variable', 'Newsreader Variable Italic', 'Newsreader Variable Italic']);
   });
 
+  it('never mixes two releases of one family', async () => {
+    const { c, key } = await openProject();
+    expect((await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, key)).ok).toBe(true);
+    const revision = c.session!.revision;
+    const base = 'https://cdn.jsdelivr.net/npm/@fontsource-variable/test-mono@1.2.3/';
+    const newer = testMono({ [`${base}metadata.json`]: JSON.stringify({ family: 'JetBrains Mono', category: 'monospace', styles: ['normal'], license: { type: 'OFL-1.1' } }) });
+    vi.stubGlobal('fetch', newer.fetcher);
+    expect(await c.addLibraryFont({ source: 'fontsource', id: 'test-mono' }, key)).toEqual({
+      ok: false,
+      message: 'JetBrains Mono is already in your fonts from @fontsource-variable/jetbrains-mono@5.3.0. Remove its files in Assets first to add @fontsource-variable/test-mono@1.2.3.'
+    });
+    expect(c.session!.revision).toBe(revision);
+  });
+
   it('refuses a family the library does not ship', async () => {
     const { c, key } = await openProject();
     expect(await c.addLibraryFont({ source: 'bundled', id: 'comic-sans' }, key)).toEqual({ ok: false, message: 'That font is not in the font library.' });

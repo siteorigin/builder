@@ -4259,7 +4259,7 @@ export class Controller {
           const matched = new Map<string, { record: AssetRecord; names: string[] }>();
           // A library family is one family: the name of a file of it the project already has (kept as the author
           // named it), else the name its package gives it.
-          const kept = library ? outcomes.find((o) => !!o && !('error' in o) && o.existing && typeof o.record.font?.family === 'string') : undefined;
+          const kept = library ? outcomes.find((o) => !!o && !('error' in o) && o.existing && Object.hasOwn(s.state.assets.assets, o.record.id) && typeof o.record.font?.family === 'string') : undefined;
           const libraryFamily = kept && !('error' in kept) ? kept.record.font!.family : library && FONT_FAMILY_RE.test(library.family) ? library.family : undefined;
           for (const [i, o] of (started < 0 ? outcomes : outcomes.slice(0, started)).entries()) {
             if (!o) continue;
@@ -4360,6 +4360,10 @@ export class Controller {
     } catch (e) {
       return { ok: false, message: e instanceof FontLibraryError ? e.message : `The font could not be added: ${(e as Error).message}` };
     }
+    // One family from two releases would mix their files, an older one winning wherever their characters overlap.
+    const pkg = got.files[0]?.fontSource.package;
+    const other = Object.values(s.state.assets.assets).find((a) => a?.kind === 'font' && a.font?.family.toLowerCase() === got.family.toLowerCase() && typeof a.fontSource?.package === 'string' && a.fontSource.package !== pkg);
+    if (other) return { ok: false, message: `${got.family} is already in your fonts from ${other.fontSource!.package}. Remove its files in Assets first to add ${pkg}.` };
     // Every file is read as a font before any is written, so a family with one damaged file changes nothing.
     for (const f of got.files) {
       const problem = await fontInfo(f.bytes).then(
