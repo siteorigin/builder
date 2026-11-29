@@ -43,6 +43,8 @@ interface Geometry {
   view: (m: Measured) => Shown;
   status: (v: Shown, text: VisitorText, fill: Fill) => string;
   step: (m: Measured, dir: number) => number | null;
+  place: (list: unknown, el: unknown) => { start: number; size: number };
+  reveal: (m: Measured, slide: { start: number; size: number }, target: { start: number; size: number }) => number | null;
 }
 
 /** A list `size` wide scrolled to `at`, of `n` slides `width` wide with `gap` between them. */
@@ -129,6 +131,48 @@ describe('where a carousel is', () => {
     expect(g.step(laidOut(5, 384, 24, 1200, 816), Infinity)).toBeNull();
   });
 
+  it('brings a slide that keyboard focus reaches wholly into view, at its own stop, on a phone that shows the edge of the next (#1918)', () => {
+    // 342px showing 85% slides (290.7px) with 24px between them: the second peeks in 27.3px.
+    const at = (x: number) => laidOut(3, 290.7, 24, 342, x);
+    const [one, two, three] = at(0).slides;
+    expect(g.reveal(at(0), one, one)).toBeNull();
+    expect(g.reveal(at(0), two, two)).toBeCloseTo(314.7);
+    expect(g.reveal(at(314.7), two, two)).toBeNull();
+    // The last one goes as far as the list scrolls, and back the first one goes to the start.
+    expect(g.reveal(at(314.7), three, three)).toBeCloseTo(at(0).max);
+    expect(g.reveal(at(314.7), one, one)).toBe(0);
+    // Clipped by a pixel at either edge is rounding; more is not.
+    expect(g.reveal(at(315.6), two, two)).toBeNull();
+    expect(g.reveal(at(262.5), two, two)).toBeNull();
+    expect(g.reveal(at(316), two, two)).toBeCloseTo(314.7);
+    expect(g.reveal(at(262), two, two)).toBeCloseTo(314.7);
+  });
+
+  it('leaves slides that already show alone, three at a time beside the edge of a fourth', () => {
+    const at = (x: number) => laidOut(5, 384, 24, 1300, x);
+    const [, two, three, four] = at(0).slides;
+    // The fourth peeks in 76px.
+    expect(at(0).size - four.start).toBe(76);
+    expect(g.reveal(at(0), two, two)).toBeNull();
+    expect(g.reveal(at(0), three, three)).toBeNull();
+    // The fourth's own stop is past where the list ends: the list goes to its end, where the fourth shows whole.
+    expect(g.reveal(at(0), four, four)).toBe(at(0).max);
+    expect(g.reveal(at(at(0).max), four, four)).toBeNull();
+  });
+
+  it('shows the control that has focus inside a slide wider than the list, rather than the slide’s start', () => {
+    const m = { rtl: false, at: 0, size: 400, max: 1600, slides: [{ start: 0, size: 1000 }, { start: 1000, size: 1000 }] };
+    // A link near the far end of the first slide: its slide’s start would leave it out of view, and its own start is
+    // past where the slide stops, which would snap on to the next slide. The list shows the slide's end.
+    expect(g.reveal(m, m.slides[0], { start: 900, size: 80 })).toBe(600);
+    // One in the middle shows from its own start.
+    expect(g.reveal(m, m.slides[0], { start: 500, size: 80 })).toBe(500);
+    // One near the start of the second slide shows at the slide’s own stop.
+    expect(g.reveal(m, m.slides[1], { start: 1020, size: 80 })).toBe(1000);
+    // A link wider than the list starts at its own start.
+    expect(g.reveal({ ...m, at: 300 }, m.slides[1], { start: 1020, size: 800 })).toBe(1020);
+  });
+
   it('says nothing, and goes nowhere, with no slides or when every slide fits', () => {
     expect(g.view(laidOut(0, 384, 24, 1200))).toEqual({ total: 0, first: 0, last: 0, scrolls: false, back: false, forward: false });
     expect(say(g.view(laidOut(0, 384, 24, 1200)))).toBe('');
@@ -172,6 +216,20 @@ describe('where a carousel is', () => {
       children: [{ getBoundingClientRect: () => box(0) }, { getBoundingClientRect: () => box(1) }, { getBoundingClientRect: () => box(2) }, { getBoundingClientRect: () => box(3, 0) }]
     };
   };
+
+  it('places an element inside a slide as it measures the slides, left to right or right to left', () => {
+    for (const [direction, scrollLeft] of [
+      ['ltr', 23],
+      ['rtl', -23]
+    ] as const) {
+      const list = fakeList(direction, scrollLeft);
+      expect(g.place(list, list.children[1]), direction).toEqual(g.measure(list).slides[1]);
+      // A link 50px wide 30px into the second slide, from the side the list starts on.
+      const slide = list.children[1].getBoundingClientRect();
+      const link = { getBoundingClientRect: () => (direction === 'ltr' ? { left: slide.left + 30, right: slide.left + 80, width: 50 } : { left: slide.right - 80, right: slide.right - 30, width: 50 }) };
+      expect(g.place(list, link), direction).toEqual({ start: 250, size: 50 });
+    }
+  });
 
   it('measures a list drawn at half its size as it is laid out', () => {
     vi.stubGlobal('getComputedStyle', () => ({ direction: 'ltr' }));

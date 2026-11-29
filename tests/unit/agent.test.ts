@@ -16,7 +16,7 @@ import { findingsOf, inTurns, introducedProblems, MEASURE_AT_ONCE, requestedWidt
 import { authorityFor, canEditContracts, checkAuthority, OP_REACH, partReach, requestAuthority, requestedAuthority, widenChoices, type Authority } from '@agent/scope';
 import { OPERATION_SCHEMAS, type EditOperation, type OperationType } from '@shared/ops';
 import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
-import { subtreeIds } from '@engine/tree';
+import { displayName, subtreeIds } from '@engine/tree';
 import { catalogueIndex, compactNode, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars } from '@agent/context';
 import { applyOperations } from '@engine/apply';
 import { developerModeReason } from '@engine/developer-mode';
@@ -748,6 +748,9 @@ describe('opening entries, sections and editor views, and saving versions, from 
     await run(`Scroll to the ${aboutCta(session).name} section on this page`, { mode: 'ask', pageId: contact.id, pageTitle: 'Contact' });
     expect(lastResult(adapter, 1).error.message).toMatch(/No section on the page the author is on, Contact,/);
     expect(openings(events)).toEqual([]);
+    // The step names no section the tool would not open: About's is not on the page the author is on (#1929).
+    const activities = [...events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities ?? [];
+    expect(activities.find((a) => a.tool === 'open_in_editor')?.label).toBe('Showing a section');
   });
 
   it('never takes a page\'s own title for the name of every section on it', async () => {
@@ -1239,7 +1242,7 @@ describe('read-only questions (#203)', () => {
       expect(page.scope, mode).toEqual({ route: '/about/' });
       expect(page.findings.map((f: { code: string }) => f.code), mode).toContain('PERF_HERO_NOT_PRELOADED');
       const activities = [...events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities ?? [];
-      expect(activities.map((a) => a.label), mode).toEqual(expect.arrayContaining(['Reading site performance', 'Reading the performance of /about/']));
+      expect(activities.map((a) => a.label), mode).toEqual(expect.arrayContaining(['Reading site performance', `Reading the performance of ${about.title}`]));
       expect(session.revision, mode).toBe(asked);
     }
   });
@@ -1482,7 +1485,8 @@ describe('page scope (#513)', () => {
   it.each([
     ['a large model', undefined],
     ['a small model', { toolCalling: 'constrained-json' as const }],
-    ['a native model with a small window', { contextWindowTokens: 24_000 }],
+    // Under the focused tools' 64,000-token window, with room for the theme catalogue's property signatures.
+    ['a native model with a small window', { contextWindowTokens: 26_000 }],
     ['a small model asked for Svelte by name', { toolCalling: 'constrained-json' as const }, 'Write a custom Svelte countdown']
   ])('lets %s write the code component a page run asked to widen for (#1143)', async (_, capabilities, asks = 'Create a countdown as a custom code component') => {
     const asked = (env: Awaited<ReturnType<typeof setup>>) => env.events.find((e) => e.message?.questions)?.message?.questions?.[0];
@@ -3225,6 +3229,16 @@ describe('Edit everywhere without Developer mode (#191)', () => {
     expect(JSON.stringify(tagline)).toContain('"$prop":"tagline"');
     // Nothing on the page behind the component changed.
     expect(env.session.state.pages[env.session.state.site.homePageId]).toEqual(page);
+  });
+
+  it("names a design tool's element in the component the run edits, never by its ID (#1929)", async () => {
+    let def = { id: '', owner: { kind: 'component' as const, id: '' }, root: '' };
+    const env = await setup([() => [call('d1', 'edit_definition_node', { nodeId: def.root, content: { tag: 'section' } })], () => finish('Done.')], { codeEnabled: false, managed: ['hero.split'] });
+    def = await editEverywhere(env.session);
+    await env.run('Make this hero a section', { selection: null, selectionLabel: null, component: { id: def.id, name: 'Split hero' } });
+    const design = env.session.state.components[def.id];
+    const step = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities?.find((a) => a.tool === 'edit_definition_node');
+    expect(step?.label).toBe(`Editing "${displayName(env.session.state, design.tree!.nodes[def.root], design)}" in the ${design.name} component`);
   });
 
   it('refuses a request about a component the project no longer has', async () => {
@@ -7454,7 +7468,7 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
         const declared = "\t\theading = 'Workshop timetable',\n";
         expect(last().source).toContain(declared);
         expect(last().source).toContain("so_text?.('heading')");
-        const source = last().source.replace(declared, "\t\ttitle: heading = 'Workshop timetable',\n").replace("so_text?.('heading')", "so_text?.('title')");
+        const source = last().source.replace(declared, "\t\ttitle: heading = 'Workshop timetable',\n").replaceAll("so_text?.('heading')", "so_text?.('title')");
         return [call('p4', 'apply_source_patch', patch(fork, last(), { source, properties: { ...rest, title: heading }, renames: [{ from: 'heading', to: 'title' }] }))];
       },
       () => [call('r2', 'read_source', { definitionId: fork })],

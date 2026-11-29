@@ -665,7 +665,7 @@ export type ExportFormat = 'folder' | 'zip';
  */
 export type EditorDestination =
   | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
-  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' }
+  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' }
   | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' }
   | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'body'; picture?: number }
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
@@ -703,6 +703,13 @@ export interface ExportResult {
   assetId?: string;
   /** The page a failed website build was working on, so the author can open it to fix it. */
   pageId?: string;
+  /** Where to fix what stopped a failed website build, most direct first, each offered as a button beside the result. */
+  fixes?: EditorDestination[];
+  /**
+   * The collection layout a failed website build was working in, when it was building an entry's page or one of the
+   * collection's index pages: an entry's layout shown on that entry, or the index layout. Absent for a page.
+   */
+  layout?: ExportLayoutTarget;
   /** A review build's base path (the site's subfolder, or ''), from the snapshot it was built from: where to serve it. */
   basePath?: string;
   /** A review build's pages, with their titles, from the snapshot it was built from: what a review edition can capture. */
@@ -710,6 +717,9 @@ export interface ExportResult {
   /** A review build of a website built as a Node.js server (shared/deploy-target.ts): served by starting it. */
   nodeServer?: boolean;
 }
+
+/** A collection layout an export failure leads to (ExportResult.layout): an entry's layout on that entry, or the index layout. */
+export type ExportLayoutTarget = { collectionId: string; entryId: string; archive?: never } | { collectionId: string; archive: true; entryId?: never };
 
 /** An export the open project made since it was opened, so the author can find and compare what they handed off. */
 export interface RecentExport {

@@ -426,7 +426,9 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
     if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video') return;
     const words = (key: string) => (Array.isArray(props[key]) ? addRich(props[key]) : addPlain(props[key]));
     words('eyebrow');
-    addPlain(props.heading, which === 'block.signup' ? 3 : 2);
+    // The release's own sections take their heading's level from their placement; another theme's form keeps its code's.
+    const fixed = which === 'block.signup' ? 3 : 2;
+    addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || fixed);
     words('lead');
     if (which !== 'data.table') return;
     const caption = typeof props.caption === 'string' ? inline(props.caption) : '';

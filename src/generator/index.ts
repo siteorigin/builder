@@ -90,7 +90,7 @@ import { ICONS } from '@shared/icons';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
 import { resolveRedirects, type LiveRedirect } from '@shared/redirects';
-import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
+import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundEnglish } from '@shared/not-found';
 import { pickImagesField } from '@shared/image-lists';
@@ -6160,7 +6160,11 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   if (hostRedirects) files.set(HOST_REDIRECTS_FILE, hostRedirects);
   // How long browsers and the host's CDN keep the built files named by their contents (see ./host-redirects).
   // A Node.js server reads no host's rules, and caches its hashed files itself (shared/deploy-target.ts).
-  if (!runsOnNode(state.site)) files.set(HOST_HEADERS_FILE, file('_headers', generateHostHeaders));
+  // And GitHub Pages publishes those files and _app/ only with Jekyll turned off (see ./host-redirects).
+  if (!runsOnNode(state.site)) {
+    files.set(HOST_HEADERS_FILE, file('_headers', generateHostHeaders));
+    files.set(NOJEKYLL_FILE, '');
+  }
   const vercelConfig = file('vercel.json', (s) => generateVercelConfig(s) ?? '');
   if (vercelConfig) files.set(VERCEL_CONFIG_FILE, vercelConfig);
   // The RSS feed of the published posts, once the site has a public URL to give their full addresses (see ./rss).

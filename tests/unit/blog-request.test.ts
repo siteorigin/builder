@@ -120,8 +120,9 @@ describe('a request for a blog (#1423)', () => {
     expect(results[0], JSON.stringify(results[0])).toMatchObject({ ok: true, collectionId: 'posts', route: '/blog/' });
     for (const r of results.slice(1)) expect(r, JSON.stringify(r)).toMatchObject({ ok: true });
     expect(adapter.requests).toHaveLength(4);
-    // Once the blog exists, the next step writes its posts and is told how.
-    expect(JSON.stringify(adapter.requests[1].tools.find((t) => t.name === 'upsert_collection_entry')!.parameters)).toContain('"posts"');
+    // The step that makes the blog can already write its posts (#1952); once it exists, the next step is told how.
+    expect(adapter.requests[0].tools.find((t) => t.name === 'upsert_collection_entry')).toEqual(adapter.requests[1].tools.find((t) => t.name === 'upsert_collection_entry'));
+    expect(adapter.requests[0].tools.map((t) => t.name)).toContain('upsert_collection_entry');
     expect(adapter.requests[1].system).toMatch(/^(?=[^\n]*\bblog\b)(?=[^\n]*upsert_collection_entry)(?=[^\n]*never[^\n]*pages)[^\n]*$/im);
     const posts = session.state.collections.posts;
     expect(posts.settings.route).toBe('/blog/');

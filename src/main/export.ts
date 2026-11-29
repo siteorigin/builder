@@ -91,14 +91,17 @@ function canonicalJson(v: unknown): string {
 }
 import { withoutCodeMarkers } from './codecheck';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
-import { pageTitle, readBuildFailure, type BuildFailureContext, type BuildReport, type ExplainedBuild } from './build-failure';
+import { layoutForRoute, pageTitle, readBuildFailure, type BuildFailureContext, type BuildReport, type ExplainedBuild } from './build-failure';
 import { addCredits, cleanPhoto, hasCredits, photoMetadata, sniffImageType, type PhotoCredits } from './project/photo-metadata';
 import { fileTrouble, findMissingAssetFiles, IMPORTED_DOCUMENT_FILE, IMPORTED_MEDIA_FILE, libraryName } from './project/asset-files';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
 import { isPageModule, ownRouteFiles } from './project/page-module';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
-import { BUILD_FAILED_UNPLACED, type ExportNote, type MissingAssetFiles } from '@shared/api';
+import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportLayoutTarget, type ExportNote, type MissingAssetFiles } from '@shared/api';
+import { headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
+import { decodeEntities } from './posts-import/html';
+import { siteMount } from '@shared/crawler-policy';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
 import { NOT_FOUND_FILE, notFoundPath } from '@shared/not-found';
 import type { ReviewPage } from '@shared/review-edition';
@@ -1723,7 +1726,7 @@ export async function listFiles(dir: string, base = ''): Promise<string[]> {
 const README_INTRO = 'This website was created with [SiteOrigin Builder](https://siteorigin.com).';
 
 /** How a README says the static website is published. */
-const STATIC_DEPLOYING = `The static website is written to \`build/\`. Upload the contents of that folder to any static host. If the site lives in a sub-folder (for example on GitHub Pages), publish them there: the build takes that path from \`src/lib/siteorigin/paths.json\`.
+const STATIC_DEPLOYING = `The static website is written to \`build/\`. Upload the contents of that folder to any static host. If the site lives in a sub-folder (for example on GitHub Pages), publish them there: the build takes that path from \`src/lib/siteorigin/paths.json\`. On GitHub Pages, keep the hidden \`.nojekyll\` file (\`static/.nojekyll\`, \`build/.nojekyll\` after a build) at the top of the folder it publishes (the branch's root or its \`docs/\` folder), above any sub-folder the site lives in: without it, GitHub Pages leaves out \`_app/\`, the folder of the site's scripts, styles and fonts.
 
 `;
 
@@ -2050,11 +2053,13 @@ export function blankPageWarnings(state: ProjectState): string[] {
  */
 const MISSING_ID = /no element with id|handleMissingId|prerender_missing_id/i;
 
-export function explainBuildFailure(state: ProjectState, build: BuildReport, ctx: BuildFailureContext = {}): { message: string; warnings: string[]; details: string; pageId?: string } {
+export function explainBuildFailure(state: ProjectState, build: BuildReport, ctx: BuildFailureContext = {}): { message: string; warnings: string[]; details: string; pageId?: string; fixes?: EditorDestination[]; layout?: ExportLayoutTarget } {
   const read = readBuildFailure(state, build, ctx);
   const all = read.entries;
   const dynamic = dynamicRoutesFailure(state, read);
   if (dynamic) return dynamic;
+  const outside = outsideMountFailure(state, read);
+  if (outside) return outside;
   if (!MISSING_ID.test(all.join('\n'))) return generalFailure(read);
   const done = (message: string, warnings: string[]) => ({ message, warnings, details: read.report(message) });
   // The lines that name the page and the missing ID come first, so a long build log cannot push them out.
@@ -2091,13 +2096,213 @@ function dynamicRoutesFailure(state: ProjectState, read: ExplainedBuild): { mess
   return { message, warnings, details: read.report(message) };
 }
 
+/** The sentence SvelteKit's refusal of an address outside the site's sub-path (prerender_path_outside_base) is read by. */
+const OUTSIDE_BASE = " does not begin with `base`. You can fix this by using `resolve('";
+const OUTSIDE_BASE_END = "')` from `$app/paths`";
+/** What follows the address when SvelteKit says how it was reached and from which page: ` (linked from `/walk/`)`. */
+const REFERENCE = /^ \((\w+) from `(.*)`\)$/;
+
+/**
+ * SvelteKit's refusal of an address its prerender followed outside the site's sub-path: the address, as SvelteKit
+ * decoded it, how it was reached (linked or fetched) and from which page, when it says. Read by plain search, a line at
+ * a time, as the whole sentence, which names the address twice: no other mention of `base` is taken for it, and a
+ * backtick in the address cannot end it early.
+ */
+export function outsideBaseRefusal(entries: readonly string[]): { path: string; how?: string; referrer?: string } | null {
+  for (const entry of entries) {
+    for (const raw of entry.split('\n')) {
+      const line = raw.trim();
+      const at = line.indexOf(OUTSIDE_BASE);
+      if (at < 1 || !line.startsWith('`')) continue;
+      const close = line.indexOf(OUTSIDE_BASE_END, at + OUTSIDE_BASE.length);
+      if (close < 0) continue;
+      const path = line.slice(at + OUTSIDE_BASE.length, close);
+      const head = line.slice(0, at);
+      if (!path || !head.startsWith(`\`${path}\``)) continue;
+      const rest = head.slice(path.length + 2);
+      if (!rest) return { path };
+      const ref = REFERENCE.exec(rest);
+      if (ref) return { path, how: ref[1], referrer: ref[2] };
+    }
+  }
+  return null;
+}
+
+/** The <meta> names and properties whose content SvelteKit's crawler follows. */
+const CRAWLED_META = new Set(['og:url', 'og:image', 'og:image:url', 'og:image:secure_url', 'og:video', 'og:video:url', 'og:video:secure_url', 'og:audio', 'og:audio:url', 'og:audio:secure_url', 'twitter:image']);
+const CRAWL_SPACE = /\s/;
+const TAG_CHAR = /[a-zA-Z0-9]/;
+const ATTRIBUTE_NAME = /[^\t\n\f />"'=]/;
+
+/** A srcset's addresses, split into candidates as SvelteKit's crawler splits them: at a comma after a candidate's descriptor, or one followed by white space. */
+function srcsetAddresses(srcset: string): string[] {
+  const candidates: string[] = [];
+  let value = srcset.trim();
+  let insideUrl = true;
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === ',' && (!insideUrl || CRAWL_SPACE.test(value[i + 1] ?? ''))) {
+      candidates.push(value.slice(0, i));
+      value = value.slice(i + 1).trim();
+      i = 0;
+      insideUrl = true;
+    } else if (CRAWL_SPACE.test(value[i])) insideUrl = false;
+  }
+  candidates.push(value);
+  return candidates.map((c) => c.split(CRAWL_SPACE)[0]).filter(Boolean);
+}
+
+/**
+ * The addresses SvelteKit 3's prerender crawler (crawl.js) follows in markup, read in one pass as it reads them:
+ * comments, CDATA and the contents of scripts and styles skipped; attribute names in lower case and values with their
+ * character references decoded, the last of a name kept; a tag's href (not a <base>'s, nor an external link's), src,
+ * srcset and a social image's <meta> content.
+ */
+export function crawledAddresses(html: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  main: while (i < html.length) {
+    if (html[i] !== '<') {
+      i++;
+      continue;
+    }
+    if (html[i + 1] === '!') {
+      i += 2;
+      const close = html.startsWith('--', i) ? '-->' : html.startsWith('[CDATA[', i) ? ']]>' : html.slice(i, i + 7).toUpperCase() === 'DOCTYPE' ? '>' : null;
+      if (close) {
+        const end = html.indexOf(close, i);
+        i = end < 0 ? html.length : end + close.length;
+        continue;
+      }
+    }
+    const start = ++i;
+    if (!/[a-zA-Z]/.test(html[start] ?? '')) continue;
+    while (i < html.length && TAG_CHAR.test(html[i])) i++;
+    const tag = html.slice(start, i).toLowerCase();
+    if (tag === 'script' || tag === 'style') {
+      // To the next "</script" or "</style", whatever follows it, as the crawler skips them.
+      for (; i < html.length; i++) if (html[i] === '<' && html[i + 1] === '/' && html.slice(i + 2, i + 2 + tag.length).toLowerCase() === tag) continue main;
+      break;
+    }
+    const attrs = new Map<string, string>();
+    for (; i < html.length; i++) {
+      const char = html[i];
+      if (char === '>') break;
+      if (!ATTRIBUTE_NAME.test(char)) continue;
+      const nameStart = i;
+      while (i + 1 < html.length && ATTRIBUTE_NAME.test(html[i + 1])) i++;
+      const name = html.slice(nameStart, i + 1).toLowerCase();
+      let j = i + 1;
+      while (CRAWL_SPACE.test(html[j] ?? '')) j++;
+      if (html[j] !== '=') continue;
+      j++;
+      while (CRAWL_SPACE.test(html[j] ?? '')) j++;
+      let value: string;
+      if (html[j] === '"' || html[j] === "'") {
+        const end = html.indexOf(html[j], j + 1);
+        const stop = end < 0 ? html.length : end;
+        value = html.slice(j + 1, stop);
+        i = stop;
+      } else {
+        let k = j;
+        while (k < html.length && html[k] !== '>' && !CRAWL_SPACE.test(html[k])) k++;
+        value = html.slice(j, k);
+        i = k - 1;
+      }
+      attrs.set(name, decodeEntities(value));
+    }
+    const href = attrs.get('href');
+    if (href && tag !== 'base' && !/\bexternal\b/i.test(attrs.get('rel') ?? '')) out.push(href);
+    const src = attrs.get('src');
+    if (src) out.push(src);
+    const srcset = attrs.get('srcset');
+    if (srcset) out.push(...srcsetAddresses(srcset));
+    const content = attrs.get('content');
+    const name = attrs.get('name') ?? attrs.get('property');
+    if (tag === 'meta' && content && name && CRAWLED_META.has(name)) out.push(content);
+    i++;
+  }
+  return out;
+}
+
+const decodeAddress = (s: string) => {
+  try {
+    return decodeURI(s);
+  } catch {
+    return s;
+  }
+};
+
+/**
+ * Whether the site's Head code links to `path` as SvelteKit's prerender reads it (from the site's root, resolved, its
+ * query and fragment aside, decoded) at an address the crawler follows.
+ */
+export function headCodeLinksTo(site: ProjectState['site'], path: string): boolean {
+  for (const found of crawledAddresses(headCodeWithoutComments(siteHeadCode(site)))) {
+    const address = found.trim();
+    if (!address.startsWith('/') || address.startsWith('//')) continue;
+    let resolved: string;
+    try {
+      resolved = new URL(address, 'http://site.invalid').pathname;
+    } catch {
+      continue;
+    }
+    if (decodeAddress(resolved) === path) return true;
+  }
+  return false;
+}
+
+/**
+ * An address SvelteKit named (decoded with decodeURI) as the path to say, without a query or fragment and never decoded
+ * again, and the path under the site's sub-path that works: spelled as an address again and resolved as a browser
+ * resolves it, so no dot segment leads back out.
+ */
+function mountedAddress(path: string, mount: string): { shown: string; inside: string } {
+  const shown = path.replace(/[?#][\s\S]*$/, '');
+  // decodeURI keeps the escapes of the characters an address reserves (%23, %2F and the like): they stay escapes.
+  const spelled = encodeURI(shown).replace(/%25(2[346BCF]|3[ABDF]|40)/gi, '%$1');
+  let resolved: string;
+  try {
+    // After the origin, not against it, so a path that starts with // stays a path rather than naming a host.
+    resolved = new URL(`http://site.invalid${spelled.startsWith('/') ? '' : '/'}${spelled}`).pathname;
+  } catch {
+    resolved = spelled;
+  }
+  return { shown, inside: `${mount}${resolved}` };
+}
+
+/**
+ * A build that stopped at an address outside the site's sub-path (the Public URL's path), most often one typed from the
+ * site's root in Head code, which is kept as typed where Custom CSS is moved under the sub-path (#1867): said with the
+ * address, the sub-path and the address that works, and the way to Head code (when it holds it) and to Public URL.
+ * Addresses are said as SvelteKit resolved them, without a query or fragment, never as typed. Null for any
+ * other failure, and for a site at the root of its domain.
+ */
+function outsideMountFailure(state: ProjectState, read: ExplainedBuild): { message: string; warnings: string[]; details: string; fixes: EditorDestination[] } | null {
+  const mount = siteMount(state.site);
+  if (!mount) return null;
+  const hit = outsideBaseRefusal(read.entries);
+  if (!hit) return null;
+  const { path, how, referrer } = hit;
+  const found = headCodeLinksTo(state.site, path);
+  // Said as SvelteKit resolved it, never as typed: what the author typed can carry a credential (a user and password, a
+  // token in a segment that .. then leaves), and a query or fragment is not what needs to change.
+  const { shown, inside } = mountedAddress(path, mount);
+  const from = how === 'fetched' ? `A request from ${referrer}` : referrer ? `A link on ${referrer}` : 'A link';
+  const message = found
+    ? `Head code links to ${shown}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside} in Head code, or change the Public URL, then export again.`
+    : `${from} goes to ${shown}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside}, or change the Public URL, then export again.`;
+  const warnings = found ? ['Addresses in Head code are kept as you typed them. Custom CSS is the only custom code moved under the Public URL’s path.'] : [];
+  const fixes: EditorDestination[] = [...(found ? [{ kind: 'site', field: 'headCode' } as const] : []), { kind: 'site', field: 'baseUrl' }];
+  return { message, warnings, details: read.report(message), fixes };
+}
+
 /**
  * Any other failure: the headline names where the build was, and the first details say what went wrong. The page it
  * was building goes with it by id, since the headline names it at its address on the website, which under the site's
  * public address path is not the page's own route (#1851).
  */
-function generalFailure(read: ExplainedBuild): { message: string; warnings: string[]; details: string; pageId?: string } {
-  const { page, route, file, line, component } = read.where;
+function generalFailure(read: ExplainedBuild): { message: string; warnings: string[]; details: string; pageId?: string; layout?: ExportLayoutTarget } {
+  const { page, route, file, line, component, layout } = read.where;
   const place = file ? `${file}${line ? `, line ${line}` : ''}` : '';
   // A project component is named as the author knows it; its file is how a developer finds it.
   const at = component ? `the “${component}” component (${place})` : place;
@@ -2105,7 +2310,7 @@ function generalFailure(read: ExplainedBuild): { message: string; warnings: stri
   const warnings = [...read.causes];
   if (at && (page || route)) warnings.push(`The build was working in ${at}.`);
   if (!warnings.length) warnings.push('The build did not say what went wrong. The technical details list everything it printed.');
-  return { message, warnings: warnings.slice(0, 8), details: read.report(message), ...(page ? { pageId: page.id } : {}) };
+  return { message, warnings: warnings.slice(0, 8), details: read.report(message), ...(page ? { pageId: page.id } : layout ? { layout } : {}) };
 }
 
 
@@ -2147,7 +2352,7 @@ const COMPONENTS_LISTED = 6;
  * route order: the first page, what the browser said went wrong there, the code components it shows (where to look:
  * the browser cannot say which one failed), and the other pages found doing the same.
  */
-export function brokenPagesStop(live: ProjectState, broken: Array<{ page: ReviewPage; check: Extract<PageCheck, { status: 'error-page' }> }>): { message: string; warnings: string[]; details: string } {
+export function brokenPagesStop(live: ProjectState, broken: Array<{ page: ReviewPage; check: Extract<PageCheck, { status: 'error-page' }> }>): { message: string; warnings: string[]; details: string; layout?: ExportLayoutTarget } {
   const [{ page, check }] = broken;
   const message = `${namedPage(page)} shows “${check.heading}” in place of its content once it opens in a browser, so visitors would see an error page. Fix it, then export again.`;
   const cause = check.cause?.split('\n').find((l) => l.trim())?.trim();
@@ -2173,7 +2378,9 @@ export function brokenPagesStop(live: ProjectState, broken: Array<{ page: Review
     ];
   };
   const details = [message, '', ...broken.flatMap(report)].join('\n').trimEnd();
-  return { message, warnings, details };
+  // A review page's route is the project's own: an entry's or an index page leads to its collection's layout (#1852).
+  const layout = layoutForRoute(live, page.route);
+  return { message, warnings, details, ...(layout ? { layout } : {}) };
 }
 
 /** A warning for the pages the export could not open in a browser to check (brokenPagesStop), or null when it checked them all. */

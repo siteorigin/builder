@@ -1644,8 +1644,9 @@ export interface CollectionDoc {
    */
   archiveTemplate?: NodeTree;
   /**
-   * The controls the first page of the collection's index gives visitors (see shared/collection-browse.ts), which work
-   * in their own browser over every published entry. Absent: none. Only with the ready-made cards.
+   * The controls every page of the collection's index gives visitors (see shared/collection-browse.ts), which work in
+   * their own browser over every published entry. Absent: none. With the ready-made cards, or in the index's own
+   * design's loops over the page's entries.
    */
   browse?: CollectionBrowse;
 }

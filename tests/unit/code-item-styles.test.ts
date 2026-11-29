@@ -106,6 +106,26 @@ describe('a code component declares the list a part repeats over', () => {
     expect(await lists(SOURCE.replace("<li class=", "{@const plans = plan.name}<li class="))).toEqual({ card: 'plans' });
     // Content given to a component renders wherever, and as often as, that component renders it.
     expect(await lists(SOURCE.replace('<li class=', '<Wrap><li class=').replace('</li>', '</li></Wrap>').replace('</script>', "\timport Wrap from './Wrap.svelte';\n</script>"))).toEqual({});
+    // The runtime's picture, link, viewer and carousel give their class to one element and render their content once
+    // (#1967), wherever the code imports them from; a component of the same name the code declares again does not.
+    const runtime = (src: string, imports: string) => SOURCE.replace('</script>', `${imports}\n</script>`).replace(/<li class=\{\['plan', so_o\?\.card, so_oi\?\.\[plan\.id\]\?\.card\]\}>([\s\S]*?)<\/li>/, src);
+    const imports = "\timport SoImage from '../runtime/Image.svelte';\n\timport SoLink from '#lib/siteorigin/runtime/Link.svelte';\n\timport SoAction from '../runtime/Action.svelte';\n\timport SoCarousel from '../runtime/Carousel.svelte';";
+    const picture = "<SoAction mode=\"image\"><li><SoImage image={plan.image} class={['plan', so_o?.card, so_oi?.[plan.id]?.card]} /></li></SoAction>";
+    expect(await lists(runtime(picture, imports))).toEqual({ card: 'plans' });
+    expect(await lists(runtime("<li><SoLink link={plan.link} class={[so_o?.card, so_oi?.[plan.id]?.card]}>{plan.name}</SoLink></li>", imports))).toEqual({ card: 'plans' });
+    expect(await lists(runtime(picture, imports).replace('<ul>', '<SoCarousel><ul>').replace('</ul>', '</ul></SoCarousel>'))).toEqual({ card: 'plans' });
+    expect(await lists(runtime(picture, imports.replace('../runtime/Action.svelte', './Action.svelte')))).toEqual({});
+    expect(await lists(runtime(picture, imports.replace("import SoImage from '../runtime/Image.svelte'", "import { default as SoImage } from '../runtime/Image.svelte'")))).toEqual({});
+    expect(await lists(runtime(`{@const SoAction = plan.wrap}${picture}`, imports))).toEqual({});
+    // A class the component never places (the viewer takes none), or content it never renders (a picture), says none.
+    expect(await lists(runtime("<li><SoAction mode=\"image\" class={[so_o?.card, so_oi?.[plan.id]?.card]}>{plan.name}</SoAction></li>", imports))).toEqual({});
+    expect(await lists(runtime("<li><SoImage image={plan.image}><b class={[so_o?.card, so_oi?.[plan.id]?.card]}>{plan.name}</b></SoImage></li>", imports))).toEqual({});
+    // The name bound again anywhere in the markup, as a list's index or an awaited value, is another component.
+    expect(await lists(runtime(picture, imports).replace('{#each plans as plan (plan.id)}', '{#each plans as plan, SoImage (plan.id)}'))).toEqual({});
+    expect(await lists(runtime(`{#await plan.wrap then SoAction}${picture}{/await}`, imports))).toEqual({});
+    expect(await lists(runtime(picture, imports).replace('</section>', '{#snippet SoAction()}{/snippet}</section>'))).toEqual({});
+    expect(await lists(runtime(picture, imports).replace('<ul>', '<SoCarousel let:value={{ SoImage }}><ul>').replace('</ul>', '</ul></SoCarousel>'))).toEqual({});
+    expect(await lists(runtime("<li><SoCarousel class={[so_o?.card, so_oi?.[plan.id]?.card]}>{plan.name}</SoCarousel></li>", imports))).toEqual({ card: 'plans' });
     // An so_oi of the code's own is not the placement's.
     expect(await lists(SOURCE.replace(', so_oi = undefined', '').replace('</script>', '\tconst so_oi = {};\n</script>'))).toEqual({});
     expect(await lists(SOURCE.replace('(plan.id)', ''))).toEqual({});

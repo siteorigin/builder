@@ -1,0 +1,276 @@
+/**
+ * The words the chat's step list shows for each tool call a run makes (#1929): plain language for every tool, with the
+ * pages, entries, collections, sources, components and elements a call names by ID shown by their titles and names.
+ * Neither a tool's own name nor an ID ever reaches the author: what cannot be named is said in general words.
+ */
+import type { ComponentDefinition, ProjectState } from '@shared/types';
+import { displayName } from '@engine/tree';
+import { archiveRouteOwner, collectionRoutes } from '@shared/collections';
+import { normalizeRoute } from '@shared/routes';
+import { pageIdFor } from './context';
+import { findEntryToOpen, findSectionToOpen } from './editor-nav';
+import { findPageToOpen, TOOL_ARGS, type ToolName } from './tools';
+import type { ToolCall } from './types';
+
+/** What a label reads beside the call's arguments: the project as the call finds it, and the design a component run edits. */
+export interface LabelContext {
+  state: ProjectState;
+  /** The design a run on one component is limited to, which its design tools name no ID for. */
+  definitionId?: string;
+  /** The page the author is on, where open_in_editor looks for a section first. */
+  shownPageId?: string;
+  /** The author asked for a section on the page they are on, and nowhere else. */
+  onlyShownPage?: boolean;
+}
+
+type Args = Record<string, unknown>;
+
+/** The label of a call to a tool the run does not have, which it refuses: never the name the model made up. */
+export const UNKNOWN_TOOL_LABEL = 'Trying a step that is not available';
+/** The label of a call whose words could not be put together even without its arguments. */
+const FALLBACK_LABEL = 'Working on the request';
+
+/** The editor's views as the activity line names them (open_in_editor, #1406). */
+const EDITOR_VIEW_NAMES: Record<string, string> = { site_styles: 'Site styles', seo: 'the SEO view', content: 'Content', pages: 'Pages', layers: 'Layers', assets: 'Assets', settings: 'Settings', project_health: 'Project health', history: 'History', versions: 'Versions', project_brief: 'the Project brief', export: 'Export', share: 'Share' };
+
+const text = (v: unknown, max = 80): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const own = <T>(record: Record<string, T> | undefined, id: unknown): T | undefined => (typeof id === 'string' && record && Object.hasOwn(record, id) ? record[id] : undefined);
+
+/** A page's title, found by its ID or its route, or undefined. */
+function pageTitle(state: ProjectState, ref: unknown): string | undefined {
+  if (typeof ref !== 'string') return undefined;
+  const id = pageIdFor(state, ref);
+  return id ? text(state.pages[id]?.title) || undefined : undefined;
+}
+
+/** A page the author named to open (by ID, route or title), by its title. */
+function openedPageTitle(state: ProjectState, ref: unknown): string | undefined {
+  if (typeof ref !== 'string' || !ref.trim()) return undefined;
+  const found = findPageToOpen(state, ref);
+  return found.ok ? text(state.pages[found.pageId]?.title) || undefined : undefined;
+}
+
+const collectionName = (state: ProjectState, id: unknown): string | undefined => text(own(state.collections ?? {}, id)?.settings?.name, 60) || undefined;
+const sourceName = (state: ProjectState, id: unknown): string | undefined => text(own(state.sources ?? {}, id)?.name, 60) || undefined;
+const componentName = (state: ProjectState, id: unknown): string | undefined => text(own(state.components, id)?.name, 60) || undefined;
+
+function entryTitle(state: ProjectState, collectionId: unknown, entryId: unknown): string | undefined {
+  const entry = own(own(state.collections ?? {}, collectionId)?.entries, entryId);
+  return entry && typeof entry === 'object' ? text(entry.title) || undefined : undefined;
+}
+
+/** The design a design tool edits: the run's own. */
+const designOf = (ctx: LabelContext): ComponentDefinition | undefined => own(ctx.state.components, ctx.definitionId);
+
+/** An element of the design being edited, by its name in Layers. */
+function designNode(ctx: LabelContext, nodeId: unknown): string | undefined {
+  const def = designOf(ctx);
+  const node = own(def?.tree?.nodes, nodeId);
+  return node && def ? text(displayName(ctx.state, node, def)) || undefined : undefined;
+}
+
+const quoted = (name: string | undefined, fallback: string) => (name ? `"${name}"` : fallback);
+/** "the Pricing card component", or "the component". */
+const theDesign = (ctx: LabelContext) => {
+  const name = text(designOf(ctx)?.name, 60);
+  return name ? `the ${name} component` : 'the component';
+};
+/** A property of the design being edited, by its label. */
+const propLabel = (ctx: LabelContext, prop: unknown) => text((own(designOf(ctx)?.properties, prop) as { label?: unknown } | undefined)?.label, 60) || undefined;
+
+/** What a set_preview call is switching to, in the toolbar's words. */
+function previewLabel(args: Args): string {
+  const parts: string[] = [];
+  const preset = own({ desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' }, args.viewport);
+  if (preset) parts.push(preset);
+  else if (Number.isInteger(args.width)) parts.push(`${args.width as number} px`);
+  const scheme = own({ light: 'light colors', dark: 'dark colors', system: "this computer's colors" }, args.scheme);
+  if (scheme) parts.push(scheme);
+  if (args.mode === 'edit' || args.mode === 'preview') parts.push(args.mode === 'edit' ? 'Edit' : 'Preview');
+  return parts.length ? `Switching the preview to ${parts.join(', ')}` : 'Changing the preview';
+}
+
+/** A post's or a collection index's address, as what it shows: the post's title, or the collection's index. */
+function collectionAddress(state: ProjectState, ref: string): string | undefined {
+  if (!ref.includes('/')) return undefined;
+  const route = normalizeRoute(ref);
+  const held = collectionRoutes(state).find((o) => o.route === route) ?? archiveRouteOwner(state, route);
+  if (held?.kind === 'entry') {
+    const title = entryTitle(state, held.collectionId, held.entryId);
+    return title ? `"${title}"` : undefined;
+  }
+  const name = held && 'collectionId' in held ? collectionName(state, held.collectionId) : undefined;
+  return name ? `the ${name} index` : undefined;
+}
+
+/** The section open_in_editor names, by its name in Layers, found as the tool finds it (runOpenInEditor). */
+function sectionName({ state, shownPageId, onlyShownPage = false }: LabelContext, args: Args): string | undefined {
+  const target = text(args.target, 600);
+  if (!target) return undefined;
+  // Any page given is looked for, blank or not, as the tool looks for it.
+  const page = typeof args.page === 'string' && args.page ? findPageToOpen(state, args.page) : null;
+  // A page the tool cannot find refuses the call, whichever page it would have looked on.
+  if (page && !page.ok) return undefined;
+  const shown = shownPageId && Object.hasOwn(state.pages, shownPageId) ? shownPageId : state.site.homePageId;
+  const found = findSectionToOpen(state, target, shown, page?.ok && !onlyShownPage ? { pageId: page.pageId } : undefined, onlyShownPage);
+  if (!found.ok) return undefined;
+  const { owner, nodeId } = found.value.ref;
+  const tree = owner.kind === 'page' ? state.pages[owner.id] : state.site.shell[owner.id as 'header' | 'footer'];
+  const node = own(tree?.nodes, nodeId);
+  return node ? text(displayName(state, node)) || undefined : undefined;
+}
+
+/**
+ * Every tool's label, one for each the assistant has: a tool added without one is a type error, so none can fall
+ * back to showing its own name.
+ */
+const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
+  read_project: () => 'Reading the project',
+  read_page: (a, { state }) => `Reading ${pageTitle(state, a.pageId) ?? 'the page'}`,
+  inspect_element: () => 'Inspecting the selected element',
+  search_components: (a) => `Looking for ${text(a.query) || 'components'} components`,
+  read_component: (a, { state }) => {
+    const name = componentName(state, a.definitionId);
+    return name ? `Reading the ${name} component` : 'Reading a component';
+  },
+  search_assets: () => 'Looking through assets',
+  apply_operations: (a) => {
+    const ops = (Array.isArray(a.operations) ? a.operations.filter((o) => o && typeof o === 'object') : []) as Array<{ type: string; title?: unknown; owner?: { kind: string } }>;
+    const created = ops.find((o) => o.type === 'page.create');
+    if (created) return `Adding ${text(created.title) || 'a'} page`;
+    if (ops.some((o) => o.owner?.kind === 'shell')) return 'Updating shared navigation';
+    if (ops.some((o) => o.type === 'token.set')) return 'Updating site styles';
+    if (ops.some((o) => o.type === 'node.insert')) return 'Adding sections';
+    if (ops.some((o) => o.type === 'node.setStyle')) return 'Adjusting styles';
+    return 'Updating content';
+  },
+  read_source: (a, { state }) => `Reading the ${componentName(state, a.definitionId) ?? 'component'} source`,
+  apply_source_patch: (a, { state }) => `Editing the ${componentName(state, a.definitionId) ?? 'component'} source`,
+  inspect_layout: (a, { state }) => `Checking ${pageTitle(state, a.pageId) ?? 'the page'} at ${own({ desktop: 'desktop', tablet: 'tablet', phone: 'phone' }, a.viewport) ?? 'desktop'} width`,
+  inspect_component: (a, { state }) => `Checking ${componentName(state, a.definitionId) ?? 'a component'} in its variants and with long and empty content`,
+  validate_project: () => 'Validating the project',
+  audit_performance: (a, { state }) => {
+    // Looked up whole, as the audit reads it: a clipped address could name another page.
+    const route = typeof a.route === 'string' ? a.route.trim() : '';
+    if (!route) return 'Reading site performance';
+    return `Reading the performance of ${pageTitle(state, route) ?? collectionAddress(state, route) ?? 'a page'}`;
+  },
+  audit_seo: (a, { state }) => (typeof a.pageId === 'string' && a.pageId ? `Checking SEO for ${pageTitle(state, a.pageId) ?? 'a page'}` : 'Checking site SEO'),
+  request_clarification: () => 'Waiting for your answer',
+  locate_field: () => 'Finding the field in the Inspector',
+  open_page: (a, { state }) => `Opening ${openedPageTitle(state, a.page) ?? 'a page'}`,
+  open_in_editor: (a, ctx) => {
+    const { state } = ctx;
+    if (a.view === 'entry') {
+      const found = typeof a.target === 'string' && a.target.trim() ? findEntryToOpen(state, a.target, typeof a.collection === 'string' ? a.collection : undefined) : null;
+      return `Opening ${quoted(found?.ok ? entryTitle(state, found.value.collectionId, found.value.entryId) : undefined, 'an entry')} in Content`;
+    }
+    if (a.view === 'section') return `Showing ${quoted(sectionName(ctx, a), 'a section')}`;
+    return `Opening ${typeof a.view === 'string' ? (own(EDITOR_VIEW_NAMES, a.view) ?? 'the editor view') : 'the editor view'}`;
+  },
+  save_version: (a) => `Saving the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),
+  upsert_page_with_sections: (a) => (text(a.title) ? `Building the ${text(a.title)} page` : 'Building a page'),
+  update_site_brand: () => 'Updating the site brand',
+  update_page_seo: (a, { state }) => `Updating search settings for ${pageTitle(state, a.pageId) ?? 'a page'}`,
+  update_site_seo: () => 'Updating site search settings',
+  update_archive_seo: (a, { state }) => {
+    const name = collectionName(state, a.collectionId);
+    if (typeof a.termId === 'string') return `Updating search settings for an archive of ${name ?? 'a collection'}`;
+    return `Updating search settings for ${name ? `the ${name} index` : 'a collection index'}`;
+  },
+  upsert_managed_component: (a) => `${a.definitionId ? 'Rebuilding' : 'Building'} the ${text(a.name, 60) || 'new'} component`,
+  list_collection_entries: (a, { state }) => `Listing the ${collectionName(state, a.collectionId) ?? 'collection'} entries`,
+  read_collection_entry: (a, { state }) => `Reading ${quoted(entryTitle(state, a.collectionId, a.entryId), 'an entry')}`,
+  upsert_collection_entry: (a, { state }) => {
+    const collection = collectionName(state, a.collectionId);
+    if (typeof a.entryId === 'string' && a.entryId) {
+      // Only an entry the collection has is named: a title sent with an unknown ID is no entry yet.
+      const title = entryTitle(state, a.collectionId, a.entryId);
+      return title ? `Updating "${title}"${collection ? ` in ${collection}` : ''}` : 'Updating an entry';
+    }
+    return `Adding ${quoted(text(a.title) || undefined, 'an entry')}${collection ? ` to ${collection}` : ''}`;
+  },
+  define_collection: (a, { state }) => {
+    const name = text(a.name, 60) || collectionName(state, a.collectionId);
+    const verb = a.action === 'update' ? 'Changing' : 'Adding';
+    return name ? `${verb} the ${name} collection` : `${verb} a collection`;
+  },
+  connect_collection_list: (a, { state }) => {
+    if (a.disconnect) return 'Disconnecting a list';
+    return `Showing ${collectionName(state, (a.query as { collectionId?: unknown } | undefined)?.collectionId) ?? 'entries'} in a list`;
+  },
+  inspect_source_sample: (a, { state }) => `Reading sample records from ${sourceName(state, a.sourceId) ?? 'a source'}`,
+  write_source_converter: (a, { state }) => `Setting how ${sourceName(state, a.sourceId) ?? 'a source'} fills its collection`,
+  update_project_brief: (a) => (a.action === 'set_description' ? 'Updating the project description' : 'Adding a note to the project brief'),
+  read_layout: () => 'Reading the layout',
+  edit_collection_layout: (a, { state }) => {
+    const o = a.owner as { kind?: unknown; id?: unknown } | undefined;
+    const which = o?.kind === 'archive' ? 'index layout' : 'layout';
+    return `${a.action === 'start' ? 'Starting' : 'Changing'} the ${collectionName(state, o?.id) ?? 'collection'} ${which}`;
+  },
+  update_theme_component: (a, { state }) => `Updating ${componentName(state, a.definitionId) ?? 'a component'} to the theme's newer version`,
+  set_preview: (a) => previewLabel(a),
+  step_history: (a) => {
+    const n = Number.isInteger(a.steps) && (a.steps as number) > 1 ? (a.steps as number) : 1;
+    const what = n === 1 ? 'the latest change' : `the latest ${n} changes`;
+    return a.direction === 'redo' ? `Redoing ${what.replace('latest', 'latest undone')}` : `Undoing ${what}`;
+  },
+  update_selected_props: () => 'Updating the selection',
+  edit_selected_list: () => 'Updating the selection',
+  edit_selected_table: () => 'Updating the selection',
+  style_selected_element: () => 'Styling the selection',
+  request_wider_scope: () => 'Waiting for your answer',
+  edit_definition_node: (a, ctx) => `Editing ${quoted(designNode(ctx, a.nodeId), 'an element')} in ${theDesign(ctx)}`,
+  bind_definition_field: (a, ctx) => `Connecting ${quoted(designNode(ctx, a.nodeId), 'an element')} to ${theDesign(ctx)}'s settings`,
+  manage_component_state: (a, ctx) => {
+    const change = (a.change ?? {}) as Args;
+    if (change.action === 'add') return `Adding the ${quoted(text(change.label, 60) || undefined, 'new')} state to ${theDesign(ctx)}`;
+    if (change.action === 'on_click') return `Setting what ${quoted(designNode(ctx, change.nodeId), 'an element')} does when clicked`;
+    return `Removing a state from ${theDesign(ctx)}`;
+  },
+  manage_component_prop: (a, ctx) => {
+    const change = (a.change ?? {}) as Args;
+    if (change.action === 'add') return `Adding the ${quoted(text(change.label, 60) || undefined, 'new')} property to ${theDesign(ctx)}`;
+    if (change.action === 'set_default') {
+      const prop = propLabel(ctx, change.prop);
+      return prop ? `Setting the default "${prop}" in ${theDesign(ctx)}` : `Setting a default in ${theDesign(ctx)}`;
+    }
+    return `Removing ${quoted(propLabel(ctx, change.prop), 'a property')} from ${theDesign(ctx)}`;
+  },
+  style_definition_element: (a, ctx) => {
+    const def = designOf(ctx);
+    const part = text(own(def?.parts, a.partId)?.label, 60) || undefined;
+    return `Styling ${quoted(designNode(ctx, a.nodeId) ?? part, 'an element')} in ${theDesign(ctx)}`;
+  },
+  add_definition_variant: (a, ctx) => `Adding the ${quoted(text(a.label, 60) || undefined, 'new')} variant to ${theDesign(ctx)}`,
+  insert_definition_node: (a, ctx) => `Adding ${text(a.primitive, 20) ? `a ${String(a.primitive)}` : 'an element'} to ${quoted(designNode(ctx, a.parentId), theDesign(ctx))}`,
+  remove_definition_node: (a, ctx) => `Removing ${quoted(designNode(ctx, a.nodeId), 'an element')} from ${theDesign(ctx)}`
+};
+
+const isToolName = (name: string): name is ToolName => Object.hasOwn(TOOL_ARGS, name);
+
+/** The step list's words for one call, from its arguments as the model sent them (any JSON at all, or none). */
+export function activityLabel(call: Pick<ToolCall, 'name' | 'arguments'>, ctx: LabelContext): string {
+  if (!isToolName(call.name)) return UNKNOWN_TOOL_LABEL;
+  const label = LABELS[call.name];
+  let args: Args = {};
+  try {
+    // Labels are built before the arguments are validated, so they may be any JSON at all.
+    const parsed = JSON.parse(call.arguments || '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) args = parsed;
+  } catch {
+    /* ignore */
+  }
+  // Arguments that cannot even be named (an object with no way to be text, say) get the tool's plain label, so the
+  // call still runs and is refused in a result like any other, never ending the run.
+  try {
+    return label(args, ctx);
+  } catch {
+    /* fall through */
+  }
+  try {
+    return label({}, ctx);
+  } catch {
+    return FALLBACK_LABEL;
+  }
+}
