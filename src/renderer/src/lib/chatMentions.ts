@@ -156,7 +156,8 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
     'Images and documents',
     withTwinIds(Object.values(state.assets?.assets ?? {}).flatMap((a) => {
       const ref = attachableRef(a);
-      if (!ref) return [];
+      // A font file can be attached to a message (#2021), but it is never something to name in one.
+      if (!ref || ref.kind === 'font') return [];
       return [{ key: `asset:${ref.assetId}`, label: ref.name, detail: ref.kind === 'document' ? (ref.format ?? 'Document') : 'Image', mention: { kind: 'asset', assetId: ref.assetId, label: ref.name } as ChatMention }];
     }), 'assetId')
   );

@@ -1598,7 +1598,7 @@ export function Chat() {
   };
   const cancelQueued = (q: QueuedMessage) => {
     changeQueued(q, null);
-    setAnnounce('Queued message cancelled.');
+    setAnnounce('Queued message canceled.');
     focusComposer();
   };
   // A queued message is sent only into the conversation it was written in while the author is there: leaving it holds
