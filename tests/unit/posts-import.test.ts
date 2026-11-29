@@ -1232,6 +1232,38 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(planPostImport(s, native, '2026-11-24').archiveRedirects.map((r) => r.from)).toEqual(['/日記/category/soil/', '/日記/category/farming/soil/']);
   });
 
+  it('keeps a nested WordPress category alias when the collection moves into the original installation path', async () => {
+    const s = site();
+    const old = '/news/category/farming/soil/';
+    const regular = '/news/category/soil/';
+    const post = item(1, { title: 'Tidal soil', link: 'https://old.example/news/2020/soil/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+      `<p><a href="https://old.example${old}">Soil</a>.</p>`) + '<category domain="category" nicename="soil">Soil</category>';
+    const source = await readWordPress(wxr([post], '<wp:base_blog_url>https://old.example/news</wp:base_blog_url>'), pages(s));
+    const { after } = commit(s, source);
+    const alias = (state: ProjectState) => resolveRedirects(state, 'website').live.find((rule) => rule.from === old)?.to;
+    expect(alias(after)).toBe('/blog/category/soil/');
+
+    const moved = applyOperations(after, [{ type: 'collection.update', collectionId: 'posts', route: '/news/' }]).state;
+    expect(alias(moved)).toBe(regular);
+    expect(moved.site.redirects?.some((rule) => rule.from === regular)).toBe(false);
+    expect(() => applyOperations(moved, [{ type: 'redirect.add', from: '/news/category/other/place/', to: '/' }])).toThrow(/archive pages/);
+    expect(() => applyOperations(moved, [{ type: 'redirect.update', from: old, to: '/' }])).toThrow(/archive folders/);
+
+    const onward = applyOperations(moved, [{ type: 'collection.update', collectionId: 'posts', route: '/notes/' }]).state;
+    expect(alias(onward)).toBe('/notes/category/soil/');
+  });
+
+  it('can import a nested WordPress category alias under an existing collection that uses the original installation path', async () => {
+    const s = applyOperations(site(), [{ type: 'collection.create', collectionId: 'posts', kind: 'editorial', name: 'Posts', route: '/news/' }]).state;
+    const old = '/news/category/farming/soil/';
+    const post = item(1, { title: 'Tidal soil', link: 'https://old.example/news/2020/soil/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+      `<p><a href="https://old.example${old}">Soil</a>.</p>`) + '<category domain="category" nicename="soil">Soil</category>';
+    const source = await readWordPress(wxr([post], '<wp:base_blog_url>https://old.example/news</wp:base_blog_url>'), pages(s));
+    const { plan, after } = commit(s, source);
+    expect(plan.archiveRedirectsLost).toEqual([]);
+    expect(resolveRedirects(after, 'website').live.find((rule) => rule.from === old)?.to).toBe('/news/category/soil/');
+  });
+
   it('issue 1512: reads each old archive address once, as the website follows it, and names terms as before', async () => {
     const term = (domain: string, slug: string, label: string) => `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;
     const post = (id: number, title: string, terms: string) => item(id, { title, link: `https://old.example/2020/${id}/`, 'wp:status': 'publish', 'wp:post_date': `2020-01-0${id} 00:00:00` }, '<p>No links.</p>') + terms;

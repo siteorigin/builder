@@ -249,7 +249,7 @@ export type RouteOwner =
   | { kind: 'page'; route: string; pageId: string; label: string }
   | { kind: 'redirect'; route: string; pageId: string; entryId?: undefined; label: string }
   | { kind: 'redirect'; route: string; entryId: string; pageId?: undefined; label: string }
-  | { kind: 'redirect'; route: string; to: string; pageId?: undefined; entryId?: undefined; label: string }
+  | { kind: 'redirect'; route: string; to: string; pageId?: undefined; entryId?: undefined; archiveOf?: string; label: string }
   | { kind: 'collection'; route: string; collectionId: string; label: string }
   | { kind: 'entry'; route: string; collectionId: string; entryId: string; label: string };
 
@@ -288,11 +288,11 @@ export function routeOwners(state: ProjectState): RouteOwner[] {
   const out: RouteOwner[] = Object.values(state.pages).map((p) => ({ kind: 'page' as const, route: p.route, pageId: p.id, label: `the page “${p.title}”` }));
   const kept: unknown = state.site.redirects;
   // With the addresses exports delivered for pages that have left them, which the site keeps working too (#1382).
-  for (const r of [...(Array.isArray(kept) ? (kept as Array<{ from?: unknown; pageId?: unknown; entryId?: unknown; to?: unknown }>) : []), ...keptPublishedAddresses(state)]) {
+  for (const r of [...(Array.isArray(kept) ? (kept as Array<{ from?: unknown; pageId?: unknown; entryId?: unknown; to?: unknown; archiveOf?: unknown }>) : []), ...keptPublishedAddresses(state)]) {
     if (typeof r?.from !== 'string') continue;
     if (typeof r.pageId === 'string') out.push({ kind: 'redirect', route: r.from, pageId: r.pageId, label: `the old address of “${state.pages[r.pageId]?.title ?? r.pageId}”` });
     else if (typeof r.entryId === 'string') out.push({ kind: 'redirect', route: r.from, entryId: r.entryId, label: `the old address of “${findEntry(state, r.entryId)?.entry.title ?? r.entryId}”` });
-    else if (typeof r.to === 'string') out.push({ kind: 'redirect', route: r.from, to: r.to, label: `a redirect to ${r.to}` });
+    else if (typeof r.to === 'string') out.push({ kind: 'redirect', route: r.from, to: r.to, ...(typeof r.archiveOf === 'string' ? { archiveOf: r.archiveOf } : {}), label: `a redirect to ${r.to}` });
   }
   return [...out, ...collectionRoutes(state)];
 }
@@ -301,7 +301,8 @@ export function routeOwners(state: ProjectState): RouteOwner[] {
  * The folders under a collection's address that its archive pages live in: `page/` for the later pages of its index
  * (`/blog/page/2/`), `category/` for each category's archive (`/blog/category/news/`, `/blog/category/news/page/2/`)
  * and `tag/` for each tag's (`/blog/tag/nitrogen/`). Everything under them belongs to the collection, so no page, old
- * address or other collection can sit there; the folder's own address stays free (an entry may be called "page").
+ * address or other collection can sit there. An imported alias owned by that collection can use an address with a
+ * different shape. The folder's own address stays free (an entry may be called "page").
  */
 export const ARCHIVE_FOLDERS = ['page', 'category', 'tag'] as const;
 
