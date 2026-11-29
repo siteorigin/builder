@@ -220,44 +220,63 @@ type HeaderValue = string | number | readonly string[];
 type Res = { setHeader(k: string, v: HeaderValue): unknown; removeHeader(k: string): void };
 
 /**
- * Give a response the frame policy, and keep it when the project sets a policy of its own: that one is sent
- * alongside, never instead, and browsers enforce every policy a response carries.
+ * Each preview server's pages are an origin-keyed agent cluster, which Chromium gives a renderer process of its own
+ * (#1808). Every preview server listens on a port of its own, so without it each opening's pages share one site,
+ * `http://127.0.0.1`, and a project opened again within the moment Chromium keeps the last one's renderer lands in it:
+ * that renderer's memory cache keeps the scripts every earlier opening loaded (Vite's dependencies and SvelteKit's
+ * runtime, which Vite serves as immutable), under addresses no page will ask for again, so it grows by every opening's
+ * worth, some 9 MiB on the Business starter. With its own renderer, an opening's pages take nothing from the one before,
+ * and the old renderer goes, with everything it held, once its frames do.
+ */
+export const ORIGIN_AGENT_CLUSTER = '?1';
+
+/**
+ * Give a response the frame policy, and keep it when the project sets headers of its own. The frame-ancestors policy:
+ * a project's own policy is sent alongside, never instead, and browsers enforce every policy a response carries. The
+ * origin-keyed agent cluster: a project's own value is not sent, since the first page Chromium sees from an origin
+ * decides for every page of it (a `?0` from a project's hook would put the preview back in a shared renderer).
  */
 export function enforceFramePolicy(res: Res, csp: string) {
   const set = res.setHeader;
   const remove = res.removeHeader;
-  const isPolicy = (name: string) => String(name).toLowerCase() === 'content-security-policy';
+  const lower = (name: string) => String(name).toLowerCase();
+  const isPolicy = (name: string) => lower(name) === 'content-security-policy';
+  const isCluster = (name: string) => lower(name) === 'origin-agent-cluster';
   set.call(res, 'Content-Security-Policy', csp);
+  set.call(res, 'Origin-Agent-Cluster', ORIGIN_AGENT_CLUSTER);
   res.setHeader = function (this: Res, name: string, value: HeaderValue) {
+    if (isCluster(name)) return set.call(this, 'Origin-Agent-Cluster', ORIGIN_AGENT_CLUSTER);
     if (!isPolicy(name)) return set.call(this, name, value);
     const theirs = (Array.isArray(value) ? value : [value]).map(String).filter((v) => v !== csp);
     return set.call(this, name, [csp, ...theirs]);
   };
-  // Removing the project's policy leaves the frame policy in place.
+  // Removing the project's policy leaves the frame policy in place, and the cluster stays.
   res.removeHeader = function (this: Res, name: string) {
     if (isPolicy(name)) set.call(this, 'Content-Security-Policy', csp);
+    else if (isCluster(name)) set.call(this, 'Origin-Agent-Cluster', ORIGIN_AGENT_CLUSTER);
     else remove.call(this, name);
   };
 }
 
 /**
- * A Vite plugin that sends the frame-ancestors policy with every response: SvelteKit's rendered pages, the
- * project's static files and Vite's own. It is set on the HTTP server itself, before any middleware runs:
+ * A Vite plugin that sends the frame policy (`enforceFramePolicy`) with every response: SvelteKit's rendered pages,
+ * the project's static files and Vite's own. It is set on the HTTP server itself, before any middleware runs:
  * SvelteKit serves `static/` from a middleware registered ahead of every other plugin's that never passes the
  * request on, and Vite's `server.headers` only covers the responses Vite itself writes.
  */
 export function framePolicyPlugin(csp: string) {
+  const enforce = (res: Res) => enforceFramePolicy(res, csp);
   return {
     name: 'siteorigin-frame-policy',
     configureServer(server: {
       httpServer: { prependListener(event: 'request', fn: (req: unknown, res: Res) => void): unknown } | null;
       middlewares: { use: (fn: (req: unknown, res: Res, next: () => void) => void) => void };
     }) {
-      if (server.httpServer) server.httpServer.prependListener('request', (_req, res) => enforceFramePolicy(res, csp));
+      if (server.httpServer) server.httpServer.prependListener('request', (_req, res) => enforce(res));
       // Middleware mode has no server of its own; the earliest middleware is the closest.
       else
         server.middlewares.use((_req, res, next) => {
-          enforceFramePolicy(res, csp);
+          enforce(res);
           next();
         });
     }
