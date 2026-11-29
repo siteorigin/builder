@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { FONT_FAMILY_RE, FONT_WEIGHT_RE } from './fonts';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
 import { VIDEO_EXTENSIONS, VIDEO_FORMATS } from './video-files';
+import { AUDIO_EXTENSIONS, AUDIO_FORMATS } from './audio-files';
 import { sha256Hex } from './sha256';
 import { COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES } from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
@@ -257,9 +258,11 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
 ]);
 
 /** Only files written by the importer, inside static/assets/. */
-const ASSET_FILE = z.string().regex(new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|woff2?|${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS].join('|')})$`));
-/** A library file's new type: a picture, one of the document formats, or a video format. */
-const RELINK_MIME = z.string().regex(new RegExp(`^(image/[a-z0-9.+-]+|${[...Object.values(DOCUMENT_FORMATS), ...Object.values(VIDEO_FORMATS)].map((f) => f.mime.replace(/[.+]/g, '\\$&')).join('|')})$`));
+const ASSET_FILE = z.string().regex(new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|woff2?|${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS].join('|')})$`));
+/** A library file's new type: a picture, one of the document formats, a video format or an audio format. */
+const RELINK_MIME = z.string().regex(new RegExp(`^(image/[a-z0-9.+-]+|${[...Object.values(DOCUMENT_FORMATS), ...Object.values(VIDEO_FORMATS), ...Object.values(AUDIO_FORMATS)].map((f) => f.mime.replace(/[.+]/g, '\\$&')).join('|')})$`));
+/** How long a recording plays, in seconds (#1945). */
+const AUDIO_DURATION = z.number().positive().finite();
 /** A picture's responsive copies: each a width and an importer-named file, whose extension says its format. */
 const ASSET_VARIANTS = z.array(z.object({ width: z.number().int().positive(), file: z.string().regex(/^static\/assets\/[a-z0-9][a-z0-9-]*\.(jpg|png|webp|avif)$/) }));
 /** A crop and turn of a library image (shared/image-edit.ts): a quarter turn clockwise, then a crop of whole pixels. */
@@ -1317,8 +1320,8 @@ export const OPERATION_SCHEMAS = {
     asset: z.object({
       id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/), name: z.string().max(200),
       file: ASSET_FILE, mime: z.string(), bytes: z.number(), width: z.number().optional(), height: z.number().optional(),
-      hash: z.string(), kind: z.enum(['image', 'font', 'document', 'video']), createdAt: z.string(), variants: ASSET_VARIANTS.optional(), copiesPending: z.literal(true).optional(), description: z.string().optional(), altSuggestion: z.string().optional(),
-      font: FONT_FACE.optional(), originalName: z.string().max(255).optional()
+      hash: z.string(), kind: z.enum(['image', 'font', 'document', 'video', 'audio']), createdAt: z.string(), variants: ASSET_VARIANTS.optional(), copiesPending: z.literal(true).optional(), description: z.string().optional(), altSuggestion: z.string().optional(),
+      font: FONT_FACE.optional(), originalName: z.string().max(255).optional(), duration: AUDIO_DURATION.optional()
     })
   }),
   'asset.update': z.object({ type: z.literal('asset.update'), assetId: z.string(), name: z.string().max(120).optional(), description: limited(TEXT_LIMITS.assetDescription).optional(), altSuggestion: limited(TEXT_LIMITS.altSuggestion).optional(), font: FONT_FACE.optional() }),
@@ -1344,7 +1347,7 @@ export const OPERATION_SCHEMAS = {
   // name and descriptions stay; the file details are replaced as a whole.
   'asset.relink': z.object({
     type: z.literal('asset.relink'), assetId: z.string(), file: ASSET_FILE, mime: RELINK_MIME, bytes: z.number(), hash: z.string(),
-    width: z.number().optional(), height: z.number().optional(), variants: ASSET_VARIANTS.optional(), originalName: z.string().max(255).optional()
+    width: z.number().optional(), height: z.number().optional(), variants: ASSET_VARIANTS.optional(), originalName: z.string().max(255).optional(), duration: AUDIO_DURATION.optional()
   }),
   // Editor only: a library image cropped and turned in Assets (#1932), or with `edit` null shown as it was before.
   // The file details are the picture now shown, already written, whose copies are made once it lands (copiesPending);

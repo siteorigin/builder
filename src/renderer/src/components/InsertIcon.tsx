@@ -1,5 +1,5 @@
 import {
-  Activity, AlignHorizontalSpaceAround, BadgeInfo, BookImage, Box, ChartLine, ChartNoAxesColumn, CircleQuestionMark,
+  Activity, AlignHorizontalSpaceAround, AudioLines, BadgeInfo, BookImage, Box, ChartLine, ChartNoAxesColumn, CircleQuestionMark,
   Columns2, Columns3, Component, Contact, Diamond, FileText, GalleryHorizontal, GalleryHorizontalEnd, Heading1, Image,
   Images, AppWindow, LayoutDashboard, LayoutGrid, LayoutList, LayoutPanelLeft, LayoutPanelTop, LayoutTemplate, List, ListOrdered,
   Mail, MailPlus, MapPin, Megaphone, MessageSquareQuote, Newspaper, PanelBottom, PanelLeft, PanelRight, PanelTop, Pilcrow,
@@ -15,7 +15,7 @@ import {
  * Lucide has no icon for always has.
  */
 const INSERT_ICONS: Record<string, Icon> = {
-  Activity, AlignHorizontalSpaceAround, BadgeInfo, BookImage, Box, ChartLine, ChartNoAxesColumn, CircleQuestionMark,
+  Activity, AlignHorizontalSpaceAround, AudioLines, BadgeInfo, BookImage, Box, ChartLine, ChartNoAxesColumn, CircleQuestionMark,
   Columns2, Columns3, Component, Contact, Diamond, FileText, GalleryHorizontal, GalleryHorizontalEnd, Heading1, Image,
   Images, AppWindow, LayoutDashboard, LayoutGrid, LayoutList, LayoutPanelLeft, LayoutPanelTop, LayoutTemplate, List, ListOrdered,
   Mail, MailPlus, MapPin, Megaphone, MessageSquareQuote, Newspaper, PanelBottom, PanelLeft, PanelRight, PanelTop, Pilcrow,

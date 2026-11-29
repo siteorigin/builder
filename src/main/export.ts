@@ -9,6 +9,7 @@ import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdi
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import type { AssetRecord, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
+import { audioFormat } from '@shared/audio-files';
 import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video-files';
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { checkPublicUrl } from '@shared/public-url';
@@ -686,10 +687,10 @@ export async function unusedComponents(project: string, state: ProjectState): Pr
 }
 
 /**
- * Whether `named` found the project file `rel`: a document or a video by its whole name, so `offer-1a2b3c4d.doc` is
- * not named by `offer-1a2b3c4d.docx`.
+ * Whether `named` found the project file `rel`: a document, a video or a recording by its whole name, so
+ * `offer-1a2b3c4d.doc` is not named by `offer-1a2b3c4d.docx`.
  */
-const namesAsset = (named: NameMatcher, rel: string) => (documentFormat(rel) || videoFormat(rel) ? named.whole : named.file)(basename(rel));
+const namesAsset = (named: NameMatcher, rel: string) => (documentFormat(rel) || videoFormat(rel) || audioFormat(rel) ? named.whole : named.file)(basename(rel));
 
 export async function pruneWebsiteAssets(project: string, state: ProjectState): Promise<AssetRecord[]> {
   const site = await websiteFiles(project, state);
@@ -915,7 +916,8 @@ const them = (m: MissingAssetFiles) => ((m.original ? 1 : 0) + m.variants.length
 
 /** What several library files are, together: "images", "fonts", "images and documents", "images, documents and fonts". */
 function kindsOf(assets: AssetRecord[]): string {
-  const kinds = (['image', 'document', 'video', 'font'] as const).filter((k) => assets.some((a) => (a.kind === 'document' || a.kind === 'video' || a.kind === 'font' ? a.kind : 'image') === k)).map((k) => `${k}s`);
+  const plural = { image: 'images', document: 'documents', video: 'videos', audio: 'recordings', font: 'fonts' } as const;
+  const kinds = (['image', 'document', 'video', 'audio', 'font'] as const).filter((k) => assets.some((a) => (a.kind === 'document' || a.kind === 'video' || a.kind === 'audio' || a.kind === 'font' ? a.kind : 'image') === k)).map((k) => plural[k]);
   return kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds[kinds.length - 1]}` : kinds[0];
 }
 
@@ -964,7 +966,9 @@ export function assetSizeWarnings(state: ProjectState, omitted: readonly AssetRe
     if (a.kind === 'image' && overPixelLimit(a.mime, a.width, a.height)) out.push(pixelLimitMessage(a));
     else if (a.kind === 'video') {
       if (a.bytes > VIDEO_LARGE_BYTES) out.push(largeVideoMessage(a));
-    } else if (a.bytes > 1_500_000) out.push(`${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB; consider a smaller image.`);
+    }
+    // A recording loads only as far as a visitor plays it: no picture to make smaller.
+    else if (a.kind !== 'audio' && a.bytes > 1_500_000) out.push(`${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB; consider a smaller image.`);
   }
   return out;
 }

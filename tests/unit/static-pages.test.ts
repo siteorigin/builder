@@ -311,20 +311,20 @@ describe('what keeps a page’s scripts', () => {
   const withSection = (componentId: string, props: Record<string, unknown> = {}) => run(landing(), { type: 'node.insert', owner: page(LANDING), componentId, index: 1, props } as EditOperation);
 
   it('passes the theme’s sections that show the same without scripts, by their code as it ships, and none that do not', () => {
-    const sections = ['hero.split', 'hero.screenshot', 'intro.page', 'content.text', 'content.media', 'content.article', 'content.steps', 'content.news', 'features.grid', 'features.bento', 'features.alternating', 'stats.row', 'testimonials.grid', 'team.grid', 'logos.strip', 'cta.banner', 'contact.details', 'pricing.plans', 'pricing.compare', 'data.table', 'faq.list', 'blog.featured', 'blog.grid', 'blog.list', 'layout.section', 'layout.split'];
+    const sections = ['hero.split', 'hero.screenshot', 'intro.page', 'content.text', 'content.media', 'content.article', 'content.steps', 'content.news', 'features.grid', 'features.bento', 'features.alternating', 'stats.row', 'testimonials.grid', 'team.grid', 'logos.strip', 'cta.banner', 'contact.details', 'pricing.plans', 'pricing.compare', 'data.table', 'faq.list', 'blog.featured', 'blog.grid', 'blog.list', 'layout.section', 'layout.split', 'media.audio'];
     for (const id of sections) expect(blocked(withSection(id)), id).toBeNull();
     expect(blocked(withSection('contact.form'))).toMatchObject({ blocker: 'form' });
     expect(blocked(withSection('site.search'))).toMatchObject({ blocker: 'search' });
     expect(blocked(withSection('media.video'))).toMatchObject({ blocker: 'video' });
     for (const id of ['tabs.showcase', 'pricing.toggle', 'content.steps-media', 'content.pages', 'media.gallery', 'media.carousel']) expect(blocked(withSection(id)), id).toMatchObject({ blocker: 'code' });
-    // With the centred hero, the footer and the six blocks below, every checked component is listed here; the header is
-    // checked by its placement alone.
-    expect(Object.keys(STATIC_CODE)).toHaveLength(sections.length + 8);
+    // With the centred hero, the footer and the seven blocks below, every checked component is listed here; the header
+    // is checked by its placement alone.
+    expect(Object.keys(STATIC_CODE)).toHaveLength(sections.length + 9);
     expect(Object.keys(HEADER_CODE)).toEqual(['foundation.shell.header']);
   });
 
   it('passes the theme’s blocks in a layout’s slot, and finds one that needs scripts there', () => {
-    for (const block of ['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.video']) {
+    for (const block of ['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.audio', 'block.video']) {
       let s = landing();
       const result = applyOperations(s, [{ type: 'node.insert', owner: page(LANDING), parentId: null, componentId: 'layout.section', index: 1 } as EditOperation]);
       const section = result.results[0].nodeId as string;

@@ -1,6 +1,7 @@
-import type { ChoiceOption, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
+import type { AudioValue, ChoiceOption, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
 import { MAX_FILE_URL } from '@shared/video';
 import { canonicalRels } from '@shared/link-rel';
+import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
 import { asPlainLine, articleLines, articleOnly, cleanBlocks, cleanSpans, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, isTableBlock, startsAfresh, tableFits, type ArticleLinesState, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
 import { collectionRoutes, findEntry } from '@shared/collections';
 import { collectionIndexRoutes } from '@shared/archives';
@@ -212,6 +213,38 @@ export function normalizeVideo(v: unknown, state: ProjectState, label: string): 
   const a = own(state.assets.assets, id as string);
   if (!a) fail(`${label}: asset "${String(id).slice(0, 60)}" does not exist.`);
   if (a!.kind !== 'video') fail(`${label}: "${a!.name}" is not a video. Choose an MP4 or WebM video from Assets.`);
+  return { assetId: id as string };
+}
+
+/**
+ * An audio property's value (#1945): a library recording, as `{ assetId }`, or an address as `{ url }` or as plain
+ * text, kept as written on one line (the inspector and the page checks say when it is not one a page can play). Never
+ * both: the value says which plays. Nothing, or an empty ID, is `{ url: '' }`.
+ */
+export function normalizeAudio(v: unknown, state: ProjectState, label: string): AudioValue {
+  const address = (s: string): AudioValue => {
+    const url = s.replace(/\s*\n\s*/g, ' ').trim();
+    if (url.length > MAX_AUDIO_URL) fail(`${label}: the address is longer than ${MAX_AUDIO_URL} characters.`);
+    // An address no page can play would leave the player empty on the site: refused, saying what is wanted.
+    const problem = audioUrlProblem(url);
+    if (problem) fail(`${label}: ${problem}`);
+    return { url };
+  };
+  if (v === null || v === undefined) return { url: '' };
+  if (typeof v === 'string') return address(v);
+  if (typeof v !== 'object' || Array.isArray(v)) fail(`${label}: expected a recording, as { "assetId": "<id of a library recording>" } or { "url": "<https:// address>" }.`);
+  const o = v as Record<string, unknown>;
+  if (Object.keys(o).some((k) => k !== 'assetId' && k !== 'url')) fail(`${label}: a recording takes only assetId or url.`);
+  // A key sent empty (null, or "") says nothing, as a schema that sends every key does.
+  const id = o.assetId === null || o.assetId === undefined || o.assetId === '' ? undefined : o.assetId;
+  const url = o.url === null || o.url === undefined ? undefined : o.url;
+  if (url !== undefined && typeof url !== 'string') fail(`${label}: a recording's url must be text.`);
+  if (id !== undefined && typeof url === 'string' && url.trim()) fail(`${label}: a recording is either a library recording (assetId) or an address (url), not both.`);
+  if (id === undefined) return address((url as string | undefined) ?? '');
+  if (typeof id !== 'string') fail(`${label}: a recording's assetId must be the ID of a library recording.`);
+  const a = own(state.assets.assets, id as string);
+  if (!a) fail(`${label}: asset "${String(id).slice(0, 60)}" does not exist.`);
+  if (a!.kind !== 'audio') fail(`${label}: "${a!.name}" is not a recording. Choose an MP3, M4A, Ogg or WAV recording from Assets.`);
   return { assetId: id as string };
 }
 
@@ -532,6 +565,10 @@ function scalarValue(schema: ScalarPropSchema, v: unknown, state: ProjectState, 
       // A library video that has gone stays while it is not being changed, as a missing picture does.
       if (stored !== undefined && v && typeof v === 'object' && JSON.stringify(v) === JSON.stringify(stored)) return v;
       return normalizeVideo(v, state, label);
+    case 'audio':
+      // A library recording that has gone stays while it is not being changed, as a missing picture does.
+      if (stored !== undefined && v && typeof v === 'object' && JSON.stringify(v) === JSON.stringify(stored)) return v;
+      return normalizeAudio(v, state, label);
     case 'icon':
       // An unknown name would silently render a fallback icon, so a new one is refused with close valid names.
       if (typeof v === 'string' && v === stored && /^[a-z0-9-]{1,40}$/.test(v)) return v;

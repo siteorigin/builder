@@ -164,12 +164,12 @@ export const LOCK_HEARTBEAT_MS = 30_000;
 export const LOCK_STALE_MS = 2 * 60_000;
 /**
  * Files written by the asset importer: name-hash8.ext, plus -480w style responsive copies. Documents (PDFs and the
- * like) and videos are left out on purpose: authors placed such files in static/assets/ by hand before the library
- * took them, often with dated names ("rates-20240131.pdf") that look imported, and a sweep must never delete one of
- * those. A removed document's or video's file stays in the folder; exports leave it out.
+ * like), videos and recordings are left out on purpose: authors placed such files in static/assets/ by hand before
+ * the library took them, often with dated names ("rates-20240131.pdf") that look imported, and a sweep must never
+ * delete one of those. A removed document's, video's or recording's file stays in the folder; exports leave it out.
  */
 const IMPORTED_ASSET_RE = IMPORTED_MEDIA_FILE;
-/** Documents and videos the importer named: never swept (see above), and never searched for the names of other files. */
+/** Documents, videos and recordings the importer named: never swept (see above), and never searched for the names of other files. */
 const IMPORTED_WHOLE_RE = IMPORTED_WHOLE_FILE;
 /** An imported file is never collected this soon after it was written (its asset may still be on its way in). */
 const ASSET_GRACE_MS = 10 * 60_000;

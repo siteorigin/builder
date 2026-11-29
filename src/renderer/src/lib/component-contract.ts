@@ -281,6 +281,7 @@ export function canBeEmpty(schema: PropSchema | ScalarPropSchema): boolean {
     case 'link':
     case 'image':
     case 'video':
+    case 'audio':
     case 'choices':
     case 'table':
       return true;

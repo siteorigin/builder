@@ -20,13 +20,14 @@ import { siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
 import { formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
 import { inGenerationRun } from './structured-data';
-import { codeTakesBlocks, defFile, isDraftEntry, isDraftPage, keptPanels, liveRedirects, optionalTabGates, publishedState, resolveLink, resolveVideo, siteEntries, stateActionWorks } from './index';
+import { codeTakesBlocks, defFile, isDraftEntry, isDraftPage, keptPanels, liveRedirects, optionalTabGates, publishedState, resolveAudio, resolveLink, resolveVideo, siteEntries, stateActionWorks } from './index';
 import { effectiveItem, teaserFields } from '@shared/page-teasers';
 import { pagesShowing, partsShown, SHELL_PARTS, showsPart, type ShellPart } from '@shared/page-shell';
 import { actionWraps, cardKey } from './card-links';
 import { checkVideoValue, isVideoContract, isVideoValue, videoFieldNotes } from '@shared/video';
 import { isMapContract, mapFieldNotes, readMap } from '@shared/map';
 import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
+import { isAudioContract } from '@shared/audio';
 import { derived } from './cache';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
 import { connectedListItems } from './collection-loops';
@@ -1415,6 +1416,11 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
         if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'map', fix: props.provider === 'google' ? 'Enter the address of the place' : 'Enter the latitude and longitude of the place' });
         return;
       }
+      // The Audio player shows its heading and no player while it has no recording it can play (#1945).
+      if (isComponent(def, 'media.audio') && !resolveAudio(props.audio, { state })) {
+        if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'recording', fix: 'Choose a recording from Assets, or paste the https:// address of one' });
+        return;
+      }
       if (isComponent(def, 'media.embed') && !parseEmbedUrl(props.url)) {
         if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'embedded content', fix: 'Paste the address or embed code of the content' });
         return;
@@ -1424,6 +1430,7 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
       if (isComponent(def, 'block.video') && !plays(props.url) && !plainText(props.caption)) return;
       if (isComponent(def, 'block.map') && !readMap(props) && !plainText(props.caption)) return;
       if (isComponent(def, 'block.embed') && !parseEmbedUrl(props.url) && !plainText(props.caption)) return;
+      if (isComponent(def, 'block.audio') && !resolveAudio(props.audio, { state }) && !plainText(props.title) && !plainText(props.artist) && !shown(props.transcript, state)) return;
       filled();
     },
     done: (n) => {
@@ -1751,7 +1758,7 @@ const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolea
 export function shippedCode(state: ProjectState, def: ComponentDefinition): string | undefined {
   if (def.owner === 'theme') {
     const foundationCode = FOUNDATION_PACKS.includes(def.provenance?.pack ?? '') && ['content.text', 'content.media', 'intro.page', 'contact.details', 'shell.footer'].includes(def.componentId);
-    return def.componentId === 'shell.header' || def.componentId === 'data.table' || foundationCode || isVideoContract(def.componentId) || isMapContract(def.componentId) || isEmbedContract(def.componentId) || (isFormContract(def.componentId) && namesFormFields(def)) ? def.componentId : undefined;
+    return def.componentId === 'shell.header' || def.componentId === 'data.table' || foundationCode || isVideoContract(def.componentId) || isMapContract(def.componentId) || isEmbedContract(def.componentId) || (isAudioContract(def.componentId) && FOUNDATION_PACKS.includes(def.provenance?.pack ?? '')) || (isFormContract(def.componentId) && namesFormFields(def)) ? def.componentId : undefined;
   }
   // Back through every copy (a copy of a copy) to where it started.
   let from = def.provenance?.forkedFrom;
@@ -1806,6 +1813,14 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
   // An embed's words around it, and its title on its Show button, which shows only for content it can show.
   if (which === 'media.embed') return new Set(['eyebrow', 'heading', 'lead', ...(parseEmbedUrl(props.url) ? ['title'] : [])]);
   if (which === 'block.embed') return new Set(['caption', ...(parseEmbedUrl(props.url) ? ['title'] : [])]);
+  // A recording's title and who made it (#1945), its transcript with the button that opens it, and the download link's
+  // words while a library recording is offered. The recording itself is a setting.
+  if (isAudioContract(which)) {
+    const playable = resolveAudio(props.audio, { state });
+    const transcript = shown(props.transcript, state) ? ['transcript', 'transcriptLabel'] : [];
+    const download = props.showDownload === true && playable?.download ? ['downloadLabel'] : [];
+    return new Set([...(which === 'media.audio' ? ['eyebrow', 'heading', 'lead'] : []), 'title', 'artist', ...transcript, ...download]);
+  }
   // As the header's markup reads them: `!!name && (showSiteName || !logo?.src)`, `ctaLabel && ctaLink?.href`, the
   // notice's words once they are more than spaces, and its link beside them with a label and somewhere to go.
   const out = new Set(['links.label', 'links.link']);
@@ -4083,7 +4098,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         // layouts and compact video, map and embed show no heading of their own.
         const asShipped = shippedAsIs(def) ? def.componentId : undefined;
         const compare = asShipped === 'pricing.compare';
-        if (asShipped === 'layout.section' || asShipped === 'layout.split' || asShipped === 'block.video' || asShipped === 'block.map' || asShipped === 'block.embed') return;
+        if (asShipped === 'layout.section' || asShipped === 'layout.split' || asShipped === 'block.video' || asShipped === 'block.map' || asShipped === 'block.embed' || asShipped === 'block.audio') return;
         const which = compare ? asShipped : shippedCode(state, def);
         // Other code's headings are not known here: the page's review cannot say it has no title.
         if (!which) uninspected ||= owner.kind === 'page';
@@ -4109,7 +4124,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         // Packed Foundation introductions and content sections expose their heading level as a property.
         const packedHeading = which === 'intro.page' || which === 'content.text' || which === 'content.media';
         if (packedHeading) return heading(props.heading, levelOf(props.headingLevel));
-        const fixed = which === 'block.signup' ? 3 : which === 'contact.form' || which === 'data.table' || which === 'media.video' || which === 'media.map' || which === 'media.embed' ? 2 : 0;
+        const fixed = which === 'block.signup' ? 3 : which === 'contact.form' || which === 'data.table' || which === 'media.video' || which === 'media.map' || which === 'media.embed' || which === 'media.audio' ? 2 : 0;
         // The release's forms, table, video, map and embed take their heading's level from their placement, set from the outline
         // where the placement is the page's own. Another theme's form keeps the level its code gives it.
         // Left out where its placement inside a design hides it at every size, as the Markdown copy leaves it out.

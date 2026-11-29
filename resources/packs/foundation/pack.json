@@ -2561,6 +2561,30 @@
 				}
 			},
 			{
+				"id": "audio-podcast-episode",
+				"componentId": "media.audio",
+				"keywords": [
+					"audio",
+					"podcast",
+					"episode",
+					"music",
+					"song",
+					"mp3",
+					"sermon",
+					"interview",
+					"recording",
+					"listen",
+					"pronunciation"
+				],
+				"description": "One recording under a heading, with its title and who made it. The recording is the author's own: choose one search_assets lists as kind audio, or leave it empty and ask them to add one in Assets. Never make up an address. Add a transcript only from words the author gives you",
+				"props": {
+					"heading": "Listen to the latest episode",
+					"lead": "New conversations from the studio every other Thursday.",
+					"title": "Episode 12: Building with light",
+					"artist": "The Studio Podcast"
+				}
+			},
+			{
 				"id": "map-find-us",
 				"componentId": "media.map",
 				"keywords": [
@@ -11564,6 +11588,171 @@
 		},
 		{
 			"schemaVersion": 19,
+			"componentId": "media.audio",
+			"contractVersion": 1,
+			"name": "Audio player",
+			"description": "One recording in the browser’s own audio player under an optional heading, with its title, an artist or subtitle, an optional transcript visitors can open and an optional download link. Choose an MP3, M4A, Ogg or WAV recording from Assets, or paste the address of one. Use for a podcast episode, a song preview, a sermon or a pronunciation sample.",
+			"category": "media",
+			"tags": [
+				"audio",
+				"podcast",
+				"music",
+				"song",
+				"mp3",
+				"sound",
+				"recording",
+				"episode",
+				"player",
+				"listen",
+				"transcript",
+				"sermon",
+				"interview",
+				"pronunciation",
+				"voiceover",
+				"media"
+			],
+			"icon": "audio-lines",
+			"properties": {
+				"eyebrow": {
+					"type": "string",
+					"label": "Eyebrow",
+					"default": ""
+				},
+				"heading": {
+					"type": "string",
+					"label": "Heading",
+					"default": "Listen"
+				},
+				"headingLevel": {
+					"type": "enum",
+					"label": "Heading level",
+					"default": "h2",
+					"options": [
+						{
+							"value": "h1",
+							"label": "Heading 1 (page title)"
+						},
+						{
+							"value": "h2",
+							"label": "Heading 2"
+						},
+						{
+							"value": "h3",
+							"label": "Heading 3"
+						},
+						{
+							"value": "h4",
+							"label": "Heading 4"
+						},
+						{
+							"value": "h5",
+							"label": "Heading 5"
+						},
+						{
+							"value": "h6",
+							"label": "Heading 6"
+						}
+					],
+					"description": "Where this heading sits in the page outline that screen readers navigate. Use Heading 1 for the page title only. It does not change how the heading looks."
+				},
+				"lead": {
+					"type": "string",
+					"label": "Supporting text",
+					"default": "",
+					"multiline": true
+				},
+				"title": {
+					"type": "string",
+					"label": "Title",
+					"default": "Episode 12: Building with light",
+					"maxLength": 200,
+					"description": "What the recording is, such as “Episode 12: Building with light”. Screen readers name the player with it."
+				},
+				"artist": {
+					"type": "string",
+					"label": "Artist or subtitle",
+					"default": "The Studio Podcast",
+					"maxLength": 200,
+					"description": "Who made it, or a line about it, such as the show’s or the album’s name."
+				},
+				"audio": {
+					"type": "audio",
+					"label": "Recording",
+					"default": {
+						"url": ""
+					},
+					"description": "A recording from Assets (MP3, M4A, Ogg or WAV), or the https:// address of one on the web. The player loads only its length until a visitor presses Play."
+				},
+				"transcript": {
+					"type": "richtext",
+					"label": "Transcript",
+					"default": [],
+					"codeForm": "blocks",
+					"description": "What is said in the recording, for visitors who can’t listen or would rather read. It opens under the player."
+				},
+				"transcriptLabel": {
+					"type": "string",
+					"label": "Transcript button",
+					"default": "Transcript",
+					"maxLength": 60
+				},
+				"showDownload": {
+					"type": "boolean",
+					"label": "Offer a download",
+					"default": false,
+					"description": "Adds a link that saves the recording under its own file name. Only a recording from Assets can be downloaded."
+				},
+				"downloadLabel": {
+					"type": "string",
+					"label": "Download link",
+					"default": "Download",
+					"maxLength": 60
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Audio section",
+					"styleControls": [
+						"paddingBlock",
+						"background",
+						"color",
+						"hidden"
+					]
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Default"
+						},
+						"muted": {
+							"label": "Soft background"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				}
+			},
+			"fullListingOnly": true,
+			"id": "foundation.media.audio",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Audio player: one recording under an optional heading, in the browser's own player, with its title, an artist\n\t * or subtitle, an optional transcript to open and an optional download link.\n\t *\n\t * The player loads only the recording's length until a visitor presses Play (preload=\"metadata\"), and its keyboard\n\t * controls are the browser's own. A library recording is a file of the site, under its base path; an https://\n\t * address plays from where it is. With nothing to play, no player shows (Project health says so).\n\t */\n\timport { resolve } from '$app/paths';\n\timport { has } from '../runtime/util.js';\n\timport SoIcon from '../runtime/Icon.svelte';\n\timport SoLink from '../runtime/Link.svelte';\n\timport SoRichText from '../runtime/RichText.svelte';\n\n\tlet {\n\t\teyebrow = '',\n\t\theading = 'Listen',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\ttitle = 'Episode 12: Building with light',\n\t\tartist = 'The Studio Podcast',\n\t\taudio = null,\n\t\ttranscript = [],\n\t\ttranscriptLabel = 'Transcript',\n\t\tshowDownload = false,\n\t\tdownloadLabel = 'Download',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n\tconst raw = $derived(typeof audio?.src === 'string' ? audio.src : '');\n\tconst src = $derived(/^\\/(?!\\/)/.test(raw) ? resolve(raw) : /^https:\\/\\//i.test(raw) ? raw : '');\n\t// Only a library recording has a file name to save it under; the link downloads it rather than opening it.\n\tconst download = $derived(showDownload && src && /^\\/(?!\\/)/.test(raw) && has(audio?.download) ? { href: raw, download: audio.download } : null);\n</script>\n\n<section class={['audio', 'so-section', `audio--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"audio__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"audio__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"audio__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<!-- The heading's level is the placement's choice; a literal tag for each, as the assistant's code check requires. -->\n\t\t\t\t\t{#if headingLevel === 'h1'}<h1 data-so-text={so_text?.('heading')} class=\"audio__heading\">{heading}</h1>\n\t\t\t\t\t{:else if headingLevel === 'h3'}<h3 data-so-text={so_text?.('heading')} class=\"audio__heading\">{heading}</h3>\n\t\t\t\t\t{:else if headingLevel === 'h4'}<h4 data-so-text={so_text?.('heading')} class=\"audio__heading\">{heading}</h4>\n\t\t\t\t\t{:else if headingLevel === 'h5'}<h5 data-so-text={so_text?.('heading')} class=\"audio__heading\">{heading}</h5>\n\t\t\t\t\t{:else if headingLevel === 'h6'}<h6 data-so-text={so_text?.('heading')} class=\"audio__heading\">{heading}</h6>\n\t\t\t\t\t{:else}<h2 data-so-text={so_text?.('heading')} class=\"audio__heading\">{heading}</h2>\n\t\t\t\t\t{/if}\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"audio__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t<figure class={['audio__card', so_o?.card]}>\n\t\t\t{#if has(title) || has(artist)}\n\t\t\t\t<figcaption class=\"audio__caption\">\n\t\t\t\t\t{#if has(title)}<p data-so-text={so_text?.('title')} class=\"audio__title\">{title}</p>{/if}\n\t\t\t\t\t{#if has(artist)}<p data-so-text={so_text?.('artist')} class=\"audio__artist\">{artist}</p>{/if}\n\t\t\t\t</figcaption>\n\t\t\t{/if}\n\t\t\t{#if src}\n\t\t\t\t<audio class=\"audio__player\" controls preload=\"metadata\" {src} aria-label={has(title) ? title : undefined}></audio>\n\t\t\t{/if}\n\t\t\t{#if has(transcript) || download}\n\t\t\t\t<div class=\"audio__extras\">\n\t\t\t\t\t{#if has(transcript)}\n\t\t\t\t\t\t<details class=\"audio__transcript\">\n\t\t\t\t\t\t\t<summary class=\"audio__summary\"><SoIcon name=\"plus\" class=\"audio__toggle-icon\" /><span data-so-text={so_text?.('transcriptLabel')}>{has(transcriptLabel) ? transcriptLabel : 'Transcript'}</span></summary>\n\t\t\t\t\t\t\t<SoRichText data-so-text={so_text?.('transcript')} value={transcript} class=\"audio__transcript-text\" />\n\t\t\t\t\t\t</details>\n\t\t\t\t\t{/if}\n\t\t\t\t\t{#if download}\n\t\t\t\t\t\t<SoLink link={download} class=\"audio__download\"><span data-so-text={so_text?.('downloadLabel')}>{has(downloadLabel) ? downloadLabel : 'Download'}</span></SoLink>\n\t\t\t\t\t{/if}\n\t\t\t\t</div>\n\t\t\t{/if}\n\t\t</figure>\n\t</div>\n</section>\n\n<style>\n\t.audio {\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.audio:where(.audio--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.audio:where(.audio--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.audio__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xl);\n\t\tmin-width: 0;\n\t\tmax-width: 760px;\n\t\tmargin-inline: auto;\n\t}\n\n\t.audio__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-md);\n\t}\n\t.audio__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.audio--tone-inverse) .audio__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.audio__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.audio__lead {\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.audio--tone-inverse) .audio__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t/* The recording on a card of its own, so it reads as one thing on any background. */\n\t.audio__card {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-md);\n\t\tmin-width: 0;\n\t\tmargin: 0;\n\t\tpadding: var(--so-space-lg);\n\t\tborder: var(--so-border-default);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-surface);\n\t\tcolor: var(--so-color-text);\n\t}\n\t:where(.audio--tone-inverse) .audio__card {\n\t\tborder-color: transparent;\n\t\tbackground: color-mix(in srgb, var(--so-color-on-inverse) 8%, transparent);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.audio__caption {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xs);\n\t\tmin-width: 0;\n\t}\n\t.audio__title {\n\t\tfont-family: var(--so-text-h3-family);\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t\tfont-weight: var(--so-text-h3-weight);\n\t\tletter-spacing: var(--so-text-h3-tracking);\n\t\ttext-transform: var(--so-text-h3-transform, none);\n\t\toverflow-wrap: anywhere;\n\t}\n\t.audio__artist {\n\t\tcolor: var(--so-color-muted);\n\t\toverflow-wrap: anywhere;\n\t}\n\t:where(.audio--tone-inverse) .audio__artist {\n\t\tcolor: inherit;\n\t\topacity: 0.78;\n\t}\n\t/* The browser's own player, as wide as the card: its controls fit a phone's width. */\n\t.audio__player {\n\t\tdisplay: block;\n\t\twidth: 100%;\n\t\tmin-width: 0;\n\t}\n\t.audio__extras {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\talign-items: start;\n\t\tgap: var(--so-space-sm) var(--so-space-lg);\n\t}\n\t.audio__transcript {\n\t\tflex: 1 1 18rem;\n\t\tmin-width: 0;\n\t}\n\t/* The theme hides the browser's own marker: a plus turns to a cross when the transcript is open. */\n\t.audio__summary {\n\t\tdisplay: inline-flex;\n\t\talign-items: center;\n\t\tgap: var(--so-space-xs);\n\t\tmin-height: 44px;\n\t\tfont-weight: 600;\n\t}\n\t:where(.audio__summary) :global(.audio__toggle-icon) {\n\t\tflex: none;\n\t\twidth: 1em;\n\t\theight: 1em;\n\t}\n\t:where(.audio__transcript) :global(.audio__transcript-text) {\n\t\tpadding-block-start: var(--so-space-xs);\n\t}\n\t:where(.audio__extras) :global(.audio__download) {\n\t\tdisplay: inline-flex;\n\t\talign-items: center;\n\t\tmin-height: 44px;\n\t}\n</style>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "media.audio"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
 			"componentId": "media.map",
 			"contractVersion": 1,
 			"name": "Map",
@@ -14792,6 +14981,127 @@
 		},
 		{
 			"schemaVersion": 19,
+			"componentId": "block.audio",
+			"contractVersion": 1,
+			"name": "Compact audio",
+			"description": "One recording in the browser’s own audio player that fills the width it is given, with its title, an artist or subtitle, an optional transcript and an optional download link. A block: it goes inside a column, a grid cell or a component’s slot.",
+			"category": "media",
+			"tags": [
+				"audio",
+				"podcast",
+				"music",
+				"song",
+				"mp3",
+				"sound",
+				"recording",
+				"episode",
+				"player",
+				"listen",
+				"transcript",
+				"sermon",
+				"interview",
+				"pronunciation",
+				"voiceover",
+				"compact",
+				"block",
+				"column"
+			],
+			"icon": "audio-lines",
+			"insertAs": "element",
+			"properties": {
+				"title": {
+					"type": "string",
+					"label": "Title",
+					"default": "Episode 12: Building with light",
+					"maxLength": 200,
+					"description": "What the recording is, such as “Episode 12: Building with light”. Screen readers name the player with it."
+				},
+				"artist": {
+					"type": "string",
+					"label": "Artist or subtitle",
+					"default": "",
+					"maxLength": 200,
+					"description": "Who made it, or a line about it, such as the show’s or the album’s name."
+				},
+				"audio": {
+					"type": "audio",
+					"label": "Recording",
+					"default": {
+						"url": ""
+					},
+					"description": "A recording from Assets (MP3, M4A, Ogg or WAV), or the https:// address of one on the web. The player loads only its length until a visitor presses Play."
+				},
+				"transcript": {
+					"type": "richtext",
+					"label": "Transcript",
+					"default": [],
+					"codeForm": "blocks",
+					"description": "What is said in the recording, for visitors who can’t listen or would rather read. It opens under the player."
+				},
+				"transcriptLabel": {
+					"type": "string",
+					"label": "Transcript button",
+					"default": "Transcript",
+					"maxLength": 60
+				},
+				"showDownload": {
+					"type": "boolean",
+					"label": "Offer a download",
+					"default": false,
+					"description": "Adds a link that saves the recording under its own file name. Only a recording from Assets can be downloaded."
+				},
+				"downloadLabel": {
+					"type": "string",
+					"label": "Download link",
+					"default": "Download",
+					"maxLength": 60
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Audio",
+					"styleControls": [
+						"paddingBlock",
+						"paddingInline",
+						"background",
+						"color",
+						"radius",
+						"hidden"
+					]
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Plain"
+						},
+						"card": {
+							"label": "Card"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				}
+			},
+			"id": "foundation.block.audio",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Compact audio: one recording in the browser's own player, sized to its column, with its title, an artist or\n\t * subtitle, an optional transcript to open and an optional download link. Foundation theme code component (a block).\n\t *\n\t * The player loads only the recording's length until a visitor presses Play (preload=\"metadata\"), and its keyboard\n\t * controls are the browser's own. A library recording is a file of the site, under its base path; an https://\n\t * address plays from where it is. With nothing to play, no player shows (Project health says so).\n\t */\n\timport { resolve } from '$app/paths';\n\timport { has } from '../runtime/util.js';\n\timport SoIcon from '../runtime/Icon.svelte';\n\timport SoLink from '../runtime/Link.svelte';\n\timport SoRichText from '../runtime/RichText.svelte';\n\n\tlet {\n\t\ttitle = 'Episode 12: Building with light',\n\t\tartist = '',\n\t\taudio = null,\n\t\ttranscript = [],\n\t\ttranscriptLabel = 'Transcript',\n\t\tshowDownload = false,\n\t\tdownloadLabel = 'Download',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst raw = $derived(typeof audio?.src === 'string' ? audio.src : '');\n\tconst src = $derived(/^\\/(?!\\/)/.test(raw) ? resolve(raw) : /^https:\\/\\//i.test(raw) ? raw : '');\n\t// Only a library recording has a file name to save it under; the link downloads it rather than opening it.\n\tconst download = $derived(showDownload && src && /^\\/(?!\\/)/.test(raw) && has(audio?.download) ? { href: raw, download: audio.download } : null);\n</script>\n\n<figure class={['so-audio-block', `so-audio-block--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t{#if has(title) || has(artist)}\n\t\t<figcaption class=\"so-audio-block__caption\">\n\t\t\t{#if has(title)}<p data-so-text={so_text?.('title')} class={['so-audio-block__title', so_o?.title]}>{title}</p>{/if}\n\t\t\t{#if has(artist)}<p data-so-text={so_text?.('artist')} class=\"so-audio-block__artist\">{artist}</p>{/if}\n\t\t</figcaption>\n\t{/if}\n\t{#if src}\n\t\t<audio class=\"so-audio-block__player\" controls preload=\"metadata\" {src} aria-label={has(title) ? title : undefined}></audio>\n\t{/if}\n\t{#if has(transcript) || download}\n\t\t<div class=\"so-audio-block__extras\">\n\t\t\t{#if has(transcript)}\n\t\t\t\t<details class=\"so-audio-block__transcript\">\n\t\t\t\t\t<summary class=\"so-audio-block__summary\"><SoIcon name=\"plus\" class=\"so-audio-block__toggle-icon\" /><span data-so-text={so_text?.('transcriptLabel')}>{has(transcriptLabel) ? transcriptLabel : 'Transcript'}</span></summary>\n\t\t\t\t\t<SoRichText data-so-text={so_text?.('transcript')} value={transcript} class=\"so-audio-block__transcript-text\" />\n\t\t\t\t</details>\n\t\t\t{/if}\n\t\t\t{#if download}\n\t\t\t\t<SoLink link={download} class=\"so-audio-block__download\"><span data-so-text={so_text?.('downloadLabel')}>{has(downloadLabel) ? downloadLabel : 'Download'}</span></SoLink>\n\t\t\t{/if}\n\t\t</div>\n\t{/if}\n</figure>\n\n<style>\n\t/* Plain has no background of its own: its words take the colour of the text around it, so it reads on a dark\n\t   section as on a light one, and the root's Color sets it. Card and Dark paint their own and set their text. */\n\t.so-audio-block {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t\twidth: 100%;\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tmargin: 0;\n\t}\n\t.so-audio-block:where(.so-audio-block--tone-card) {\n\t\tpadding: var(--so-space-md);\n\t\tborder: var(--so-border-default);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-surface);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.so-audio-block:where(.so-audio-block--tone-inverse) {\n\t\tpadding: var(--so-space-md);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.so-audio-block__caption {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xs);\n\t\tmin-width: 0;\n\t}\n\t.so-audio-block__title {\n\t\tfont-family: var(--so-text-body-family);\n\t\tfont-size: var(--so-text-body-size);\n\t\tline-height: var(--so-text-body-line-height);\n\t\tfont-weight: 600;\n\t\tletter-spacing: var(--so-text-body-tracking);\n\t\ttext-transform: var(--so-text-body-transform, none);\n\t\toverflow-wrap: anywhere;\n\t}\n\t.so-audio-block__artist {\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\topacity: 0.78;\n\t\toverflow-wrap: anywhere;\n\t}\n\t/* The browser's own player, as wide as the column: its controls fit a phone's width. */\n\t.so-audio-block__player {\n\t\tdisplay: block;\n\t\twidth: 100%;\n\t\tmin-width: 0;\n\t}\n\t.so-audio-block__extras {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\talign-items: start;\n\t\tgap: var(--so-space-sm) var(--so-space-md);\n\t}\n\t.so-audio-block__transcript {\n\t\tflex: 1 1 16rem;\n\t\tmin-width: 0;\n\t}\n\t/* The theme hides the browser's own marker: a plus turns to a cross when the transcript is open. */\n\t.so-audio-block__summary {\n\t\tdisplay: inline-flex;\n\t\talign-items: center;\n\t\tgap: var(--so-space-xs);\n\t\tmin-height: 44px;\n\t\tfont-weight: 600;\n\t}\n\t:where(.so-audio-block__summary) :global(.so-audio-block__toggle-icon) {\n\t\tflex: none;\n\t\twidth: 1em;\n\t\theight: 1em;\n\t}\n\t:where(.so-audio-block__transcript) :global(.so-audio-block__transcript-text) {\n\t\tpadding-block-start: var(--so-space-xs);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t}\n\t:where(.so-audio-block__extras) :global(.so-audio-block__download) {\n\t\tdisplay: inline-flex;\n\t\talign-items: center;\n\t\tmin-height: 44px;\n\t}\n</style>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "block.audio"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
 			"componentId": "block.map",
 			"contractVersion": 1,
 			"name": "Compact map",
@@ -15381,6 +15691,33 @@
 				}
 			}
 		},
+		"media.audio": {
+			"default": "previews/media.audio.webp",
+			"variants": {
+				"tone": {
+					"muted": "previews/media.audio--tone-muted.webp",
+					"inverse": "previews/media.audio--tone-inverse.webp"
+				}
+			}
+		},
+		"media.map": {
+			"default": "previews/media.map.webp",
+			"variants": {
+				"tone": {
+					"muted": "previews/media.map--tone-muted.webp",
+					"inverse": "previews/media.map--tone-inverse.webp"
+				}
+			}
+		},
+		"media.embed": {
+			"default": "previews/media.embed.webp",
+			"variants": {
+				"tone": {
+					"muted": "previews/media.embed--tone-muted.webp",
+					"inverse": "previews/media.embed--tone-inverse.webp"
+				}
+			}
+		},
 		"cta.banner": {
 			"default": "previews/cta.banner.webp",
 			"variants": {
@@ -15547,21 +15884,12 @@
 				}
 			}
 		},
-		"media.map": {
-			"default": "previews/media.map.webp",
+		"block.audio": {
+			"default": "previews/block.audio.webp",
 			"variants": {
 				"tone": {
-					"muted": "previews/media.map--tone-muted.webp",
-					"inverse": "previews/media.map--tone-inverse.webp"
-				}
-			}
-		},
-		"media.embed": {
-			"default": "previews/media.embed.webp",
-			"variants": {
-				"tone": {
-					"muted": "previews/media.embed--tone-muted.webp",
-					"inverse": "previews/media.embed--tone-inverse.webp"
+					"card": "previews/block.audio--tone-card.webp",
+					"inverse": "previews/block.audio--tone-inverse.webp"
 				}
 			}
 		},
@@ -15812,6 +16140,18 @@
 		"fonts/space-grotesk-vietnamese-wght-normal.woff2": {
 			"size": 6712,
 			"sha256": "8895e3d49825128bfa5238e4c96e9b432d7a3dadbe5c17c6081267398305dc71"
+		},
+		"previews/block.audio--tone-card.webp": {
+			"size": 2132,
+			"sha256": "139f7f9fba9f422b03d25f68094f17ce41f7e72232b3a602ddee8679352a33c8"
+		},
+		"previews/block.audio--tone-inverse.webp": {
+			"size": 2510,
+			"sha256": "5e865b0542c0e1641f4320df07c627164514a15a34d64e20a5f998ef4fdb28ad"
+		},
+		"previews/block.audio.webp": {
+			"size": 2820,
+			"sha256": "820242a1f98ecb1bbbae255fcd42f9d52a394d113e8b319f167065357f7de4c1"
 		},
 		"previews/block.callout--tone-inverse.webp": {
 			"size": 3688,
@@ -16396,6 +16736,18 @@
 		"previews/logos.strip.webp": {
 			"size": 1488,
 			"sha256": "a2fdc691adc8d5066d3f6f25923708013b59dbb667b954dd52cc77654b04bd4d"
+		},
+		"previews/media.audio--tone-inverse.webp": {
+			"size": 1952,
+			"sha256": "5f294f0190e7d49e946ebb46ea4a84d90fcabb17a8678dd104936455ea018b45"
+		},
+		"previews/media.audio--tone-muted.webp": {
+			"size": 1878,
+			"sha256": "1a3968b2bea016324c911d986631286d661b775e230726f052dbb048ac67b409"
+		},
+		"previews/media.audio.webp": {
+			"size": 1832,
+			"sha256": "69f794555ba173c01e128c34aed48f6750d1d997b100ef7b40857a3a1915c3f0"
 		},
 		"previews/media.carousel--layout-one-column.webp": {
 			"size": 2590,

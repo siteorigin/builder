@@ -5,15 +5,16 @@ import { pipeline } from 'node:stream/promises';
 import { extname, isAbsolute, join, normalize, relative } from 'node:path';
 import { DOCUMENT_FORMATS } from '@shared/document-files';
 import { VIDEO_FORMATS } from '@shared/video-files';
+import { AUDIO_FORMATS } from '@shared/audio-files';
 import { statusPage } from '@shared/status-page';
 
-/** The downloadable documents a site can link to, and the videos it plays, as the exported website's preview serves them. */
-const documentTypes = Object.fromEntries([...Object.entries(DOCUMENT_FORMATS), ...Object.entries(VIDEO_FORMATS)].map(([ext, f]) => [`.${ext}`, f.mime]));
+/** The downloadable documents a site can link to, and the videos and recordings it plays, as the exported website's preview serves them. */
+const documentTypes = Object.fromEntries([...Object.entries(DOCUMENT_FORMATS), ...Object.entries(VIDEO_FORMATS), ...Object.entries(AUDIO_FORMATS)].map(([ext, f]) => [`.${ext}`, f.mime]));
 
 /**
  * The one range of bytes a request asks for (`Range: bytes=0-1023`, `bytes=500-`, `bytes=-500`), as a static host
  * answers it: null to send the whole file (no range, one it does not read, or several at once), or 'unsatisfiable'
- * for a range that starts past the end. A video player asks for ranges to start and to seek (#1899).
+ * for a range that starts past the end. A video or an audio player asks for ranges to start and to seek (#1899, #1945).
  */
 export function byteRange(header: string | undefined, size: number): { start: number; end: number } | 'unsatisfiable' | null {
   const m = /^bytes=(\d*)-(\d*)$/.exec(String(header ?? '').trim());
@@ -101,7 +102,7 @@ export class StaticPreviews {
           return res.end();
         }
         if (range) {
-          // Part of a file, as a video player asks for it to start playing or to seek.
+          // Part of a file, as a video or an audio player asks for it to start playing or to seek.
           res.writeHead(206, { 'content-type': type, 'content-length': range.end - range.start + 1, 'content-range': `bytes ${range.start}-${range.end}/${size}`, 'accept-ranges': 'bytes' });
           return await pipeline(createReadStream(real, { start: range.start, end: range.end }), res).catch(() => res.destroy());
         }

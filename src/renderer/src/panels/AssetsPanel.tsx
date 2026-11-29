@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Check, ChevronRight, Component, Crop, FileDown, FilePlus, FileSearch, FileText, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, MapPin, Newspaper, PanelTop, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Type, Upload } from 'lucide-react';
+import { ArrowLeft, AudioLines, Check, ChevronRight, Component, Crop, FileDown, FilePlus, FileSearch, FileText, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, MapPin, Newspaper, PanelTop, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Type, Upload } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
 import { isDocumentLink } from '@engine/apply';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
@@ -23,6 +23,8 @@ import { assetArrived, reviewImport } from '../lib/import-review';
 import { perfMark } from '../lib/perf';
 import { documentFacts, documentFileName, documentLabels, documentName, libraryDocuments } from '../lib/documents';
 import { libraryVideos, videoFacts, videoLabels, videoName } from '../lib/videos';
+import { audioFacts, audioName, libraryAudio } from '../lib/audio';
+import { assetUrl } from '../lib/model';
 import { altNotes } from '../lib/alt-review';
 import { imageUseRows, type ImageUseRow, type PlaceLabel, type UseField } from '../lib/asset-uses';
 import { defaultEditorNode } from '../lib/design-content';
@@ -48,8 +50,8 @@ const nameOf = (a: AssetRecord) => a.name.trim() || 'Untitled image';
 /** How far a pressed image tile moves before it is dragged onto the canvas rather than clicked (as Insert's tiles). */
 const DRAG_START = 5;
 
-/** The library's four kinds, each shown on its own: a long image grid never buries videos, fonts or documents. */
-type Section = 'images' | 'videos' | 'fonts' | 'documents';
+/** The library's kinds, each shown on its own: a long image grid never buries videos, fonts, documents or recordings. */
+type Section = 'images' | 'videos' | 'fonts' | 'documents' | 'audio';
 /** Smaller thumbnails, for scanning a long library by eye. Kept while the app runs, whichever project is open. */
 let compactPref = false;
 
@@ -222,21 +224,48 @@ const FILE_WORDS = {
       if (others) return `To remove this video, play another one there instead${editable ? `, or change ${places} above` : ' first'}.`;
       return editable ? `To remove this video, change ${places} above first.` : `To remove this video, add another and play it there instead first.`;
     }
+  },
+  audio: {
+    list: 'Audio',
+    noun: 'recording',
+    add: 'Add audio',
+    formats: 'MP3, M4A, Ogg or WAV, up to 25 MB',
+    intro: 'Recordings visitors play on your site, such as a podcast episode or a song preview. To play one, add an Audio player section and choose it there.',
+    used: 'used',
+    unused: 'not used',
+    file: 'Added from',
+    places: 'Played in',
+    nowhere: 'No audio player on the site plays it yet.',
+    times: (n: number) => `${n} times`,
+    restore: (used: number) => (used === 1 ? 'restore its player' : 'restore its players'),
+    replaced: (used: number) => (used === 1 ? 'Its player plays the new file.' : `All ${used} players play the new file.`),
+    moveTo: (used: number) => (used === 1 ? 'Play another recording there instead' : `Play another recording in all ${used} players`),
+    move: 'Replace',
+    moveStep: (name: string) => `Replace ${name}`,
+    moved: (n: number, from: string, to: string) => `${n === 1 ? 'The player' : `All ${n} players`} of ${from} now play${n === 1 ? 's' : ''} ${to}.`,
+    noMove: (name: string) => `${name} has a missing file, so it can’t play there instead.`,
+    keep: (used: number, others: boolean, editable: boolean) => {
+      const players = used === 1 ? 'the player that plays it' : 'the players that play it';
+      if (others) return `To remove this recording, play another one there instead${editable ? `, or change ${players} above` : ' first'}.`;
+      return editable ? `To remove this recording, change ${players} above first.` : `To remove this recording, add another and play it there instead first.`;
+    }
   }
 } as const;
 
 /**
- * Library files shown as a list (#1899): downloadable documents, and videos. Each one's name, its file, where the site
- * links to it (a document) or plays it (a video), and what can be done with it. A new version of the file goes in with
- * Replace file, and every use follows; the uses can also move to another file of the same kind. A file stays while
- * anything uses it, so no link is ever left going nowhere and no video is left playing nothing.
+ * Library files shown as a list (#1899): downloadable documents, videos and recordings (#1945). Each one's name, its
+ * file, where the site links to it (a document) or plays it (a video or a recording), and what can be done with it. A
+ * new version of the file goes in with Replace file, and every use follows; the uses can also move to another file of
+ * the same kind. A file stays while anything uses it, so no link is ever left going nowhere and nothing is left playing
+ * nothing.
  */
-function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onAdd, adding }: { kind: 'document' | 'video'; state: ProjectState; docs: AssetRecord[]; usage: Record<string, number>; missingOf: Map<string, MissingAssetFiles>; reveal: string | null; onRevealed: () => void; onAdd: () => void; adding: boolean }) {
+function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onAdd, adding, devUrl = null }: { kind: 'document' | 'video' | 'audio'; state: ProjectState; docs: AssetRecord[]; usage: Record<string, number>; missingOf: Map<string, MissingAssetFiles>; reveal: string | null; onRevealed: () => void; onAdd: () => void; adding: boolean; devUrl?: string | null }) {
   const words = FILE_WORDS[kind];
   const video = kind === 'video';
-  const labels = video ? videoLabels(docs) : documentLabels(docs);
-  const nameOf = video ? videoName : documentName;
-  const facts = video ? videoFacts : documentFacts;
+  const nameOf = video ? videoName : kind === 'audio' ? audioName : documentName;
+  const labels = documentLabels(docs, nameOf);
+  const facts = video ? videoFacts : kind === 'audio' ? audioFacts : documentFacts;
+  const Icon = video ? FileVideo : kind === 'audio' ? AudioLines : FileDown;
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Where each document's links would move to, chosen before Move links.
@@ -346,7 +375,7 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
                   onClick={() => setOpen(expanded ? null : a.id)}
                 >
                   <DisclosureMark />
-                  {video ? <FileVideo aria-hidden="true" /> : <FileDown aria-hidden="true" />}
+                  <Icon aria-hidden="true" />
                   <span className="doc-title">
                     <b>{labels.get(a.id)}</b>
                     <span className="doc-meta">{facts(a)}</span>
@@ -395,6 +424,10 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
                         }}
                       />
                     </Field>
+                    {/* A recording can be heard before it is placed, from the preview's own copy of the site's files. */}
+                    {kind === 'audio' && !gone && devUrl && typeof a.file === 'string' && (
+                      <audio className="doc-audio" controls preload="none" src={assetUrl(devUrl, a.file) ?? undefined} aria-label={`Play ${nameOf(a)}`} />
+                    )}
                     <DocumentPlaces state={state} assetId={a.id} headingId={`doc-places-${a.id}`} words={words} />
                     <div className="doc-actions">
                       {/* A missing file is located from its note; a present one gets a new version here, and every link follows. */}
@@ -458,7 +491,7 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
 }
 
 /**
- * Where the site links to a document or plays a video, under a heading: each place a row that goes there, as the image
+ * Where the site links to a document or plays a video or a recording, under a heading: each place a row that goes there, as the image
  * details list theirs.
  */
 function DocumentPlaces({ state, assetId, headingId, words }: { state: ProjectState; assetId: string; headingId: string; words: (typeof FILE_WORDS)[keyof typeof FILE_WORDS] }) {
@@ -620,7 +653,7 @@ function placesOf(state: ProjectState, assetId: string): Place[] {
     const one = props.length === 1 ? d.properties[props[0]] : undefined;
     const parts = one?.type === 'object' ? Object.keys(one.fields).filter((f) => count(one.default?.[f]) + count(one.fields[f])) : [];
     const go = openComponentDefaults(d.id, one ? props[0] : undefined, 'link', parts.length === 1 ? parts[0] : undefined);
-    if (c) out.push({ key: `default/${d.id}`, icon: 'component', where: `${d.name} default`, what: `Starting ${kind === 'document' ? 'link' : kind === 'video' ? 'video' : 'image'} for new copies`, count: c, ...(editable(state, d.id) ? { go } : {}) });
+    if (c) out.push({ key: `default/${d.id}`, icon: 'component', where: `${d.name} default`, what: `Starting ${kind === 'document' ? 'link' : kind === 'video' ? 'video' : kind === 'audio' ? 'recording' : 'image'} for new copies`, count: c, ...(editable(state, d.id) ? { go } : {}) });
   }
   for (const p of Object.values(state.pages)) {
     const c = count(p.seo) + (p.seo.socialImage === assetId ? 1 : 0);
@@ -785,6 +818,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const sameNames = useMemo(() => sameNameLabels(assets, assetUsage ?? {}, (a) => nameOf(a).toLowerCase()), [assets, assetUsage]);
   const fonts = useMemo(() => Object.values(assetsDoc ?? {}).filter(isValidFontAsset).sort((a, b) => fontLabel(a).localeCompare(fontLabel(b))), [assetsDoc]);
   const documents = useMemo(() => (snap ? libraryDocuments(snap.state) : []), [snap]);
+  const recordings = useMemo(() => (snap ? libraryAudio(snap.state) : []), [snap]);
   // The document "Open in Assets" asked for, until the list has opened it.
   const [shownDocument, setShownDocument] = useState<string | null>(null);
   const revealed = useCallback(() => setShownDocument(null), []);
@@ -792,6 +826,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // The video "Open in Assets" asked for, until the list has opened it.
   const [shownVideo, setShownVideo] = useState<string | null>(null);
   const videoRevealed = useCallback(() => setShownVideo(null), []);
+  // The recording "Open in Assets" asked for, until the list has opened it.
+  const [shownAudio, setShownAudio] = useState<string | null>(null);
+  const audioRevealed = useCallback(() => setShownAudio(null), []);
   // The font "Open in Assets" asked for (a missing file in Project health or an export), until its family has opened.
   const [shownFont, setShownFont] = useState<string | null>(null);
   const fontRevealed = useCallback(() => setShownFont(null), []);
@@ -841,11 +878,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         setSelected(null);
         setShownDocument(null);
         setShownVideo(null);
+        setShownAudio(null);
         setShownFont(null);
         return;
       }
       const kind = Object.hasOwn(s.state.assets.assets, assetId) ? s.state.assets.assets[assetId]?.kind : undefined;
-      if (kind !== 'image' && kind !== 'document' && kind !== 'video' && kind !== 'font') return;
+      if (kind !== 'image' && kind !== 'document' && kind !== 'video' && kind !== 'audio' && kind !== 'font') return;
       replaceSession.current++;
       setReplacing(false);
       if (kind === 'font') {
@@ -864,6 +902,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         setSelected(null);
         setSection('videos');
         setShownVideo(assetId);
+        return;
+      }
+      if (kind === 'audio') {
+        setSelected(null);
+        setSection('audio');
+        setShownAudio(assetId);
         return;
       }
       setSection('images');
@@ -906,6 +950,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const shown = mode === 'unused' ? foundUnused : mode === 'missing' ? foundDamaged : found;
   const missingDocs = documents.filter((d) => missingOf.get(d.id)?.original).length;
   const missingVideos = videos.filter((d) => missingOf.get(d.id)?.original).length;
+  const missingAudio = recordings.filter((d) => missingOf.get(d.id)?.original).length;
   const removable = shown.filter((a) => !usage[a.id]);
 
   /** Focus moves to the tile (when it is still shown), else search, else the empty state's Add images. */
@@ -994,12 +1039,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       const addedFonts = added.filter((id) => doc[id]?.kind === 'font').length;
       const addedDocuments = added.filter((id) => doc[id]?.kind === 'document').length;
       const addedVideos = added.filter((id) => doc[id]?.kind === 'video').length;
-      const addedImages = added.length - addedFonts - addedDocuments - addedVideos;
+      const addedAudio = added.filter((id) => doc[id]?.kind === 'audio').length;
+      const addedImages = added.length - addedFonts - addedDocuments - addedVideos - addedAudio;
       const parts = [
         addedImages ? `Added ${plural(addedImages, 'image', 'images')}.` : '',
         addedFonts ? `Added ${plural(addedFonts, 'font', 'fonts')}. Use ${addedFonts === 1 ? 'it' : 'them'} in Site styles.` : '',
         addedDocuments ? `Added ${plural(addedDocuments, 'document', 'documents')}. Link a button to ${addedDocuments === 1 ? 'it' : 'them'}: choose Document as the link’s destination.` : '',
         addedVideos ? `Added ${plural(addedVideos, 'video', 'videos')}. Choose ${addedVideos === 1 ? 'it' : 'one'} as a Video section’s video to show ${addedVideos === 1 ? 'it' : 'it on a page'}.` : '',
+        addedAudio ? `Added ${plural(addedAudio, 'recording', 'recordings')}. Play ${addedAudio === 1 ? 'it' : 'them'} with an Audio player section.` : '',
         restored.length ? (restoredName ? `Put back the missing file of ${restoredName}.` : `Put back the missing files of ${plural(restored.length, 'font', 'fonts')}.`) : '',
         already ? `${plural(already, 'file was', 'files were')} already here.` : '',
         r.note ?? '',
@@ -1133,6 +1180,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const addVideos = async () => {
     if (importing) return;
     await importFiles(undefined, 'video');
+  };
+  const addAudio = async () => {
+    if (importing) return;
+    await importFiles(undefined, 'audio');
   };
   const addFonts = async () => {
     if (importing) return;
@@ -2128,6 +2179,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         ? { label: 'Add documents', icon: <FilePlus />, run: () => void addDocuments(), title: 'Choose PDFs or other files for visitors to download' }
         : section === 'videos'
           ? { label: 'Add videos', icon: <FilePlus />, run: () => void addVideos(), title: 'Choose MP4 or WebM videos for the site to play' }
+        : section === 'audio'
+          ? { label: 'Add audio', icon: <AudioLines />, run: () => void addAudio(), title: 'Choose MP3, M4A, Ogg or WAV recordings for the site to play' }
           : { label: 'Add images', icon: <ImagePlus />, run: () => void addImages(), title: 'Choose images to add, or drop files anywhere on this panel' };
   // An empty kind needs no count: its tab says so when opened, and the row stays inside a narrow sidebar.
   const tabCount = (n: number) => !narrow && n > 0 && <span className="asset-count">{n}</span>;
@@ -2136,7 +2189,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     <>
       <div className="panel-head">
         <h3>Assets</h3>
-        {browsing && (section === 'fonts' || (section === 'images' ? assets.length : section === 'videos' ? videos.length : documents.length) > 0) && (
+        {browsing && (section === 'fonts' || (section === 'images' ? assets.length : section === 'videos' ? videos.length : section === 'audio' ? recordings.length : documents.length) > 0) && (
           <button className="btn btn-sm asset-add" onClick={add.run} disabled={importing} title={add.title}>
             {add.icon} {add.label}
           </button>
@@ -2197,12 +2250,31 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               },
               {
                 value: 'documents',
-                label: <>Documents {tabCount(documents.length)}</>,
+                // Four tabs fit the narrowest sidebar only with this one's shorter name, which is shown but not read.
+                label: narrow ? (
+                  <>
+                    <span aria-hidden="true">Docs</span>
+                    <span className="sr-only">Documents</span>
+                  </>
+                ) : (
+                  <>Documents {tabCount(documents.length)}</>
+                ),
                 // A document whose file has gone is flagged on its tab, so it is found without opening the tab.
                 icon: missingDocs ? <TriangleAlert className="asset-tab-warn" role="img" aria-label={`${plural(missingDocs, 'document has', 'documents have')} a missing file:`} /> : undefined,
                 panel: () => (
                   <div className="panel-body">
                     <FileList kind="document" state={snap.state} docs={documents} usage={usage} missingOf={missingOf} reveal={shownDocument} onRevealed={revealed} onAdd={() => void addDocuments()} adding={importing} />
+                  </div>
+                )
+              },
+              {
+                value: 'audio',
+                label: <>Audio {tabCount(recordings.length)}</>,
+                // A recording whose file has gone is flagged on its tab, so it is found without opening the tab.
+                icon: missingAudio ? <TriangleAlert className="asset-tab-warn" role="img" aria-label={`${plural(missingAudio, 'recording has', 'recordings have')} a missing file:`} /> : undefined,
+                panel: () => (
+                  <div className="panel-body">
+                    <FileList kind="audio" state={snap.state} docs={recordings} usage={usage} missingOf={missingOf} reveal={shownAudio} onRevealed={audioRevealed} onAdd={() => void addAudio()} adding={importing} devUrl={devUrl} />
                   </div>
                 )
               }

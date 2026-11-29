@@ -46,7 +46,7 @@ import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
-import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
+import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewAudioFile, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
@@ -756,7 +756,7 @@ type LandingFailure = { stale?: boolean; rejected?: boolean };
 
 
 /** Each kind of library file, as "it is not …" names it. */
-const KIND_NOUN: Record<AssetRecord['kind'], string> = { image: 'an image', font: 'a font', document: 'a document', video: 'a video' };
+const KIND_NOUN: Record<AssetRecord['kind'], string> = { image: 'an image', font: 'a font', document: 'a document', video: 'a video', audio: 'a recording' };
 export class Controller {
   session: ProjectSession | null = null;
   /** What Assets asks about the library images it shows, read once for both questions and remembered under each file's stat. */
@@ -4166,20 +4166,21 @@ export class Controller {
     return (s && a && (await this.libraryImages.facts(s.dir, a))?.metadata) || null;
   }
 
-  /** The file chooser for importing: images (HEIC photos included), fonts, documents, videos, or all of them. Null when it was closed. */
+  /** The file chooser for importing: images (HEIC photos included), fonts, documents, videos, audio, or all of them. Null when it was closed. */
   private async chooseImportFiles(only?: AssetRecord['kind'], single = false): Promise<string[] | null> {
     const groups = {
       image: { name: 'Images', extensions: IMPORT_IMAGE_EXTENSIONS },
       font: { name: 'Fonts', extensions: FONT_EXTENSIONS },
       document: { name: 'Documents', extensions: DOCUMENT_EXTENSIONS },
-      video: { name: 'Videos', extensions: VIDEO_EXTENSIONS }
+      video: { name: 'Videos', extensions: VIDEO_EXTENSIONS },
+      audio: { name: 'Audio', extensions: AUDIO_EXTENSIONS }
     };
     const r = await dialog.showOpenDialog(this.getWindow()!, {
-      title: only ? `Import ${only}s` : 'Import images, fonts, documents or videos',
+      title: only === 'audio' ? 'Import audio' : only ? `Import ${only}s` : 'Import images, fonts, documents, videos or audio',
       properties: single ? ['openFile'] : ['openFile', 'multiSelections'],
       filters: only
         ? [groups[only]]
-        : [{ name: 'Images, fonts, documents and videos', extensions: [...IMPORT_IMAGE_EXTENSIONS, ...FONT_EXTENSIONS, ...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS] }, groups.image, groups.font, groups.document, groups.video]
+        : [{ name: 'Images, fonts, documents, videos and audio', extensions: [...IMPORT_IMAGE_EXTENSIONS, ...FONT_EXTENSIONS, ...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS] }, groups.image, groups.font, groups.document, groups.video, groups.audio]
     });
     return r.canceled ? null : r.filePaths;
   }
@@ -4338,6 +4339,8 @@ export class Controller {
     for (const f of files) {
       const name = basename(f);
       if ((!only || only === 'image') && isAssetOfKind(f, 'image')) rows.push(await reviewImportFile(f, { converter: !!this.photoDecoder, opaque: isOpaquePicture }));
+      // A recording the import would refuse is named now, with the import's reason.
+      else if ((!only || only === 'audio') && isAssetOfKind(f, 'audio')) rows.push(await reviewAudioFile(f));
       else if (only ? isAssetOfKind(f, only) : isAssetOfKind(f, 'font') || isAssetOfKind(f, 'document') || isAssetOfKind(f, 'video')) rows.push({ path: f, name, bytes: 0, action: 'import' });
       // What the import would skip or refuse, the review names, so it is never counted among the files added.
       else
@@ -4346,7 +4349,7 @@ export class Controller {
           name,
           bytes: 0,
           action: 'refuse',
-          reason: only ? `it is not ${KIND_NOUN[only]}.` : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, and MP4 or WebM videos can be added.'
+          reason: only ? `it is not ${KIND_NOUN[only]}.` : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg or WAV audio can be added.'
         });
     }
     return { paths: files, rows };
@@ -4464,9 +4467,9 @@ export class Controller {
           const claimed = this.copyingIn(s);
           for (const a of waiting) claimed.add(a.id);
           if (ops.length) {
-            const kinds = ['font', 'image', 'document', 'video'] as const;
+            const kinds = ['font', 'image', 'document', 'video', 'audio'] as const;
             const one = kinds.find((k) => ops.every((o) => o.asset.kind === k));
-            const noun = one ? [one, `${one}s`] : ['file', 'files'];
+            const noun = one === 'audio' ? ['recording', 'recordings'] : one ? [one, `${one}s`] : ['file', 'files'];
             const r = await s.apply({ operations: ops }, { label: ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`, source: 'user', ...(askingRun ? { asking: { runId: askingRun, imports: true as const } } : {}) });
             if (!r.ok) {
               for (const a of waiting) claimed.delete(a.id);
@@ -5776,10 +5779,11 @@ export class Controller {
     if (!s) return { ok: false };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     const before = s.state.assets.assets[assetId];
-    // A document's or a video's file can be swapped for a new version whenever the author likes: its uses follow.
-    const document = before?.kind === 'document' || before?.kind === 'video';
+    // A document's, a video's or a recording's file can be swapped for a new version whenever the author likes: its uses follow.
+    const audio = before?.kind === 'audio';
+    const document = before?.kind === 'document' || before?.kind === 'video' || audio;
     const font = before?.kind === 'font';
-    const what = before?.kind === 'video' ? 'video' : document ? 'document' : font ? 'font' : 'image';
+    const what = before?.kind === 'video' ? 'video' : audio ? 'recording' : document ? 'document' : font ? 'font' : 'image';
     const gone = { ok: false, message: `That ${what} is no longer in the library.` };
     if (before?.kind !== 'image' && !document && !font) return gone;
     let file = path;
@@ -5789,7 +5793,7 @@ export class Controller {
         buttonLabel: 'Use this file',
         properties: ['openFile'],
         filters: [
-          what === 'video' ? { name: 'Videos', extensions: VIDEO_EXTENSIONS } : document ? { name: 'Documents', extensions: DOCUMENT_EXTENSIONS } : font ? { name: 'Fonts', extensions: FONT_EXTENSIONS } : { name: 'Images', extensions: IMAGE_EXTENSIONS }
+          what === 'video' ? { name: 'Videos', extensions: VIDEO_EXTENSIONS } : audio ? { name: 'Audio', extensions: AUDIO_EXTENSIONS } : document ? { name: 'Documents', extensions: DOCUMENT_EXTENSIONS } : font ? { name: 'Fonts', extensions: FONT_EXTENSIONS } : { name: 'Images', extensions: IMAGE_EXTENSIONS }
         ]
       });
       if (r.canceled || !r.filePaths[0]) return { ok: false };
@@ -5825,6 +5829,7 @@ export class Controller {
         if (r.error?.code === 'STALE_REVISION') return { ok: false, message: `The project changed while ${basename(file)} was being stored, so ${name} was left as it is. Locate the file again.` };
         if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be given the new file.` };
         if (what === 'video') return { ok: true, message: `${basename(file)} now plays wherever ${name} is used.` };
+        if (audio) return { ok: true, message: `Every player of ${name} now plays ${basename(file)}.` };
         if (document) return { ok: true, message: `Every link to ${name} now downloads ${basename(file)}.` };
         // Every use now shows the new picture with the alt text it had: those are listed for the author to check.
         const altReview = (r.results?.[0]?.altReview ?? []) as AltReview[];

@@ -96,6 +96,8 @@ export function hasContent(schema: PropSchema, v: unknown): boolean {
       const o = (typeof v === 'object' ? v : {}) as { assetId?: unknown; url?: unknown };
       return (typeof o.assetId === 'string' && o.assetId !== '') || (typeof o.url === 'string' && o.url.trim() !== '');
     }
+    case 'audio':
+      return !isEmptyPropValue(schema, v);
     case 'choices':
       return Array.isArray(v) && v.length > 0;
     case 'table': {

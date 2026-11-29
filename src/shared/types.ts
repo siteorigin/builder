@@ -144,6 +144,12 @@ export interface ImageValue {
 export type VideoValue = { assetId: string } | { url: string };
 
 /**
+ * The recording an audio property plays (#1945): a library recording, by its ID, or the https:// address the author
+ * pasted. Always exactly one of the two; `{ url: '' }` is no recording.
+ */
+export type AudioValue = { assetId: string } | { url: string };
+
+/**
  * Where a value is: in an element (`owner`, `nodeId`) or in a component property's starting value (`definitionId`);
  * `path` steps from there to it by key, and through list items by their ID (by position, for one without).
  */
@@ -357,6 +363,14 @@ export interface VideoProp extends PropBase {
   type: 'video';
   default: VideoValue;
 }
+/**
+ * A recording to play: a library recording, or an address (see AudioValue). A code component receives what its
+ * player reads (shared/audio.ts ResolvedAudio): the file's address and, for a library recording, its download name.
+ */
+export interface AudioProp extends PropBase {
+  type: 'audio';
+  default: AudioValue;
+}
 export interface IconProp extends PropBase {
   type: 'icon';
   default: string;
@@ -393,6 +407,7 @@ export type ScalarPropSchema =
   | LinkProp
   | ImageProp
   | VideoProp
+  | AudioProp
   | IconProp
   | ChoicesProp
   | TokenProp;
@@ -1407,9 +1422,12 @@ export interface AssetRecord {
   hash: string;
   /**
    * A document is a file visitors download (a PDF, a spreadsheet), linked to rather than shown. A video is an MP4 or
-   * WebM clip the site plays in its own player (#1899), stored as it was added.
+   * WebM clip the site plays in its own player (#1899), and audio an MP3, M4A, Ogg or WAV recording the site plays in a
+   * native audio player (#1945), each stored as it was added.
    */
-  kind: 'image' | 'font' | 'document' | 'video';
+  kind: 'image' | 'font' | 'document' | 'video' | 'audio';
+  /** For audio: how long the recording plays, in seconds, when its file's headers say. */
+  duration?: number;
   /**
    * Generated copies for responsive srcsets, narrowest first: smaller copies in the picture's own format, and WebP and
    * AVIF sets that reach its full width. Each copy's format is its file's extension (see shared/picture-formats.ts).
