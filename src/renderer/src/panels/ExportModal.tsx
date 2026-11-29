@@ -16,7 +16,7 @@ import { sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
 import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees } from '@engine/validate';
 import { publishedState } from '@generator/index';
-import { destinationLabel, noteState } from '../lib/destinations';
+import { destinationLabel, entryTextDestination, noteState } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
 import { dialogFixLines, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
@@ -58,7 +58,7 @@ function openFailedPage(pageId: string) {
 
 /** Select the element that holds a link to a draft, on the page or shared part it is in, so the link can be changed. */
 function openDraftLink(l: DraftLink) {
-  // A collection entry's text has no place in the inspector yet (the dialog offers no button for one).
+  // A collection entry's text is changed in the writer: its row opens that instead (entryTextDestination).
   if (l.owner.kind === 'entry') return;
   const owner = l.owner as { kind: 'page' | 'shell' | 'template' | 'archive'; id: string };
   const s = getState();
@@ -975,14 +975,21 @@ export function ExportModal() {
                   <ul className="export-draft-links" id={linksId} hidden={longLinks && !linksOpen}>
                     {draftLinks.map((l, i) => {
                       const said = describeDraftLink(state, l);
+                      // A link in an entry's text is changed in the writer, where Project health's finding for it leads.
+                      const entry = l.owner.kind === 'entry' ? entryTextDestination(state, l.owner.id) : null;
                       return (
                         <li key={i}>
                           <span className="grow">{said}</span>
-                          {/* A collection entry's text has no place in the inspector yet: the line names the entry. */}
-                          {l.owner.kind !== 'entry' && (
-                            <button className="btn btn-sm" disabled={locked} aria-label={`Open ${said} in the inspector`} aria-describedby="export-draft-links-summary" onClick={() => openDraftLink(l)}>
-                              Open
+                          {entry ? (
+                            <button className="btn btn-sm" disabled={locked} aria-label={`${destinationLabel(entry)}: ${said}`} aria-describedby="export-draft-links-summary" onClick={() => openEditorDestination(entry)}>
+                              {destinationLabel(entry)}
                             </button>
+                          ) : (
+                            l.owner.kind !== 'entry' && (
+                              <button className="btn btn-sm" disabled={locked} aria-label={`Open ${said} in the inspector`} aria-describedby="export-draft-links-summary" onClick={() => openDraftLink(l)}>
+                                Open
+                              </button>
+                            )
                           )}
                         </li>
                       );
