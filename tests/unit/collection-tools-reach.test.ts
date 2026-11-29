@@ -465,7 +465,8 @@ describe('a small model’s request about a collection’s index or terms', () =
     // A project without a collection has no index or terms to change.
     const plain = createStarterState('business', 'Riverside Studio', false);
     expect(asksForCollection('Disable tag archives', plain)).toBe(false);
-    expect(asksForCollection('Make the hero teal', state)).toBe(false);
+    for (const text of ['Make the hero teal', 'Add meta tags', 'Archive this page', 'Alphabetize the category labels in this menu']) expect(asksForCollection(text, state), text).toBe(false);
+    expect(asksForCollection('Turn on pagination', state)).toBe(true);
   });
 
   it('a run that can make a collection gets the order and term tools only once the project has one', () => {

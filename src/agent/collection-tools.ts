@@ -55,7 +55,7 @@ const LINK_OPTIONS = z
   .object({
     link: z.string().min(1).max(MAX_ENTRY_CHARS).describe('A plain link value.'),
     newTab: z.boolean().optional().describe('Not for a document.'),
-    rel: z.array(z.enum(LINK_RELS)).max(LINK_RELS.length).optional().describe('https://… only.')
+    rel: z.array(z.enum(LINK_RELS)).max(LINK_RELS.length).optional().describe('Web addresses only: nofollow, sponsored (paid), ugc (by visitors).')
   })
   .strict();
 type LinkOptions = z.infer<typeof LINK_OPTIONS>;
@@ -92,7 +92,7 @@ export const UPSERT_ENTRY_ARGS = z
     description: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('Search description. "" resets.'),
     socialImage: z.string().min(1).max(80).nullable().optional().describe('Sharing image assetId; null resets.'),
     canonical: z.string().max(CANONICAL_URL_MAX).optional().describe('https://… of the original. "" resets.'),
-    noindex: z.boolean().optional().describe('Hide from search engines.'),
+    noindex: z.boolean().optional().describe('Ask search engines not to list it; it stays published.'),
     searchHidden: z.boolean().optional().describe('Hide from site search.'),
     values: z
       .array(z.object({ field: z.string().min(1).max(60).describe('A custom field\'s name, from read_project collections fields.'), value: FIELD_VALUE }).strict())
@@ -852,7 +852,7 @@ export const DEFINE_COLLECTION_ARGS = z
         'Search, filters and sorting visitors get on every page of its index (a real estate or directory index), over every published entry, with the ready-made cards or in its own design\'s loops over the page\'s entries; and in each list connect_collection_list gives browse, over that list\'s entries only. read_project shows the current setting as browse. search: its titles, excerpts and categories, and the options of its choice filters. filters: terms.<grouping ID>, or field.<name> of an enum (pick options), boolean (yes or no) or number field (a range). sort: title, publishedAt, or field.<name> of a string, number or date field. Replaces the whole setting; null removes it.'
       ),
     description: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('Its index\'s search description. "" removes it.'),
-    pageSize: z.number().int().min(1).max(100).optional().describe('Entries per index page. Default 10.'),
+    pageSize: z.number().int().min(1).max(100).optional().describe('Entries per page of its index and its category and tag archives. Default 10.'),
     termArchives: z.boolean().optional().describe('Categories and tags get archive pages. Default true.'),
     categoryDescriptions: z
       .array(z.object({ termId: z.string().min(1).max(60), description: z.string().max(TEXT_LIMITS.pageDescription).describe('"" removes it.') }).strict())
@@ -1027,8 +1027,8 @@ export const REORDER_ENTRIES_ARGS = z
 export type ReorderEntriesArgs = z.infer<typeof REORDER_ENTRIES_ARGS>;
 
 export const REORDER_ENTRIES_DESCRIPTION =
-  "Set the order of a collection's entries (its editorial order: what lists sorted by entryOrder and list_collection_entries show; its index and archive pages always list newest first), drafts included. entryIds go first, in the order given, and every other entry keeps its order after them, so \"put Mara first\" sends her ID alone. null goes back to newest first. A collection synced from an external source (readOnly) cannot be reordered.";
-export const REORDER_ENTRIES_BRIEF = 'entryIds go first, in order; the rest keep their order after them. null: newest first. Never a readOnly one.';
+  "Set the order of a collection's entries (its editorial order: what lists sorted by entryOrder and list_collection_entries show; its ready-made index and archive pages list newest first), drafts included. entryIds go first, in the order given, and every other entry keeps its order after them, so \"put Mara first\" sends her ID alone. null goes back to newest first. A collection synced from an external source (readOnly) cannot be reordered.";
+export const REORDER_ENTRIES_BRIEF = 'entryIds go first, in order; the rest keep their order after them. null: newest first. Lists sorted by entryOrder follow it; the ready-made index stays newest first. Never a readOnly one.';
 
 export const UPDATE_TERM_ARGS = z
   .object({
