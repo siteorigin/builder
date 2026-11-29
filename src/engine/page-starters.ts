@@ -47,7 +47,8 @@ export const PAGE_STARTER_SECTIONS: Record<PageStarter, StarterSection[]> = {
   empty: [],
   intro: [intro],
   services: [intro, { componentId: 'features.grid' }, { componentId: 'content.text', variant: 'muted' }],
-  about: [intro, { componentId: 'content.media', variant: 'media-end', props: () => ({ eyebrow: 'Our story', actionLabel: '' }) }, { componentId: 'team.grid', variant: 'muted' }],
+  // Its story's button and "More about us" link would have nowhere to go from the About page itself.
+  about: [intro, { componentId: 'content.media', variant: 'media-end', props: () => ({ eyebrow: 'Our story', actionLabel: '', linkLabel: '' }) }, { componentId: 'team.grid', variant: 'muted' }],
   // The form is not connected to any form service until the author connects it, whatever a theme's own default is.
   contact: [intro, { componentId: 'contact.details', props: () => ({ eyebrow: '' }) }, { componentId: 'contact.form', variant: 'muted', props: () => ({ eyebrow: '', endpoint: '', accessKey: '' }), required: ['endpoint', 'accessKey'] }],
   pricing: [intro, { componentId: 'pricing.plans', props: () => ({ eyebrow: '' }), settle: linkPlanActions }, { componentId: 'faq.list', variant: 'muted', props: () => ({ eyebrow: '', heading: 'Questions about pricing' }) }],

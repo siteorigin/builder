@@ -31,7 +31,7 @@ import { itemStylesOf, liveItemStyles } from '@shared/item-styles';
 import { CODE_TEXT_ATTR, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { findTheme } from '@catalogue/index';
 import { shippedAsIs } from '@engine/shipped-copy';
-import { headingInMarkdownOnly, shippedOutline, shownWhenChosen } from './shipped-outlines';
+import { headingInMarkdownOnly, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
 
 const BUTTONS = new Set(['primary', 'secondary', 'text', 'light']);
 
@@ -1066,6 +1066,8 @@ export function unlinkedButtons(state: ProjectState, tree: NodeTree): UnlinkedBu
   const shownAgain = new Set<string>();
   const through = new Map<UnlinkedButton, string[]>();
   walkRendered(state, tree, {
+    // Foundation's sections are code: read through the designs that stand for the buttons their markup shows.
+    outline: (def) => shippedButtonsOutline(state, def),
     again: (slot) => void shownAgain.add(slot),
     node: (n, scope, reportId, inDef) => {
       if (!inDef) return;
@@ -1094,7 +1096,10 @@ export function unlinkedButtons(state: ProjectState, tree: NodeTree): UnlinkedBu
       // A button that changes its component's state is a real button with nowhere to go.
       if (!BUTTONS.has(appearance) || !label || resolveLink(link, { state }) || stateActionWorks(def, n.stateAction, n.id)) return;
       if (!inDef) return void out.push({ nodeId: reportId, label });
-      const found: UnlinkedButton = { nodeId: reportId, label, defNodeId: n.id };
+      const found: UnlinkedButton = { nodeId: reportId, label };
+      // A shipped section's button is a node of the design read for it, which no definition holds: it is found by the
+      // placement's field alone, never mistaken for a node of the same ID in a design around it.
+      if (def && state.components[def.id] === def) found.defNodeId = n.id;
       if (scope.placement && scope.path?.length) found.itemPath = scope.path;
       const to = placementField(n.link, scope);
       if (to && fieldSchema(state, tree, reportId, to)?.type === 'link') found.link = to;
