@@ -8,7 +8,7 @@ import './ProjectTasks.css';
  * where they show; ticking, moving (its menu, or Alt+Up and Alt+Down), linking and removing are gestures, which wait
  * while the project is read-only or the AI is changing it, as every gesture does.
  */
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpRight, Ellipsis, Link2, ListTodo, StickyNote, Trash2, Unlink, X } from 'lucide-react';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectTask, ProjectTaskTarget } from '@shared/types';
@@ -45,10 +45,16 @@ function TaskList() {
   const items = state ? projectTasks(state) : [];
   const { open, done } = taskGroups(items);
   const menu = useMenu();
+  const present = items.map((t) => t.id).join(' ');
   const [noteFor, setNoteFor] = useState<string | null>(null);
   // Why each task's title as typed can't be saved (it is empty), by task, shown under it.
   const [titleProblems, setTitleProblems] = useState<Record<string, string>>({});
   const titleId = useId();
+  // A task that leaves the list takes its title's refusal with it: undoing its removal brings back the saved title.
+  useEffect(() => {
+    const ids = new Set(present.split(' '));
+    setTitleProblems((cur) => (Object.keys(cur).every((id) => ids.has(id)) ? cur : Object.fromEntries(Object.entries(cur).filter(([id]) => ids.has(id)))));
+  }, [present]);
 
   /**
    * Focus a task's checkbox (or the field for a new task) once a change to the list has landed: the row it was on has

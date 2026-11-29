@@ -368,6 +368,9 @@ describe('copies and views of the project', () => {
     writeFileSync(join(src, 'siteorigin', 'tasks - Copy.json'), SECRET);
     mkdirSync(join(src, 'siteorigin', 'pages'), { recursive: true });
     writeFileSync(join(src, 'siteorigin', 'pages', 'tasks.json'), '{}');
+    // A folder named like one is neither the list nor a copy of it.
+    mkdirSync(join(src, 'siteorigin', 'client-tasks.json.d'), { recursive: true });
+    writeFileSync(join(src, 'siteorigin', 'client-tasks.json.d', 'helper.js'), 'export default 1;');
     const exported = join(temp('export'), 'site');
     await copyProjectSource(src, exported);
     expect(existsSync(join(exported, 'siteorigin/site.json'))).toBe(true);
@@ -378,6 +381,7 @@ describe('copies and views of the project', () => {
     expect(existsSync(join(exported, 'siteorigin', 'tasks - Copy.json'))).toBe(false);
     // A page that happens to be called tasks is the site's own.
     expect(existsSync(join(exported, 'siteorigin', 'pages', 'tasks.json'))).toBe(true);
+    expect(existsSync(join(exported, 'siteorigin', 'client-tasks.json.d', 'helper.js'))).toBe(true);
     const duplicate = join(temp('dup'), 'site');
     await copyProjectSource(src, duplicate, { keepPrivate: true });
     expect(readFileSync(join(duplicate, TASKS_FILE), 'utf8')).toBe(readFileSync(join(src, TASKS_FILE), 'utf8'));
@@ -403,12 +407,15 @@ describe('copies and views of the project', () => {
       expect(existsSync(join(stage, 'siteorigin', 'site.json'))).toBe(true);
       expect(existsSync(join(stage, TASKS_FILE))).toBe(false);
       writeFileSync(join(src, TASKS_FILE), SECRET);
+      mkdirSync(join(src, 'siteorigin', 'build-tasks.json.d'), { recursive: true });
+      writeFileSync(join(src, 'siteorigin', 'build-tasks.json.d', 'helper.js'), 'export default 1;');
       writeFileSync(join(src, 'siteorigin', '.tasks.json.swp'), SECRET);
       writeFileSync(join(src, 'siteorigin', 'site.json'), '{"changed":true}');
       await syncPreviewStage(src, stage);
       expect(readFileSync(join(stage, 'siteorigin', 'site.json'), 'utf8')).toBe('{"changed":true}');
       expect(existsSync(join(stage, TASKS_FILE))).toBe(false);
       expect(existsSync(join(stage, 'siteorigin', '.tasks.json.swp'))).toBe(false);
+      expect(existsSync(join(stage, 'siteorigin', 'build-tasks.json.d', 'helper.js'))).toBe(true);
     } finally {
       await removePreviewStage(stage);
     }

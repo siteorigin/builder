@@ -120,7 +120,8 @@ export async function copyProjectSource(src: string, dest: string, opts: { keepP
   // An entry's own type says whether it is a link, which is never copied, so nothing is looked at twice.
   await copyTree(src, dest, (p, e) => {
     if (e.isSymbolicLink() || !sourcePathKept(src, p)) return false;
-    if (!opts.keepPrivate && isPrivateProjectFile(src, p)) return false;
+    // A folder is never the brief or the list, whatever its name.
+    if (!opts.keepPrivate && !e.isDirectory() && isPrivateProjectFile(src, p)) return false;
     // Sources' settings are written from the project's own (writeExportedSources), never copied as the folder has them.
     return !isSourcesFolder(src, p);
   });
