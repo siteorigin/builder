@@ -81,7 +81,7 @@ describe('pages and collections added to the site menus', () => {
     expect(max).toBeGreaterThan(0);
     const home = links(s, 'header')[0];
     const full = Array.from({ length: max }, (_, i) => ({ label: `Link ${i + 1}`, link: home.link }));
-    s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.node.id, prop: 'links', value: full as LinkValue[] });
+    s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.node.id, prop: 'links', value: full as never });
     const page = apply(s, { type: 'page.create', title: 'Services', addToNavigation: true });
     expect(page.results[0]).toMatchObject({ addedToNavigation: false, addedToFooter: true });
     expect(labels(page.state, 'header')).toHaveLength(max);
