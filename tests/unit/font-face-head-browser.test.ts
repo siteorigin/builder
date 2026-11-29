@@ -6,15 +6,18 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { createElement } from 'react';
+import { createElement, type FunctionComponent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { chromium, type Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FontFaceHead } from '../../src/renderer/src/panels/FontFaceHead';
 
 // Read, not imported: Vitest hands a stylesheet's ?raw import over empty.
 const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'panels/AssetsPanel.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8')).join('\n');
 const browserInstalled = existsSync(chromium.executablePath());
+
+/** Renderer code, outside the Node type-check project: loaded by path at run time. */
+const HEAD_PATH = '../../src/renderer/src/panels/FontFaceHead';
+let FontFaceHead: FunctionComponent<{ parts: string[]; removeTitle: string; removeLabel: string; onRemove?: () => void }>;
 
 const ROWS = [
   ['Regular', 'Cyrillic Extended', '41 KB'],
@@ -30,6 +33,7 @@ const page = (width: number) => `<!doctype html><style>${CSS}
 describe.skipIf(!browserInstalled)('font file row header, in a browser', () => {
   let browser: Browser;
   beforeAll(async () => {
+    ({ FontFaceHead } = (await import(/* @vite-ignore */ HEAD_PATH)) as { FontFaceHead: typeof FontFaceHead });
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   });
   afterAll(async () => {
