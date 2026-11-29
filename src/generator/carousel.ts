@@ -100,15 +100,18 @@ export function step(m, dir) {
 
 /**
  * Where the list goes to show the whole of what has focus inside a slide (target), so its focus ring and words show:
- * to the start of its slide when the slide fits, as a step would, or else to the start of the target itself. Null
- * when all of it already shows. A pixel either way is rounding.
+ * to the start of its slide when that shows all of the target, as a step would, or else as near the target's start as
+ * stays within its slide, which is where a slide wider than the list stops. Null when all of it already shows. A pixel
+ * either way is rounding.
  */
 export function reveal(m, slide, target) {
 	const fits = (at, box) => box.start >= at - 1 && box.start + box.size <= at + m.size + 1;
 	if (fits(m.at, target)) return null;
 	const to = (start) => Math.min(m.max, Math.max(0, start));
 	if (fits(to(slide.start), target)) return to(slide.start);
-	return to(target.start);
+	// Never past the target's start, and never so far back that its end is out of view, unless it is wider than the list.
+	const least = Math.min(target.start, target.start + target.size - m.size);
+	return to(Math.max(least, Math.min(target.start, slide.start + slide.size - m.size)));
 }
 `;
 
@@ -241,6 +244,12 @@ export const CAROUSEL_SVELTE = String.raw`<script>
 		window.addEventListener('resize', schedule);
 		ready = true;
 		update();
+		// Focus the keyboard put on a slide before the script ran (the page was still loading) is brought into view too.
+		const active = document.activeElement;
+		if (active && active !== el && el.contains(active) && active.matches(':focus-visible')) {
+			focused = active;
+			reach = requestAnimationFrame(bring);
+		}
 		return () => {
 			sizes.disconnect();
 			slides.disconnect();

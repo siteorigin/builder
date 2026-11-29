@@ -180,6 +180,7 @@ describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', (
       // No smooth scroll to wait for: the list is there two frames later, once the browser has had its turn.
       await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
       expect((await page.evaluate(`Math.abs(document.querySelector('.so-carousel__list').scrollLeft)`)) as number, dir).toBeGreaterThan(300);
+      expect(await page.evaluate(`getComputedStyle(document.querySelector('.so-carousel__list')).direction`), dir).toBe(dir);
       const second = await settled(page);
       expect(second, dir).toMatchObject({ focused: 'Caption 2', status: 'Slide 2 of 3' });
       expect(second.shown, dir).toBeGreaterThanOrEqual(second.width - 1);
@@ -193,13 +194,25 @@ describe.skipIf(!browserInstalled)('a carousel and the keyboard in a browser', (
     await page.focus('a[href="#slide-1"]');
     await page.keyboard.press('Tab');
     expect(await settled(page)).toMatchObject({ focused: 'Caption 2', status: 'Slide 2 of 3' });
-    // Previous, smooth, back toward the first slide; focus goes back onto the second before the list has moved.
-    await page.evaluate(`(() => {
+    // Previous starts a smooth step back to the first slide, held where it is so it cannot move before focus returns to
+    // the second slide, which still shows whole until the step goes on.
+    const moves = (await page.evaluate(`new Promise((done) => {
+      const list = document.querySelector('.so-carousel__list');
+      const moves = [];
+      const scrollTo = list.scrollTo.bind(list);
+      list.scrollTo = (o) => {
+        moves.push([o.behavior, Math.round(Math.abs(o.left))]);
+        if (o.behavior !== 'smooth') scrollTo(o);
+      };
       document.querySelectorAll('.so-carousel__step')[0].click();
       const card = document.querySelector('a[href="#slide-2"]');
       card.blur();
-      card.focus();
-    })()`);
+      card.focus({ preventScroll: true });
+      requestAnimationFrame(() => requestAnimationFrame(() => done(moves)));
+    })`)) as Array<[string, number]>;
+    expect(moves[0]).toEqual(['smooth', 0]);
+    // Focus wins: the list goes back to the second slide's stop at once.
+    expect(moves.slice(1)).toEqual([['instant', 315]]);
     const back = await settled(page);
     expect(back).toMatchObject({ focused: 'Caption 2', status: 'Slide 2 of 3' });
     expect(back.shown).toBeGreaterThanOrEqual(back.width - 1);
