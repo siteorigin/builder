@@ -114,6 +114,8 @@ export interface PostImportPlan {
    * updated too (`pending` says so for skipping them).
    */
   archiveSources: Record<string, { keys: string[]; updatePending?: true }>;
+  /** The folder the website is published in ("/reading", or "" at the host's root), which old addresses are read under. */
+  mount: string;
   /** What stops the import. Nothing is imported while there is one. */
   problems: string[];
   /** What stops only updating the posts already in the project. */
@@ -150,6 +152,12 @@ function homeOf(siteKey: string): string | null {
 function onWebsite(mount: string, path: string): string | null {
   if (!mount) return path;
   return path.startsWith(`${mount}/`) ? path.slice(mount.length) : null;
+}
+
+/** The website's own route for an old address, as routes spell it, or null for one outside `mount`. */
+function websiteRoute(mount: string, path: string): string | null {
+  const at = onWebsite(mount, path);
+  return at === null ? null : normalizeRoute(at);
 }
 
 /** Why an old address outside the folder the website is published in can't keep working. */
@@ -282,8 +290,9 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
   const home = plan.source.kind === 'wordpress' && plan.source.siteKey ? homeOf(plan.source.siteKey) : null;
   const oldSiteLinks = plan.source.site
     ? linksToOldSite(posts, plan.source.site).map((l) => {
-        const old = home !== null ? oldTermAddress(l.url, home) : null;
-        const r = old ? sent.get(lower(old.from)) : undefined;
+        const old = home !== null ? oldTermAddress(l.url, home, plan.mount) : null;
+        const from = old ? websiteRoute(plan.mount, old.address) : null;
+        const r = from ? sent.get(lower(from)) : undefined;
         return r ? { ...l, to: r.to, ...(r.pending ? { pending: true as const } : {}) } : l;
       })
     : [];
@@ -625,6 +634,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const kept = new Map((Array.isArray(state.site.redirects) ? state.site.redirects : []).flatMap((r) => (typeof r?.from === 'string' ? [[lower(r.from), r] as const] : [])));
     // Each old address once, by where it sends visitors (null: it can't be kept, or needs nothing).
     const sent = new Map<string, string | null>();
+    // `address` is the old site's, as it spelled it from its host's root.
     const keep = (address: string, tax: TaxonomyId, term: { id: string; keys: string[] }): string | null => {
       const asked = lower(address);
       if (sent.has(asked)) return sent.get(asked)!;
@@ -636,7 +646,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
         archiveSources[asked] = { keys: term.keys };
         return null;
       };
-      const from = onWebsite(mount, address);
+      const from = websiteRoute(mount, address);
       if (from === null) return lose(outside(mount));
       const k = lower(from);
       // An imported post's own old address goes on to that post.
@@ -663,22 +673,22 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       const holder = taken.get(k) ?? archiveRouteOwner(state, from, POSTS_COLLECTION_ID);
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
-      sent.set(k, to);
+      sent.set(asked, to);
       archiveRedirects.push({ from, to, ...(liveSkipping(tax, term.id) ? {} : { pending: true as const }) });
       archiveSources[k] = { keys: term.keys, ...(liveUpdating(tax, term.id) ? {} : { updatePending: true as const }) };
       return to;
     };
     // Every category's and tag's own archive on the old site, under its installation.
-    for (const tax of taxes) for (const [slug, term] of bySlug[tax]) keep(normalizeRoute(`${home}/${tax === 'categories' ? 'category' : 'tag'}${slug}`), tax, term);
+    for (const tax of taxes) for (const [slug, term] of bySlug[tax]) keep(`${home}/${tax === 'categories' ? 'category' : 'tag'}${slug}`, tax, term);
     // Then any other archive address the posts link to (a category under another: `/category/farming/soil/`).
     for (const row of oldSiteLinks) {
-      const old = oldTermAddress(row.url, home);
+      const old = oldTermAddress(row.url, home, mount);
       const term = old && bySlug[old.taxonomy].get(`/${old.slug}/`);
       if (!old || !term) continue;
-      const to = keep(old.from, old.taxonomy, term);
+      const to = keep(old.address, old.taxonomy, term);
       if (!to) continue;
       row.to = to;
-      const from = onWebsite(mount, old.from);
+      const from = websiteRoute(mount, old.address);
       if (from && archiveRedirects.find((r) => lower(r.from) === lower(from))?.pending) row.pending = true;
     }
   }
@@ -698,6 +708,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     archiveRedirects,
     archiveRedirectsLost,
     archiveSources,
+    mount,
     problems,
     updateProblems
   };
@@ -728,9 +739,10 @@ function linksToOldSite(posts: PlannedPost[], site: string): PostImportPlan['old
  * A WordPress category or tag archive's address (`/category/soil-science/`, or `/category/farming/soil-science/` for
  * a category under another; `/tag/nitrogen/`), as a route, with the grouping and the term's ID there (its last part:
  * WordPress's IDs for terms are unique in their grouping), or null for any other address. One with a query lists
- * something else (a later page, a search). `home` is the path the site is installed at ("" at the root).
+ * something else (a later page, a search). `home` is the path the site is installed at ("" at the root), and `mount`
+ * the folder the website is published in: the address is the old site's, as it is spelled from the host's root.
  */
-function oldTermAddress(url: string, home: string): { from: string; taxonomy: TaxonomyId; slug: string } | null {
+function oldTermAddress(url: string, home: string, mount: string): { address: string; taxonomy: TaxonomyId; slug: string } | null {
   let u: URL;
   try {
     u = new URL(url);
@@ -738,22 +750,24 @@ function oldTermAddress(url: string, home: string): { from: string; taxonomy: Ta
     return null;
   }
   if (u.search) return null;
-  const from = normalizeRoute(u.pathname);
-  // Only an address the link asks for as it is kept: one spelled otherwise would be kept at an address it never asks for.
   let typed = u.pathname;
   try {
     typed = decodeURIComponent(typed);
   } catch {
     return null;
   }
-  if (`${typed.replace(/\/+$/, '')}/` !== from) return null;
+  const address = `${typed.replace(/\/+$/, '')}/`;
+  // Only an address the link asks for as it is kept: one spelled otherwise would be kept at an address it never asks
+  // for. The folder the website is published in is the website's own spelling, never a route's.
+  const at = onWebsite(mount, address);
+  if (at !== null ? normalizeRoute(at) !== at : normalizeRoute(address) !== address) return null;
   // Inside the site's own installation (`/news/category/soil/` for one at /news), read from there.
-  if (!from.startsWith(`${home}/`)) return null;
-  const parts = from.slice(home.length + 1, -1).split('/');
+  if (!address.startsWith(`${home}/`)) return null;
+  const parts = address.slice(home.length + 1, -1).split('/');
   // A later page of an archive (`/category/news/page/2/`) is no term of its own, and a tag is never under another.
   const taxonomy = parts[0] === 'category' ? 'categories' : parts[0] === 'tag' && parts.length === 2 ? 'tags' : null;
   if (parts.length < 2 || !taxonomy || (parts.length >= 4 && parts[parts.length - 2] === 'page' && /^\d+$/.test(parts[parts.length - 1]))) return null;
-  return { from, taxonomy, slug: parts[parts.length - 1] };
+  return { address, taxonomy, slug: parts[parts.length - 1] };
 }
 
 /**

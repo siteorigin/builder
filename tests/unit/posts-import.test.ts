@@ -1198,7 +1198,11 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     const installed = '<wp:base_blog_url>https://old-poolside.example/reading/</wp:base_blog_url>';
     const export_ = wxr(
       [
-        item(1, { title: 'December reading list', link: 'https://old-poolside.example/reading/2025/12/december-reading-list/', 'wp:status': 'publish', 'wp:post_date': '2025-12-01 00:00:00' }, '<p>No links.</p>') +
+        item(
+          1,
+          { title: 'December reading list', link: 'https://old-poolside.example/reading/2025/12/december-reading-list/', 'wp:status': 'publish', 'wp:post_date': '2025-12-01 00:00:00' },
+          '<p>See <a href="https://old-poolside.example/reading/category/events/programmes/">the programmes</a>.</p>'
+        ) +
           term('category', 'programmes', 'Programmes') +
           term('post_tag', 'night-reading', 'Night reading')
       ],
@@ -1213,10 +1217,16 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(plan.posts[0].lostAddress).toBeUndefined();
     expect(plan.archiveRedirects).toEqual([
       { from: '/category/programmes/', to: '/blog/category/programmes/' },
-      { from: '/tag/night-reading/', to: '/blog/tag/night-reading/' }
+      { from: '/tag/night-reading/', to: '/blog/tag/night-reading/' },
+      { from: '/category/events/programmes/', to: '/blog/category/programmes/' }
     ]);
     expect(plan.archiveRedirectsLost).toEqual([]);
-    expect(postImportPreview('r', plan)).toMatchObject({ redirects: 1, redirectsLost: 0, archiveRedirects: { kept: 2, pending: 0, lost: [] } });
+    // The link to a category under another is sent on too, as the review lists it, skipping or updating.
+    const linked = [{ url: 'https://old-poolside.example/reading/category/events/programmes/', posts: 1, to: '/blog/category/programmes/' }];
+    expect(plan.oldSiteLinks).toEqual(linked);
+    expect(selectPlan(plan, 'skip').oldSiteLinks).toEqual(linked);
+    expect(selectPlan(plan, 'update').oldSiteLinks).toEqual(linked);
+    expect(postImportPreview('r', plan)).toMatchObject({ redirects: 1, redirectsLost: 0, archiveRedirects: { kept: 3, pending: 0, lost: [] } });
     const rules = generateHostRedirects(publishedState(after))!;
     const route = plan.posts[0].route;
     expect(rules).toContain(`/reading/2025/12/december-reading-list/ /reading${route} 301`);
@@ -1234,17 +1244,32 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(away.posts[0].redirectFrom).toBeUndefined();
     expect(away.posts[0].lostAddress).toBe('/reading/2025/12/december-reading-list/');
     expect(away.archiveRedirects).toEqual([]);
-    expect(away.archiveRedirectsLost.map((l) => [l.from, l.reason])).toEqual([
-      ['/reading/category/programmes/', 'it is outside /library/, where the website is published'],
-      ['/reading/tag/night-reading/', 'it is outside /library/, where the website is published']
-    ]);
-    expect(postImportPreview('r', away)).toMatchObject({ redirects: 0, redirectsLost: 1, archiveRedirects: { kept: 0, lost: [{ from: '/reading/category/programmes/' }, { from: '/reading/tag/night-reading/' }] } });
+    expect(away.archiveRedirectsLost.map((l) => [l.from, l.reason])).toEqual(
+      ['/reading/category/programmes/', '/reading/tag/night-reading/', '/reading/category/events/programmes/'].map((from) => [from, 'it is outside /library/, where the website is published'])
+    );
+    expect(away.posts[0].notes).toContain('Its old address (/reading/2025/12/december-reading-list/) can’t keep working, because it is outside /library/, where the website is published.');
+    expect(postImportPreview('r', away)).toMatchObject({ redirects: 0, redirectsLost: 1, archiveRedirects: { kept: 0, lost: expect.arrayContaining([{ from: '/reading/tag/night-reading/', reason: expect.any(String) }]) } });
+    expect(selectPlan(away, 'skip').oldSiteLinks).toEqual([{ url: 'https://old-poolside.example/reading/category/events/programmes/', posts: 1 }]);
+
+    // A folder spelled with capitals is the website's own spelling: the addresses under it are kept all the same.
+    const capital = applyOperations(site(), [{ type: 'site.update', baseUrl: 'https://old-poolside.example/Reading' }]).state;
+    const capitalExport = wxr(
+      [
+        item(1, { title: 'December reading list', link: 'https://old-poolside.example/Reading/2025/12/december-reading-list/', 'wp:status': 'publish', 'wp:post_date': '2025-12-01 00:00:00' }, '<p>See <a href="https://old-poolside.example/Reading/category/events/programmes/">the programmes</a>.</p>') +
+          term('category', 'programmes', 'Programmes')
+      ],
+      '<wp:base_blog_url>https://old-poolside.example/Reading/</wp:base_blog_url>'
+    );
+    const capitalPlan = planPostImport(capital, await readWordPress(capitalExport, pages(capital)), '2026-11-24');
+    expect(capitalPlan.posts[0].redirectFrom).toBe('/2025/12/december-reading-list/');
+    expect(capitalPlan.archiveRedirects.map((r) => r.from)).toEqual(['/category/programmes/', '/category/events/programmes/']);
+    expect(capitalPlan.archiveRedirectsLost).toEqual([]);
 
     // At the host's root, the old addresses are kept as they were.
     const root = at('https://old-poolside.example');
     const rooted = planPostImport(root, await readWordPress(export_, pages(root)), '2026-11-24');
     expect(rooted.posts[0].redirectFrom).toBe('/reading/2025/12/december-reading-list/');
-    expect(rooted.archiveRedirects.map((r) => r.from)).toEqual(['/reading/category/programmes/', '/reading/tag/night-reading/']);
+    expect(rooted.archiveRedirects.map((r) => r.from)).toEqual(['/reading/category/programmes/', '/reading/tag/night-reading/', '/reading/category/events/programmes/']);
   });
 
   it('issue 1512: keeps the archive addresses of the terms each post keeps, inside the site’s installation, waiting as the posts imported leave them', async () => {
