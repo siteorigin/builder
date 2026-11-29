@@ -36,7 +36,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(ExportModal)));",
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
-  'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__post = s.post)));',
+  'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView })));',
   // What the main process reports later (the preview's state), for a test to send.
   'window.__setRuntime = (runtime) => flushSync(() => useStore.setState({ runtime }));'
 
@@ -346,11 +346,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const rows = page.locator('.export-draft-links > li');
     expect(await rows.count()).toBe(2);
     const post = rows.filter({ hasText: 'Riverside inspection notes' });
-    expect(await rows.filter({ hasText: 'Home' }).getByRole('button', { name: /^Open .* in the inspector$/ }).count()).toBe(1);
+    expect(await rows.filter({ hasText: /^Home\b/ }).getByRole('button', { name: /^Open .* in the inspector$/ }).count()).toBe(1);
     const go = post.getByRole('button', { name: /^Open post: Riverside inspection notes/ });
     expect(await go.innerText()).toBe('Open post');
     await go.click();
-    await expect.poll(() => page.evaluate(`window.__post`)).toEqual({ collectionId: 'posts', entryId: 'en_notes' });
+    await expect.poll(() => page.evaluate(`window.__post`)).toEqual({ collectionId: 'posts', entryId: 'en_notes', tab: 'posts', view: 'write' });
     expect(await page.evaluate(`window.__modal`)).toBeNull();
   });
 
