@@ -230,6 +230,8 @@ export interface RemoteAiDraft {
   /** Null until the guest starts writing or chooses: it follows what is chosen and selected. */
   pinned: RemoteAiPin | null;
   mode: ChatMode;
+  /** The request on its way to the host, as sent, until the host answers: the host may have it already. */
+  sending?: string | null;
 }
 
 export interface State {

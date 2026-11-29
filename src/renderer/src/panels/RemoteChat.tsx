@@ -73,17 +73,17 @@ export function RemoteChat() {
   const setPinned = (next: Pin | null) => patchDraft(remote?.joinId, { pinned: next });
   /** The answer being written, to the question it is for (`run:question`): another question never inherits it. */
   const [answerDraft, setAnswerDraft] = useState<{ key: string; text: string }>({ key: '', text: '' });
-  const [sending, setSending] = useState(false);
+  /** A request is on its way to the host: kept with the draft, so the panel coming back still knows (#1841). */
+  const sending = !!draft?.sending;
   /**
    * How far the next edit may reach, as the guest last chose it: `selection` is the selected element when there is one
    * and the page otherwise, as Chat's scope menu has it. A question is about the element or the page.
    */
   const [reach, setReach] = useState<Scope>('selection');
-  // A request being written when the session ends is offered back to copy (see registerUnsent); one being sent may
-  // have reached the host. So is an answer being written to the host's AI.
-  const unsentText = useRef({ text, sending, answerText: answerDraft.text });
-  unsentText.current = { text, sending, answerText: answerDraft.text };
-  useEffect(() => registerUnsent(() => (unsentText.current.text.trim() ? { label: 'AI request', text: unsentText.current.text, ...(unsentText.current.sending ? { uncertain: true } : {}) } : null)), []);
+  // A request being written, or being sent, when the session ends is offered back to copy from the store, panel or not
+  // (remote-session's unsentIn). So is an answer being written to the host's AI, while the panel holds it.
+  const unsentText = useRef({ text, answerText: answerDraft.text });
+  unsentText.current = { text, answerText: answerDraft.text };
   useEffect(() => registerUnsent(() => (unsentText.current.answerText.trim() ? { label: 'Answer to the AI', text: unsentText.current.answerText } : null)), []);
   // What the request being written is about is fixed when the guest starts writing or chooses again: the reach, and the
   // page and selection it was then. Until then, it follows what is chosen and selected. Clearing the box lets it go.
@@ -408,7 +408,7 @@ export function RemoteChat() {
       ...(scope === 'selection' && selLabel ? { selectionLabel: selLabel.slice(0, LIVE_AI_LABEL_MAX) } : {})
     };
     const sentPin = pinned ?? pinNow(scope);
-    setSending(true);
+    patchDraft(remote.joinId, { sending: request });
     try {
       const sent = await api.remote.aiSend(remote.joinId, request, context);
       if (sent.ok) {
@@ -420,16 +420,15 @@ export function RemoteChat() {
           sentDraft.current = result === 'wait' ? { joinId: remote.joinId, runId: sent.runId, text, pinned: sentPin, mode } : null;
           // Words written, or a choice of what they are about made, while it was on its way are not the request sent:
           // they stay in the box.
-          if (unsentText.current.text === text && pinnedNow.current === pinned) {
-            setText('');
-            setPinned(null);
-          }
+          // Read from the store, not this panel: it may have gone and come back meanwhile (#1841).
+          const draftNow = getState().remoteAiDraft;
+          if (draftNow?.joinId === remote.joinId && draftNow.text === text && draftNow.pinned === pinned) patchDraft(remote.joinId, { text: '', pinned: null });
         }
       } else toast(sent.message, 'error');
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error');
     } finally {
-      setSending(false);
+      patchDraft(remote.joinId, { sending: null });
     }
   };
   const answer = (body: string) => {

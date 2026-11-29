@@ -221,6 +221,7 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
   /** The host gives the guest another role, the same join throughout. */
   const role = (to: string) => page!.evaluate(`(() => { const s = window.__store; s.setState({ remote: { ...s.getState().remote, role: ${JSON.stringify(to)} } }); })()`);
 
+  const modeButton = () => page!.getByRole('button', { name: /What your next request does/ });
   /** The host turns the guest's AI access off or on. */
   const access = (allowed: boolean) => page!.evaluate(`(() => { const s = window.__store; s.setState({ remoteAi: { ...s.getState().remoteAi, access: { allowed: ${allowed}, turnsLeft: 3 } } }); })()`);
 
@@ -228,20 +229,38 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     await open();
     await box().fill('Make the heading bigger');
     await choose(/This page/);
+    await modeButton().click();
+    await page!.getByRole('menuitemradio', { name: /^Ask/ }).click();
     const title = await home();
     // Made a viewer, the guest loses the AI view and its access at once.
     await role('viewer');
     await access(false);
-    await expect.poll(() => box().count()).toBe(0);
+    await expect.poll(() => page!.locator('textarea').count()).toBe(0);
     // Something else is selected meanwhile: the words stay about what they were written about.
     await select();
     // A collaborator again, with AI still off: the panel says so.
     await role('collaborator');
-    await expect.poll(() => box().count()).toBe(0);
+    await expect.poll(() => page!.locator('textarea').count()).toBe(0);
     await access(true);
-    await expect.poll(() => box().inputValue()).toBe('Make the heading bigger');
+    // Still a question, so the box is labelled as one.
+    const question = page!.getByLabel('Your question for the host’s AI');
+    await expect.poll(() => question.inputValue()).toBe('Make the heading bigger');
     expect(await about()).toBe(title);
+    expect(await modeButton().getAttribute('aria-label')).toMatch(/Ask/);
     expect(await page!.evaluate(`window.__sent.length`)).toBe(0);
+  });
+
+  it('never clears words written after a Viewer round trip when the host takes the earlier request late (#1841)', async () => {
+    await open();
+    await sendDraft('Make the heading bigger');
+    await role('viewer');
+    await expect.poll(() => box().count()).toBe(0);
+    await role('collaborator');
+    await box().fill('Also make it red');
+    await answerSend('run-1');
+    await running('run-1');
+    await page!.waitForTimeout(100);
+    expect(await box().inputValue()).toBe('Also make it red');
   });
 
   it('never hands one join’s unsent request to another', async () => {

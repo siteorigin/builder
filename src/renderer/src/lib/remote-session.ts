@@ -253,14 +253,26 @@ function unsentIn(entry: Shown): UnsentText[] {
     // A held edit being written is the send above while the host has not answered; once it has, the host has it.
     ...s.heldEdits.filter((h) => h.workspace === opening && h.text !== null && !(h.writing && ![...entry.sending].some((t) => t.key === h.key))).map((h) => ({ key: h.key, label: h.label, text: h.text! })),
     ...readUnsent(),
-    // The request to the host's AI being written, held for the join even while the guest's role has no AI panel (#1841).
-    ...(s.remoteAiDraft?.joinId === entry.joinId && s.remoteAiDraft.text.trim() ? [{ label: 'AI request', text: s.remoteAiDraft.text }] : []),
+    // The request to the host's AI on its way, and the one being written, held for the join whether or not the guest's
+    // role has the AI panel (#1841).
+    ...aiRequestsIn(s, entry.joinId),
     ...keptDraftsIn(opening).map((k) => ({ key: k.field, label: k.name ? `Edit ${k.name}` : 'Something you typed', text: k.text })),
     // Text already offered to copy (its field went away): the notice goes as the project closes, so the words are kept.
     ...s.toasts.flatMap((t) => (t.action?.copies ? [t.action.copies] : []))
   ];
   // The same text read from two places (a field showing text it keeps, a held edit being written) counts once.
   return found.filter((f, i) => f.text.trim() && found.findIndex((o) => sameUnsent(o, f)) === i);
+}
+
+/**
+ * A join's requests to the host's AI the host may not have: the one on its way as the session ended (it may have
+ * arrived, so it is said to be uncertain), and the words in the composer, unless they are that same request.
+ */
+export function aiRequestsIn(s: Pick<State, 'remoteAiDraft'>, joinId: string): UnsentText[] {
+  const d = s.remoteAiDraft;
+  if (d?.joinId !== joinId) return [];
+  const sending = d.sending?.trim() ? [{ label: 'AI request', text: d.sending, uncertain: true }] : [];
+  return d.text.trim() && d.text.trim() !== d.sending?.trim() ? [...sending, { label: 'AI request', text: d.text }] : sending;
 }
 
 /**

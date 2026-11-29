@@ -683,7 +683,7 @@ describe('text the guest typed when the session ends without them (#1462)', () =
     await shown();
     store.setState({ remoteAiDraft: { joinId: 'join-1', text: 'Make the heading bigger', pinned: null, mode: 'edit' } });
     // Made a viewer, the AI panel is gone, but the words are still the guest's.
-    emit('remote:state', admitted({ role: 'viewer' }));
+    session.applyRemoteState(admitted({ role: 'viewer' }));
     expect(store.getState().remoteAiDraft?.text).toBe('Make the heading bigger');
     session.applyRemoteState({ phase: 'idle', ended: HOST_ENDED });
     expect(kept()).toEqual([{ label: 'AI request', text: 'Make the heading bigger', project: 'Acme', why: HOST_ENDED.message }]);
@@ -692,6 +692,22 @@ describe('text the guest typed when the session ends without them (#1462)', () =
     store.setState({ remoteAiDraft: { joinId: 'join-0', text: 'Another join’s words', pinned: null, mode: 'edit' } });
     await shown();
     expect(store.getState().remoteAiDraft).toBeNull();
+  });
+
+  it('says a request to the host’s AI on its way may have reached the host, and keeps words written since apart (#1841)', async () => {
+    await shown();
+    store.setState({ remoteAiDraft: { joinId: 'join-1', text: 'Also make it red', pinned: null, mode: 'edit', sending: 'Make the heading bigger' } });
+    session.applyRemoteState({ phase: 'idle', ended: HOST_ENDED });
+    expect(kept()).toEqual([
+      { label: 'AI request', text: 'Make the heading bigger', project: 'Acme', why: HOST_ENDED.message, uncertain: true },
+      { label: 'AI request', text: 'Also make it red', project: 'Acme', why: HOST_ENDED.message }
+    ]);
+    // The words being sent, still in the box, count once.
+    store.setState({ unsentTexts: [] });
+    await shown();
+    store.setState({ remoteAiDraft: { joinId: 'join-1', text: 'Make the heading bigger', pinned: null, mode: 'edit', sending: 'Make the heading bigger' } });
+    session.applyRemoteState({ phase: 'idle', ended: HOST_ENDED });
+    expect(kept()).toEqual([{ label: 'AI request', text: 'Make the heading bigger', project: 'Acme', why: HOST_ENDED.message, uncertain: true }]);
   });
 
   it('keeps nothing when the guest chose to leave, and only the notice when nothing was typed', async () => {
