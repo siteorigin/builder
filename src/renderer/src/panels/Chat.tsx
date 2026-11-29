@@ -1232,7 +1232,7 @@ export function Chat() {
     // would reach the page under the view, so it waits for one (#700). The draft stays. One from the writer with no
     // post open goes to the whole site instead (#1424, lib/chatTarget editScope).
     if (!context && changeWithoutDocument(workspace, !!seoChosen, askMode))
-      return (toast(seoPicked?.kind === 'archive' ? 'An index or archive has no settings of its own for the AI to change. Choose a page or post in the SEO list, or edit its description in the SEO view.' : 'Choose a page or post in the SEO list first: the change is made to the one chosen there.', 'info'), false);
+      return (toast(seoPicked?.kind === 'archive' ? 'An index or archive has no settings of its own for the AI to change. Choose a page or post in the SEO list first.' : 'Choose a page or post in the SEO list first: the change is made to the one chosen there.', 'info'), false);
     // The message belongs to the conversation (and project) it was written in.
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;

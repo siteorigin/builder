@@ -167,7 +167,7 @@ function textNote(t: SeoOverviewText, field: 'title' | 'description', listed: bo
   const length = t.status === 'short' ? 'Too short' : t.status === 'long' ? 'Too long' : '';
   if (length && !findings.length) findings.push(length);
   if (t.status !== 'good' && tone === 'ok') tone = 'note';
-  const detail = [findings.length && length && findings[0] !== length ? length.toLowerCase() : '', plural(t.chars, 'character'), t.fallback ? (t.from === 'name' ? 'from its name' : t.from === 'excerpt' ? 'from the excerpt' : 'from the site’s description') : ''].filter(Boolean).join(' · ');
+  const detail = [findings.length && length && findings[0] !== length ? length.toLowerCase() : '', plural(t.chars, 'character'), t.fallback ? (t.from === 'name' ? 'from its name' : t.from === 'excerpt' ? 'from the excerpt' : t.from === 'written' ? 'written for it' : 'from the site’s description') : ''].filter(Boolean).join(' · ');
   return findings.length ? { tone, label: findings.join(' · '), detail } : { tone, label: detail, detail: '' };
 }
 
@@ -233,7 +233,7 @@ function TextCell({ t, field, listed }: { t: SeoOverviewText; field: 'title' | '
       {/* A cell with nothing to say about its words says nothing, unless they are borrowed from elsewhere (the site's
           description, an excerpt): the count is in the document's meter. */}
       {note.tone === 'ok' ? (
-        t.fallback && t.from !== 'name' ? <span className="seo-ov-status ok">{t.from === 'excerpt' ? 'From the excerpt' : 'From the site’s description'}</span> : null
+        t.fallback && t.from !== 'name' ? <span className="seo-ov-status ok">{t.from === 'excerpt' ? 'From the excerpt' : t.from === 'written' ? 'Written for it' : 'From the site’s description'}</span> : null
       ) : (
         <Status tone={note.tone}>
           {note.label}
@@ -636,8 +636,9 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
                     multiline
                     quietCount
                     limit={TEXT_LIMITS.pageDescription}
-                    // The same draft as the collection's settings keep for it, so text refused in one is offered in the other.
-                    keep={term ? `collection:${collectionId}:category:${term.id}:description` : `collection:${collectionId}:description`}
+                    // A place of its own: the Pages panel's index settings stay mounted while hidden, and two controls of one
+                    // place on screen at once could each put back or drop what the other kept.
+                    keep={term ? `seo:collection:${collectionId}:category:${term.id}:description` : `seo:collection:${collectionId}:description`}
                     keepWhile={() => {
                       const c = getState().snapshot?.state.collections[collectionId];
                       return !!c && hasArchivePages(c.settings) && (!term || (c.settings.termArchives !== false && Object.hasOwn(c.settings.taxonomies?.categories?.terms ?? {}, term.id)));
@@ -721,7 +722,7 @@ function docFindings(r: SeoOverviewRow): Array<{ tone: 'warn' | 'note'; label: s
     'description-duplicate': `${others(r.description, true)} the same description${r.description.fallback ? `: this one uses ${r.description.from === 'excerpt' ? 'its excerpt' : 'the site’s description'}, so write one of its own` : ''}.`,
     'description-length': `Its description is ${r.description.status === 'short' ? 'short' : 'long'} at ${plural(r.description.chars, 'character')}.`,
     'image-missing': r.image === 'gone' ? 'Its sharing image is missing from Assets.' : 'It has no sharing image, so shared links show no picture.',
-    'archive-empty': 'It is in the sitemap with no published entries to list. Publish an entry, or turn the collection’s index off until it has one.',
+    'archive-empty': 'It is a page of the website with no published entries to list. Publish an entry, or turn the collection’s index off until it has one.',
     'archive-unlinked': 'No link on the rest of the site leads to it or to any of its entries, so visitors and search engines may never find it. Link to it from a menu or a page.'
   };
   return PROBLEM_ORDER.filter((p) => r.problems.includes(p)).map((p) => ({ tone: tone(p) as 'warn' | 'note', label: said[p], field: FINDING_FIELDS[p] }));

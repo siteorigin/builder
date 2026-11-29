@@ -70,6 +70,15 @@ describe('seoOverview', () => {
     // Given an entry nothing links to, it is unlinked instead; linked from a page, it is fine.
     const unlinked = run(empty, { type: 'entry.create', collectionId: 'events', entryId: 'en_fair', title: 'Summer fair', publishedAt: '2026-06-01', draft: false });
     expect(row(seoOverview(unlinked), 'archive:events').problems).toEqual(['archive-unlinked']);
+    // The finding is the index's alone: a category archive of the same collection carries none of it.
+    const filed = run(
+      unlinked,
+      { type: 'collection.update', collectionId: 'events', taxonomies: { categories: { label: 'Categories', terms: { markets: { label: 'Markets' } } } } },
+      { type: 'entry.update', collectionId: 'events', entryId: 'en_fair', terms: { categories: ['markets'] } }
+    );
+    const filedRows = seoOverview(filed);
+    expect(row(filedRows, 'archive:events').problems).toEqual(['archive-unlinked']);
+    expect(row(filedRows, 'archive:events:categories:markets').problems).not.toContain('archive-unlinked');
     const described = run(unlinked, { type: 'collection.update', collectionId: 'events', description: 'Markets, open days and firing nights at the studio, with dates and how to book.' });
     expect(row(seoOverview(described), 'archive:events').description).toMatchObject({ fallback: false, text: 'Markets, open days and firing nights at the studio, with dates and how to book.' });
     // A category's archive is listed too, its words judged as a note at most: the audit judges no archive's words.
@@ -81,7 +90,10 @@ describe('seoOverview', () => {
     const classes = row(seoOverview(categorised), 'archive:posts:categories:classes');
     expect(classes).toMatchObject({ name: 'Classes', address: '/blog/category/classes/', listed: true, image: 'site' });
     expect(classes.description).toMatchObject({ fallback: true, from: 'written', duplicates: 0 });
-    expect(classes.problems.every((p) => p.endsWith('-length'))).toBe(true);
+    // Its written description is 49 characters: one length note, never a warning.
+    expect(classes.description.chars).toBe(49);
+    expect(classes.problems).toEqual(['description-length']);
+    expect(classes.level).toBe('note');
   });
 
   it('measures titles and descriptions on the ranges the audit and the length meters use', () => {

@@ -211,7 +211,8 @@ describe('the documents the SEO view lists', () => {
     expect(journal.documents.filter((d) => d.subject.kind === 'archive').every((d) => !d.draft && !d.home && d.archive?.page === 1)).toBe(true);
     // Each is chosen again by what it is, and let go once the website no longer publishes it.
     const news = archive('journal', { taxonomy: 'categories', id: 'news' });
-    expect(seoDocument(s, news)).toMatchObject({ key: 'archive:journal:categories:news', address: '/journal/category/news/' });
+    expect(seoDocument(s, news)).toMatchObject({ key: 'archive:journal:categories:news', address: '/journal/category/news/', title: 'News' });
+    expect(seoDocument(s, archive('journal', { taxonomy: 'tags', id: 'news' }))).toMatchObject({ key: 'archive:journal:tags:news', address: '/journal/tag/news/', title: 'Newsy' });
     expect(sameSubject(news, archive('journal', { taxonomy: 'tags', id: 'news' }))).toBe(false);
     expect(seoDocument(s, archive('journal', { taxonomy: 'categories', id: 'craft' }))).toBeUndefined();
     expect(keepSeoSubject(s, news)).toEqual({});
@@ -224,6 +225,33 @@ describe('the documents the SEO view lists', () => {
     const off = run(s, { type: 'collection.update', collectionId: 'journal', pages: { detail: true, archive: false } });
     expect(seoDocuments(off).find((g) => g.id === 'collection-journal')!.documents.every((d) => d.subject.kind === 'entry')).toBe(true);
     expect(keepSeoSubject(off, archive('journal'))).toEqual({ seoSubject: null });
+  });
+
+  it('lists a category’s archive whose index a page holds the address of, and archives beside a damaged page', () => {
+    const made = run(
+      site(),
+      { type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/journal/', taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' } } } } } as EditOperation,
+      { type: 'entry.create', collectionId: 'journal', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, terms: { categories: ['news'] } } as EditOperation,
+      { type: 'page.create', pageId: 'pg_journal', title: 'Journal page', route: '/journal-page/' },
+      { type: 'page.create', pageId: 'pg_draft', title: 'Draft', route: '/draft/' },
+      { type: 'page.update', pageId: 'pg_draft', draft: true }
+    );
+    // Addresses the editor refuses, as a project made before archives or edited by hand may hold them.
+    const s = structuredClone(made);
+    s.pages.pg_journal.route = '/journal/';
+    const keys = (st: ProjectState) => seoDocuments(st).find((g) => g.id === 'collection-journal')!.documents.map((d) => d.key);
+    // The page holds /journal/, so the website has no index there, yet the category's archive is still published.
+    expect(keys(s)).toEqual(['archive:journal:categories:news', 'entry:journal:en_kiln']);
+    expect(seoDocument(s, archive('journal'))).toBeUndefined();
+    // A draft page at the only entry's address holds nothing: the website leaves the draft out, the entry keeps its archive.
+    const drafted = structuredClone(s);
+    drafted.pages.pg_draft.route = '/journal/new-kiln/';
+    expect(keys(drafted)).toEqual(['archive:journal:categories:news', 'entry:journal:en_kiln']);
+    // A page too damaged to read (no address, written by hand) never hides the archives.
+    const damaged = structuredClone(s);
+    (damaged.pages.pg_journal as unknown as Record<string, unknown>).route = null;
+    expect(keys(damaged)).toEqual(['archive:journal', 'archive:journal:categories:news', 'entry:journal:en_kiln']);
+    expect(keepSeoSubject(damaged, archive('journal', { taxonomy: 'categories', id: 'news' }))).toEqual({});
   });
 
   it('keeps a collection called “pages” apart from the site’s pages', () => {

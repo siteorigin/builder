@@ -13,6 +13,9 @@ import { createSeoResolver, type SeoResolver } from '@generator/seo-metadata';
 import { siteLinks, type SiteLink } from '@generator/checks';
 import { diagnosticKey } from './validate';
 import { BASELINE_SEO_RULES } from './seo-rules';
+import { readableState } from './readable-state';
+
+export { readableState };
 
 /** What every rule of one run reads, worked out once. */
 export interface SeoAuditContext {
@@ -31,25 +34,6 @@ export interface SeoAuditRule {
 }
 
 const SEVERITY = { error: 0, warning: 1, info: 2 } as const;
-
-/**
- * The project without the records too damaged to read (a page with no address, an entry that is not one), which
- * Project health reports: one of them never stops the audit of the rest. The project itself when it has none.
- */
-export function readableState(state: ProjectState): ProjectState {
-  const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
-  const pages = Object.entries(state.pages ?? {});
-  const keptPages = pages.filter(([, p]) => isRecord(p) && typeof p.route === 'string');
-  const collections = Object.entries(state.collections ?? {});
-  const keptCollections = collections.filter(([, c]) => isRecord(c) && isRecord(c.settings) && isRecord(c.entries));
-  const damagedEntries = keptCollections.some(([, c]) => Object.values(c.entries).some((e) => !isRecord(e)));
-  if (keptPages.length === pages.length && keptCollections.length === collections.length && !damagedEntries && state.collections) return state;
-  return {
-    ...state,
-    pages: Object.fromEntries(keptPages),
-    collections: Object.fromEntries(keptCollections.map(([id, c]) => [id, { ...c, entries: Object.fromEntries(Object.entries(c.entries).filter(([, e]) => isRecord(e))) }]))
-  };
-}
 
 /** One run of the audit: its findings, and what its rules read to make them, for a report on the same documents and links. */
 export interface SeoAudit {

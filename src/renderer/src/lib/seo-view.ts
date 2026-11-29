@@ -9,6 +9,7 @@ import type { Collection, EntryDoc, ProjectState } from '@shared/types';
 import { entryRoute, orderedEntries } from '@shared/collections';
 import { archivePages, archiveWords, sameTerm, type ArchivePage, type ArchiveTerm } from '@shared/archives';
 import { publishedState } from '@generator/index';
+import { readableState } from '@engine/readable-state';
 
 /**
  * A collection's index, or a category's or tag's archive (shared/archives.ts), as the view lists it: one row for its
@@ -77,7 +78,8 @@ function publishedArchives(state: ProjectState): ArchivePage[] {
   let found = archivesByState.get(state);
   if (!found) {
     try {
-      found = archivePages(publishedState(state)).filter((p) => p.page === 1);
+      // Read as the overview and the audit read it: a record too damaged to read (a page with no address) never hides the rest.
+      found = archivePages(publishedState(readableState(state))).filter((p) => p.page === 1);
     } catch {
       // A project too damaged to work out its archives (written by hand) lists its pages and entries still.
       found = [];
