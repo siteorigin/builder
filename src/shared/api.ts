@@ -2225,6 +2225,8 @@ export interface BuilderApi {
   on(channel: 'remote:notes', cb: (notes: { joinId: string; notes: LiveNotes }) => void): () => void;
   /** The shown project's pinned notes changed, or whether guests may leave them (#770). */
   on(channel: 'notes:changed', cb: (notes: LiveNotes) => void): () => void;
+  /** The personal component library changed outside the editor's own controls: an AI request saved to it (#1970). */
+  on(channel: 'library:changed', cb: () => void): () => void;
   inspectResult(requestId: string, report: unknown): void;
   componentPreviewResult(requestId: string, results: ComponentPreviewResult[]): void;
   previewControlResult(requestId: string, result: PreviewControlResult): void;

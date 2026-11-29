@@ -3783,7 +3783,8 @@ export class ProjectSession extends EventEmitter {
    */
   /**
    * `codeAllowed: false` refuses code, and copies that would make new code, as the project is when the batch applies.
-   * `componentImport` is the checked package a `component.import` in the batch lands; only the editor's import has one.
+   * `componentImport` is the checked package a `component.import` in the batch lands; only the main process's import has
+   * one, for the editor or for the AI run that inserts a saved component.
    * `collectionWrite` is what the assistant's post tool may write in this one batch (see shared/collection-grant), and
    * `sourceWrite` the one source mapping or converter its source tool tested (see sources/grant.ts), and `briefWrite`
    * the one brief field its brief tool composed (see shared/brief).
@@ -3860,8 +3861,9 @@ export class ProjectSession extends EventEmitter {
       }
       // Checked here, in turn with every other edit and with the editor's clipboard, so what it copies is what lands.
       const importing = ops.some((o) => o.type === 'component.import');
-      // A package is read and checked by the editor's import, which is the only way one reaches a project.
-      if (importing && (opts.source === 'ai' || opts.runId))
+      // A package is read and checked in the main process (the editor's import, or a saved component an AI run inserts,
+      // #1970), which is the only way one reaches a project: a batch of the model's own never carries the checked package.
+      if (importing && (opts.source === 'ai' || opts.runId) && !opts.componentImport)
         return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can import a component package. Ask the user to import it from the component library.', recoverable: true } };
       // An import is a change of its own (its images and the package), checked against the project as it stands.
       if (importing && (ops.filter((o) => o.type === 'component.import').length !== 1 || ops.some((o) => o.type !== 'asset.add' && o.type !== 'component.import')))
