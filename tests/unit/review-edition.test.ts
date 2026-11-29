@@ -137,12 +137,14 @@ async function open(dir: string) {
 }
 
 /** A bookshop exported once, published under /client on its public address, with a draft page kept back. */
-async function bookshop(opts: { base?: string } = {}) {
+async function bookshop(opts: { base?: string; aboutDraft?: boolean } = {}) {
   const dir = temp('project');
   let state = createStarterState('business', 'Bookshop', false);
   state.site.baseUrl = `https://books.example${opts.base ?? ''}`;
   state = applyOperations(state, [{ type: 'page.create', pageId: 'pg_draft', title: 'Secret plans' }]).state;
   state.pages.pg_draft.draft = true;
+  // About kept back too: Home, the header and the footer link to it.
+  if (opts.aboutDraft) Object.values(state.pages).find((p) => p.route === '/about/')!.draft = true;
   state.published = withPublished(undefined, state);
   const s = await ProjectSession.create(dir, state);
   await s.close();
@@ -496,6 +498,92 @@ describe('capturing a review edition', () => {
     expect((await first).ok).toBe(true);
     expect((await c.captureReviewEdition({ routes: ['/'] })).ok).toBe(true);
     expect((await c.reviewEditions()).length).toBe(2);
+  });
+});
+
+describe('capturing a draft page (#1848)', () => {
+  it('shows a draft the author chose in the review alone, labelled a draft, and leaves it a draft everywhere else', async () => {
+    const { c, dir } = await bookshop({ base: '/client' });
+    const { shoot, seen } = fakeShooter();
+    c.reviewShoot = shoot;
+    const records = recordFiles(dir);
+    const r = await c.captureReviewEdition({ routes: ['/', '/secret-plans/'], drafts: ['pg_draft'] });
+    expect(r).toMatchObject({ ok: true, message: 'Captured 4 pictures.' });
+    if (!r.ok) return;
+    expect(r.edition.routes).toEqual([
+      { route: '/', title: 'Home' },
+      { route: '/secret-plans/', title: 'Secret plans', draft: true }
+    ]);
+    // The draft was served as a page of its own, not the not-found page.
+    expect(seen.map((x) => [new URL(x.url).pathname, x.status])).toEqual([
+      ['/client/', 200],
+      ['/client/', 200],
+      ['/client/secret-plans/', 200],
+      ['/client/secret-plans/', 200]
+    ]);
+    expect(seen[2].body).not.toBe(seen[0].body);
+    // The label is part of what the edition holds: its digest covers it, and its manifest says it when read again.
+    expect(r.edition.contentDigest).toBe(sha(reviewDigestInput(r.edition)));
+    expect(sha(reviewDigestInput({ ...r.edition, routes: r.edition.routes.map(({ route, title }) => ({ route, title })) }))).not.toBe(r.edition.contentDigest);
+    expect(await c.reviewEditions()).toEqual([r.edition]);
+    // Capturing it published nothing: the page is still a draft, the records are as they were, and the website's build
+    // (a review's without the draft chosen) has no page at its address.
+    expect(c.snapshot()!.state.pages.pg_draft.draft).toBe(true);
+    expect(recordFiles(dir)).toEqual(records);
+    const next = join(temp('out'), 'review');
+    const built = await c.stageReviewBuild(next);
+    expect(built.ok && built.pages?.map((p) => p.route)).not.toContain('/secret-plans/');
+    expect(existsSync(join(next, 'secret-plans/index.html'))).toBe(false);
+    expect(readFileSync(join(next, 'sitemap.xml'), 'utf8')).not.toContain('secret-plans');
+  });
+
+  it('captures a draft only when asked for by its page, at its address', async () => {
+    const { c } = await bookshop();
+    c.reviewShoot = fakeShooter().shoot;
+    const changed = { ok: false, message: 'The pages to capture changed. Check them, then capture again.' };
+    // Asked for by its address alone, a draft is not a page of the website.
+    expect(await c.captureReviewEdition({ routes: ['/secret-plans/'] })).toEqual({ ok: false, message: 'The website has no page at /secret-plans/ to capture.' });
+    // A draft asked for is one of the pages asked for, and a page there is.
+    expect(await c.captureReviewEdition({ routes: ['/'], drafts: ['pg_draft'] })).toEqual(changed);
+    expect(await c.captureReviewEdition({ routes: ['/secret-plans/'], drafts: ['pg_gone'] })).toEqual(changed);
+    expect(await c.captureReviewEdition({ routes: ['/secret-plans/'], drafts: [42] })).toEqual({ ok: false, message: 'Each draft must be given by its page’s ID.' });
+    expect(env.builds).toBe(0);
+    // A draft published since it was chosen is captured as the published page it is.
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: 'pg_draft', draft: false }] })).ok).toBe(true);
+    const r = await c.captureReviewEdition({ routes: ['/secret-plans/'], drafts: ['pg_draft'] });
+    expect(r.ok && r.edition.routes).toEqual([{ route: '/secret-plans/', title: 'Secret plans' }]);
+  });
+
+  it('refuses a draft published or kept back again while the build is prepared, rather than label it wrongly', async () => {
+    const { c } = await bookshop();
+    c.reviewShoot = fakeShooter().shoot;
+    // Published after the capture was asked for, before its snapshot is taken.
+    const ctl = c as unknown as { snapshotSource: (...args: unknown[]) => Promise<unknown> };
+    const sitting = ctl.snapshotSource.bind(c);
+    let once = true;
+    ctl.snapshotSource = async (...args: unknown[]) => {
+      if (once) {
+        once = false;
+        expect((await c.apply({ operations: [{ type: 'page.update', pageId: 'pg_draft', draft: false }] })).ok).toBe(true);
+      }
+      return sitting(...args);
+    };
+    expect(await c.captureReviewEdition({ routes: ['/secret-plans/'], drafts: ['pg_draft'] })).toEqual({ ok: false, message: 'The pages to capture changed. Check them, then capture again.' });
+    expect(await c.reviewEditions()).toEqual([]);
+  });
+
+  it('builds the review with the links to a chosen draft leading there, and stops over a link to a draft not chosen', async () => {
+    const { c } = await bookshop({ aboutDraft: true });
+    c.reviewShoot = fakeShooter().shoot;
+    const about = Object.values(c.snapshot()!.state.pages).find((p) => p.route === '/about/')!.id;
+    const stopped = await c.captureReviewEdition({ routes: ['/'] });
+    expect(stopped.ok).toBe(false);
+    expect(!stopped.ok && stopped.message).toMatch(/links on published pages go to About, a draft the website leaves out/);
+    const r = await c.captureReviewEdition({ routes: ['/', '/about/'], drafts: [about] });
+    expect(r.ok && r.edition.routes).toEqual([
+      { route: '/', title: 'Home' },
+      { route: '/about/', title: 'About', draft: true }
+    ]);
   });
 });
 

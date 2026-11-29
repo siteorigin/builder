@@ -192,3 +192,18 @@ describe('the offline review sheet', () => {
     expect(read).toEqual(['images/001-1440.png', 'images/001-768.png']);
   });
 });
+
+describe('a draft in the offline review sheet (#1848)', () => {
+  it('labels each draft page a draft, in the contents and at its pictures, and no published page', async () => {
+    const e = edition();
+    e.manifest.routes[1] = { ...e.manifest.routes[1], draft: true };
+    const html = await reviewSheetHtml(e);
+    const sections = html.split('<section class="page"').slice(1);
+    expect(sections[0]).not.toContain('class="draft"');
+    // Labelled even where its pictures could not be taken.
+    expect(sections[1]).toContain('<span class="draft">Draft · not on the website yet</span>');
+    expect(html).toMatch(/<li><a href="#page-2">[^<]*<\/a><span class="draft">Draft<\/span><\/li>/);
+    expect(html).toMatch(/<li><a href="#page-1">[^<]*<\/a><\/li>/);
+    expect((await reviewSheetHtml(edition())).includes('class="draft"')).toBe(false);
+  });
+});
