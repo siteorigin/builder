@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { api, applyAiEvent, detachedRun, getState, persistChatState, persistPlaces, projectHistory, restoreLayout, restoreRightTab, saveLocal, savedAltReview, setState, showConversation, claimNavigation, toast, transport, useStore, whenThemesReady } from './store';
+import { api, applyAiEvent, detachedRun, getState, memoryRelease, persistChatState, persistPlaces, projectHistory, restoreLayout, restoreRightTab, saveLocal, savedAltReview, setState, showConversation, claimNavigation, toast, transport, useStore, whenThemesReady } from './store';
 import { cleanDrafts, cleanGrants, cleanImages, moveDraft, moveImages, restorePlan } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
 import { Welcome } from './Welcome';
@@ -144,6 +144,8 @@ export function App() {
         forgetComponentThumbs();
         opened++;
         projectClosed();
+        // What it left in this renderer is given back once Welcome has stood a while (#1941).
+        memoryRelease.owed();
         // Held edits and the last AI outcome belong to the project that closed.
         // Notices (an error stays until dismissed) belong to the project that closed.
         // A request still ending holds the app until it ends, but is filed in no thread of the project opened next.
@@ -290,6 +292,7 @@ export function App() {
             <>
               <Welcome covered={shown === 'opening'} />
               {shown === 'opening' && <EditorSkeleton name={openingName} />}
+              {shown === 'welcome' && <WelcomeStands />}
             </>
           ) : editor ? (
             <editor.Editor />
@@ -311,6 +314,16 @@ export function App() {
       {perfOn && <PerfProbe screen={shown} />}
     </>
   );
+}
+
+/**
+ * Welcome on show, uncovered and drawn: while it stands, the memory a closed project left in this renderer is counted
+ * down to being given back (lib/release-memory.ts). The outline covering it, the editor or a failure drawn in its place
+ * ends its standing.
+ */
+function WelcomeStands() {
+  useEffect(() => memoryRelease.stands(), []);
+  return null;
 }
 
 /**

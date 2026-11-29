@@ -1611,6 +1611,13 @@ export interface BuilderApi {
      * chosen, null when the chooser was closed, or why the application chosen cannot be used.
      */
     chooseExternalEditor(): Promise<{ ok: true; settings: AppSettings } | { ok: false; message: string } | null>;
+    /**
+     * Give back what this window's renderer no longer uses (Electron's webFrame.clearCache: garbage, emptied allocator
+     * pages, the page's memory cache), done in the renderer itself; nothing while a project is being opened, made or
+     * joined through the bridge. Only for a page that has just let go of a lot it will not need again: refilling the
+     * caches costs more than they hold (lib/release-memory.ts, #1941).
+     */
+    releaseMemory(): void;
   };
   /** The focused text field's own history (the browser's Undo and Redo), never the project's. */
   edit: {

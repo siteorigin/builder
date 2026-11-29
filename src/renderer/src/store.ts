@@ -33,6 +33,7 @@ import type { DefinitionMode } from './lib/studio';
 import type { ChatFocusRequest } from './lib/page-start';
 import type { RelayClock } from './lib/live-session';
 import { createTransport } from './lib/transport';
+import { createMemoryRelease } from './lib/release-memory';
 
 /**
  * Words of a post's text: the paragraph or list item they are in (by block and item, as the writer draws them), where
@@ -52,6 +53,8 @@ export interface PostTextAt {
  */
 export const transport = createTransport(() => window.builder);
 export const api = transport.api;
+/** What a closed project left in this renderer, given back once Welcome has stood a while (lib/release-memory.ts, #1941). */
+export const memoryRelease = createMemoryRelease(() => api.app.releaseMemory());
 
 export type LeftTab = 'pages' | 'posts' | 'layers' | 'insert' | 'assets' | 'seo';
 const LEFT_TABS: readonly LeftTab[] = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo'];
