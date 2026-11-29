@@ -339,6 +339,13 @@ const NEVER_OFFERED = new Set<OperationType>([
   // The project brief is the author's own (#518): a run changes it only with update_project_brief, offered when the
   // author asks (#1407), and session.apply refuses any other brief change from a run.
   'brief.update',
+  // The project's to-do list is the author's alone (#1927): never offered, and session.apply refuses it from a run.
+  'task.add',
+  'task.update',
+  'task.setDone',
+  'task.move',
+  'task.remove',
+  'task.clearCompleted',
   // So are external sources' settings (#676).
   'source.upsert',
   'source.remove'

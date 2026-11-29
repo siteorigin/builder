@@ -331,7 +331,8 @@ const DOCUMENT_NAMES: Record<string, string> = {
   'siteorigin/tokens.json': 'Site styles',
   'siteorigin/assets.json': 'Asset library',
   'siteorigin/theme-lock.json': 'Theme record',
-  'siteorigin/brief.json': 'Project brief'
+  'siteorigin/brief.json': 'Project brief',
+  'siteorigin/tasks.json': 'Project tasks'
 };
 
 /** What a conflicted file holds, in the words the user knows it by. The path is shown beside it. */

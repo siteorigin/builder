@@ -87,6 +87,11 @@ export function tasksDocProblem(doc: unknown): string | null {
   return null;
 }
 
+/** The operations that change the to-do list: the editor's alone, never a live session guest's or the AI's. */
+export const TASK_OPERATIONS = ['task.add', 'task.update', 'task.setDone', 'task.move', 'task.remove', 'task.clearCompleted'] as const;
+export type TaskOperationType = (typeof TASK_OPERATIONS)[number];
+export const isTaskOp = (op: { type: string }): boolean => (TASK_OPERATIONS as readonly string[]).includes(op.type);
+
 /** The project's tasks, in order: none for a project without a list. */
 export const projectTasks = (state: Pick<ProjectState, 'tasks'>): readonly ProjectTask[] => state.tasks?.items ?? [];
 
@@ -97,7 +102,7 @@ export function taskTargetFound(state: ProjectState, target: ProjectTaskTarget):
       return Object.hasOwn(state.pages, target.pageId);
     case 'section': {
       const page = Object.hasOwn(state.pages, target.pageId) ? state.pages[target.pageId] : undefined;
-      return !!page && page.tree.rootIds.includes(target.nodeId) && Object.hasOwn(page.tree.nodes, target.nodeId);
+      return !!page && Object.hasOwn(page.nodes, target.nodeId);
     }
     case 'entry':
       return !!findEntry(state, target.entryId);

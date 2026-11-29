@@ -3657,11 +3657,11 @@ export class Controller {
         // Asked again once the writes queued ahead of the copy have run: one of them may have failed, or the AI started.
         const unsaved = this.duplicateBlocked(s);
         if (unsaved) throw Object.assign(new Error(unsaved), { code: 'UNSAVED' });
-        // The copy is the project itself, brief and all, with its sources' settings as the project holds them, and as
+        // The copy is the project itself, brief and to-do list and all, with its sources' settings as the project holds them, and as
         // the folder holds them too, so they match the collections copied beside them.
         const sources = await this.sourcesCopyProblem(s);
         if (sources) throw Object.assign(new Error(sources), { code: 'SOURCES' });
-        await copyProjectSource(s.dir, tmp, { keepBrief: true });
+        await copyProjectSource(s.dir, tmp, { keepPrivate: true });
         await writeExportedSources(tmp, s.state, { keep: true });
         // Not the files kept only for the original's undo and saved versions, which the copy doesn't take (#1378): by
         // everything the copy holds, its sources' settings and converters too.

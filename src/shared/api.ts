@@ -319,6 +319,8 @@ export interface VersionReview {
   components: number;
   /** The image and font library changes. */
   library: boolean;
+  /** The project's to-do list changes: the version holds other tasks, or none (#1927). */
+  tasks: boolean;
   /** Files put back in the project folder: missing now, or holding something else. */
   files: string[];
   /** Of those, the files there now holding something else: Undo leaves them as the version has them. */
