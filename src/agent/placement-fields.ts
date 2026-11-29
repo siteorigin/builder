@@ -86,9 +86,8 @@ export function placementFieldsSchema(fields: Map<PlacementField, string | null>
  */
 export const PLACEMENT_LIST_SCHEMA: JsonSchema = {
   type: 'array',
-  // Bare, as a small model's grammar reads it: the one description says what each is.
-  items: { type: 'object', properties: { index: { type: 'integer', minimum: 0 }, ...Object.fromEntries(PLACEMENT_FIELDS.map((f) => [f, f === 'appear' ? { type: 'string', enum: [...APPEAR_CHOICES] } : { type: 'string' }])) }, required: ['index'], additionalProperties: false },
-  description: 'By section index: anchor (#id links jump to), appear (entrance; "none" turns the design\'s off) and a form\'s WebMCP tool. "" clears.'
+  // Bare: the page tool's description and brief say what each is, once (a small model's window has little room).
+  items: { type: 'object', properties: { index: { type: 'integer' }, ...Object.fromEntries(PLACEMENT_FIELDS.map((f) => [f, f === 'appear' ? { type: 'string', enum: [...APPEAR_CHOICES] } : { type: 'string' }])) }, required: ['index'], additionalProperties: false }
 };
 
 /** The same, as the page tool parses it. */
