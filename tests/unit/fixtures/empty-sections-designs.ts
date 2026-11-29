@@ -3,8 +3,8 @@
  * nothing to show visitors and of the links a gallery's photos follow: the same definition IDs, names and properties
  * as the release's (so their default headings and list schemas, a feed or page teaser included, are the release's),
  * with a tree whose content list is a repeat in a container that collapses while it is empty, as the managed
- * Foundation drew them. The release's are Svelte code components, whose lists emptySections cannot find and whose
- * photos' actions publicationPlan cannot read (the Release gap tests in empty-sections.test.ts and draft-pages.test.ts).
+ * Foundation drew them. The release's are Svelte code components, whose lists emptySections reads through their
+ * shipped outlines and whose photos' actions publicationPlan cannot read (the Release gap test in draft-pages.test.ts).
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { item, prop } from '@catalogue/dsl';
