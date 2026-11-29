@@ -1207,7 +1207,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const canMakeUnique = def.kind === 'managed' || dev;
   // Whether the Component section has anything to offer beyond its name and use count.
   const componentActions = def.kind === 'managed' || canMakeUnique || canDuplicate(def, dev) || dev;
-  // An entrance lands on the design's root element, which only a design built in the editor places.
+  // An entrance lands on the design's root element, or where code places data-appear={so_appear}.
   const entrance = entranceCapable(state, def);
   const origin = def.owner === 'project' ? (def.kind === 'code' ? 'Code component' : 'Your component') : 'From the theme';
   // Inside a column, container or slot, or made to go inside layouts, a placement is a component, not a section (#661).

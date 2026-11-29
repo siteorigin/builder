@@ -874,11 +874,11 @@ export async function codeAxisPropProblems(source: string, variantAxes: Componen
 
 /**
  * The props a placement passes a code component besides its declared properties (see the generator's emitInstance):
- * its part classes and root class, its anchor, its content, and what the site's page lists, eager images and forms
- * hand on, and in the editor's preview the hook its marked text is edited through. Its slots arrive as `slot_<name>` and
- * its axes in the props they name.
+ * its part classes and root class, its anchor and entrance, its content, and what the site's page lists, eager images
+ * and forms hand on, and in the editor's preview the hook its marked text is edited through. Its slots arrive as
+ * `slot_<name>` and its axes in the props they name.
  */
-const EDITOR_PROPS = new Set(['class', 'children', 'so_o', 'so_oi', 'so_id', 'so_webmcp', 'so_pages', 'so_eager', CODE_TEXT_HOOK]);
+const EDITOR_PROPS = new Set(['class', 'children', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_webmcp', 'so_pages', 'so_eager', CODE_TEXT_HOOK]);
 
 /** Each prop the script destructures from $props() by name, with the default written for it, if any. */
 function propsTaken(ast: Node): Map<string, { node: Node; right?: Node }> {

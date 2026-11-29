@@ -572,9 +572,21 @@ export function anchorCapable(state: ProjectState, def: ComponentDefinition | un
   return root?.kind !== 'instance' || anchorCapable(state, state.components[root.definitionId], depth + 1);
 }
 
-/** A managed definition places a placement's entrance on its root, unless that root is a code component. */
+/**
+ * Code that places the entrance its placement gives it (`so_appear`) as an element's `data-appear`, as every theme
+ * section does on its root.
+ */
+export const SO_APPEAR_ATTR = /(?<![\w-])data-appear\s*=\s*\{\s*so_appear\s*\}/;
+
+/**
+ * Whether a placement's entrance reaches the page: a managed definition places it on its root (through a root that
+ * places another definition, which must take it in turn), and code places it where its markup puts
+ * `data-appear={so_appear}`.
+ */
 export function entranceCapable(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): boolean {
-  if (!def || def.kind !== 'managed' || !def.tree || depth > 10) return false;
+  if (!def || depth > 10) return false;
+  if (def.kind === 'code') return SO_APPEAR_ATTR.test(def.source ?? '');
+  if (def.kind !== 'managed' || !def.tree) return false;
   const root = def.tree.nodes[def.tree.rootIds[0]];
   return root?.kind !== 'instance' || entranceCapable(state, state.components[root.definitionId], depth + 1);
 }
