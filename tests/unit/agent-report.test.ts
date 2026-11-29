@@ -132,9 +132,10 @@ describe('change descriptions', () => {
 
   it('says “site” once when the search service changes, alone or with other settings (#2044)', () => {
     const { state } = project();
-    const label = (op: EditOperation) => run(state, [() => [op]]).changes[0].label;
-    expect(label({ type: 'site.update', search: null })).toBe('Changed the site search service');
-    expect(label({ type: 'site.update', name: 'New name', search: null })).toBe('Changed the site name and search service');
+    const labels = (op: EditOperation) => run(state, [() => [op]]).changes.map((c) => c.label);
+    expect(labels({ type: 'site.update', search: { provider: 'searchsocket' } })).toEqual(['Changed the site search service']);
+    expect(labels({ type: 'site.update', search: null })).toEqual(['Changed the site search service']);
+    expect(labels({ type: 'site.update', name: 'New name', search: null })).toEqual(['Changed the site name and search service']);
   });
 
   it('names the shared header once when the edit is to the header itself', () => {
