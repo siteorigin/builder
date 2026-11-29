@@ -132,7 +132,7 @@ import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerS
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
 // static-pages imports this module too: only its functions are used here, at generation time, never while loading.
-import { HYDRATED_PAGE_JS, STATIC_HTML_DATA, STATIC_PAGE_JS, staticPageIds, staticPageModule } from './static-pages';
+import { HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds, staticPageIds, staticPageModule } from './static-pages';
 import { generateWebManifest, siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIconLinks, themeColorMeta } from './site-icons';
 import { WEB_MANIFEST } from '@shared/site-icons';
 import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout } from '@engine/tree';
@@ -4701,6 +4701,8 @@ export function generateIsolatedInstance(state: ProjectState, file: string, node
  * out should be: one made inside a generator shares that call's scope, and the cache keeps it (cache.ts derived).
  */
 const redirectRouteIds = (state: ProjectState): string[] => liveRedirects(state).map((r) => routeId(r.from));
+/** The routes of the pages served as plain HTML that show the theme's header (see ./static-pages). */
+const staticHeaderRouteIds = (state: ProjectState): string[] => staticHeaderPageIds(state).map((id) => routeId(state.pages[id].route));
 
 export function generateLayout(state: ProjectState, opts: GenerateOptions): string {
   const file = 'src/routes/+layout.svelte';
@@ -4796,6 +4798,12 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // scripts.
   const marker = `<script>document.documentElement.classList.add(${js(SCRIPTS_CLASS)});</script>`;
   const scriptsMark = opts.instrument ? `\n\t${marker}` : `\n\t{#if !page.data?.${STATIC_HTML_DATA}}${marker}{/if}`;
+  // A page served as plain HTML that shows the theme's header closes its phone menu as the header's own script would
+  // (see ./static-pages). Inserted by a hydrated page's client, as on arriving from one, the script never runs: the
+  // header's own script is running there.
+  const menuRoutes = opts.instrument ? [] : derived(state, 'staticHeaderRoutes', staticHeaderRouteIds);
+  const menuScript = menuRoutes.length ? `\n\t{#if page.data?.${STATIC_HTML_DATA} && staticHeaderRoutes.has(page.route.id ?? '')}{@html ${js(HEADER_MENU_SCRIPT)}}{/if}` : '';
+  const menuRoutesDecl = menuRoutes.length ? `\n\t// The pages served as plain HTML that close the header's phone menu without its script.\n\tconst staticHeaderRoutes = new Set(${js(menuRoutes)});` : '';
   // The site's own head code and its integrations' tags (shared/site-code.ts, shared/integrations.ts), on the published
   // website alone: never in the editor's preview, and never under `vite dev`, which the editor's canvas runs, so the
   // author's scripts never run while they edit and their analytics never count their own visits.
@@ -4836,10 +4844,10 @@ ${imports}${languages}${devBridge}
 	const pagesWithoutHeader = new Set(${js(without('header'))});
 	const pagesWithoutFooter = new Set(${js(without('footer'))});
 	const showHeader = $derived(!pagesWithoutHeader.has(page.route.id ?? ''));
-	const showFooter = $derived(!pagesWithoutFooter.has(page.route.id ?? ''));${toggleStart}
+	const showFooter = $derived(!pagesWithoutFooter.has(page.route.id ?? ''));${menuRoutesDecl}${toggleStart}
 ${editing}</script>
 
-<svelte:head>${bootstrap}${scriptsMark}
+<svelte:head>${bootstrap}${scriptsMark}${menuScript}
 	<link rel="icon" href={${HEAD_ASSET}(${js(iconHref)})} type=${js(iconType)} />
 	${siteIconLinks()}
 	${themeColorMeta(state, toggle ? 'chosenScheme' : undefined)}

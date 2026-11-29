@@ -13,8 +13,11 @@ import { compile } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ImageValue, InstanceNode, LinkValue } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
+import { STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds } from '@generator/static-pages';
 
 const ORIGIN = 'https://site.test';
 const BRAND = 'North Harbor Architecture and Conservation';
@@ -49,9 +52,35 @@ function exportedSite(logo: boolean, brand = BRAND, themeId?: string, labels = L
   return { files, css };
 }
 
+/**
+ * A Home page served as plain HTML (#1843): sections the theme shows without scripts, the last one a section the menu
+ * links to on the same page, and a flat menu with no notice above it.
+ */
+function staticSite() {
+  const s0 = createStarterState('business', 'Studio North', false);
+  const home = s0.site.homePageId;
+  const owner = { kind: 'page' as const, id: home };
+  const ops = [
+    ...s0.pages[home].rootIds.map((nodeId) => ({ type: 'node.remove', owner, nodeId })),
+    ...['hero.centered', 'features.grid', 'stats.row', 'cta.banner'].map((componentId, index) => ({ type: 'node.insert', owner, componentId, index })),
+    { type: 'page.update', pageId: home, preferStaticHtml: true }
+  ] as EditOperation[];
+  const s = structuredClone(applyOperations(s0, ops).state);
+  const roots = s.pages[home].rootIds;
+  s.pages[home].nodes[roots[roots.length - 1]].anchor = 'visit';
+  const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
+  const [, about, contact] = s.site.pageOrder;
+  const page = (target: string): LinkValue => ({ type: 'page', target });
+  header.props = { ...header.props, siteName: 'Studio North', sticky: true, notice: '', links: [{ id: 'i1', label: 'About', link: page(about) }, { id: 'i2', label: 'Contact', link: page(contact) }, { id: 'i3', label: 'Visit us', link: { type: 'anchor', target: 'visit' } }] };
+  const files = generateProject(s);
+  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  return { files, css, plain: staticHeaderPageIds(s).includes(home) };
+}
+
 const STUBS: Record<string, string> = {
   '\0$app/paths': 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;',
-  '\0$app/state': 'export const page = { route: { id: "/" }, url: new URL("https://site.test/") };',
+  // What the route's module loaded, as the server rendered it: a page served as plain HTML says so.
+  '\0$app/state': 'export const page = { route: { id: "/" }, url: new URL("https://site.test/"), get data() { return globalThis.soPageData ?? {}; } };',
   // afterNavigate callbacks hear the visit's `enter` once the site has started, as they do when SvelteKit hydrates.
   '\0$app/navigation':
     "import { onMount } from 'svelte'; const callbacks = new Set(); export function afterNavigate(fn) { onMount(() => { callbacks.add(fn); return () => callbacks.delete(fn); }); } export function navigated(type) { for (const fn of callbacks) fn({ type }); } export function beforeNavigate() {} export function onNavigate() {} export function snapshot() {}"
@@ -69,7 +98,7 @@ async function bundleSites(sites: Record<string, Map<string, string>>, generate:
   const all = `const all = { ${names.map((n, i) => `${JSON.stringify(n)}: E${i}`).join(', ')} };`;
   const entry =
     generate === 'server'
-      ? ["import { render } from 'svelte/server';", ...imports, all, 'export const renderCase = (name) => render(all[name]);'].join('\n')
+      ? ["import { render } from 'svelte/server';", ...imports, all, 'export const renderCase = (name, data) => { globalThis.soPageData = data; try { const { head, body } = render(all[name]); return { head, body }; } finally { delete globalThis.soPageData; } };'].join('\n')
       : [
           "import { flushSync, hydrate } from 'svelte';",
           "import { navigated } from '$app/navigation';",
@@ -263,7 +292,8 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
     logo: exportedSite(true),
     ...(Object.fromEntries(THEMES.map((theme) => [theme, exportedSite(false, WIDE_BRAND, theme)])) as Record<(typeof THEMES)[number], ReturnType<typeof exportedSite>>),
     short: exportedSite(false, 'Studio North', 'foundation', SHORT_LABELS),
-    medium: exportedSite(false, 'Studio North', 'foundation', MEDIUM_LABELS)
+    medium: exportedSite(false, 'Studio North', 'foundation', MEDIUM_LABELS),
+    plain: staticSite()
   };
 
   beforeAll(async () => {
@@ -281,8 +311,8 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
     dir = mkdtempSync(join(tmpdir(), 'so-header-menu-'));
     const file = join(dir, 'server.mjs');
     writeFileSync(file, server.value);
-    const { renderCase } = (await import(pathToFileURL(file).href)) as { renderCase: (name: string) => { head: string; body: string } };
-    for (const name of Object.keys(sites)) markup[name] = renderCase(name);
+    const { renderCase } = (await import(pathToFileURL(file).href)) as { renderCase: (name: string, data: Record<string, unknown>) => { head: string; body: string } };
+    for (const name of Object.keys(sites)) markup[name] = renderCase(name, name === 'plain' ? { [STATIC_HTML_DATA]: true } : {});
   }, 90_000);
 
   afterAll(async () => {
@@ -631,6 +661,60 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
         await page.evaluate(`navigated(${JSON.stringify(type)})`);
         expect(await expanded(page), `after a ${type} navigation`).toBe(false);
       }
+    });
+  }, 60_000);
+
+  it('closes the menu of a page served as plain HTML on a jump to a section of it, by Escape, and by a press outside (#1843)', async () => {
+    expect(sites.plain.plain, 'Home is served as plain HTML').toBe(true);
+    // Its route module loads no client and says the page is plain, as the case is rendered.
+    expect(sites.plain.files.get('src/routes/+page.js')).toBe(STATIC_PAGE_JS);
+    // Served as plain HTML, the site's script never starts: what runs is the page's head.
+    await withSite('plain', { width: 390, height: 844 }, 'late', async (page) => {
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await page.locator('#so-site-nav a', { hasText: 'Visit us' }).click();
+      await expect.poll(() => page.evaluate('location.hash')).toBe('#visit');
+      expect(await expanded(page), 'the menu closes on the jump').toBe(false);
+      expect(await menuOpen(page)).toBe(false);
+      expect(await page.evaluate('scrollY')).toBeGreaterThan(0);
+      // The section's top shows in the window, below the sticky header rather than under its menu.
+      const seen = `(() => { const t = document.getElementById('visit').getBoundingClientRect(); const h = document.querySelector('header.so-header').getBoundingClientRect(); return { top: t.top, below: h.bottom, height: innerHeight }; })()`;
+      const at = (await page.evaluate(seen)) as { top: number; below: number; height: number };
+      expect(at.top, JSON.stringify(at)).toBeGreaterThanOrEqual(at.below - 1);
+      expect(at.top, JSON.stringify(at)).toBeLessThan(at.height);
+
+      // Escape from a link in the menu closes it, back to its button.
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await page.locator('#so-site-nav ul a').first().focus();
+      await page.keyboard.press('Escape');
+      await expect.poll(() => expanded(page)).toBe(false);
+      expect((await focus(page))?.toggle, 'Escape returns to the menu button').toBe(true);
+      // The brand, which the header's script leaves alone, keeps it open (a click held back from navigating).
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await page.evaluate("document.querySelector('.so-header__brand').addEventListener('click', (e) => e.preventDefault(), { once: true }); document.querySelector('.so-header__brand').click()");
+      expect(await expanded(page), 'a click on the brand').toBe(true);
+      // Focus leaving the header for the page closes it and stays where it went.
+      await page.evaluate("document.querySelector('main a[href]').focus()");
+      await expect.poll(() => expanded(page)).toBe(false);
+      expect((await focus(page))?.inHeader).toBe(false);
+      // Escape while focus is on the page closes it and leaves focus there.
+      await page.evaluate("document.querySelector('main a[href]').focus(); document.querySelector('.so-header__toggle').click()");
+      const onPage = await focus(page);
+      expect(onPage?.inHeader).toBe(false);
+      expect(await expanded(page)).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => expanded(page)).toBe(false);
+      expect(await focus(page), 'Escape leaves focus on the page').toEqual(onPage);
+
+      // A press inside the menu keeps it open; one outside the header closes it.
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await page.locator('#so-site-nav ul').dispatchEvent('pointerdown');
+      expect(await expanded(page), 'a press in the menu').toBe(true);
+      await page.locator('main').dispatchEvent('pointerdown');
+      expect(await expanded(page), 'a press on the page').toBe(false);
     });
   }, 60_000);
 
