@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+const baseCss = (file: string): string =>
+  (JSON.parse(readFileSync(file, "utf8")) as { baseCss: string }).baseCss;
+
 // Forced colours remove box-shadows and background images, so the canvas selection ring and the selected Layers row
 // are drawn from outlines and system colours there (#1551).
-function forcedBlocks(path: string): string {
-  const css = readFileSync(path, "utf8");
+function forcedBlocks(path: string, css = readFileSync(path, "utf8")): string {
   const out: string[] = [];
   let at = css.indexOf("@media (forced-colors: active)");
   while (at !== -1) {
@@ -48,6 +50,33 @@ describe("forced colours keep the selection visible", () => {
     );
     expect(forced).toMatch(
       /\.ov-selected\.moving \{[^}]*outline-color: SelectedItem/,
+    );
+  });
+});
+
+// Foundation's tab row and choice group mark the chosen option by colour alone, which forced colours replace with one
+// system colour, so there only the chosen tab keeps its bar and the choice that is on gains one (#1911).
+describe.each([
+  "resources/packs/foundation/pack.json",
+  "resources/packs-dev/foundation-alt/pack.json",
+])("forced colours keep %s's chosen tab and choice visible", (file) => {
+  it("draws a bar under the chosen tab alone and inside the choice that is on", () => {
+    const base = baseCss(file);
+    const css = forcedBlocks(file, base);
+    expect(css).toMatch(
+      /\.so-tablist > \.so-plain-link\[role='tab'\]:not\(\[aria-selected='true'\]\)::after \{ display: none; \}/,
+    );
+    expect(css).toMatch(
+      /\.so-tablist > \.so-plain-link\[role='tab'\]\[aria-selected='true'\]:active::after \{ border-block-end-color: CanvasText; \}/,
+    );
+    expect(css).toMatch(
+      /\.so-choice-group > \.so-btn--secondary\[aria-pressed='true'\]::after \{[^}]*border-block-end: 2px solid ButtonText;/,
+    );
+    // After the rules that colour the chosen tab's bar while it is pressed, so it wins the tie.
+    expect(base.indexOf("@media (forced-colors: active)")).toBeGreaterThan(
+      base.indexOf(
+        ".so-tablist > .so-plain-link[role='tab'][aria-selected='true']:active::after",
+      ),
     );
   });
 });

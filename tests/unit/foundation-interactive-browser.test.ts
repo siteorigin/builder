@@ -321,6 +321,44 @@ describe.skipIf(!browserInstalled)('Foundation’s tabbed showcase and billing s
     }
   });
 
+  it.each(['light', 'dark'] as const)('marks the chosen tab and billing period with forced colours in a %s palette, apart from focus (#1911)', async (colorScheme) => {
+    const { page, problems } = await open(900);
+    try {
+      await page.emulateMedia({ forcedColors: 'active', colorScheme });
+      expect(await page.evaluate(`matchMedia('(forced-colors: active)').matches`)).toBe(true);
+      await page.waitForFunction('document.querySelectorAll("#app [role=tab]").length === 4');
+      const tabs = page.locator('#app [role="tablist"]');
+      const group = page.locator('#app').getByRole('group', { name: 'Billing period' });
+      // Each control with a margin round it, so a focus ring outside it shows; transitions are finished.
+      const shot = async (control: typeof tabs) => {
+        await control.scrollIntoViewIfNeeded();
+        const box = (await control.boundingBox())!;
+        return page.screenshot({ animations: 'disabled', clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 } });
+      };
+      const blur = () => page.evaluate('document.activeElement?.blur()');
+      await blur();
+      const before = { tabs: await shot(tabs), group: await shot(group) };
+
+      await page.locator('#app').getByRole('tab', { name: 'Design' }).focus();
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(async () => selected((await tabsOf(page)).tabs)).toEqual(['Build']);
+      await group.getByRole('button', { name: 'Monthly' }).focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Space');
+      await expect.poll(async () => (await billingOf(page)).buttons).toEqual([['Monthly', 'false'], ['Annual', 'true']]);
+      const focusedOn = await shot(group);
+      await blur();
+      const after = { tabs: await shot(tabs), group: await shot(group) };
+
+      expect.soft(after.tabs.equals(before.tabs), 'the tab row looks the same whichever tab is chosen').toBe(false);
+      expect.soft(after.group.equals(before.group), 'the billing switch looks the same whichever period is chosen').toBe(false);
+      expect.soft(focusedOn.equals(after.group), 'the chosen period looks the same with and without focus').toBe(false);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('prints every tab’s panel under its label and the plans without the switch', async () => {
     const { page, problems } = await open();
     try {
