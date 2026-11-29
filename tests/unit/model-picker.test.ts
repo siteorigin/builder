@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderStatus } from '@shared/api';
-import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../../src/renderer/src/lib/modelPicker';
+import { modelPickerRows, providerToActivate, type LocalListing, type ModelPickerRow } from '../../src/renderer/src/lib/modelPicker';
 
 const status = (id: ProviderStatus['id'], configured: boolean, models: ProviderStatus['models'] = []): ProviderStatus => ({ id, label: { openai: 'OpenAI', anthropic: 'Anthropic', local: 'Local model' }[id], configured, source: configured ? 'stored' : null, storage: 'local-file', models });
 const OPENAI = [
@@ -82,5 +82,22 @@ describe('the composer’s model menu (#954)', () => {
   it('keeps a chosen local model the server no longer lists, so the tick is not lost', () => {
     const rows = modelPickerRows([status('local', true)], ai('local', { local: 'gone-model' }), { state: 'listed', ok: true, models: ['first-model'] });
     expect(shape(rows)).toEqual(['# Local model', '  local:auto Automatic', '  local:first-model first-model', '✓ local:gone-model gone-model']);
+  });
+});
+
+describe('the provider a setup in Settings switches Chat to (#1855)', () => {
+  it('switches only away from a provider in use that is not set up, and only to one that is', () => {
+    expect(providerToActivate([status('openai', false), status('anthropic', true), status('local', true)], 'openai', 'anthropic')).toBe('anthropic');
+    expect(providerToActivate([status('openai', false), status('anthropic', false), status('local', true)], 'openai', 'local')).toBe('local');
+    // A provider in use that is set up stays in use: setting another up is not choosing it.
+    expect(providerToActivate([status('openai', true), status('anthropic', true), status('local', true)], 'openai', 'anthropic')).toBeNull();
+    // The one set up is not ready after all (its save was refused), or it is already the one in use.
+    expect(providerToActivate([status('openai', false), status('anthropic', false), status('local', true)], 'openai', 'anthropic')).toBeNull();
+    expect(providerToActivate([status('openai', true), status('anthropic', false), status('local', true)], 'openai', 'openai')).toBeNull();
+    // Any provider in use that is set up holds, not only OpenAI; with none chosen, the one set up is taken.
+    expect(providerToActivate([status('openai', false), status('anthropic', true), status('local', true)], 'anthropic', 'local')).toBeNull();
+    expect(providerToActivate([status('openai', false), status('anthropic', true), status('local', true)], null, 'anthropic')).toBe('anthropic');
+    // Before the statuses load, nothing is known to be set up.
+    expect(providerToActivate([], 'openai', 'anthropic')).toBeNull();
   });
 });

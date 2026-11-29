@@ -49,6 +49,8 @@
   .settings-provider-note strong { font-weight: 600; color: var(--text); }
   .settings-provider { display: flex; flex-direction: column; gap: 8px; }
   .settings-provider .settings-group-title { margin: 0 2px; }
+  .settings-provider-active { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 2px; font-size: 12.5px; line-height: 1.45; color: var(--text); text-wrap: pretty; }
+  .settings-provider-active:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 
 
   /* The connection status: an icon well, what is true now, and the next step. A pass is the only filled well. */

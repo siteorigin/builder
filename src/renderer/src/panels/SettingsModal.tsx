@@ -2,7 +2,8 @@ import './SettingsModal.css';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { TriangleAlert, Check, CircleAlert, CircleDashed, Cloud, ExternalLink, Eye, History, Info, KeyRound, Laptop, Monitor, Moon, Server, Settings, Shield, SlidersHorizontal, Sparkles, Sun, Trash2 } from 'lucide-react';
 import type { AppSettings, GitRuntimeInfo, SettingsPatch, ProviderId } from '@shared/api';
-import { api, setState, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
+import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
+import { providerToActivate } from '../lib/modelPicker';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
 import { checkLocalBaseURL, keyDoubt, localKeyProblem } from '@shared/local';
@@ -84,7 +85,8 @@ export function SettingsModal() {
   const providers = useStore((s) => s.providers);
   const modal = useStore((s) => s.modal);
   // The provider whose setup is on screen: the one asked for (Add key in the composer's model menu), else the one in
-  // use. Looking at one never changes the one the assistant uses; the composer's model menu chooses that (#954).
+  // use. Looking at one never changes the one the assistant uses (#954): Use {provider} does, as the composer's model
+  // menu does, and so does setting one up while the one in use can't take a message (#1855).
   const [viewed, setViewed] = useState<ProviderId | null>(modal?.kind === 'settings' && modal.provider ? modal.provider : null);
   const [tab, setTab] = useState<string>(modal?.kind === 'settings' && modal.tab ? modal.tab : 'general');
   const [showKey, setShowKey] = useState(false);
@@ -123,6 +125,8 @@ export function SettingsModal() {
   const [replacing, setReplacing] = useState<Partial<Record<ProviderId, boolean>>>({});
   const [modelDrafts, setModelDrafts] = useState<Partial<Record<ProviderId, string>>>({});
   useEffect(() => void refreshProviders(), []);
+  // A test still running when Settings closes describes nothing on screen, and must not switch Chat when it answers.
+  useEffect(() => () => void (testRun.current += 1), []);
   // Each change can change what Chat shows (the provider, the local server, its model or its last check).
   const updateSettings = useCallback(async (patch: SettingsPatch) => void (await saveSettings(patch)), []);
   // Opened straight to a section (from chat, say), focus starts on that section's tab rather than the first one.
@@ -201,20 +205,25 @@ export function SettingsModal() {
                   return;
                 }
               }
+              const saved: ProviderId[] = [];
               for (const p of unsavedProviders) {
                 const submitted = keys[p].trim();
                 try {
                   setProviders(await api.ai.setKey(p, submitted));
                   setKeys((k) => (k[p].trim() === submitted ? { ...k, [p]: '' } : k));
+                  // A local server key proves nothing about the server: only a passing test switches Chat to it.
+                  if (p !== 'local' && failedDrafts[p] !== keyEdits[p]) saved.push(p);
                 } catch (e) {
                   // Settings stays open on the key that failed, still typed, and says why.
                   setKeyNotice({ provider: p, kind: 'failed', message: errorText(e) });
                   setTab('ai');
                   setViewed(p);
                   focusById('settings-api-key');
+                  activateSetUp(saved);
                   return;
                 }
               }
+              activateSetUp(saved);
             } finally {
               keyWrite.current = false;
               setKeyBusy(false);
@@ -224,6 +233,18 @@ export function SettingsModal() {
         })
       : setState({ modal: null });
   const update = updateSettings;
+  /** Makes `p` the provider Chat uses, saying so if that could not be saved. */
+  const chooseProvider = (p: ProviderId) =>
+    update({ ai: { provider: p } }).catch((e: unknown) => toast(`Chat couldn’t switch to ${nameOf(p)}: ${errorText(e)}`, 'error'));
+  // A provider set up while the one in use can't take a message becomes the one in use (#1855). Two set up at once
+  // leave the choice to the author. Read from the store, which already has what the setup just saved.
+  const activateSetUp = (candidates: readonly ProviderId[]) => {
+    const now = getState();
+    if (!now.settings) return;
+    const active = now.settings.ai.provider;
+    const to = [...new Set(candidates.map((p) => providerToActivate(now.providers, active, p)).filter((p): p is ProviderId => !!p))];
+    if (to.length === 1) void chooseProvider(to[0]);
+  };
   const setDeveloperMode = async (developerMode: boolean) => {
     if (!developerMode && hasDraft(ENDPOINT_CODE_DRAFT)) {
       const discard = await confirmDialog({
@@ -259,6 +280,8 @@ export function SettingsModal() {
     const submitted = keys[provider].trim();
     // A test of exactly this typed key, passed or failed, still describes it once it is saved.
     const tested = test?.draft && test.signature === signatureFor() ? test : null;
+    // A typed key that just failed its test is still saved if the author insists, but never made the one in use.
+    const failedTest = failedDrafts[provider] === keyEdits[provider];
     keyWrite.current = true;
     if (!(await confirmKeyShape(provider, submitted))) {
       keyWrite.current = false;
@@ -266,6 +289,9 @@ export function SettingsModal() {
       return;
     }
     setKeyBusy(true);
+    // A test still running was started with the key this save replaces: its answer must not switch Chat to the new one.
+    testRun.current += 1;
+    setTesting(null);
     try {
       setProviders(await api.ai.setKey(provider, submitted));
     } catch (e) {
@@ -283,6 +309,8 @@ export function SettingsModal() {
     setKeyNotice({ provider, kind: 'saved' });
     if (tested) setTest({ ...tested, draft: false, signature: signatureFor(undefined, 0, 'saved', keyRevision + 1) });
     void update({ ai: { setupAcknowledged: true } });
+    // A local server key proves nothing about the server: only a passing test switches Chat to it.
+    if (!failedTest && !isLocal) activateSetUp([provider]);
     // The field and Save key are gone, so focus moves on to the next step: testing the key, or (when it is already
     // tested) the saved key's own row. Focus the user has already moved elsewhere stays where it is.
     requestAnimationFrame(() => {
@@ -353,6 +381,8 @@ export function SettingsModal() {
       if (run !== testRun.current) return;
       setTest({ ...outcome, signature, ok, message, stage });
       if (draft) setFailedDrafts((f) => ({ ...f, [provider]: ok ? undefined : edits }));
+      // A saved setup that passed counts as set up: for a local server, whose address alone says little, it is the proof.
+      else if (ok) activateSetUp([provider]);
     };
     let signature = signatureFor(server);
     // A key this app refuses is never sent anywhere; the test says why instead.
@@ -655,6 +685,46 @@ export function SettingsModal() {
     </div>
   );
 
+  // Which provider Chat uses, and a way to switch to the one on screen once it can take a message (#1855). A local
+  // server's address is not enough: its card must have found it answering, with the saved model, and no failed check.
+  // The saved choice, not the tab's fallback: with none chosen, Chat uses nothing, as the Share menu says.
+  const chosen = settings.ai.provider;
+  const activeReady = !!providers.find((p) => p.id === chosen)?.configured;
+  const localTestFailed = !!test && test.provider === 'local' && !test.ok && !test.draft;
+  const canUse =
+    provider !== chosen &&
+    !!status?.configured &&
+    (!isLocal || (localServer?.phase === 'ready' && !localServer.missing && !(status.check && !status.check.ok) && !localTestFailed));
+  const instead = canUse ? '' : isLocal && status?.configured ? ` Once ${label} answers, you can use it instead.` : ` Set up ${label} below to use it instead.`;
+  const activeLine = (
+    <div className="settings-provider-active" id="settings-provider-active" tabIndex={-1}>
+      <span>
+        {provider === chosen
+          ? `Chat uses ${label}${activeReady ? '' : ', which isn’t set up yet'}.`
+          : chosen
+            ? `Chat uses ${nameOf(chosen)}${activeReady ? '' : ', which isn’t set up'}.${instead}`
+            : `Chat has no provider chosen yet.${instead}`}
+      </span>
+      {canUse && (
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() =>
+            void chooseProvider(provider).then(() =>
+              // The button is gone once Chat uses it: focus that had nowhere to go lands on the line that says so.
+              requestAnimationFrame(() => {
+                const at = document.activeElement;
+                if (!at || at === document.body || !at.isConnected) document.getElementById('settings-provider-active')?.focus();
+              })
+            )
+          }
+        >
+          Use {label}
+        </button>
+      )}
+    </div>
+  );
+
   const modelRow = custom && (
     <StackedRow controlId="settings-model" label="Model ID" hint="Saved when you press Enter or leave the field. Choose models from the menu on the chat’s message box; choosing a listed one there replaces this ID.">
       <input
@@ -750,7 +820,7 @@ export function SettingsModal() {
                     <div className="settings-group-title" id="settings-provider-label">
                       Provider
                     </div>
-                    {/* Choosing one shows its setup; the composer's model menu is what switches the assistant to it. */}
+                    {/* Choosing one shows its setup; Use {provider} below, or the composer's model menu, switches Chat to it. */}
                     <Segmented<ProviderId>
                       tabs
                       full
@@ -763,6 +833,7 @@ export function SettingsModal() {
                       }}
                       options={providers.map((p) => ({ value: p.id, label: p.label, icon: p.id === 'local' ? <Laptop /> : <Cloud />, controls: `settings-provider-${p.id}` }))}
                     />
+                    {activeLine}
                     {providerNote}
                   </div>
                   <div role="tabpanel" id={`settings-provider-${provider}`} aria-labelledby={`settings-provider-${provider}-tab`}>
