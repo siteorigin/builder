@@ -113,6 +113,7 @@ describe('word forms in Insert (#1360)', () => {
   });
 
   it('finds the contact details by map', () => {
-    expect(names('map')).toEqual(['Contact details']);
+    // The Map section and its compact block, named for it, come before the section that only mentions a map.
+    expect(names('map')).toEqual(['Map', 'Compact map', 'Contact details']);
   });
 });

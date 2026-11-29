@@ -1474,7 +1474,8 @@ async function createWindow() {
   const previewNavigationAllowed = (target: string) => navigationAllowed(target, previewUrl());
   win.webContents.on('will-frame-navigate', (e) => {
     if (e.isMainFrame) return;
-    // A video section's player, which a press of Play in Preview adds to the previewed page. Its redirects are not.
+    // A video section's player or a map, which a press of Play or Show map in Preview adds to the previewed page. Its
+    // redirects are not.
     if (playerFrameAllowed(e.url, e.frame, editorContents.mainFrame, previewUrl())) return;
     if (!previewNavigationAllowed(e.url)) e.preventDefault();
   });

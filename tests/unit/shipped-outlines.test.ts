@@ -26,6 +26,10 @@ const ELSEWHERE: Record<string, string> = {
   'pricing.compare': 'written as a table by generator/markdown.ts',
   'media.video': 'written by generator/markdown.ts',
   'block.video': 'written by generator/markdown.ts',
+  'media.map': 'written by generator/markdown.ts',
+  'media.embed': 'written by generator/markdown.ts',
+  'block.map': 'written by generator/markdown.ts',
+  'block.embed': 'written by generator/markdown.ts',
   'contact.form': 'written by generator/markdown.ts',
   'block.signup': 'written by generator/markdown.ts'
 };
