@@ -3,10 +3,18 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import type { ChatMessage } from '@shared/api';
 import type { InstanceNode, ListItem } from '@shared/types';
-import { saysUnchanged, answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, retryableId, standingNote, undoableId } from '../../src/renderer/src/lib/result';
+import { saysUnchanged, answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, retryableId, standingNote, storedLocations, undoableId } from '../../src/renderer/src/lib/result';
 import { canCarryOn, resultAsSaid, runStanding, summaryNow, turnState, type TurnHistory } from '@shared/turns';
 
 describe('AI result card', () => {
+  it('keeps every located field it can open, a table row or column named by one ID alone (#2028)', () => {
+    const at = { owner: { kind: 'page', id: 'p_home' }, nodeId: 'n_table', prop: 'table', path: ['Home', 'Data table', 'Content', 'Table'] };
+    const kept = [at, { ...at, itemId: 'row_nine', field: 'col_host' }, { ...at, itemId: 'row_nine' }, { ...at, field: 'col_host' }];
+    expect(storedLocations(kept)).toEqual(kept);
+    // Anything malformed is still left out.
+    expect(storedLocations([{ ...at, itemId: 3 }, { ...at, field: null }, { ...at, path: [] }, { ...at, owner: { kind: 'shell', id: 'sidebar' } }])).toEqual([]);
+  });
+
   it('counts only passing checks as passed, keeping unchecked ones apart from site problems', () => {
     const r = checksOf({
       validation: [],

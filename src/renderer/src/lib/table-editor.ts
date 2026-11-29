@@ -1,40 +1,15 @@
 // What a table editor shows and says, and where focus goes after a change. Plain functions, so the wording and the
 // focus rules are tested without a renderer.
-import type { TableColumn, TableRow, TableValue } from '@shared/types';
-import { TABLE_LIMITS } from '@engine/table';
+import type { TableValue } from '@shared/types';
+import { TABLE_LIMITS, cellText, columnTitle, readTable, rowTitle } from '@engine/table';
 
-const entry = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-
-/** The table a value holds, read defensively: entries that are not rows or columns are left out. */
-export function readTable(value: unknown, fallback: TableValue): TableValue {
-  const t = entry(value) ? value : fallback;
-  const columns = (Array.isArray(t.columns) ? t.columns : []).filter((c): c is TableColumn => entry(c) && typeof c.id === 'string');
-  const rows = (Array.isArray(t.rows) ? t.rows : []).filter((r): r is TableRow => entry(r) && typeof r.id === 'string');
-  return { columns, rows };
-}
+export { cellText, columnTitle, readTable, rowTitle };
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** The size shown beside the table's label: "3 columns · 4 rows". */
 export function tableCount(t: TableValue): string {
   return `${plural(t.columns.length, 'column')} · ${plural(t.rows.length, 'row')}`;
-}
-
-/** A cell's text, or '' when the row has none for that column. */
-export function cellText(row: TableRow, columnId: string): string {
-  const v = entry(row.cells) ? row.cells[columnId] : undefined;
-  return typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
-}
-
-/** A row's name in the editor: its first two filled cells, else its position ("Row 2"). */
-export function rowTitle(t: TableValue, row: TableRow, index: number): string {
-  const filled = t.columns.map((c) => cellText(row, c.id).trim()).filter(Boolean);
-  return filled.length ? filled.slice(0, 2).join(' · ') : `Row ${index + 1}`;
-}
-
-/** A column's name in the editor, or its position while it has none. */
-export function columnTitle(column: TableColumn, index: number): string {
-  return (typeof column.label === 'string' ? column.label.trim() : '') || `Column ${index + 1}`;
 }
 
 /** Why Add row does nothing, or null while there is room. */

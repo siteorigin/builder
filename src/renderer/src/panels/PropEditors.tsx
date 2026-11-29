@@ -2716,7 +2716,7 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
         <ListEditor name={name} schema={schema} items={Array.isArray(value) ? (value as ListItem[]) : []} onList={onList} itemAlive={itemAlive} state={state} openItem={openItem} annotate={annotate} hiddenFields={hiddenFields} linkPairs={linkPairs} place={place} read={read} everywhere={everywhere} pickImages={pickImages ?? undefined} pickOnly={pickOnly} fill={fill} order={order} refused={refused} error={refused?.({}) ?? missingNote(schema, value)} />
       </FieldHome>
     );
-  if (schema.type === 'table') return <TableEditor name={name} schema={schema} value={value} onTable={onTable} refused={refused?.({})} />;
+  if (schema.type === 'table') return <TableEditor name={name} schema={schema} value={value} onTable={onTable} refused={refused?.({})} openRow={openItem} />;
   if (schema.type === 'object')
     return (
       <FieldHome part={`prop:${name}`} alive={alive}>

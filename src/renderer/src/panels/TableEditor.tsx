@@ -39,7 +39,7 @@ type After = { at: number; from: string } & (
  * naming its row and column by ID (`onTable`), so a step taken right after typing in a cell never puts back what
  * the cell held before.
  */
-export function TableEditor({ name, schema, value, onTable, refused }: { name: string; schema: TableProp; value: unknown; onTable: (edit: TableEdit) => Promise<boolean>; /** Why its last edit was refused, said here in place of a toast. */ refused?: string }) {
+export function TableEditor({ name, schema, value, onTable, refused, openRow }: { name: string; schema: TableProp; value: unknown; onTable: (edit: TableEdit) => Promise<boolean>; /** Why its last edit was refused, said here in place of a toast. */ refused?: string; /** A row to open, asked for from outside ("Open in inspector"): each new `seq` opens it once. */ openRow?: { seq: number; itemId: string } }) {
   const table = readTable(value, schema.default);
   const { columns, rows } = table;
   const [open, setOpen] = useState<string | null>(null);
@@ -57,6 +57,9 @@ export function TableEditor({ name, schema, value, onTable, refused }: { name: s
   const find = (k: string) => document.getElementById(key(k));
   const focusSoon = (k: string, from: string) => (wantFocus.current = { key: k, from, until: Date.now() + FOCUS_MS });
   const shape = `${columns.map((c) => c.id).join(',')}|${rows.map((r) => r.id).join(',')}`;
+  useEffect(() => {
+    if (openRow) setOpen(openRow.itemId);
+  }, [openRow?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const a = after.current;
     if (!a) return;
@@ -281,12 +284,12 @@ export function TableEditor({ name, schema, value, onTable, refused }: { name: s
                         </td>
                       </tr>
                       {/* The controlled region always exists, so aria-controls resolves while the row is closed. */}
-                      <tr id={key(`rowbody-${r.id}`)} className="table-grid-body" hidden={!isOpen}>
+                      <tr id={key(`rowbody-${r.id}`)} className="table-grid-body" hidden={!isOpen} data-row={r.id}>
                         <td className="table-grid-span" colSpan={columns.length + 2}>
                           {isOpen && (
                             <div className="list-editor-body table-grid-form">
                               {columns.map((c, ci) => (
-                                <div key={c.id} className="table-wrap">
+                                <div key={c.id} className="table-wrap" data-cell={c.id}>
                                   <Field label={columnTitle(c, ci)}>
                                     <DraftInput
                                       id={key(`cell-${r.id}-${c.id}`)}
@@ -354,7 +357,7 @@ export function TableEditor({ name, schema, value, onTable, refused }: { name: s
           {columns.map((c, i) => {
             const title = columnTitle(c, i);
             return (
-              <li key={c.id} className="table-col">
+              <li key={c.id} className="table-col" data-column={c.id}>
                 <span className="table-col-num" aria-hidden="true">
                   {i + 1}
                 </span>

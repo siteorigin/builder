@@ -5,6 +5,7 @@ import { groupFields, listItemImage, listRowTitle } from '@shared/fields';
 import { locateField } from '@engine/locate';
 import { applyOperations } from '@engine/apply';
 import { P } from '@catalogue/dsl';
+import { installComponent, makeInstance } from '@engine/install';
 
 /** Issue #203: answers name the Inspector's own labels, worked out the way the Inspector draws them. */
 
@@ -26,6 +27,41 @@ describe('locateField', () => {
     const { state, contact, details, hours } = business();
     const r = locateField(state, { owner: { kind: 'page', id: contact.id }, nodeId: details.id, prop: 'items', itemId: hours.id, field: 'value' });
     expect(r).toEqual({ ok: true, pageId: contact.id, owner: { kind: 'page', id: contact.id }, path: ['Contact', 'Contact details', 'Content', 'Contact methods', 'Hours', 'Value'], value: 'Monday to Friday, 9am – 5pm' });
+  });
+
+  it('names a Data table cell by its row and column, with the cell text as its value (#2028)', () => {
+    const { state, pageNamed } = business();
+    const about = pageNamed('About');
+    const table = {
+      columns: [{ id: 'col_time', label: 'Time' }, { id: 'col_host', label: 'Host' }, { id: 'col_room', label: '' }],
+      rows: [{ id: 'row_nine', cells: { col_time: '9:00 AM', col_host: 'Elena Vance' } }, { id: 'row_blank', cells: {} }]
+    };
+    const node = makeInstance(state.components[installComponent(state, 'data.table')], { table });
+    about.nodes[node.id] = node;
+    about.rootIds.push(node.id);
+    const owner = { kind: 'page' as const, id: about.id };
+    const at = (itemId?: string, field?: string) => locateField(state, { owner, nodeId: node.id, prop: 'table', ...(itemId ? { itemId } : {}), ...(field ? { field } : {}) });
+    const whole = at();
+    expect(whole.ok).toBe(true);
+    const head = whole.ok ? whole.path : [];
+    expect(head.slice(0, 3)).toEqual(['About', 'Data table', 'Content']);
+    expect(at('row_nine', 'col_host')).toEqual({ ok: true, pageId: about.id, owner, path: [...head, 'Rows', '9:00 AM · Elena Vance', 'Host'], value: 'Elena Vance' });
+    // A row with nothing in it goes by its position, and a column without a name by its own; an empty cell is ''.
+    expect(at('row_blank', 'col_room')).toMatchObject({ ok: true, path: [...head, 'Rows', 'Row 2', 'Column 3'], value: '' });
+    // A whole row, and a column's name alone, in the Columns list.
+    expect(at('row_nine')).toMatchObject({ ok: true, path: [...head, 'Rows', '9:00 AM · Elena Vance'], value: [{ column: 'Time', text: '9:00 AM' }, { column: 'Host', text: 'Elena Vance' }, { column: 'Column 3', text: '' }] });
+    expect(at(undefined, 'col_time')).toMatchObject({ ok: true, path: [...head, 'Columns', 'Time'], value: 'Time' });
+    // A row or column that has gone is said so, with the IDs and names that are there.
+    const goneRow = at('row_gone', 'col_host');
+    expect(goneRow).toMatchObject({ ok: false, message: 'Table in Data table no longer has that row.' });
+    expect(!goneRow.ok && goneRow.hint).toContain('row_nine (9:00 AM · Elena Vance)');
+    expect(!goneRow.ok && goneRow.hint).toContain('col_host (Host)');
+    expect(at('row_nine', 'col_gone')).toMatchObject({ ok: false, message: 'Table in Data table no longer has that column.' });
+    // Found by ID, not position: moved rows and columns are still the same cell.
+    table.rows.reverse();
+    table.columns.reverse();
+    node.props.table = structuredClone(table);
+    expect(at('row_nine', 'col_host')).toMatchObject({ ok: true, path: [...head, 'Rows', 'Elena Vance · 9:00 AM', 'Host'], value: 'Elena Vance' });
   });
 
   it('names a single field, and a field shown inside a group under its short label', () => {

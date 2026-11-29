@@ -6,6 +6,7 @@ import { formServiceSetup } from '@shared/form-contract';
 import { headerHiddenProps } from '@shared/header-logo';
 import { displayName } from './tree';
 import { pageShowing, partName } from '@shared/page-shell';
+import { cellText, columnTitle, readTable, rowTitle as tableRowTitle } from './table';
 
 /** A content field of a placed component, named by IDs. */
 export type FieldTarget = Omit<FieldLocation, 'path'>;
@@ -78,6 +79,25 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
     if (!f) return { ok: false, message: `${schema.label} has no field "${target.field}".`, hint: `Its fields: ${Object.keys(schema.fields).join(', ')}.` };
     const fieldValue = objectValue && typeof objectValue === 'object' && Object.hasOwn(objectValue, target.field) ? (objectValue as Record<string, unknown>)[target.field] : f.default;
     return { ok: true, pageId, owner, path: [...head, entry.label ?? schema.label, f.label], value: fieldValue, ...shownAs(f, fieldValue) };
+  }
+  if (schema.type === 'table') {
+    // A table shows its rows, each a disclosure holding one field per column, then its columns' names: a cell is
+    // named by its row (itemId) and column (field), a column's name by field alone.
+    const table = readTable(has(node.props, prop) ?? schema.default, schema.default);
+    const at = [...head, entry.label ?? schema.label];
+    if (target.itemId === undefined && target.field === undefined) return { ok: true, pageId, owner, path: at, value: table };
+    const listed = `Rows: ${table.rows.map((r, i) => `${r.id} (${tableRowTitle(table, r, i)})`).join(', ') || 'none'}. Columns: ${table.columns.map((c, i) => `${c.id} (${columnTitle(c, i)})`).join(', ') || 'none'}.`;
+    const ci = target.field === undefined ? -1 : table.columns.findIndex((c) => c.id === target.field);
+    if (target.field !== undefined && ci < 0) return { ok: false, message: `${schema.label} in ${name} no longer has that column.`, hint: `Give field as a column ID, and itemId as a row ID for one cell. ${listed}` };
+    const column = table.columns[ci];
+    if (target.itemId === undefined) return { ok: true, pageId, owner, path: [...at, 'Columns', columnTitle(column, ci)], value: column.label };
+    const ri = table.rows.findIndex((r) => r.id === target.itemId);
+    if (ri < 0) return { ok: false, message: `${schema.label} in ${name} no longer has that row.`, hint: `Give itemId as a row ID, and field as a column ID for one cell. ${listed}` };
+    const row = table.rows[ri];
+    const rowAt = [...at, 'Rows', tableRowTitle(table, row, ri)];
+    // A whole row: each column's text in order, by the name its field shows (two columns may share a name).
+    if (!column) return { ok: true, pageId, owner, path: rowAt, value: table.columns.map((c, i) => ({ column: columnTitle(c, i), text: cellText(row, c.id) })) };
+    return { ok: true, pageId, owner, path: [...rowAt, columnTitle(column, ci)], value: cellText(row, column.id) };
   }
   if (schema.type !== 'list') {
     if (target.itemId !== undefined || target.field !== undefined) return { ok: false, message: `${schema.label} is a single field, not a list.`, hint: 'Leave out itemId and field.' };

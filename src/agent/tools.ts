@@ -147,8 +147,8 @@ export const TOOL_ARGS = {
     owner,
     nodeId: z.string().describe('The placed component (an instance node ID from read_page).'),
     prop: z.string().describe('Its property, as read_page shows it, for example "items".'),
-    itemId: z.string().optional().describe('For a list property: the id of one item.'),
-    field: z.string().optional().describe('For a list property: the field of that item, for example "value".')
+    itemId: z.string().optional().describe('For a list property: the id of one item. For a table: the id of one row ("row_…").'),
+    field: z.string().optional().describe('For a list property: the field of that item, for example "value". For a table: the id of one column ("col_…"); with itemId it is that row\'s cell, alone it is the column\'s name.')
   }),
   open_page: z.object({ page: z.string().min(1).max(600).describe('The page to open: its ID, its route (such as /about/) or its title, as the author named it.') }),
   open_in_editor: z.object({
@@ -249,7 +249,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   request_clarification:
     'Ask the user one question and wait for the answer. Use it when the user asks you to interview them, ask them something or let them choose; whenever you would offer them a few options to pick from (instead of listing the options in your reply); and when a request is ambiguous enough that a wrong guess would change shared content. Put up to four concrete answers in choices, never “Other”; the user can type their own. To let the user choose between library images, pass their assetIds instead of naming them in choices: the user sees the pictures, which you cannot. One question per call: ask the next one after the answer comes back.',
   locate_field:
-    'Find where the author changes one content field in the editor. Returns its current value and the exact labels the Inspector shows on the way to it (page, component, Content, then the field or the list, its item and the field), and gives the author an "Open in inspector" button for it.',
+    'Find where the author changes one content field in the editor. Returns its current value and the exact labels the Inspector shows on the way to it (page, component, Content, then the field or the list, its item and the field; for a table, its row and column), and gives the author an "Open in inspector" button for it.',
   open_page:
     'Open a page in the editor, as clicking it in Pages does: the canvas shows it and Pages selects it. Use it only when the author asks to go to, open, show or switch to a page, never to work on one; it changes nothing in the site. page is its ID, route or title. When no page is found, nothing opens: tell the author. When more than one page has the title, nothing opens: ask the author which one they meant. Say it was opened only after this succeeds.',
   open_in_editor:

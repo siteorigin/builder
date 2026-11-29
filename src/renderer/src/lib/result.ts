@@ -124,6 +124,20 @@ export function changeTarget(state: ProjectState, currentPageId: string | null, 
   return { pageId, selection: null, note: `That element is no longer on ${owner.kind === 'page' ? state.pages[pageId].title : `the shared ${owner.id}`}. Showing the page instead.` };
 }
 
+/** The located fields of a result read back from disk: anything malformed is left out, never shown broken. */
+export function storedLocations(list: unknown): FieldLocation[] {
+  if (!Array.isArray(list)) return [];
+  const text = (v: unknown) => typeof v === 'string';
+  return list.filter((l): l is FieldLocation => {
+    if (!l || typeof l !== 'object') return false;
+    const x = l as Partial<FieldLocation>;
+    const owner = !!x.owner && text(x.owner.id) && (x.owner.kind === 'page' || (x.owner.kind === 'shell' && (x.owner.id === 'header' || x.owner.id === 'footer')));
+    // Each is optional on its own: a list item's field has both, an object's field or a table's column only field, a table's row only itemId.
+    const item = (x.itemId === undefined || text(x.itemId)) && (x.field === undefined || text(x.field));
+    return owner && item && text(x.nodeId) && text(x.prop) && Array.isArray(x.path) && x.path.length > 0 && x.path.every(text);
+  });
+}
+
 /**
  * Where "Open in inspector" goes for a located field, worked out now: the component and list item are found by
  * their IDs wherever they have moved, and the field by the same rules the answer named it with. A field that

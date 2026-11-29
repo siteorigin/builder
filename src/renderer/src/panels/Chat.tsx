@@ -25,7 +25,7 @@ import { activeWorkspace } from '../lib/workspace';
 import { seoDocument } from '../lib/seo-view';
 import { compactSidePanels } from '../lib/layout';
 import { saveOpenPost } from '../lib/post-draft';
-import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
+import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, storedLocations, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
 import { summaryNow, turnState } from '@shared/turns';
 import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
@@ -2494,19 +2494,6 @@ const AssistantMessage = memo(function AssistantMessage({
     </div>
   );
 });
-
-/** The located fields of a result read back from disk: anything malformed is left out, never shown broken. */
-function storedLocations(list: unknown): FieldLocation[] {
-  if (!Array.isArray(list)) return [];
-  const text = (v: unknown) => typeof v === 'string';
-  return list.filter((l): l is FieldLocation => {
-    if (!l || typeof l !== 'object') return false;
-    const x = l as Partial<FieldLocation>;
-    const owner = !!x.owner && text(x.owner.id) && (x.owner.kind === 'page' || (x.owner.kind === 'shell' && (x.owner.id === 'header' || x.owner.id === 'footer')));
-    const item = x.itemId === undefined ? x.field === undefined : text(x.itemId) && text(x.field);
-    return owner && item && text(x.nodeId) && text(x.prop) && Array.isArray(x.path) && x.path.length > 0 && x.path.every(text);
-  });
-}
 
 /**
  * Open a located field where it is now: its page, its component selected in the Inspector, the list item open

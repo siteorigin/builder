@@ -59,7 +59,8 @@ import { entryQuery, listsEntries } from '@shared/entry-feed';
 import { listedCollection, postAt, postShown } from '../lib/posts';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
-import { fieldControl, recoverInspectorFocus } from '../lib/inspector-focus';
+import { recoverInspectorFocus } from '../lib/inspector-focus';
+import { findField, revealField } from '../lib/field-reveal';
 import { usePanelHidden } from '../lib/hideable';
 import { seoDocument } from '../lib/seo-view';
 import { STATE_WORDS, STYLE_BINDING_KINDS, cascadeStyles, columnLayoutPart, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
@@ -436,33 +437,6 @@ function openList(parent: ElementRef, listProp: string, rowId: string | undefine
 const REVEAL_MS = 5000;
 const REVEAL_FIELD_MS = 1000;
 
-/** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
-function revealField(slot: HTMLElement) {
-  // A `display: contents` wrapper has no box of its own: ring the field inside it. A field that is its own slot rings itself.
-  const box = getComputedStyle(slot).display === 'contents' ? ((slot.firstElementChild as HTMLElement | null) ?? slot) : slot;
-  const control = fieldControl(slot);
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  box.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
-  control?.focus({ preventScroll: true });
-  box.classList.remove('field-located');
-  // Restarts the ring when the same field is opened again.
-  void box.offsetWidth;
-  box.classList.add('field-located');
-  setTimeout(() => box.classList.remove('field-located'), 2600);
-}
-
-/** The field a request names in the Inspector: one of the component's own, or one of a list item's (once open). */
-function findField(req: InspectorFocus): HTMLElement | null {
-  const panel = document.getElementById('dock-panel-inspect');
-  const own = [...(panel?.querySelectorAll<HTMLElement>(`[data-field="${CSS.escape(req.prop)}"]`) ?? [])].find((el) => !el.parentElement?.closest('.list-editor-body'));
-  // One field of an object, inside the object's own fields.
-  if (own && !req.itemId && req.field !== undefined) return own.querySelector<HTMLElement>(`[data-object-field="${CSS.escape(req.field)}"]`) ?? own;
-  if (!own || !req.itemId) return own ?? null;
-  const body = own.querySelector<HTMLElement>(`#list-item-${CSS.escape(req.itemId)}`);
-  if (!body || body.hidden) return null;
-  return body.querySelector<HTMLElement>(`[data-field="${CSS.escape(req.field ?? '')}"]`);
-}
-
 /**
  * Take an "Open in inspector" request meant for this component: open Content (the list item opens through
  * `reveal`), then reveal the field once it shows. The request is used once, found or not.
@@ -484,7 +458,7 @@ function useFieldReveal(selection: ElementRef): InspectorFocus | null {
     const until = Date.now() + REVEAL_FIELD_MS;
     let frame = 0;
     const step = () => {
-      const el = findField(req);
+      const el = findField(document.getElementById('dock-panel-inspect'), req);
       if (el) {
         revealField(el);
         done();
