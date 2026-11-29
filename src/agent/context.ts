@@ -493,7 +493,8 @@ export function pageDetail(state: ProjectState, pageId: string) {
     id: p.id,
     title: p.title,
     route: p.route,
-    seo: p.seo,
+    // Its structured data is shown once, below, as the website reads it.
+    seo: p.seo?.structuredData === undefined ? p.seo : Object.fromEntries(Object.entries(p.seo).filter(([k]) => k !== 'structuredData')),
     // What the page's structured data says as the website reads it: its type, facts, and what is missing.
     ...(p.seo?.structuredData ? { structuredData: inspectPageStructuredData(p.seo.structuredData) } : {}),
     ...(p.updatedAt !== undefined ? { updatedAt: p.updatedAt } : {}),

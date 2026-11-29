@@ -3364,6 +3364,8 @@ describe('a run limited to one page (#513)', () => {
     expect(pageAt(now(), '/about/')!.seo.structuredData).toEqual({ type: 'Event', startDate: '2027-03-04T18:00', venue: 'Town Hall' });
     // read_page and the page list say what the page is.
     expect(pageDetail(now(), about.id)).toMatchObject({ structuredData: { type: 'Event', facts: { venue: 'Town Hall' } } });
+    // Shown once, as the website reads it, so a long how-to does not crowd the page's sections out of the read.
+    expect(pageDetail(now(), about.id)!.seo).not.toHaveProperty('structuredData');
     expect((projectSummary(now(), 1).pages as Array<{ id: string; seo?: Record<string, unknown> }>).find((p) => p.id === about.id)?.seo).toMatchObject({ structuredData: 'Event' });
     const up = await runUpsert({ slug: '/about/', structuredData: { price: '12.50' } }, host, 'c2', newMacroMemory());
     expect(up.ok).toBe(false);

@@ -7,7 +7,7 @@
  */
 import { z } from 'zod';
 import type { ProjectState } from '@shared/types';
-import { STRUCTURED_DATA_PATCH, type EditOperation } from '@shared/ops';
+import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS, foldToken } from '@shared/crawler-policy';
@@ -37,7 +37,7 @@ export const PAGE_SEO_ARGS = z
     socialImage: image(),
     canonical: text(CANONICAL_URL_MAX),
     language: text(20),
-    structuredData: STRUCTURED_DATA_PATCH.optional().describe(STRUCTURED_DATA_DESCRIPTION)
+    structuredData: STRUCTURED_DATA_PATCH_BRIEF.optional().describe(STRUCTURED_DATA_DESCRIPTION)
   })
   .strict();
 export type PageSeoArgs = z.infer<typeof PAGE_SEO_ARGS>;
@@ -98,8 +98,8 @@ export const SITE_SEO_ARGS = z
 export type SiteSeoArgs = z.infer<typeof SITE_SEO_ARGS>;
 
 export const PAGE_SEO_DESCRIPTION =
-  'Set one page\'s search title and description, noindex (out of search engines and AI answers), link preview image (a library assetId), canonical address and language, and what the page is for search engines (structuredData: a Service, Product, Event or How-to with its facts, only from what the author gave; no custom code needed). Send only what changes; "" restores a default.';
-export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default.';
+  'Set one page\'s search title and description, noindex (out of search engines and AI answers), link preview image (a library assetId), canonical address and language, and its structuredData (Service, Product, Event or How-to, only from facts the author gave). Send only what changes; "" restores a default.';
+export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default. structuredData only from facts the author gave; type WebPage clears it.';
 
 export const SITE_SEO_DESCRIPTION =
   'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity and robots.txt crawler policy. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
