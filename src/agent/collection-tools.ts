@@ -15,7 +15,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import type { EditOperation } from '@shared/ops';
 import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
-import { termFeedUses } from '@engine/terms';
+import { taxonomyFeedUses } from '@engine/terms';
 import { ENTRY_LINK_PREFIX, entryTarget, isImageBlock, isListBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
 import { sha256Hex } from '@shared/sha256';
 import { libraryAlt } from '@shared/asset-alt';
@@ -919,15 +919,16 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
     const taxonomies = (settings.taxonomies ?? structuredClone(have)) as Record<string, unknown>;
     const named = new Set((args.taxonomies ?? []).map((t) => t.id.trim()));
     const gone: string[] = [];
+    let where: string[];
     for (const [i, raw] of args.removeTaxonomies.entries()) {
       const tid = raw.trim();
       const at = `removeTaxonomies[${i}]`;
       if (!Object.hasOwn(have, tid)) issues.push({ field: at, message: Object.keys(have).length ? `${collection.settings.name} has no grouping "${tid}". Its groupings: ${Object.keys(have).join(', ')}` : `${collection.settings.name} has no groupings` });
       else if (named.has(tid)) issues.push({ field: at, message: `“${tid}” is also in taxonomies: keep it or remove it` });
       else if (gone.includes(tid)) issues.push({ field: at, message: `“${tid}” is listed twice` });
-      else if (feedsBy(state, id, tid, have[tid]).length) {
-        // A feed of posts choosing one of its terms would list nothing once it goes, as deleting the term alone is refused.
-        const where = feedsBy(state, id, tid, have[tid]);
+      else if ((where = taxonomyFeedUses(state, id, tid).map((u) => u.where)).length) {
+        // A feed of posts choosing one of its terms would list nothing once it goes (as deleting the term alone is
+        // refused), and one following each entry's own terms would list every entry.
         issues.push({ field: at, message: `${where.slice(0, 3).join(', ')}${where.length > 3 ? ` and ${where.length - 3} more` : ''} list${where.length === 1 ? 's' : ''} entries by “${have[tid].label}”. Choose something else there before removing it` });
       } else {
         gone.push(tid);
@@ -1035,19 +1036,13 @@ function removeFields(collection: Collection, fields: Record<string, Record<stri
     current.options = left;
     if (values.includes(was.default)) {
       // The first choice it keeps, as a new choice field's default is its first; a required one never defaults to nothing.
-      const next = (was.required ? left.find((o) => o.value !== '') : undefined) ?? left[0];
+      const next = (was.required ? left.find((o) => o.value.trim() !== '') : undefined) ?? left[0];
       current.default = next.value;
       moved.push({ field, default: next.value });
     }
     options.push({ field, values });
   }
   if (options.length) remove.options = options;
-}
-
-/** The places that list entries by a grouping's terms (or by the grouping), which removing it would leave listing nothing. */
-function feedsBy(state: ProjectState, collectionId: string, taxonomyId: string, taxonomy: { terms?: Record<string, unknown> }): string[] {
-  const ids = ['', ...Object.keys(taxonomy.terms ?? {})];
-  return [...new Set(ids.flatMap((termId) => termFeedUses(state, collectionId, taxonomyId, termId).map((u) => u.where)))];
 }
 
 /** The fields in the order named: every field the update leaves, each once, or null with the issue said. */

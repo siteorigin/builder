@@ -132,12 +132,13 @@ function schemaLoss(op: SchemaOp, c: Collection, grant: Extract<CollectionWriteG
         const kept = was.options.filter((o) => !gone.has(o.value));
         if (kept.some((o, i) => canonical(o) !== canonical(options[i]))) return `The collection tool removes no choice of “${field}” but those it was asked to, and changes none, only adding them after its own.`;
         // A choice removed never comes back in the same change, under another label or at all.
-        if (options.some((o) => gone.has((o as { value?: unknown } | null)?.value as string))) return `The collection tool never adds back a choice of “${field}” it was asked to remove.`;
+        const valueOf = (o: unknown) => (typeof o === 'string' ? o : (o as { value?: unknown } | null)?.value);
+        if (options.some((o) => gone.has(valueOf(o) as string))) return `The collection tool never adds back a choice of “${field}” it was asked to remove.`;
         // A default removed with its choice moves to the first choice left, as a new choice field's is its first, and a
         // required field's to the first that is something.
         if (gone.has(was.default)) {
-          const values = options.map((o) => (o as { value?: unknown } | null)?.value);
-          moved = (was.required ? values.find((v) => v !== '') : undefined) ?? values[0];
+          const values = options.map(valueOf);
+          moved = (was.required ? values.find((v) => typeof v === 'string' && v.trim() !== '') : undefined) ?? values[0];
         }
       }
       const { label: _a, options: _b, ...rest } = now;

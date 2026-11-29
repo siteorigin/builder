@@ -336,16 +336,28 @@ describe('cleaning up a collection with define_collection and upsert_collection_
     const moved = await tool(h, 'define_collection', { action: 'update', collectionId: 'team', removeOptions: [{ field: 'level', options: ['junior'] }] });
     expect(moved.content, JSON.stringify(moved.content)).toMatchObject({ ok: true, defaultsMoved: [{ field: 'level', default: 'trainee' }] });
     expect(now().collections.team.settings.fields.level).toMatchObject({ default: 'trainee' });
-    // A blog whose Home grid lists News: its categories stay until that grid chooses something else.
-    let blog = applyOperations(studio(), [
-      { type: 'collection.create', collectionId: 'posts', taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' } } }, tags: { label: 'Tags', terms: {} } } },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, terms: { categories: ['news'] } }
-    ] as EditOperation[]).state;
-    blog = applyOperations(blog, [{ type: 'node.insert', owner: { kind: 'page', id: blog.site.homePageId }, componentId: 'blog.grid', props: { category: 'News' } }] as EditOperation[]).state;
+    // A blog whose Home grid lists Craft, its second category: its categories stay until that grid chooses something else.
+    const posts = (categories: Record<string, { label: string }>) =>
+      applyOperations(studio(), [
+        { type: 'collection.create', collectionId: 'posts', taxonomies: { categories: { label: 'Categories', terms: categories }, tags: { label: 'Tags', terms: {} } } },
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, ...(Object.keys(categories).length ? { terms: { categories: Object.keys(categories) } } : {}) }
+      ] as EditOperation[]).state;
+    const grid = (st: ProjectState, owner: { kind: 'page' | 'template'; id: string }, props: Record<string, unknown>, bind?: string) => {
+      const r = applyOperations(st, [{ type: 'node.insert', owner, ...(owner.kind === 'template' ? { parentId: null } : {}), componentId: 'blog.grid', props }] as EditOperation[]);
+      return bind ? applyOperations(r.state, [{ type: 'node.setBinding', owner, nodeId: r.results[0].nodeId, field: 'prop', prop: 'category', binding: { $entry: bind } }] as EditOperation[]).state : r.state;
+    };
+    const two = posts({ news: { label: 'News' }, craft: { label: 'Craft' } });
+    const blog = grid(two, { kind: 'page', id: two.site.homePageId }, { category: 'Craft' });
     const b = host(blog);
     expect((await tool(b.h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/“Post grid” in Home lists entries by “Categories”\. Choose something else there before removing it/) } });
     expect(b.now()).toBe(blog);
     expect((await tool(b.h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['tags'] })).content).toMatchObject({ ok: true, taxonomies: ['categories'] });
+    // Related posts under each post follow its own categories, and would list every post once they go.
+    const related = grid(posts({ news: { label: 'News' } }), { kind: 'template', id: 'posts' }, {}, 'categories');
+    expect((await tool(host(related).h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/“Post grid” in Posts layout lists entries by “Categories”/) } });
+    // A grouping with no terms chooses nothing, whatever reads it from each entry.
+    const empty = grid(posts({}), { kind: 'template', id: 'posts' }, {}, 'excerpt');
+    expect((await tool(host(empty).h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content, 'an empty grouping goes').toMatchObject({ ok: true, taxonomies: ['tags'] });
     // A field, choice or grouping named as such asks for the collection tool, without naming the collection.
     expect(asksForCollection('Remove the Fax field', withFax())).toBe(true);
     expect(asksForCollection('Remove the fax number from the footer', withFax())).toBe(false);
@@ -369,6 +381,7 @@ describe('cleaning up a collection with define_collection and upsert_collection_
     expect(collectionGrantRefusal(update({ fields: { ...fields, level: { ...senior, default: 'lead', options: [...senior.options, { value: 'lead', label: 'Lead' }] } } }), schema({ remove: { options: [{ field: 'level', values: ['junior'] }] } }), c)).toMatch(/changes no more of “level”/);
     // A choice removed never comes back in the same change, under another label or at all.
     expect(collectionGrantRefusal(update({ fields: { ...fields, level: { ...senior, options: [...senior.options, { value: 'junior', label: 'Starter' }] } } }), schema({ remove: { options: [{ field: 'level', values: ['junior'] }] } }), c)).toMatch(/never adds back a choice of “level”/);
+    expect(collectionGrantRefusal(update({ fields: { ...fields, level: { ...senior, options: [...senior.options, 'junior'] } } }), schema({ remove: { options: [{ field: 'level', values: ['junior'] }] } }), c)).toMatch(/never adds back a choice of “level”/);
     // Fields keep their order unless the call asked for one, and then take exactly it.
     const swapped = { level: fields.level, role: fields.role, fax: fields.fax };
     expect(collectionGrantRefusal(update({ fields: swapped }), schema(), c)).toMatch(/moves the fields of Team only when asked for their order/);

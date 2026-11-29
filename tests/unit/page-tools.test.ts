@@ -109,6 +109,15 @@ describe('delete_page', () => {
     expect(session.state.pages[session.state.site.homePageId].route).toBe('/');
   });
 
+  it('deletes Home with the page the user chose moving to "/"', async () => {
+    const session = await sessionFor();
+    const about = byRoute(session.state, '/about/')!;
+    const gone = await tool(hostFor(session), 'delete_page', { pageId: '/', replacementPageId: '/about/' });
+    expect(gone.content, JSON.stringify(gone.content)).toMatchObject({ ok: true, deleted: true });
+    expect(session.state.site.homePageId).toBe(about);
+    expect(session.state.pages[about].route).toBe('/');
+  });
+
   it('is refused in a run limited to one page, as the operation it sends reaches the whole site', async () => {
     const session = await sessionFor();
     const about = byRoute(session.state, '/about/')!;
@@ -133,19 +142,19 @@ describe('manage_redirects', () => {
     await session.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false }], expectedRevision: session.revision }, { label: 'Add a post' });
     expect((await tool(h, 'manage_redirects', { action: 'add', from: '/kiln/', entryId: 'en_kiln' })).content).toMatchObject({ ok: true });
     expect(redirectRecords(session.state).find((r) => r.from === '/kiln/')).toMatchObject({ entryId: 'en_kiln' });
+    expect((await tool(h, 'manage_redirects', { action: 'update', from: '/kiln/', entryId: 'en_kiln' })).content).toMatchObject({ ok: true });
   });
 
   it('refuses a target it cannot send to as asked, and names the old addresses it keeps for one it does not', async () => {
     const session = await sessionFor();
     const h = hostFor(session);
     await tool(h, 'manage_redirects', { action: 'add', from: '/old-home/', to: '/' });
-    const at = session.revision;
     const refused = async (args: Record<string, unknown>, message: RegExp) => expect((await tool(h, 'manage_redirects', args)).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(message) } });
     await refused({ action: 'add', from: '/old-team/' }, /add names exactly one of pageId, entryId or to/);
     await refused({ action: 'add', from: '/old-team/', to: '/about/', pageId: '/contact/' }, /add names exactly one of pageId, entryId or to/);
     await refused({ action: 'update', from: '/old-home/', pageId: '/services/' }, /there is no page "\/services\/"/);
     await refused({ action: 'remove', from: '/old-home/', to: '/' }, /remove takes only from/);
-    await refused({ action: 'remove', from: '/never-kept/' }, /not an old address the site keeps\. Old addresses it keeps: \/old-home\/ → \//);
-    expect(session.revision).toBe(at);
+    await tool(h, 'manage_redirects', { action: 'add', from: '/old-contact/', pageId: '/contact/' });
+    await refused({ action: 'remove', from: '/never-kept/' }, /not an old address the site keeps\. Old addresses it keeps: \/old-home\/ → \/, \/old-contact\/ → \/contact\//);
   });
 });

@@ -26,8 +26,8 @@ export const DELETE_PAGE_ARGS = z
 export type DeletePageArgs = z.infer<typeof DELETE_PAGE_ARGS>;
 
 export const DELETE_PAGE_DESCRIPTION =
-  'Delete a page of the site. Links to it are pointed to replacementPageId, which is needed while anything links to it (the error names where); its own menu items and page list cards go with it. Home is deleted only with newHome: true (a new, empty Home takes its place) or a replacementPageId, which moves to "/". Its address then shows the not-found page: to send visitors on, add a redirect from it with manage_redirects. Undo brings it back.';
-export const DELETE_PAGE_BRIEF = 'Delete a page (ID or route). replacementPageId: where links to it go, needed while anything links to it. Home: newHome true, or a replacement that moves to "/".';
+  'Delete a page of the site. Links to it are pointed to replacementPageId, which is needed while anything links to it (the error names where); its own menu items and page list cards go with it. Home is deleted only with newHome: true (a new, empty Home takes its place) or a replacementPageId, which moves to "/". The address of any page but Home then shows the not-found page: to send visitors on, add a redirect from it with manage_redirects. Undo brings it back.';
+export const DELETE_PAGE_BRIEF = 'Delete a page (ID or route). replacementPageId: where links to it go, needed while anything links to it. Home: newHome true, or a replacement that moves to "/". Its address is not redirected: manage_redirects does that.';
 
 export const MANAGE_REDIRECTS_ARGS = z
   .object({
