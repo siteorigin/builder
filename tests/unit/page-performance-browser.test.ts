@@ -58,9 +58,11 @@ beforeAll(async () => {
   put('wasted/index.html', head(`<link rel="preload" as="image" imagesrcset="/client/assets/hero-640.png 640w, /client/assets/hero-1280.png 1280w" imagesizes="400px">`) + body(`<section>${hero()}</section>`));
   // Two pictures in a 400px column whose sizes starts with "auto": the browser measures the lazy one, and passes over
   // "auto" for the one it loads at once (issue #1988).
-  for (const name of ['lazy', 'eager']) for (const w of [640, 1280]) await png(`assets/${name}-${w}.png`, w, w / 2);
+  for (const name of ['lazy', 'eager', 'mixed']) for (const w of [640, 1280]) await png(`assets/${name}-${w}.png`, w, w / 2);
   const side = (name: string) => `<img src="/client/assets/${name}-1280.png" srcset="/client/assets/${name}-640.png 640w, /client/assets/${name}-1280.png 1280w" sizes="auto, 100vw" loading="${name}" alt="" style="display:block;width:400px">`;
-  put('auto/index.html', head('') + body(`<section style="width:400px">${side('lazy')}${side('eager')}</section>`));
+  // A lazy <picture> whose <source> starts with "auto" but whose <img> does not: the browser does not size it itself.
+  const mixed = `<picture><source srcset="/client/assets/mixed-640.png 640w, /client/assets/mixed-1280.png 1280w" sizes="auto, 100vw"><img src="/client/assets/mixed-1280.png" srcset="/client/assets/mixed-640.png 640w, /client/assets/mixed-1280.png 1280w" sizes="100vw" loading="lazy" alt="" style="display:block;width:400px"></picture>`;
+  put('auto/index.html', head('') + body(`<section style="width:400px">${side('lazy')}${side('eager')}${mixed}</section>`));
   // A page built without SvelteKit's script: it works at once, and is measured all the same.
   put('static/index.html', `<!doctype html><html><head><link rel="stylesheet" href="/client/_app/immutable/assets/app.css"></head><body><main id="main"><section><h1>Plain</h1></section></main></body></html>`);
   server = await previews.serve(root, '/client');
@@ -142,6 +144,7 @@ describe.skipIf(!browserInstalled)('measuring a built page’s first visit in a 
     const s = sampleOf(await measure('auto'));
     expect(s.images.find((i) => i.url.includes('/lazy-'))).toMatchObject({ url: '/client/assets/lazy-640.png', renderedWidth: 400, slotWidth: 400, sizes: 'auto, 100vw' });
     expect(s.images.find((i) => i.url.includes('/eager-'))).toMatchObject({ url: '/client/assets/eager-1280.png', renderedWidth: 400, slotWidth: 1280, sizes: 'auto, 100vw' });
+    expect(s.images.find((i) => i.url.includes('/mixed-'))).toMatchObject({ url: '/client/assets/mixed-1280.png', renderedWidth: 400, slotWidth: 1280, sizes: 'auto, 100vw' });
   });
 
   it('measures a picture that covers its space as needing the width the cover crops it from', async () => {

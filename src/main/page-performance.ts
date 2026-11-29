@@ -58,18 +58,19 @@ export const MEASURE_PAGE = `(() => {
     return out.map((e) => e.trim()).filter(Boolean);
   };
   /**
-   * The width sizes gives an image shown \`own\` CSS pixels wide: a leading "auto" is that width for a lazy image, and
-   * passed over for any other, as browsers pass over it for an image they load at once.
+   * The width sizes gives an image shown \`own\` CSS pixels wide: a leading "auto" is that width where the browser sizes
+   * the image itself (\`auto\`: a lazy <img> whose own sizes starts with "auto"), and passed over anywhere else.
    */
-  const slot = (sizes, own, lazy) => {
+  const slot = (sizes, own, auto) => {
     for (const [i, entry] of entries(sizes).entries()) {
       const m = /^(\\(.*\\))\\s+([^()\\s][\\s\\S]*)$/.exec(entry);
       const value = m ? m[2].trim() : entry;
-      if (value === 'auto' && !m && !(lazy && i === 0)) continue;
+      const isAuto = !m && value.toLowerCase() === 'auto';
+      if (isAuto && !(auto && i === 0)) continue;
       if (m) {
         try { if (!matchMedia(m[1]).matches) continue; } catch { return null; }
       }
-      return value === 'auto' ? own : length(value);
+      return isAuto ? own : length(value);
     }
     return null;
   };
@@ -99,6 +100,8 @@ export const MEASURE_PAGE = `(() => {
     // The <source> of its <picture> the browser took its file from, or its own srcset.
     let srcset = img.getAttribute('srcset') || '';
     let sizes = img.getAttribute('sizes');
+    // Only a lazy <img> whose own sizes starts with "auto" lets the browser size it, through its <source>s too.
+    const auto = (img.getAttribute('loading') || '').toLowerCase() === 'lazy' && /^\\s*auto\\s*(?:,|$)/i.test(sizes || '');
     const picture = img.parentElement && img.parentElement.tagName === 'PICTURE' ? img.parentElement : null;
     // Only a source whose media holds can be the one chosen, and the first such that lists the file is.
     if (picture) for (const s of picture.querySelectorAll(':scope > source')) {
@@ -119,7 +122,7 @@ export const MEASURE_PAGE = `(() => {
       neededWidth: needed,
       // A plain file's own width; a srcset's chosen candidate's. A density-described set says neither.
       fileWidth: chosen ? chosen.w : srcset.trim() ? null : img.naturalWidth,
-      slotWidth: set ? slot(sizes || '100vw', w, (img.getAttribute('loading') || '').toLowerCase() === 'lazy') : null,
+      slotWidth: set ? slot(sizes || '100vw', w, auto) : null,
       sizes: set ? sizes : null,
       inView: r.top < vh && r.bottom > 0 && r.left < vw && r.right > 0,
       area: Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0))
