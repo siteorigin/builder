@@ -1,13 +1,14 @@
 /**
- * The site's brand in one call: its theme, name, tagline, contact details, colors, fonts and type scale. It compiles to
- * one validated batch that keeps site settings, the shared header and footer, and the derived color tokens in step.
+ * The site's brand in one call: its theme, name, tagline, contact details, colors and dark palette, fonts, type scale,
+ * favicon, text direction, header menu order and not-found page wording. It compiles to one validated batch that keeps
+ * site settings, the shared header and footer, and the derived color tokens in step.
  */
 import { z } from 'zod';
-import type { InstanceNode, LinkValue, ListItem, ProjectState } from '@shared/types';
+import { COLOR_SCHEME_MODES, type InstanceNode, type LinkValue, type ListItem, type ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { importedFontStack, projectFontFamilies, stackLeadsWith } from '@shared/fonts';
 import { contrastBetween, evaluatePairs, isFailing, pairsOf, relativeLuminance } from '@shared/contrast';
-import { hasDarkPalette } from '@shared/color-scheme';
+import { colorSchemeMode, hasDarkPalette } from '@shared/color-scheme';
 import { parseColor } from '@shared/color';
 import { PALETTE_MOODS, PALETTE_MOOD_INFO, darkPins, darkSection, harmonizePalette, onBrandFor, paletteChanges, paletteSeed, strongShade } from '@shared/palette';
 import { installedFonts, resolveFontStack } from '@catalogue/fonts';
@@ -19,7 +20,8 @@ import { normalizeLink } from '@engine/values';
 import { dialString } from '@shared/contact-links';
 import { checkEmail, checkTelephone } from '@shared/site-identity';
 import { detailPlaces } from '@engine/business-details';
-import { isLanguageCode } from '@shared/languages';
+import { isLanguageCode, siteLanguage } from '@shared/languages';
+import { NOT_FOUND_LIMITS, NOT_FOUND_TEXT_KEYS, ownVisitorText, ownVisitorTextFor } from '@shared/visitor-text';
 import { checkPublicUrl } from '@shared/public-url';
 import { BRAND_PROP, COPYRIGHT_PROP, TAGLINE_PROP, brandLabel, brandPlacements, followsSiteDescription, followsSiteName, siteNameText, taglinePlacements } from '@shared/site-name';
 import { fieldError, type FieldIssue } from './macros';
@@ -43,21 +45,39 @@ export const BRAND_ARGS = z.object({
   copyright: z.string().max(200).optional(),
   baseUrl: z.string().max(200).optional(),
   language: z.string().max(20).optional(),
-  socialImage: z.string().max(200).optional()
+  socialImage: z.string().max(200).optional(),
+  colorScheme: z.enum(['single', 'system', 'toggle']).optional(),
+  regenerateDarkPalette: z.boolean().optional(),
+  favicon: z.string().max(200).optional(),
+  direction: z.enum(['auto', 'ltr', 'rtl']).optional(),
+  headerMenuOrder: z.enum(['own', 'follow']).optional(),
+  notFoundHeading: z.string().max(NOT_FOUND_LIMITS.notFoundHeading).optional(),
+  notFoundMessage: z.string().max(NOT_FOUND_LIMITS.notFoundMessage).optional(),
+  notFoundLinkLabel: z.string().max(NOT_FOUND_LIMITS.notFoundLinkLabel).optional()
 });
 export type BrandArgs = z.infer<typeof BRAND_ARGS>;
 
+/**
+ * A large model's description: it sets the dark palette, favicon, text direction, header menu order and not-found wording
+ * with apply_operations (token.setColorScheme, site.update), so only a focused run's tool offers them (#1950), and the
+ * general tool set stays inside the room its window keeps for reads.
+ */
 export const BRAND_DESCRIPTION =
   'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), and the site\'s public address, language and link preview image. Send only what changes. Fonts must be installed; an error lists the choices.';
 
-export const BRAND_BRIEF = 'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), and the site address, language and link preview image. Send only what changes.';
+/** A focused run's description, with the site settings its tool also sets (#1950). */
+export const BRAND_FOCUSED_DESCRIPTION =
+  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order and the not-found page\'s wording. Send only what changes. Fonts must be installed; an error lists the choices.';
+
+export const BRAND_BRIEF = 'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
 
 /** The themes a site can switch to: every installed pack but its own theme and development fixtures. */
 export function brandThemes(state: Pick<ProjectState, 'site'>) {
   return listThemes().filter((t) => !t.devOnly && t.id !== state.site.themeId);
 }
 
-export function brandToolSchema(state: ProjectState): JsonSchema {
+/** The tool's schema; the dark palette and site settings only in a focused run's (see BRAND_DESCRIPTION). */
+export function brandToolSchema(state: ProjectState, focused = false): JsonSchema {
   const fonts = installedFontNames(state);
   const themes = brandThemes(state);
   const font = (description: string) => ({ type: 'string', enum: fonts, description });
@@ -88,7 +108,23 @@ export function brandToolSchema(state: ProjectState): JsonSchema {
       copyright: { type: 'string', maxLength: 200, description: 'Footer copyright line; {year} is this year. Follows the site name if omitted.' },
       baseUrl: { type: 'string', maxLength: 200, description: 'Public https:// address. "" clears it.' },
       language: { type: 'string', maxLength: 20, description: 'Language code, such as "en".' },
-      socialImage: { type: 'string', maxLength: 200, description: 'Link preview image assetId. "" removes it.' }
+      socialImage: { type: 'string', maxLength: 200, description: 'Link preview image assetId. "" removes it.' },
+      ...(focused
+        ? {
+            colorScheme: {
+              type: 'string',
+              enum: [...COLOR_SCHEME_MODES],
+              description: 'Dark palette: none (single), for devices set to dark (system), or that plus a header Light/Dark switch (toggle).'
+            },
+            regenerateDarkPalette: { type: 'boolean', description: 'Remake the dark colors from the light ones.' },
+            favicon: { type: 'string', maxLength: 200, description: 'Browser tab icon assetId. "" removes it.' },
+            direction: { type: 'string', enum: ['auto', 'ltr', 'rtl'], description: 'auto follows the language.' },
+            headerMenuOrder: { type: 'string', enum: ['own', 'follow'], description: 'follow: page links keep the page order.' },
+            notFoundHeading: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundHeading, description: 'Not-found page wording, in the site language; "" restores a default.' },
+            notFoundMessage: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundMessage },
+            notFoundLinkLabel: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundLinkLabel }
+          }
+        : {})
     },
     additionalProperties: false
   };
@@ -190,6 +226,15 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     }
   }
 
+  // Whether visitors get a dark palette when the call is done, and whether its colors are made again: a dark palette
+  // remade from the new light one keeps nothing of its own, so nothing in it needs keeping (darkPins) or checking. One
+  // turned off in the same call still keeps its colors, for when it is turned on again; only one left on is checked.
+  const mode = colorSchemeMode(state.tokens);
+  const nextMode = args.colorScheme ?? mode;
+  if (args.regenerateDarkPalette && nextMode === 'single') issues.push({ field: 'regenerateDarkPalette', message: 'this site has one palette, so there is no dark palette to make. Send colorScheme "system" or "toggle" with it' });
+  const keepsDark = hasDarkPalette(state.tokens) && !args.regenerateDarkPalette;
+  const showsDark = keepsDark && nextMode !== 'single';
+
   const tokens = new Map(effectiveTokens(state).map((t) => [t.id, t]));
   const setToken = (tokenId: string, value: string) => {
     if (tokens.has(tokenId) && tokens.get(tokenId)!.value !== value) ops.push({ type: 'token.set', tokenId, value });
@@ -218,12 +263,12 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
         const changes = paletteChanges(list, palette.values);
         for (const [id, v] of changes) setToken(id, v);
         // A dark palette visitors see keeps showing what it does: the colors it took from the light ones keep their present values.
-        if (hasDarkPalette(state.tokens)) {
+        if (keepsDark) {
           for (const [tokenId, value] of darkPins(list, state.tokens.darkOverrides, changes.map(([id]) => id))) ops.push({ type: 'token.set', tokenId, value, scheme: 'dark' });
         }
         if (palette.adjusted) warnings.push(`${seed} was made ${relativeLuminance(asRgb(parseHex(palette.brand)!)) > relativeLuminance(asRgb(parseHex(seed)!)) ? 'lighter' : 'darker'} (${palette.brand}) so brand-colored links stay readable on the page, cards and sections; no page color can carry it as it was.`);
         if (palette.page === 'dark') warnings.push(`With ${palette.brand}, this theme's colors read only on dark backgrounds, so the site's backgrounds are now dark.`);
-        if (hasDarkPalette(state.tokens)) {
+        if (showsDark) {
           // Measured on the dark palette as the batch leaves it, against the theme now in use, beside how it read before the call.
           const before = host.state();
           // Only pairs that read before and do not now: one that could not be measured before has no change to report.
@@ -235,7 +280,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
           } catch {
             // The batch is checked as a whole when it is applied; a refusal there says why.
           }
-          const remake = 'token.setColorScheme with regenerate: true makes the dark colors again from the new palette.';
+          const remake = 'regenerateDarkPalette: true makes the dark colors again from the new palette.';
           warnings.push(fresh.length ? `The dark palette kept its colors, and ${fresh.length === 1 ? 'one pair there is' : `${fresh.length} pairs there are`} now hard to read (${fresh.join(', ')}). ${remake}` : `The dark palette kept its colors. ${remake}`);
         }
       }
@@ -269,6 +314,12 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     else if (scale.unscalable.length) issues.push({ field: 'typeScale', message: `${names} ${scale.unscalable.length === 1 ? 'has' : 'have'} a font or letter case that cannot be kept; the user can fix ${scale.unscalable.length === 1 ? 'it' : 'them'} in Site styles` });
     else ops.push(...scale.ops);
   }
+  // After every light color the call sets, so a dark palette made now (the first time, or remade) is made from them.
+  if (nextMode !== mode || args.regenerateDarkPalette) ops.push({ type: 'token.setColorScheme', mode: nextMode, ...(args.regenerateDarkPalette ? { regenerate: true } : {}) });
+  // A dark palette turned on again brings back the colors it had (src/engine/apply.ts tokenSetColorScheme).
+  const darkKept = state.tokens.darkOverrides;
+  if (mode === 'single' && nextMode !== 'single' && !args.regenerateDarkPalette && !state.tokens.darkPending && darkKept && typeof darkKept === 'object' && Object.keys(darkKept).length)
+    warnings.push("The dark palette came back with its own colors from when it was last on; any it takes from the light palette show today's. regenerateDarkPalette: true makes them all again from the light ones.");
 
   const contactLink = (field: 'contactEmail' | 'contactPhone', value: string | undefined, type: 'email' | 'tel'): LinkValue | null => {
     if (value === undefined) return null;
@@ -303,7 +354,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   }
   // How the site is found and shared, set with the brand so a rebrand ships complete.
   // A value the site already has is left out, so a call that changes nothing says so.
-  const seo: { baseUrl?: string; language?: string; socialImage?: string | null } = {};
+  const seo: { baseUrl?: string; language?: string; socialImage?: string | null; favicon?: string | null; direction?: 'auto' | 'ltr' | 'rtl'; headerMenuOrder?: 'own' | 'follow'; visitorText?: { language: string; text: Record<string, string> } } = {};
   if (args.baseUrl !== undefined) {
     // Checked first and compared as the site keeps it, so a spelling of the same address changes nothing, and an
     // address that cannot be used is refused even when the site already has it.
@@ -320,6 +371,24 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     if (id && !(Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image')) issues.push({ field: 'socialImage', message: `no library image has the assetId "${id}". Use an assetId search_assets returns, or "" to remove it` });
     else if ((id || null) !== (state.site.socialImage || null)) seo.socialImage = id || null;
   }
+  if (args.favicon !== undefined) {
+    const id = args.favicon.trim();
+    if (id && !(Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image')) issues.push({ field: 'favicon', message: `no library image has the assetId "${id}". Use an assetId search_assets returns, or "" to remove it` });
+    else if ((id || null) !== (state.site.favicon || null)) seo.favicon = id || null;
+  }
+  // The site keeps only what differs from the default: "auto" and "own" are what an absent value means.
+  if (args.direction !== undefined && args.direction !== (state.site.direction ?? 'auto')) seo.direction = args.direction;
+  if (args.headerMenuOrder !== undefined && args.headerMenuOrder !== (state.site.headerMenuOrder ?? 'own')) seo.headerMenuOrder = args.headerMenuOrder;
+  // The not-found page's wording is the site language's visitor text (shared/visitor-text.ts): the language this call
+  // leaves the site in, compared as the site reads it, so wording it already shows (or "" where it has none) changes nothing.
+  const wordingLanguage = seo.language ?? siteLanguage(state.site);
+  const ownWording = ownVisitorTextFor(state.site, wordingLanguage);
+  const notFound: Record<string, string> = {};
+  for (const key of NOT_FOUND_TEXT_KEYS) {
+    const value = args[key];
+    if (value !== undefined && ownVisitorText(value, key) !== (ownWording[key] ?? '')) notFound[key] = value;
+  }
+  if (Object.keys(notFound).length) seo.visitorText = { language: wordingLanguage, text: notFound };
   if (issues.length) return fieldError(issues, 'Nothing was applied. Send the call again with these fields fixed.');
 
   // A line asked for goes in every footer that holds one. With a rename, the line is cleared first (an empty line names

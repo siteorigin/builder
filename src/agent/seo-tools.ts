@@ -1,7 +1,7 @@
 /**
  * How a page and the whole site are found, shared and read by search engines and AI agents, each in one call: a
- * page's search settings, and the site's public address, language, sharing image, publisher identity, crawler policy
- * and llms.txt settings. Each call compiles to one validated `page.update` or `site.update`, so it goes through the
+ * page's search settings, and the site's public address, language, sharing image, favicon, publisher identity, crawler
+ * policy, llms.txt settings and which search its Site search runs. Each call compiles to one validated `page.update` or `site.update`, so it goes through the
  * same scope check, validation and undo group as any other edit, and its schema has nothing a grammar-constrained
  * local model cannot express: no open record (crawlers are rows), every object closed.
  */
@@ -12,6 +12,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS, foldToken } from '@shared/crawler-policy';
 import { IDENTITY_LIMITS } from '@shared/site-identity';
+import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from '@shared/site-search';
 import { pageIdFor } from './context';
 import { fieldError, STRUCTURED_DATA_DESCRIPTION, type FieldIssue } from './macros';
 import { applySelected } from './selection';
@@ -79,6 +80,16 @@ const CRAWLER_POLICY_ARG = z
   })
   .strict();
 
+/** Which search the site's own Site search runs: its index, or a SearchSocket service. */
+const SEARCH_ARG = z
+  .object({
+    provider: z.enum(['builtin', 'searchsocket']).optional(),
+    endpoint: text(SEARCH_ENDPOINT_MAX).describe('SearchSocket https://…/api/search address.'),
+    pathPrefix: text(SEARCH_PATH_PREFIX_MAX).describe('Only results under it ("/docs/").'),
+    scrollToText: z.boolean().optional()
+  })
+  .strict();
+
 /** The site's search, sharing and AI-agent settings, as site.update takes them, with "" for a clear. */
 export const SITE_SEO_ARGS = z
   .object({
@@ -86,6 +97,7 @@ export const SITE_SEO_ARGS = z
     baseUrl: text(200).describe('Public https:// address.'),
     language: z.string().min(1).max(20).optional(),
     socialImage: image(),
+    favicon: image('Browser tab icon assetId.'),
     llmsTxt: z.boolean().optional(),
     llmsFull: z.boolean().optional(),
     markdownMirrors: z.boolean().optional(),
@@ -93,7 +105,8 @@ export const SITE_SEO_ARGS = z
     webmcp: z.boolean().optional().describe('WebMCP: contact and signup forms and site search as tools AI agents in visitors\' browsers can use.'),
     identity: IDENTITY_ARG.nullable().optional().describe('The publisher, for search and AI answer engines. Its email, telephone, address and hours also show in every section, link and footer row that shows the old value or a sample.'),
     crawlerPolicy: CRAWLER_POLICY_ARG.nullable().optional().describe('robots.txt.'),
-    redirectHost: z.enum(['cloudflare', 'netlify', 'vercel']).optional().describe('Host the redirect rules are written for.')
+    redirectHost: z.enum(['cloudflare', 'netlify', 'vercel']).optional().describe('Host the redirect rules are written for.'),
+    search: SEARCH_ARG.nullable().optional().describe("Site search: its own index (builtin) or SearchSocket.")
   })
   .strict();
 export type SiteSeoArgs = z.infer<typeof SITE_SEO_ARGS>;
@@ -102,9 +115,16 @@ export const PAGE_SEO_DESCRIPTION =
   'Set one page\'s search title and description, noindex (out of search engines and AI answers), link preview image (a library assetId), canonical address and language, and its structuredData (Service, Product, Event or How-to, only from facts the author gave). Send only what changes; "" restores a default.';
 export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default. structuredData only from facts the author gave; type WebPage clears it; steps replaces the whole list.';
 
+/**
+ * A large model's description: it sets the favicon and Site search with apply_operations (site.update), so only a focused
+ * run's tool offers them (#1950), and the general tool set stays inside the room its window keeps for reads.
+ */
 export const SITE_SEO_DESCRIPTION =
   'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy and redirectHost. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
-export const SITE_SEO_BRIEF = '"" or [] clears; null resets identity or crawlerPolicy. Identity only from facts the user gave.';
+/** A focused run's description, with the favicon and Site search its tool also sets (#1950). */
+export const SITE_SEO_FOCUSED_DESCRIPTION =
+  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, and which search the site\'s Site search runs (search: its own index, or a SearchSocket service). Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
+export const SITE_SEO_BRIEF = '"" or [] clears; null resets identity, crawlerPolicy or search. favicon is a library image assetId. Identity only from facts the user gave.';
 
 /** The page tool's schema; `onlyPageId` is the one page a run limited to it may change. */
 export function pageSeoToolSchema(onlyPageId?: string): JsonSchema {
@@ -114,10 +134,15 @@ export function pageSeoToolSchema(onlyPageId?: string): JsonSchema {
   return { ...schema, properties: { ...schema.properties, pageId: { type: 'string', enum: [onlyPageId], description: 'This request may change only this page.' } } };
 }
 
-export function siteSeoToolSchema(): JsonSchema {
-  const schema = z.toJSONSchema(SITE_SEO_ARGS, { unrepresentable: 'any', io: 'input' }) as JsonSchema;
+/** The site tool's schema; the favicon and Site search only in a focused run's (see SITE_SEO_DESCRIPTION). */
+export function siteSeoToolSchema(focused = false): JsonSchema {
+  const schema = z.toJSONSchema(SITE_SEO_ARGS, { unrepresentable: 'any', io: 'input' }) as JsonSchema & { properties: Record<string, unknown> };
   delete schema.$schema;
-  return schema;
+  if (focused) return schema;
+  const properties = { ...schema.properties };
+  delete properties.favicon;
+  delete properties.search;
+  return { ...schema, properties };
 }
 
 /** The fields a call gave, leaving out the ones it did not. */
@@ -151,10 +176,21 @@ export async function runPageSeo(args: PageSeoArgs, host: ToolHost, callId: stri
 
 export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
   const state = host.state();
-  const { identity, crawlerPolicy, ...rest } = args;
+  const { identity, crawlerPolicy, search, ...rest } = args;
   const update: Record<string, unknown> = given(rest);
   const issues: FieldIssue[] = [];
   if (update.socialImage !== undefined) update.socialImage = imageField(state, 'socialImage', update.socialImage as string, issues);
+  if (update.favicon !== undefined) update.favicon = imageField(state, 'favicon', update.favicon as string, issues);
+  if (search === null) update.search = null;
+  else if (search && Object.keys(given(search)).length) {
+    update.search = given(search);
+    // SearchSocket with no address to ask would leave the website's search answering nothing.
+    const now = state.site.search;
+    const provider = search.provider ?? (now?.provider === 'searchsocket' ? 'searchsocket' : 'builtin');
+    const endpoint = search.endpoint !== undefined ? search.endpoint.trim() : (now?.endpoint ?? '');
+    // Only a call that turns it on or clears its address: a path or option staged before the address is set is kept.
+    if (provider === 'searchsocket' && !endpoint && (search.provider === 'searchsocket' || search.endpoint !== undefined)) issues.push({ field: 'search.endpoint', message: 'SearchSocket needs the address of its search service (https://…/api/search): send endpoint with it' });
+  }
 
   if (identity === null) update.identity = null;
   else if (identity) {
