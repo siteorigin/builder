@@ -72,7 +72,10 @@ describe('Project health as a live session’s guests are sent it', () => {
     const before = c.guestSnapshot(opening)!;
     const sample = before.diagnostics!.find((d) => isSampleFinding(d) && d.site);
     expect(sample, 'a sample finding to keep').toBeDefined();
+    // Guests are sent it at once, at the same revision.
+    const sends = vi.spyOn(c.live, 'editorChanged');
     c.saveLocalState({ keptSampleContent: [keptSampleKey(sample!)] }, opening);
+    expect(sends).toHaveBeenCalledTimes(1);
     const after = c.guestSnapshot(opening)!;
     expect(after).not.toBe(before);
     expect(after.revision).toBe(session.revision);

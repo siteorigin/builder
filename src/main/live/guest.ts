@@ -237,15 +237,17 @@ const isDiagnostic = (d: unknown): boolean =>
 
 /**
  * Whether a value is a snapshot as guests are sent them, with the documents the editor opens it by: the site and its
- * home page, the pages, components, tokens, assets and collections. Anything less is never shown.
+ * home page, the pages, components, tokens, assets and collections. Anything less is never shown. Its Project health
+ * findings are kept to those the editor can read.
  */
 function isSnapshot(value: unknown): value is LiveProjectSnapshot {
   if (!isRecord(value) || !Number.isSafeInteger(value.revision) || (value.revision as number) < 0) return false;
   if (typeof value.readOnly !== 'boolean' || typeof value.aiBusy !== 'boolean' || !isRecord(value.runtime) || typeof value.runtime.state !== 'string') return false;
   // What a copy editor may change, by design: lists of property names.
   if (!isRecord(value.copyEditable) || !Object.values(value.copyEditable).every((props) => Array.isArray(props) && props.every((p) => typeof p === 'string'))) return false;
-  // Project health's findings, when the host could send them (#1797): each one the editor can count and say.
-  if (value.diagnostics !== undefined && !(Array.isArray(value.diagnostics) && value.diagnostics.every(isDiagnostic))) return false;
+  // Project health's findings, when the host could send them (#1797): only those the editor can count and say. One it
+  // could not never keeps the documents from being shown.
+  if (value.diagnostics !== undefined) value.diagnostics = Array.isArray(value.diagnostics) ? value.diagnostics.filter(isDiagnostic) : [];
   const state = value.state;
   if (!isRecord(state) || !isRecord(state.site) || typeof state.site.homePageId !== 'string' || !Array.isArray(state.site.pageOrder)) return false;
   if (!isRecord(state.pages) || !Object.hasOwn(state.pages, state.site.homePageId) || !isRecord(state.pages[state.site.homePageId])) return false;

@@ -104,6 +104,8 @@ function hostPathForms(paths: readonly string[]): Set<string> {
     forms.add(path);
     forms.add(path.replace(/\\/g, '/'));
     forms.add(path.replace(/\//g, '\\'));
+    // As JSON writes it, each backslash doubled: a finding can locate itself by JSON text quoting a document (#1797).
+    forms.add(path.replace(/[\\/]/g, '\\\\'));
   }
   return forms;
 }
@@ -154,6 +156,19 @@ function scrub(value: unknown, pattern: RegExp): unknown {
  */
 const shareable = (d: Diagnostic) => d.owner?.kind !== 'source' && !(d.code === 'ENTRY_SOURCE_INVALID' && d.site === 'source');
 
+/**
+ * Findings as guests are given them: an HTML ID used twice is not named (engine/accessibility.ts DUPLICATE_ID_CODE),
+ * since code can write it out, and guests are never sent code. Each is still told apart from the others.
+ */
+function forGuests(findings: readonly Diagnostic[]): Diagnostic[] {
+  let ids = 0;
+  return findings.filter(shareable).map((d) =>
+    d.code === 'HTML_ID_DUPLICATE'
+      ? { ...d, message: 'Elements here share an HTML ID, so a link to it, and anything else that refers to the ID, reaches only the first. Give each its own ID.', site: `id:${++ids}` }
+      : d
+  );
+}
+
 /** A snapshot without its findings: what is sent when it would not fit in one frame with them. */
 export function withoutDiagnostics(snapshot: LiveProjectSnapshot): LiveProjectSnapshot {
   if (!snapshot.diagnostics) return snapshot;
@@ -201,6 +216,6 @@ export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly str
     // Named as the documents are: a property's name holding a host path is scrubbed in both.
     copyEditable: pattern ? (scrub(source.copyEditable, pattern) as Record<string, string[]>) : source.copyEditable,
     // A finding's text can quote a document, or a path the host typed into one: scrubbed as the documents are.
-    diagnostics: source.diagnostics.filter(shareable).map((d) => (pattern ? (scrub(d, pattern) as Diagnostic) : { ...d }))
+    diagnostics: forGuests(source.diagnostics).map((d) => (pattern ? (scrub(d, pattern) as Diagnostic) : { ...d }))
   };
 }

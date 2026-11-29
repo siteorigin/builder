@@ -1342,8 +1342,9 @@ export class LiveHostManager {
     const head = { type: 'rpc:response', guestId: frame.guestId, requestId: frame.requestId, method: frame.method } as const;
     const encoded = encodeFrame('host-to-relay', result.ok ? { ...head, ok: true, result: result.result } : { ...head, ok: false, error: result.error });
     if (encoded.ok) return void this.write(conn, encoded.frame);
-    // A shorter answer that says enough, when the whole one is too large for a frame.
-    if (smaller && encoded.error.code === 'TOO_LARGE' && this.sendOn(conn, { ...head, ok: true, result: smaller.result })) return;
+    // A shorter answer that says enough, when the whole one is too large for a frame: sent as it is once it fits.
+    const shorter = smaller && encoded.error.code === 'TOO_LARGE' ? encodeFrame('host-to-relay', { ...head, ok: true, result: smaller.result }) : null;
+    if (shorter?.ok) return void this.write(conn, shorter.frame);
     // An edit that was made says so even when the IDs of everything it made are too many to send.
     const made = result.ok && frame.method === 'project.apply' ? (result.result as { revision?: unknown }).revision : undefined;
     if (typeof made === 'number' && this.sendOn(conn, { ...head, ok: true, result: { revision: made, results: [] } })) return;

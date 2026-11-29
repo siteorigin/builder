@@ -47,7 +47,10 @@ const FINDINGS: Diagnostic[] = [
   { severity: 'warning', code: 'SOURCE_MAPPING', message: 'The source “CRM” reads a field SECRET-field.', owner: { kind: 'source', id: 'crm' }, site: 'mapping:x' },
   { severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: 'Lead 17: file:///Volumes/ClientIntake/SECRET-lead-17.json is not a source.', owner: { kind: 'entry', id: 'e1' }, site: 'source' },
   { severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: 'Lead 17: where it was imported from is damaged.', owner: { kind: 'entry', id: 'e1' }, site: 'imported' },
-  { severity: 'error', code: 'SOURCE_ATTACHMENT', message: 'The Leads collection is synced from a source the project has no settings for.', owner: { kind: 'collection', id: 'leads' }, site: 'attached:crm' }
+  { severity: 'error', code: 'SOURCE_ATTACHMENT', message: 'The Leads collection is synced from a source the project has no settings for.', owner: { kind: 'collection', id: 'leads' }, site: 'attached:crm' },
+  // An ID a code component writes out, which guests are never sent.
+  { severity: 'warning', code: 'HTML_ID_DUPLICATE', message: 'Home: 2 elements on the page have the ID “SECRET-code-id”, so a link to #SECRET-code-id reaches only the first.', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_a', site: 'id:SECRET-code-id' },
+  { severity: 'warning', code: 'HTML_ID_DUPLICATE', message: 'Home: 2 elements on the page have the ID “contact”.', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_b', site: 'id:contact' }
 ];
 
 const share = (state = project(), hostPaths = [DIR, HOME]) => liveSnapshot({ state, revision: 7, readOnly: true, aiBusy: true, runtime: 'starting', copyEditable: { theme_form: ['heading'] }, diagnostics: FINDINGS }, hostPaths);
@@ -87,9 +90,17 @@ describe('the project as guests are given it', () => {
 
   it('holds Project health’s findings for the documents (#1797), without those about what stays the author’s', () => {
     const snap = share();
-    expect(snap.diagnostics!.map((d) => `${d.code}@${d.site ?? ''}`)).toEqual(['IMAGE_UNFILLED@n_hero|code|image', `LINK_BROKEN@link:${P}/drafts/plan.pdf`, 'ENTRY_SOURCE_INVALID@imported', 'SOURCE_ATTACHMENT@attached:crm']);
-    // A host path in a finding's words or where it points is replaced, as in the documents.
-    expect(snap.diagnostics![1]).toMatchObject({ message: `Home: the link to ${P}/drafts/plan.pdf goes nowhere.`, owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_link' });
+    const twice = 'Elements here share an HTML ID, so a link to it, and anything else that refers to the ID, reaches only the first. Give each its own ID.';
+    expect(snap.diagnostics).toEqual([
+      FINDINGS[0],
+      // A host path in a finding's words or where it points is replaced, as in the documents.
+      { ...FINDINGS[1], message: `Home: the link to ${P}/drafts/plan.pdf goes nowhere.`, site: `link:${P}/drafts/plan.pdf` },
+      FINDINGS[5],
+      FINDINGS[6],
+      // An HTML ID used twice is not named, and each is still its own finding.
+      { ...FINDINGS[7], message: twice, site: 'id:1' },
+      { ...FINDINGS[8], message: twice, site: 'id:2' }
+    ]);
     expect(JSON.stringify(snap.diagnostics)).not.toMatch(/SECRET/);
     expect(JSON.stringify(snap).toLowerCase()).not.toContain(DIR.toLowerCase());
     // The host's own list is left as it was.
@@ -98,6 +109,17 @@ describe('the project as guests are given it', () => {
     const { diagnostics: _d, ...rest } = snap;
     expect(withoutDiagnostics(snap)).toEqual(rest);
     expect(withoutDiagnostics(snap)).not.toHaveProperty('diagnostics');
+  });
+
+  it('replaces a Windows host folder in a finding that quotes a document as JSON (#1797)', () => {
+    const win = 'C:\\Users\\Ann';
+    const label = `Notes in ${win}\\client`;
+    const found: Diagnostic = { severity: 'error', code: 'LINK_SECTION_MISSING', message: `Home: the “${label}” link goes to #plans.`, owner: { kind: 'page', id: 'pg_home' }, site: JSON.stringify(['n1', 'rt', label, null, 'plans']) };
+    expect(found.site).toContain('C:\\\\Users\\\\Ann');
+    const snap = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [found] }, [win]);
+    expect(snap.diagnostics![0].message).toBe(`Home: the “Notes in ${P}\\client” link goes to #plans.`);
+    expect(snap.diagnostics![0].site).toBe(JSON.stringify(['n1', 'rt', `Notes in ${P}\\client`, null, 'plans']));
+    expect(JSON.stringify(snap.diagnostics).toLowerCase()).not.toContain('users');
   });
 
   it('leaves web addresses and other people’s folders as they are', () => {

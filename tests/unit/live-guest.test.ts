@@ -544,16 +544,27 @@ describe('what the review found (#766)', () => {
     g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(9), state: noHome } } });
     // Nor one that does not say, as lists of property names, what a copy editor may change (#1318).
     for (const copyEditable of [undefined, ['heading'], { hero: 'heading' }, { hero: [1] }, { hero: ['heading'], card: [null] }]) g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(10), copyEditable } } });
-    // Nor one whose Project health findings the editor could not count and say (#1797).
-    const finding = { severity: 'warning', code: 'IMAGE_UNFILLED', message: 'Home: an empty picture.', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n1', site: 'n1|image' };
-    for (const diagnostics of [{}, 'none', [null], [{ ...finding, severity: 'fatal' }], [{ ...finding, message: 7 }], [{ ...finding, owner: 'pg_home' }], [{ ...finding, owner: { kind: 'page' } }], [{ ...finding, nodeId: 3 }], [{ ...finding, site: null }]])
-      g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(10), diagnostics } } });
     expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3]);
     g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: snapshotAt(11, { copyEditable: { hero: ['heading'] } }) } });
     expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 11]);
-    g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: snapshotAt(12, { diagnostics: [finding as never, { severity: 'error', code: 'PAGE_EMPTY', message: 'About is empty.' }] }) } });
-    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 11, 12]);
-    expect(g.changed.at(-1)!.snapshot.diagnostics).toHaveLength(2);
+  });
+
+  it('shows the host’s Project health findings it can read, and the documents whatever the rest say (#1797)', async () => {
+    const g = guest();
+    await inRoom(g);
+    const finding = { severity: 'warning', code: 'IMAGE_UNFILLED', message: 'Home: an empty picture.', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n1', site: 'n1|image', entryId: 'e1' };
+    const bare = { severity: 'error', code: 'PAGE_EMPTY', message: 'About is empty.' };
+    const unreadable = [null, 'x', { ...finding, severity: 'fatal' }, { ...finding, code: 4 }, { ...finding, message: 7 }, { ...finding, owner: 'pg_home' }, { ...finding, owner: { kind: 'page' } }, { ...finding, nodeId: 3 }, { ...finding, site: null }, { ...finding, entryId: 9 }];
+    g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(10), diagnostics: [finding, ...unreadable, bare] } } });
+    g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(11), diagnostics: { 0: finding } } } });
+    await until(() => g.changed.some((c) => c.snapshot.revision === 11), 'the snapshots');
+    const at = (revision: number) => g.changed.find((c) => c.snapshot.revision === revision)!.snapshot;
+    expect(at(10).diagnostics).toEqual([finding, bare]);
+    expect(at(11).diagnostics).toEqual([]);
+    // Sent without them, too large for one frame with them: none said.
+    g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: snapshotAt(12) } });
+    await until(() => g.changed.some((c) => c.snapshot.revision === 12), 'the last snapshot');
+    expect(at(12)).not.toHaveProperty('diagnostics');
   });
 
   it('ends a join whose access ran out while its connection was down', async () => {

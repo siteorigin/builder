@@ -336,10 +336,12 @@ describe('the host’s project as the editor shows it', () => {
     for (const role of ['collaborator', 'copy-editor', 'viewer'] as const) {
       const snap = snapshots.remoteSnapshot(admitted({ role }), shared);
       expect(snap.diagnostics).toEqual(found);
-      for (const code of ['IMAGE_UNFILLED', 'FORM_UNCONNECTED']) expect(snap.diagnostics.some((d) => d.code === code), code).toBe(true);
+      for (const code of ['IMAGE_UNFILLED', 'FORM_UNCONNECTED']) expect(snap.diagnostics.some((d: { code: string }) => d.code === code), code).toBe(true);
     }
-    // A snapshot sent without them (too large for one frame with them) shows none, as before.
-    expect(snapshots.remoteSnapshot(admitted(), live(7)).diagnostics).toEqual([]);
+    // Sent without them (too large for one frame with them): Project health says so, never "No problems".
+    expect(snapshots.remoteSnapshot(admitted(), live(7)).diagnostics).toEqual(snapshots.HEALTH_WITHHELD);
+    expect(snapshots.HEALTH_WITHHELD).toEqual([expect.objectContaining({ severity: 'warning' })]);
+    expect(snapshots.remoteSnapshot(admitted(), live(7, { diagnostics: [] })).diagnostics).toEqual([]);
   });
 
   it('is read-only, saying why, whenever the guest cannot edit it now', () => {
