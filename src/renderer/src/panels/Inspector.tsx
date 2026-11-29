@@ -2398,6 +2398,14 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
   );
 }
 
+/** What each divider shape draws, as the Inspector says it under the Shape choice. */
+const SHAPE_HINTS: Record<(typeof DIVIDER_SHAPES)[number], string> = {
+  line: 'A plain line, which screen readers announce as a separator.',
+  wave: 'Decorative: a fine wavy line in this divider’s text color, hidden from screen readers.',
+  angle: 'Decorative: a fine zigzag line in this divider’s text color, hidden from screen readers.',
+  icon: 'Decorative: fine lines either side of an icon, in this divider’s text color, hidden from screen readers.'
+};
+
 /** A divider's shape, and the icon of one drawn around an icon: part of the design, never bound to a property. */
 function DividerShapeFields({ node, onChange }: { node: DividerNode; onChange: (field: 'shape' | 'icon', value: string) => void }) {
   const shapeId = useId();
@@ -2407,7 +2415,7 @@ function DividerShapeFields({ node, onChange }: { node: DividerNode; onChange: (
   const shape = (DIVIDER_SHAPES as readonly unknown[]).includes(node.shape) ? (node.shape ?? 'line') : 'line';
   return (
     <>
-      <Field label="Shape" controlId={shapeId} hint={shape !== 'line' ? 'Decorative: drawn in this divider’s text color, and hidden from screen readers.' : 'A plain line, which screen readers announce as a separator.'}>
+      <Field label="Shape" controlId={shapeId} hint={SHAPE_HINTS[shape]}>
         <select id={shapeId} className="select" value={shape} onChange={(e) => onChange('shape', e.target.value)}>
           <option value="line">Line</option>
           <option value="angle">Angle</option>

@@ -118,7 +118,7 @@ const NODE_FIELDS: Partial<Record<GraphNode['kind'], Record<string, PropSchema>>
     appearance: choice('Button style', APPEARANCES)
   },
   icon: { icon: { type: 'icon', label: 'Icon', default: 'sparkles' } },
-  divider: { shape: choice('Shape: a plain line, or a decorative angle, wave or icon band in the divider\'s text color', DIVIDER_SHAPES) },
+  divider: { shape: choice('Shape: a plain line, or a decorative fine zigzag (angle), wavy (wave) or icon rule in the divider\'s text color', DIVIDER_SHAPES) },
   element: { interactionGroup: { type: 'boolean', label: 'Interaction group: hovering it, or focus inside it, shows the groupHover and groupFocus styles of what is inside', default: false } }
 };
 

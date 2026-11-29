@@ -1450,25 +1450,41 @@ function filterCss(global = false): string {
   ].join('\n');
 }
 
-/** The decorative divider bands, in a 100 × 24 box stretched to the band's size: filled along the bottom edge. */
-const BAND_PATHS = { angle: 'M0 24 L100 0 V24 Z', wave: 'M0 12 Q25 0 50 12 T100 12 V24 H0 Z' } as const;
+/**
+ * The decorative rules, each one long line of its shape in a 3584 × 14 box: a fine wave with a crest every 56 units,
+ * or a zigzag with a peak every 32, both 6 units deep and a crest at the middle. Drawn at the divider's height and cut
+ * to its width about the middle (`xMidYMid slice`), a rule keeps its shape at any width and ends the same way at both
+ * edges; a taller divider draws the shape larger.
+ */
+const BAND_PATHS = {
+  wave: `M-14 7Q0 1 14 7${'t28 0'.repeat(128)}`,
+  angle: `M-16 10L0 4${'l16 6 16-6'.repeat(113)}`
+} as const;
 
 /**
- * The decorative divider shapes' own layout, whatever the theme's CSS has: a band as wide as its container, an icon
- * between two hairlines drawn fainter than it, both in the divider's text color: the text color around it until the
- * design gives it one, which a theme keeps readable on any section's background. Sizes and colors stay the design's
- * own (zero specificity). `global` for a component's own <style> block, where the icon a helper renders is outside its
- * scope.
+ * The decorative divider shapes' own look, whatever the theme's CSS has. Wave and Angle are fine wavy and zigzag
+ * rules across their container, Line with icon an icon between two hairlines. All are drawn in the divider's text
+ * color (the text color around it until the design gives it one, which a theme keeps readable on any section's
+ * background), the lines as fine at any size: a rule is that color faded until the design gives it its own, Line with
+ * icon's hairlines are fainter than its icon. Sizes and colors stay the design's own (zero specificity); the strokes
+ * are the band's own, so a theme's rules for icons or plain spans leave them be. `global` for a component's own
+ * <style> block, where the icon a helper renders is outside its scope.
  */
 function bandCss(global = false): string {
   const g = (sel: string) => (global ? `:global(${sel})` : sel);
   return [
     '/* Decorative divider shapes. */',
-    `${g(':where(.so-band)')} { display: block; width: 100%; height: 3rem; }`,
+    // Faint by default: the text color around it at 35%. A color the design gives the divider shows as given.
+    `${g(':where(.so-band)')} { display: block; width: 100%; height: 0.875rem; color: color-mix(in srgb, currentColor 35%, transparent); }`,
+    `${g('.so-band > path')} { fill: none; stroke: currentColor; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }`,
     `${g(':where(.so-band-icon)')} { display: flex; align-items: center; gap: 0.75rem; width: 100%; }`,
     // The hairlines are the band's own, never styled by the design: a theme's resets of plain spans leave them be.
     `${g('.so-band-icon > .so-band-icon__rule')} { display: block; flex: 1 1 0; min-width: 0; height: 0; border: 0; border-top: 1px solid currentColor; opacity: 0.35; }`,
-    `${g(':where(.so-band-icon > .so-icon)')} { flex: none; width: 1.25em; height: 1.25em; }`
+    `${g(':where(.so-band-icon > .so-icon)')} { flex: none; width: 1.25em; height: 1.25em; }`,
+    // Forced colors draw every line in the system's text color, as they draw a plain rule. A rule's faded color is
+    // mixed from its section's own text color before the system's palette applies, so on a dark section it would be
+    // light on the system's light background; a hairline's faintness would leave it a non-system grey.
+    `@media (forced-colors: active) {\n\t${g('.so-band > path')} { stroke: CanvasText; }\n\t${g('.so-band-icon > .so-band-icon__rule')} { opacity: 1; }\n}`
   ].join('\n');
 }
 
@@ -3506,10 +3522,11 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       return `${p}<SoIcon name={${bindExpr(ctx, node.icon)}}${nameAttr(ctx, 'label', node.ariaLabel)} class=${classExpr(ctx, node)}${anchorAttr(ctx, node)}${ids} />`;
     }
     case 'divider': {
-      // A decorative band is drawn, not read: hidden from assistive technology, in the divider's own text color.
+      // A decorative rule is drawn, not read: hidden from assistive technology, in the divider's own text color (see
+      // BAND_PATHS and bandCss).
       const shape = node.shape;
       if (shape === 'angle' || shape === 'wave')
-        return `${p}<svg class=${classExpr(ctx, node, [js('so-band'), js(`so-band--${shape}`)])} viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"${anchorAttr(ctx, node)}${ids}><path d="${BAND_PATHS[shape]}" fill="currentColor" /></svg>`;
+        return `${p}<svg class=${classExpr(ctx, node, [js('so-band'), js(`so-band--${shape}`)])} viewBox="0 0 3584 14" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"${anchorAttr(ctx, node)}${ids}><path d="${BAND_PATHS[shape]}" fill="none" stroke="currentColor" /></svg>`;
       if (shape === 'icon') {
         useImport(ctx, 'SoIcon', `${RUNTIME_DIR}/Icon.svelte`);
         const icon = typeof node.icon === 'string' && Object.hasOwn(ICONS, node.icon) ? node.icon : DIVIDER_ICON;
