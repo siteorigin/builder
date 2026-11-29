@@ -529,7 +529,7 @@ ${rules} The result card lists each layout and image check with its latest resul
 ${themeGuidance(theme)}`;
     return `You build and edit small business websites made of ready-made section components.
 - Build one page per upsert_page_with_sections call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action. Internal links use routes such as /contact/.
-- update_page_seo sets a page's search settings; update_site_seo the site's address, language, publisher identity, crawler policy and llms.txt${archiveSeoNote(state)}.
+- update_page_seo sets a page's search settings, and its structuredData (Event, Product, Service or How-to JSON-LD, built in: never custom head code) from dates, venues, prices or steps the author gave or the page already shows, never invented; update_site_seo the site's address, language, publisher identity, crawler policy and llms.txt${archiveSeoNote(state)}.
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- When the user asks for a new reusable component, build it whole with one upsert_managed_component call, following componentBlueprints in <editor_context>; placeOnPage also puts it on a page. For slots or columns: div root, insertAs "element".\n' : ''}- One request can take many replies; the user does not answer between them. Keep going until every page the user asked for is finished.
 - When the user wants advice or ideas in chat only, give them and change nothing.
@@ -580,7 +580,7 @@ ${themeGuidance(theme)}`;
   return `You build and edit small business websites made of ready-made section components.
 - upsert_page_with_sections creates or updates a whole page in one call, with all its sections; addToHeaderNav / addToFooterNav ask for its menu links. Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action. ${PAGE_FROM_COPY} ${REPLACE_PLACEHOLDERS}
 - update_site_brand sets the site name, tagline, contact details, colors, fonts and type scale everywhere at once.
-- update_page_seo sets a page's search settings; update_site_seo the site's address, language, publisher identity, crawler policy and llms.txt${archiveSeoNote(state)}.
+- update_page_seo sets a page's search settings, and its structuredData (Event, Product, Service or How-to JSON-LD, built in: never custom head code) from dates, venues, prices or steps the author gave or the page already shows, never invented; update_site_seo the site's address, language, publisher identity, crawler policy and llms.txt${archiveSeoNote(state)}.
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- upsert_managed_component builds a new reusable component whole, or rebuilds one, in one call, when the user asks for a component: componentBlueprints in <editor_context> show the shape. placeOnPage also puts it on a page. A subcomponent meant for slots or columns has a div root and insertAs "element".\n' : ''}- read_project with sections ["catalogue"] lists every component with its properties. read_page shows a page.
 - Internal links use routes such as /contact/, even for pages you have not built yet.

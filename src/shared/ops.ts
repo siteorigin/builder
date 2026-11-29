@@ -329,7 +329,7 @@ const COLLECTION_SETTINGS = {
  * decides what is saved, so nothing it takes is refused first.
  */
 const loose = (limit: number) => z.string().max(limit * 2 + 40);
-const STRUCTURED_DATA_PATCH = z
+export const STRUCTURED_DATA_PATCH = z
   .object({
     type: z.enum(PAGE_STRUCTURED_TYPES).optional().describe('What the page is. "WebPage" removes the type and its facts; another type drops the facts of the one before.'),
     serviceType: loose(STRUCTURED_LIMITS.text).optional().describe('Service: what kind of service, e.g. "Pottery classes".'),

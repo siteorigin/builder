@@ -7,13 +7,13 @@
  */
 import { z } from 'zod';
 import type { ProjectState } from '@shared/types';
-import type { EditOperation } from '@shared/ops';
+import { STRUCTURED_DATA_PATCH, type EditOperation } from '@shared/ops';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS, foldToken } from '@shared/crawler-policy';
 import { IDENTITY_LIMITS } from '@shared/site-identity';
 import { pageIdFor } from './context';
-import { fieldError, type FieldIssue } from './macros';
+import { fieldError, STRUCTURED_DATA_DESCRIPTION, type FieldIssue } from './macros';
 import { applySelected } from './selection';
 import type { JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
@@ -36,7 +36,8 @@ export const PAGE_SEO_ARGS = z
     searchHidden: z.boolean().optional().describe("Out of the site's own search."),
     socialImage: image(),
     canonical: text(CANONICAL_URL_MAX),
-    language: text(20)
+    language: text(20),
+    structuredData: STRUCTURED_DATA_PATCH.optional().describe(STRUCTURED_DATA_DESCRIPTION)
   })
   .strict();
 export type PageSeoArgs = z.infer<typeof PAGE_SEO_ARGS>;
@@ -97,7 +98,7 @@ export const SITE_SEO_ARGS = z
 export type SiteSeoArgs = z.infer<typeof SITE_SEO_ARGS>;
 
 export const PAGE_SEO_DESCRIPTION =
-  'Set one page\'s search title and description, noindex (out of search engines and AI answers), link preview image (a library assetId), canonical address and language. Send only what changes; "" restores a default.';
+  'Set one page\'s search title and description, noindex (out of search engines and AI answers), link preview image (a library assetId), canonical address and language, and what the page is for search engines (structuredData: a Service, Product, Event or How-to with its facts, only from what the author gave; no custom code needed). Send only what changes; "" restores a default.';
 export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default.';
 
 export const SITE_SEO_DESCRIPTION =

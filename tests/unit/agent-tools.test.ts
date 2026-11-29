@@ -18,7 +18,7 @@ import type { ToolHost } from '@agent/tools';
 import { applyOperations } from '@engine/apply';
 import type { EditOperation } from '@shared/ops';
 import { compactPropsSchema, hasOpenSchema, propsJsonSchema } from '@agent/propschema';
-import { propSchemaSummary } from '@agent/context';
+import { pageDetail, projectSummary, propSchemaSummary } from '@agent/context';
 import { P, item, prop } from '@catalogue/dsl';
 import { foundationDesign, projectDesign, type DesignSpec } from './fixtures/packs';
 import { registerSecondTheme } from './second-theme';
@@ -3354,6 +3354,40 @@ describe('a run limited to one page (#513)', () => {
     };
     return { host, state: () => state, applied };
   };
+
+  it('sets, changes and clears structured data through update_page_seo and upsert_page_with_sections, and reads it back (#1938)', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const about = pageAt(state, '/about/')!;
+    const { host, state: now } = hostFor(state, { kind: 'site' });
+    const seo = await executeTool('update_page_seo', JSON.stringify({ pageId: about.id, structuredData: { type: 'Event', startDate: '2027-03-04T18:00', venue: 'Town Hall' } }), host, 'c1');
+    expect(seo.ok).toBe(true);
+    expect(pageAt(now(), '/about/')!.seo.structuredData).toEqual({ type: 'Event', startDate: '2027-03-04T18:00', venue: 'Town Hall' });
+    // read_page and the page list say what the page is.
+    expect(pageDetail(now(), about.id)).toMatchObject({ structuredData: { type: 'Event', facts: { venue: 'Town Hall' } } });
+    expect((projectSummary(now(), 1).pages as Array<{ id: string; seo?: Record<string, unknown> }>).find((p) => p.id === about.id)?.seo).toMatchObject({ structuredData: 'Event' });
+    const up = await runUpsert({ slug: '/about/', structuredData: { price: '12.50' } }, host, 'c2', newMacroMemory());
+    expect(up.ok).toBe(false);
+    const made = await runUpsert({ slug: 'launch', sections: [{ componentId: 'intro.page', props: { heading: 'Launch' } }], structuredData: { type: 'Product', price: '129.50', currency: 'ZAR' } }, host, 'c3', newMacroMemory());
+    expect(made.ok).toBe(true);
+    expect(pageAt(now(), '/launch/')!.seo.structuredData).toEqual({ type: 'Product', price: '129.50', currency: 'ZAR' });
+    await executeTool('update_page_seo', JSON.stringify({ pageId: about.id, structuredData: { type: 'WebPage' } }), host, 'c4');
+    expect(pageAt(now(), '/about/')!.seo.structuredData).toBeUndefined();
+  });
+
+  it('offers structuredData to page and site runs, full and focused, on every tool that sets a page (#1938)', () => {
+    const state = createStarterState('business', 'Test', false);
+    const props = (t: ToolDefinition | undefined) => (t?.parameters as { properties: Record<string, unknown> }).properties;
+    const cloud = { toolCalling: 'native' as const, contextWindowTokens: 400000 };
+    const local = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32000, maxOutputTokens: 2000 };
+    for (const capabilities of [cloud, local]) {
+      for (const page of [undefined, { route: '/about/' }]) {
+        const tools = toolsForRun({ state, selection: null, codeEnabled: false, definitionOps: false, capabilities, ...(page ? { page } : {}) }).tools;
+        expect(props(tools.find((t) => t.name === 'update_page_seo'))).toHaveProperty('structuredData');
+        expect(props(tools.find((t) => t.name === 'upsert_page_with_sections'))).toHaveProperty('structuredData');
+        if (capabilities === cloud) expect(JSON.stringify(tools.find((t) => t.name === 'apply_operations')?.parameters)).toContain('"structuredData"');
+      }
+    }
+  });
 
   it('keeps the theme’s blocks out of a page’s sections, and says where they go instead (#664)', async () => {
     const state = createStarterState('business', 'Test', false);

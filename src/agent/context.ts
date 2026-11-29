@@ -5,6 +5,7 @@ import { agentDiscovery, oneLine } from '@shared/llms';
 import { toolOverrides, webMcpOn } from '@shared/webmcp';
 import { searchService } from '@shared/site-search';
 import { hasCode } from '@shared/site-code';
+import { inspectPageStructuredData } from '@shared/page-structured-data';
 import { fathomSiteId } from '@shared/integrations';
 import { crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
 import type { CollectionFieldSchema, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, SlotDef } from '@shared/types';
@@ -161,11 +162,14 @@ function siteSeoSummary(state: ProjectState) {
  * used), and whether it is kept from search engines or from the site's own search. Nothing when it has none, so a
  * site with many pages stays small; read_page shows the words.
  */
-function pageSeoSummary(p: PageDoc): { seo?: Record<string, true> } {
+function pageSeoSummary(p: PageDoc): { seo?: Record<string, true | string> } {
   const seo = p.seo && typeof p.seo === 'object' ? p.seo : {};
   // Read as the website reads them (generator/seo-metadata.ts): any value that is set keeps the page out.
   const flags = { titleSet: !!seoText(seo.title), descriptionSet: !!seoText(seo.description), noindex: !!seo.noindex, searchHidden: !!seo.searchHidden };
-  const set = Object.fromEntries(Object.entries(flags).filter(([, on]) => on)) as Record<string, true>;
+  const set: Record<string, true | string> = Object.fromEntries(Object.entries(flags).filter(([, on]) => on)) as Record<string, true>;
+  // What the page is for search engines, when it is more than a web page: its type; read_page gives the facts.
+  const kind = inspectPageStructuredData(seo.structuredData).type;
+  if (seo.structuredData !== undefined && seo.structuredData !== null) set.structuredData = kind === 'WebPage' ? 'unusable' : kind;
   return Object.keys(set).length ? { seo: set } : {};
 }
 
@@ -490,6 +494,8 @@ export function pageDetail(state: ProjectState, pageId: string) {
     title: p.title,
     route: p.route,
     seo: p.seo,
+    // What the page's structured data says as the website reads it: its type, facts, and what is missing.
+    ...(p.seo?.structuredData ? { structuredData: inspectPageStructuredData(p.seo.structuredData) } : {}),
     ...(p.updatedAt !== undefined ? { updatedAt: p.updatedAt } : {}),
     showHeader: p.showHeader,
     showFooter: p.showFooter,
