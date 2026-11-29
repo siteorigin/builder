@@ -156,6 +156,12 @@
   .export-progress .spinner { width: 16px; height: 16px; }
   .export-progress strong { display: block; font-weight: 600; color: var(--text); }
   .export-progress span span { display: block; font-size: 12px; color: var(--text-2); }
+  .export-progress .export-progress-count { margin-top: 2px; color: var(--text); font-variant-numeric: tabular-nums; }
+
+  /* A website export called off (#1891): a quiet note, always mounted so it is announced, out of sight when empty. */
+  .export-cancelled { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); font-size: 13px; color: var(--text); }
+  .export-cancelled > svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--text-2); }
+  .export-cancelled:empty { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); box-shadow: none; }
 
   /* The result. A failure and its report share one red card; the report sits outside the alert node. */
   .export-outcome { display: flex; flex-direction: column; }

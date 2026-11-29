@@ -1019,7 +1019,8 @@ const siteButton = modal.getByRole('button', { name: /Website files, ready to up
 await intoFolder();
 await siteButton.focus();
 await win.keyboard.press('Enter');
-await modal.getByText('Building your website and checking every page…').waitFor();
+// The export says its stage as it reaches it (#1891): preparing, then building.
+await modal.locator('.export-progress').getByText('Building your website…').waitFor({ timeout: 60000 });
 assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-disabled') + ':' + !!document.activeElement?.closest('.modal')), 'true:true', 'focus stays on the working button inside the dialog');
 await modal.getByRole('status').filter({ hasText: /^Exported \d+ pages/ }).waitFor({ timeout: 120000 });
 const focusIn = () => win.evaluate(() => ({ inResult: !!document.activeElement?.closest('[role="status"]'), inModal: !!document.activeElement?.closest('.modal'), tag: document.activeElement?.tagName }));

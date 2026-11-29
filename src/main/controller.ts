@@ -12,6 +12,7 @@ import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImpo
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, TrustRequest, Unpacking } from '@shared/api';
+import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { STARTERS, createStarterState, starterProblem, starterTakesSamples } from '@catalogue/starters';
@@ -201,8 +202,6 @@ const STALE_INSERT = 'The page changed while the component was being inserted. I
  */
 const STOPPED = 'stopped';
 const BUILD_CALLED_OFF = 'The build was called off.';
-/** What a website export the author called off says (#1891): it delivered nothing, and touched nothing delivered before. */
-const EXPORT_CANCELLED = 'Website export canceled. Nothing was saved, and earlier exports are unchanged.';
 const EXPORT_CLOSED = 'The project was closed before the export finished.';
 const REVIEW_STOPPED = 'The capture was stopped. No edition was kept; the editions captured before are unchanged.';
 /** How long a close waits for the code workspace's stopped checks to end before it goes on without them. */

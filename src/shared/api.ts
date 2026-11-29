@@ -682,6 +682,8 @@ export interface ExportNote {
 
 /** A production build's failure when nothing in its output names where it was: no page, address or component (#1395). */
 export const BUILD_FAILED_UNPLACED = 'The production build failed.';
+/** What a website export the author called off says (#1891): it delivered nothing, and touched nothing delivered before. */
+export const EXPORT_CANCELLED = 'Website export canceled. Nothing was saved, and earlier exports are unchanged.';
 
 export interface ExportResult {
   ok: boolean;
