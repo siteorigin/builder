@@ -37,6 +37,7 @@ const PLACES: Record<string, unknown>[] = [
   { provider: 'openstreetmap', latitude: '85.05', longitude: '180' },
   { provider: 'openstreetmap', latitude: '-85.05', longitude: '-180' },
   { provider: 'openstreetmap', latitude: 51.4545, longitude: -2.5879 },
+  { provider: 'openstreetmap', latitude: '51.45451234', longitude: '-2.58790049' },
   GOOGLE,
   { provider: 'google', address: 'Café “Zürich” & Co, Straße 1 #2 + 3' },
   { provider: 'google', ...BRISTOL },
@@ -53,7 +54,7 @@ const NO_PLACES: Record<string, unknown>[] = [
   { provider: 'openstreetmap', latitude: '51.4545', longitude: '181' },
   { provider: 'openstreetmap', latitude: 'NaN', longitude: '0' },
   { provider: 'openstreetmap', latitude: '51.4545abc', longitude: '0' },
-  { provider: 'openstreetmap', latitude: '1e2', longitude: '0' },
+  { provider: 'openstreetmap', latitude: '1e1', longitude: '0' },
   { provider: 'google', address: 'x'.repeat(301) },
   { provider: 'google', address: '', latitude: '51.4545' }
 ];
@@ -73,7 +74,10 @@ const EMBEDS: [string, string][] = [
     'https://bandcamp.com/EmbeddedPlayer/album=1/size=large/'
   ],
   ['<iframe src=https://embed.podcasts.apple.com/us/podcast/id1></iframe>', 'https://embed.podcasts.apple.com/us/podcast/id1'],
-  ['https://www.opentable.com/widget/reservation/loader?rid=1#top', 'https://www.opentable.com/widget/reservation/loader?rid=1#top']
+  ['https://www.opentable.com/widget/reservation/loader?rid=1#top', 'https://www.opentable.com/widget/reservation/loader?rid=1#top'],
+  // An unquoted value keeps its own '=', and a named character reference reads as HTML reads it.
+  ['<iframe src=https://calendar.example/widget?room=west></iframe>', 'https://calendar.example/widget?room=west'],
+  ['<iframe src="https://calendar.example/book&sol;intro"></iframe>', 'https://calendar.example/book/intro']
 ];
 /** Pastes both readers refuse. */
 const NOT_EMBEDS = [
@@ -96,6 +100,13 @@ const NOT_EMBEDS = [
   '<iframe src="javascript:alert(1)"></iframe>',
   '<iframe src="&#106;avascript:alert(1)"></iframe>',
   '<iframe width="100%"></iframe>',
+  // A path on the site the code came from, a custom element named like a frame, and names that are no website's.
+  '<iframe src="/calendar.example/booking"></iframe>',
+  '/calendar.example/booking',
+  './booking',
+  '<iframe-widget src="https://calendar.example/book"></iframe-widget>',
+  'https://-calendar.example/book',
+  'https://calendar.example./book',
   `https://cal.com/${'x'.repeat(4096)}`
 ];
 
@@ -127,7 +138,7 @@ describe('the site’s copies of the map and embed readers', () => {
   });
 
   it.each(EMBEDS)('reads %j as the same content as the editor does', (paste, src) => {
-    expect(parseEmbedUrl(paste)?.src).toBe(src);
+    expect(parseEmbedUrl(paste)).toEqual({ src, host: new URL(src).hostname.replace(/^www\./, '') });
     expect(embed.parseEmbedUrl(paste)).toEqual(parseEmbedUrl(paste));
   });
 
@@ -158,6 +169,13 @@ describe('the map’s addresses', () => {
     const place = readMap(OSM)!;
     expect(mapFrameUrl(place)).toBe('https://www.openstreetmap.org/export/embed.html?bbox=-2.5959%2C51.4505%2C-2.5799%2C51.4585&layer=mapnik&marker=51.4545%2C-2.5879');
     expect(mapDirectionsUrl(place)).toBe('https://www.openstreetmap.org/directions?route=%3B51.4545%2C-2.5879');
+  });
+
+  it('writes coordinates to six decimals, and admits a long non-Latin address it builds', () => {
+    expect(readMap({ provider: 'openstreetmap', latitude: '51.45451234', longitude: '-2.58790049' })).toMatchObject({ lat: '51.454512', lon: '-2.5879' });
+    const far = mapFrameUrl(readMap({ provider: 'google', address: '東京都'.repeat(100) })!);
+    expect(far.length).toBeGreaterThan(2048);
+    expect(isMapFrameUrl(far)).toBe(true);
   });
 
   it('keeps the span whole at the edge of the map', () => {
@@ -250,8 +268,10 @@ describe('the map and embed helpers', () => {
 
   it('frames embedded content sandboxed, on a press unless the placement says otherwise, and never in the editor', () => {
     const clean = embedFrameSvelte(false);
-    expect(clean).toMatch(/\{#if !clickToLoad \|\| \(shown && shown === source\.src\)\}\s*<iframe/);
-    expect(clean).toMatch(/src=\{source\.src\}[\s\S]*sandbox=\{EMBED_SANDBOX\}[\s\S]*loading="lazy"/);
+    expect(clean).toMatch(/\{#if mounted && \(!clickToLoad \|\| \(shown && shown === source\.src\)\)\}\s*<iframe/);
+    expect(clean).toMatch(/src=\{source\.src\}\s*title=\{name\}\s*\{sandbox\}[\s\S]*loading="lazy"/);
+    expect(clean).toMatch(/origin === window\.location\.origin \? EMBED_SANDBOX_OWN_SITE : EMBED_SANDBOX/);
+    expect(clean).toContain('frame?.focus()');
     expect(EMBED_SANDBOX.split(' ')).toEqual(['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups', 'allow-popups-to-escape-sandbox']);
     expect(EMBED_SANDBOX).not.toMatch(/allow-top-navigation|allow-modals|allow-downloads/);
     const dev = embedFrameSvelte(true);
@@ -369,6 +389,18 @@ describe('the Map and Embed components', () => {
     expect(embedMd).not.toContain('cal.com');
   });
 
+  it('writes a compact map’s place before its caption, with the directions link in the page’s language', () => {
+    const block = placed('block.map', { ...GOOGLE, caption: 'Parking behind the building' });
+    const fr = applyOperations(block.s, [
+      { type: 'site.update', markdownMirrors: true },
+      { type: 'page.update', pageId: block.owner.id, language: 'fr' }
+    ]).state;
+    const md = generateProject(fr).get('static/contact/index.html.md')!;
+    expect(md).toContain(`[Itinéraire](${mapDirectionsUrl(readMap(GOOGLE)!)})`);
+    expect(md.indexOf('12 Harbour Street')).toBeLessThan(md.indexOf('Parking behind the building'));
+    expect(md.indexOf('Itinéraire')).toBeLessThan(md.indexOf('Parking behind the building'));
+  });
+
   it('has worked examples that ask the author for their own place and booking page', () => {
     const examples = getTheme('foundation').aiProfile!.examples!;
     for (const id of ['media.map', 'media.embed']) {
@@ -403,5 +435,7 @@ describe('what the inspector says at a map’s and an embed’s fields', () => {
     expect(notes.url?.hint).toMatch(/from cal\.com only when they press Show\. The editor never loads it/);
     expect(notes.title?.error).toMatch(/Add a title/);
     expect(embedFieldNotes({ url: BOOKING, title: 'Book', clickToLoad: false }).url?.hint).toMatch(/as the page opens/);
+    // A title of invisible characters says nothing, so it is no title.
+    expect(embedFieldNotes({ url: BOOKING, title: '\u200b \ufeff' }).title?.error).toMatch(/Add a title/);
   });
 });

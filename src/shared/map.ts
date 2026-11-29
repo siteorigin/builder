@@ -128,7 +128,8 @@ export function mapDirectionsUrl(place: MapPlace): string {
  * path, host or span is refused.
  */
 export function isMapFrameUrl(raw: unknown): boolean {
-  if (typeof raw !== 'string' || raw.length > 2048) return false;
+  // Long enough for the longest address percent-encoded, as non-Latin script is.
+  if (typeof raw !== 'string' || raw.length > 8192) return false;
   let u: URL;
   try {
     u = new URL(raw);

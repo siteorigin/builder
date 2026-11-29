@@ -144,7 +144,7 @@ export function mapFrameSvelte(instrument = false): string {
 	const src = $derived(place ? mapFrameUrl(place) : '');
 	const directions = $derived(place ? mapDirectionsUrl(place) : '');
 	// The map's name for screen readers and the frame's title: the author's, else the place's.
-	const name = $derived((typeof title === 'string' ? title.replace(/\\s+/g, ' ').trim() : '') || fill(text().mapOf, { place: place ? place.address || place.lat + ', ' + place.lon : '' }));${
+	const name = $derived((typeof title === 'string' ? title.replace(/[\\s\\u200b-\\u200d\\u2060\\ufeff]+/g, ' ').trim() : '') || fill(text().mapOf, { place: place ? place.address || place.lat + ', ' + place.lon : '' }));${
     instrument ? `\n\tconst hasSettings = $derived([address, latitude, longitude].some((v) => String(v ?? '').trim()));` : ''
   }
 	/** The map address the visitor chose to show: another place shows its own button again. */

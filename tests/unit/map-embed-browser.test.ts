@@ -14,12 +14,12 @@ import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte } from '@genera
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte } from '@generator/embed';
 import { generateVisitorTextJs } from '@generator/index';
 import { createStarterState } from '@catalogue/starters';
-import { EMBED_SANDBOX } from '@shared/embed';
+import { EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE } from '@shared/embed';
 import { mapDirectionsUrl, mapFrameUrl, readMap } from '@shared/map';
 
 const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
-const ORIGIN = 'http://map.test';
+const ORIGIN = 'https://map.test';
 const SESSION = 'so-test';
 const GEN = '\0gen:';
 const PLACE = { provider: 'openstreetmap', latitude: '51.4545', longitude: '-2.5879', address: '12 Harbour Street' };
@@ -196,6 +196,17 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
       expect(Math.round((await atOnce.site.locator('.so-embed__frame').boundingBox())!.height)).toBe(650);
     } finally {
       await atOnce.page.close();
+    }
+  });
+
+  it('gives content from the page’s own site no origin of its own, so it cannot reach the page', async () => {
+    const own = await open({ kind: 'embed', url: `${ORIGIN}/booking/`, title: 'Book', clickToLoad: false });
+    try {
+      await expect.poll(() => frames(own.site)).toBe(1);
+      expect(await own.site.locator('iframe').getAttribute('sandbox')).toBe(EMBED_SANDBOX_OWN_SITE);
+      expect(EMBED_SANDBOX_OWN_SITE.split(' ')).not.toContain('allow-same-origin');
+    } finally {
+      await own.page.close();
     }
   });
 

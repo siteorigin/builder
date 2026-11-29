@@ -21,10 +21,12 @@ export type EmbedCheck = { status: 'empty' } | { status: 'unsupported'; message:
 export const MAX_EMBED_PASTE = 4096;
 const MAX_URL = 2048;
 const CONTROL = /[\u0000-\u001f\u007f]/;
+/** A website's name: dot-separated labels of letters, digits and hyphens (an internationalised one as the URL parser writes it). */
+const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]{2,}$/i;
 /** One opening tag's attributes, quoted values kept whole so a `>` inside one does not end the tag. */
-const IFRAME_OPEN = /^<iframe\b((?:[^>"']|"[^"]*"|'[^']*')*)>/i;
-const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' };
+const IFRAME_OPEN = /^<iframe(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/i;
+const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/g;
+const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', sol: '/', colon: ':', quest: '?', equals: '=', num: '#', percnt: '%', plus: '+', comma: ',', period: '.', semi: ';', excl: '!', lpar: '(', rpar: ')', lowbar: '_', hyphen: '-', dash: '-', tilde: '~' };
 
 /** The frame shapes an author can choose, as CSS aspect ratios; `fixed` is a height of its own. */
 export const EMBED_SIZES: Record<string, string | null> = { '16:9': '16 / 9', '4:3': '4 / 3', '1:1': '1 / 1', fixed: null };
@@ -36,6 +38,13 @@ export const EMBED_HEIGHT = { min: 100, max: 1600, default: 480 };
  * reach the page around it.
  */
 export const EMBED_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox';
+/**
+ * The same, for content served from the page's own site: its script runs without the site's origin, since with it
+ * the frame could reach into the page around it.
+ */
+export const EMBED_SANDBOX_OWN_SITE = 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox';
+/** Whitespace and the invisible characters a title can hold without saying anything. */
+export const BLANK_TITLE = /[\s\u200b-\u200d\u2060\ufeff]+/g;
 export const EMBED_ALLOW = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
 
 /** An attribute value with its character references read once. */
@@ -54,7 +63,7 @@ function pastedAddress(raw: string): { url: string } | { error: string } {
   const s = raw.trim();
   if (!s.startsWith('<')) return { url: s };
   const open = IFRAME_OPEN.exec(s);
-  if (!open || /<script\b/i.test(s) || (s.match(/<iframe\b/gi) ?? []).length > 1)
+  if (!open || /<script\b/i.test(s) || (s.match(/<iframe(?=[\s/>])/gi) ?? []).length > 1)
     return { error: 'This embed code isn’t a single <iframe>. Paste the address of the content, or embed code with one <iframe> in it.' };
   let src: string | undefined;
   for (const m of open[1].matchAll(ATTRIBUTE)) {
@@ -75,6 +84,8 @@ export function checkEmbedUrl(raw: unknown): EmbedCheck {
   if ('error' in pasted) return { status: 'unsupported', message: pasted.error };
   let s = pasted.url;
   if (s.length > MAX_URL || CONTROL.test(s) || /[\s\\]/.test(s)) return { status: 'unsupported', message: 'This isn’t a web address.' };
+  // A path on whatever site the code came from names no site of its own.
+  if (/^[/.]/.test(s) && !s.startsWith('//')) return { status: 'unsupported', message: 'This is a path on another site, not a full web address. Paste the address that starts with https://.' };
   // Addresses are often pasted without their scheme: "cal.com/…".
   if (s.startsWith('//')) s = 'https:' + s;
   else if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s;
@@ -85,7 +96,7 @@ export function checkEmbedUrl(raw: unknown): EmbedCheck {
     return { status: 'unsupported', message: 'This isn’t a web address.' };
   }
   if (u.protocol !== 'https:') return { status: 'unsupported', message: 'Embedded content must load over a secure connection: its address starts with https://.' };
-  if (u.username || u.password || u.port || !u.hostname.includes('.') || u.hostname.startsWith('[') || /^[\d.]+$/.test(u.hostname))
+  if (u.username || u.password || u.port || !HOSTNAME.test(u.hostname) || /^[\d.]+$/.test(u.hostname))
     return { status: 'unsupported', message: 'This isn’t the address of a website.' };
   return { status: 'ok', source: { src: u.href, host: u.hostname.replace(/^www\./, '') } };
 }
@@ -115,7 +126,7 @@ export function embedFieldNotes(props: Record<string, unknown>): EmbedFieldNotes
   const host = check.source.host;
   const when = props.clickToLoad === false ? 'as the page opens' : 'only when they press Show';
   const notes: EmbedFieldNotes = { url: { hint: `Content from ${host}. Visitors’ browsers load it from ${host} ${when}. The editor never loads it: see it on your published site.` } };
-  if (typeof props.title !== 'string' || !props.title.trim())
+  if (typeof props.title !== 'string' || !props.title.replace(BLANK_TITLE, ''))
     notes.title = { error: `Add a title that says what this is, such as “Book a consultation”. Without one, screen readers announce only “Content from ${host}”.` };
   return notes;
 }

@@ -161,7 +161,7 @@ function visitorTextSummary(state: ProjectState): { visitorTextSet?: Record<stri
 }
 
 /** How much visitor wording one read_project result holds before it leaves the rest to a read of its own. */
-const VISITOR_TEXT_READ_CHARS = 15500;
+const VISITOR_TEXT_READ_CHARS = 16500;
 /** The longest language code the read names, as the tool's `language` argument takes it. */
 export const VISITOR_TEXT_CODE_LIMIT = 100;
 /** How many characters of left-out language codes one result names; past that it counts the rest. */

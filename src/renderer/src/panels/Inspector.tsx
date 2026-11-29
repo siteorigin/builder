@@ -1302,15 +1302,17 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   // A video (the section or the compact block) says whether its address is a video visitors can play, where it loads
   // from, and when it needs a title. A map says whether its settings name a place it can show, and an embed whether
   // its address is content it can show; both say where they load from.
+  // A field bound to data is read when the page renders, so nothing is said of a map or embed until then.
+  const bound = (...keys: string[]) => keys.some((k) => isBinding(node.props[k]));
   const video = isVideoContract(def.componentId) ? videoFieldNotes(node.props) : undefined;
-  const map = isMapContract(def.componentId) ? mapFieldNotes(node.props) : undefined;
-  const embed = isEmbedContract(def.componentId) ? embedFieldNotes(node.props) : undefined;
-  const notes = (video ?? map ?? embed) as Record<string, FieldNote | undefined> | undefined;
+  const map = isMapContract(def.componentId) && !bound('provider', 'address', 'latitude', 'longitude') ? mapFieldNotes(node.props) : undefined;
+  const embed = isEmbedContract(def.componentId) && !bound('url') ? embedFieldNotes(node.props) : undefined;
+  const mediaNotes = (video ?? map ?? embed) as Record<string, FieldNote | undefined> | undefined;
   // The shared footer's menu takes the header menu's links in one step (#575).
   const footerMenuId = owner.kind === 'shell' && owner.id === 'footer' ? shellMenu(state, 'footer')?.node.id : undefined;
   // The shared header's menu chooses its order over its links: its own, or the Pages order (#749).
   const headerMenuId = owner.kind === 'shell' && owner.id === 'header' ? shellMenu(state, 'header')?.node.id : undefined;
-  const fieldNote = (key: string) => (notes && Object.hasOwn(notes, key) ? notes[key] : undefined);
+  const fieldNote = (key: string) => (mediaNotes && Object.hasOwn(mediaNotes, key) ? mediaNotes[key] : undefined);
   const videoEmpty = !!video && !String(node.props.url ?? '').trim();
   const mapEmpty = !!map && !['address', 'latitude', 'longitude'].some((k) => String(node.props[k] ?? '').trim());
   const mapError = map && Object.entries(map).find(([, n]) => n?.error)?.[0];

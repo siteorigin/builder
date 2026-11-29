@@ -31,6 +31,8 @@ import { selectedVariants } from '@shared/variants';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { shippedOutline } from './shipped-outlines';
 import { mapDirectionsUrl, readMap } from '@shared/map';
+import { visitorTextFor } from '@shared/visitor-text';
+import { pageLanguage } from '@shared/languages';
 
 /** What the Markdown of one document is written for. */
 export interface MarkdownContext {
@@ -480,9 +482,11 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
       const at = readMap(props);
       if (!at) return;
       if (at.address) addPlain(at.address);
-      add(`[Get directions](${mapDirectionsUrl(at)})`);
+      // In the page's words for it, as the map's link says it.
+      add(`[${inline(visitorTextFor(state.site, pageLanguage(state.site, page)).mapDirections)}](${mapDirectionsUrl(at)})`);
     };
-    if (which === 'block.map') return void (addPlain(props.caption), place());
+    // As the compact map shows them: the map's address and link, then its caption.
+    if (which === 'block.map') return void (place(), addPlain(props.caption));
     if (which === 'block.embed') return void addPlain(props.caption);
     if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video' && which !== 'media.map' && which !== 'media.embed') return;
     const words = (key: string) => (Array.isArray(props[key]) ? addRich(props[key]) : addPlain(props[key]));
