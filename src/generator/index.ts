@@ -5857,6 +5857,43 @@ function notFoundRecovery(state: ProjectState): NotFoundRecovery {
 }
 
 /**
+ * The styles of the not-found page's search box and recovery links, in the page only with the markup they style: a rule
+ * for markup the page leaves out is a Svelte unused-selector warning in the exported site.
+ */
+const NOT_FOUND_SEARCH_CSS = `	.so-not-found__search {
+		display: flex;
+		flex-direction: column;
+		gap: var(--so-space-xs, 0.25rem);
+		width: 100%;
+		margin-block-start: var(--so-space-md, 1rem);
+	}
+	.so-not-found__search-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--so-space-sm, 0.5rem);
+	}
+	.so-not-found__search-input {
+		flex: 1 1 12rem;
+		min-width: 0;
+		padding: 0.6em 0.8em;
+		border: 1px solid currentColor;
+		border-radius: var(--so-radius-sm, 0.25rem);
+		background: transparent;
+		color: inherit;
+		font: inherit;
+	}
+`;
+const NOT_FOUND_LINKS_CSS = `	.so-not-found__links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--so-space-sm, 0.5rem) var(--so-space-md, 1rem);
+		margin: var(--so-space-sm, 0.5rem) 0 0;
+		padding: 0;
+		list-style: none;
+	}
+`;
+
+/**
  * The not-found page's search box: a plain form that opens the site's search page with the words typed (`?q=`), where
  * the site's own search runs them. The page loads afresh, so a search in a shared header that stays mounted between
  * pages still reads the new words. Its wording is the site's visitor text for a search box.
@@ -6001,37 +6038,7 @@ export function generateNotFound(state: ProjectState): string {
 		letter-spacing: var(--so-text-lead-tracking, normal);
 		text-transform: var(--so-text-lead-transform, none);
 	}
-	.so-not-found__search {
-		display: flex;
-		flex-direction: column;
-		gap: var(--so-space-xs, 0.25rem);
-		width: 100%;
-		margin-block-start: var(--so-space-md, 1rem);
-	}
-	.so-not-found__search-row {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--so-space-sm, 0.5rem);
-	}
-	.so-not-found__search-input {
-		flex: 1 1 12rem;
-		min-width: 0;
-		padding: 0.6em 0.8em;
-		border: 1px solid currentColor;
-		border-radius: var(--so-radius-sm, 0.25rem);
-		background: transparent;
-		color: inherit;
-		font: inherit;
-	}
-	.so-not-found__links {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--so-space-sm, 0.5rem) var(--so-space-md, 1rem);
-		margin: var(--so-space-sm, 0.5rem) 0 0;
-		padding: 0;
-		list-style: none;
-	}
-</style>
+${search ? NOT_FOUND_SEARCH_CSS : ''}${links.length ? NOT_FOUND_LINKS_CSS : ''}</style>
 `
   );
 }

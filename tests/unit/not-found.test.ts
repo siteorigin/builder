@@ -597,6 +597,10 @@ describe('#1934: ways on from the not-found page', () => {
     // Asked for, with no page showing a search, or with search switched off: no box.
     expect((await renderNotFound(run(withPages(), { type: 'site.update', notFoundSearch: true }))).body).not.toContain('<form');
     expect((await renderNotFound(s)).body).not.toContain('<form');
+    // Its styles for the box and the links come only with them, so the page compiles with no warnings either way.
+    const warnings = (state: ProjectState) => compile(generateNotFound(state), { filename: `${NOT_FOUND_DIR}/+page.svelte`, generate: 'client', runes: true }).warnings.map((w) => w.code);
+    expect(warnings(searched)).toEqual([]);
+    expect(warnings(s)).toEqual([]);
   });
 
   it('labels the search box in the site language, and marks built-in English on a site in another', async () => {
