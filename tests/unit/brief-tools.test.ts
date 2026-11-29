@@ -14,7 +14,9 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
-import { BRIEF_EDIT_ACTIONS, BRIEF_RUN_LABEL, briefWriteIntent, NOTES_PAGE_CHARS, runUpdateBrief, updateBriefTool, withoutBriefAsks, type BriefAction, type UpdateBriefArgs } from '@agent/brief-tools';
+import { BRIEF_EDIT_ACTIONS, BRIEF_RUN_LABEL, briefWriteIntent, NOTES_PAGE_CHARS, notesVersion, runUpdateBrief, updateBriefTool, withoutBriefAsks, type BriefAction, type UpdateBriefArgs } from '@agent/brief-tools';
+import { applyContextBudget } from '@agent/budget';
+import type { CanonicalItem } from '@agent/types';
 import type { ToolHost } from '@agent/tools';
 import { briefContext } from '@agent/brief';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -168,16 +170,39 @@ describe('changing or removing notes already in the brief (#1981)', () => {
       'Remove the temporary note about the old Denver warehouse address from my project brief.',
       'Delete the note about parking from the working notes.',
       'Change the launch date in the working notes to April 1.',
-      'Fix the typo in my project brief notes.'
+      'Fix the typo in my project brief notes.',
+      'Remove the old address text from my project brief.',
+      'Take out the parking note from my brief.',
+      'Overwrite my working notes.'
     ])
       expect(actions(text, described), text).toEqual(['add_note', ...BRIEF_EDIT_ACTIONS]);
+    expect(actions('Change the project description and fix the launch date in the brief.', described)).toEqual(['add_note', 'set_description', ...BRIEF_EDIT_ACTIONS]);
     // Adding, remembering, or updating the brief with something new adds; a description is set whole.
-    for (const text of [ISSUE_REQUEST, 'Update my project brief to say we open at 10.', 'Remember for this project that the founder is called Claire.', 'Add to the working notes that the client prefers British spelling.'])
+    for (const text of [
+      ISSUE_REQUEST,
+      'Update my project brief to say we open at 10.',
+      'Remember for this project that the founder is called Claire.',
+      'Add to the working notes that the client prefers British spelling.',
+      "Add to my brief that we'll remove the shop.",
+      'Add to my brief that we prefer British spelling, and remove the shop from navigation.',
+      'Update just my project brief with this additional note.'
+    ])
       expect(actions(text, described), text).toEqual(['add_note']);
+    // With no description yet, the edits come with setting one.
+    expect(actions('Rewrite my working notes as a short list', {})).toEqual(['add_note', 'set_description', ...BRIEF_EDIT_ACTIONS]);
     expect(actions('Change the project description to say we restore old stone houses.', described)).toEqual(['add_note', 'set_description']);
     // Taking something off a page made from the brief, or declining, changes nothing of it.
-    for (const text of ['Remove the hero copied from my project brief.', 'Remove the paragraph taken from the project brief.', "Don't remove anything from my project brief.", 'Change "Remove the Denver note from my project brief" into a heading.'])
+    for (const text of [
+      'Remove the hero copied from my project brief.',
+      'Remove the paragraph taken from the project brief.',
+      'Remove the heading copied exactly from my project brief and finish the Services page.',
+      "Don't remove anything from my project brief.",
+      'Change "Remove the Denver note from my project brief" into a heading.',
+      'Use this on the homepage:\n> Remove the shop note from my project brief.'
+    ])
       expect(briefWriteIntent(text, described), text).toBeNull();
+    // A page request beside it stays one for the page checks.
+    expect(withoutBriefAsks('Remove the heading copied exactly from my project brief and finish the Services page.')).toBe('Remove the heading copied exactly from my project brief and finish the Services page.');
   });
 
   it('offers find, offset and the edit actions only to a run that may edit, with text still required otherwise', () => {
@@ -186,21 +211,28 @@ describe('changing or removing notes already in the brief (#1981)', () => {
     expect(props(['add_note']).required?.slice().sort()).toEqual(['action', 'text']);
     expect(updateBriefTool(['add_note']).description).toMatch(/Rewriting or removing notes is for the author/);
     const editing = updateBriefTool(['add_note', ...BRIEF_EDIT_ACTIONS]);
-    expect(Object.keys(props(['add_note', ...BRIEF_EDIT_ACTIONS]).properties).sort()).toEqual(['action', 'find', 'offset', 'text']);
+    expect(Object.keys(props(['add_note', ...BRIEF_EDIT_ACTIONS]).properties).sort()).toEqual(['action', 'find', 'offset', 'text', 'version']);
+    expect(props(['add_note', ...BRIEF_EDIT_ACTIONS]).required).toEqual(['action']);
     expect(editing.description).not.toMatch(/Rewriting or removing notes is for the author/);
     expect(editing.description).toMatch(/read_notes/);
     expect(editing.brief).toMatch(/replace_note/);
   });
 
   it('reads notes past what the prompt shows, then changes and removes the passages asked, keeping every other note, in one undoable step', async () => {
-    const filler = Array.from({ length: 60 }, (_, i) => `- Note ${i + 1}: owners want the old lime mortar kept wherever it is sound.`).join('\n');
+    const filler = Array.from({ length: 140 }, (_, i) => `- Note ${i + 1}: owners want the old lime mortar kept wherever it is sound.`).join('\n');
     const notes = `Launch date is March 15.\n\n${filler}\n- Temporary: double-check the old Denver warehouse address.\n- Last note: keep it calm.`;
     expect(briefContext({ brief: { schemaVersion: 1, description: '', notes } })).not.toContain('Denver');
+    // Each step goes on from what the last result gave: the next page, and the version to edit against.
+    const last = (req: CanonicalModelRequest) => {
+      const item = req.items.filter((i) => i.kind === 'tool_result').at(-1) as { content: string };
+      return JSON.parse(item.content) as { nextOffset?: number; version: string; notes?: string };
+    };
     const env = await setup(
       [
         () => call('c1', 'update_project_brief', { action: 'read_notes' }),
-        () => call('c2', 'update_project_brief', { action: 'replace_note', find: 'Launch date is March 15.', text: 'Launch date is April 1.' }),
-        () => call('c3', 'update_project_brief', { action: 'remove_note', find: 'Temporary: double-check the old Denver warehouse address.' }),
+        (req) => call('c1b', 'update_project_brief', { action: 'read_notes', offset: last(req).nextOffset }),
+        (req) => call('c2', 'update_project_brief', { action: 'replace_note', find: 'Launch date is March 15.', text: 'Launch date is April 1.', version: last(req).version }),
+        (req) => call('c3', 'update_project_brief', { action: 'remove_note', find: 'Temporary: double-check the old Denver warehouse address.', version: last(req).version }),
         () => finish('Done.')
       ],
       { brief: { description: DESCRIPTION, notes } }
@@ -209,9 +241,12 @@ describe('changing or removing notes already in the brief (#1981)', () => {
     await env.run(EDIT_REQUEST);
     expect(actionsOffered(env.adapter.requests[0])).toEqual(['add_note', ...BRIEF_EDIT_ACTIONS].sort());
     const read = resultOf(env.adapter, 'c1');
-    expect(read).toMatchObject({ ok: true, offset: 0, length: notes.length });
-    expect(read.notes).toBe(notes);
-    expect(read.nextOffset).toBeUndefined();
+    expect(read).toMatchObject({ ok: true, offset: 0, length: notes.length, version: notesVersion(notes) });
+    expect(read.notes).not.toContain('Denver');
+    const rest = resultOf(env.adapter, 'c1b');
+    expect(rest).toMatchObject({ ok: true, offset: read.nextOffset });
+    expect(read.notes + rest.notes).toBe(notes);
+    expect(rest.nextOffset).toBeUndefined();
     expect(resultOf(env.adapter, 'c2')).toMatchObject({ ok: true, updated: 'notes', replaced: 'Launch date is March 15.', with: 'Launch date is April 1.' });
     expect(resultOf(env.adapter, 'c3')).toMatchObject({ ok: true, updated: 'notes', removed: 'Temporary: double-check the old Denver warehouse address.' });
     expect(brief(env.session.state)).toEqual({ description: DESCRIPTION, notes: `Launch date is April 1.\n\n${filler}\n- Last note: keep it calm.` });
@@ -254,7 +289,8 @@ describe('the edit actions on the notes as saved (#1981)', () => {
   const edit = (notes: string) => {
     const apply = vi.fn(async () => ({ ok: true, revision: 4 }));
     const host = { state: () => ({ brief: { schemaVersion: 1, description: DESCRIPTION, notes } }), revision: () => 3, briefWrite: () => ({ actions: ['add_note', 'set_description', ...BRIEF_EDIT_ACTIONS] }), apply } as unknown as ToolHost;
-    const run = (args: Partial<UpdateBriefArgs> & { action: BriefAction }) => runUpdateBrief(args as UpdateBriefArgs, host, 'c1');
+    // Sent against the notes as saved unless a test says otherwise.
+    const run = (args: Partial<UpdateBriefArgs> & { action: BriefAction }) => runUpdateBrief({ version: notesVersion(notes), ...args } as UpdateBriefArgs, host, 'c1');
     const saved = () => (apply.mock.calls.at(-1) as unknown as [Array<{ notes: string }>] | undefined)?.[0][0].notes;
     return { apply, run, saved };
   };
@@ -266,7 +302,14 @@ describe('the edit actions on the notes as saved (#1981)', () => {
       ['First paragraph.\n\nTemporary reminder.\n\nLast paragraph.', 'Temporary reminder.', 'First paragraph.\n\nLast paragraph.'],
       ['First paragraph.\n\nTemporary reminder.', 'Temporary reminder.', 'First paragraph.'],
       ['Temporary reminder.\r\n\r\nKeep this.', 'Temporary reminder.', 'Keep this.'],
-      ['1. Keep.\n2. Drop me.\n3. Keep too.', 'Drop me.', '1. Keep.\n3. Keep too.']
+      ['1. Keep.\n2. Drop me.\n3. Keep too.', 'Drop me.', '1. Keep.\n3. Keep too.'],
+      ['• One\n• Two', 'One', '• Two'],
+      ['- [x] Drop\n- Keep', 'Drop', '- Keep'],
+      ['- Drop\n- Keep', 'Drop\n', '- Keep'],
+      ['Intro\r\nDrop\r\nOutro', '\nDrop', 'Intro\r\nOutro'],
+      ['Intro\n\nDrop\n \n\t\n\nOutro', 'Drop', 'Intro\n\n\t\n\nOutro'],
+      ['Before\n-5°C\nAfter', '5°C', 'Before\n-\nAfter'],
+      ['Only note.', 'Only note.', '']
     ];
     for (const [notes, find, after] of cases) {
       const e = edit(notes);
@@ -277,22 +320,35 @@ describe('the edit actions on the notes as saved (#1981)', () => {
   });
 
   it('replaces one exact passage, and refuses a missing, repeated or empty find, or notes over the limit, saving nothing', async () => {
-    const e = edit('Launch: March 15.\nRefunds close March 15 too.');
-    expect((await e.run({ action: 'replace_note', find: 'Launch: March 15.', text: 'Launch: April 1.' })).ok).toBe(true);
-    expect(e.saved()).toBe('Launch: April 1.\nRefunds close March 15 too.');
+    const e = edit('Launch: March 15.\nRefunds close March 15 too.\n- Old name\nbanana');
+    const done = await e.run({ action: 'replace_note', find: 'Launch: March 15.', text: 'Launch: April 1.' });
+    expect(done).toMatchObject({ ok: true, content: { version: notesVersion('Launch: April 1.\nRefunds close March 15 too.\n- Old name\nbanana') } });
+    expect(e.saved()).toBe('Launch: April 1.\nRefunds close March 15 too.\n- Old name\nbanana');
+    // The replacement keeps the space it was sent with.
+    expect((await e.run({ action: 'replace_note', find: ' Old name', text: ' New name' })).ok).toBe(true);
+    expect(e.saved()).toBe('Launch: March 15.\nRefunds close March 15 too.\n- New name\nbanana');
+    expect(await e.run({ action: 'replace_note', find: ' Old name', text: ' Old name' })).toMatchObject({ ok: true, content: { unchanged: true } });
     e.apply.mockClear();
     for (const args of [
       { action: 'replace_note' as const, find: 'March 15', text: 'April 1' },
       { action: 'replace_note' as const, find: 'launch: march 15.', text: 'April 1' },
       { action: 'replace_note' as const, find: '  ', text: 'April 1' },
       { action: 'replace_note' as const, find: 'Launch: March 15.', text: ' ' },
-      { action: 'remove_note' as const }
+      { action: 'replace_note' as const, find: 'ana', text: 'x' },
+      { action: 'remove_note' as const },
+      // No version, or one from before the notes changed: find may now name another passage.
+      { action: 'remove_note' as const, find: 'banana', version: '' },
+      { action: 'remove_note' as const, find: 'banana', version: notesVersion('Launch: March 15.\nbanana') }
     ])
       expect(await e.run(args), JSON.stringify(args)).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', recoverable: true } } });
     const full = edit(`Short.\n${'n'.repeat(TEXT_LIMITS.projectNotes - 7)}`);
     expect(await full.run({ action: 'replace_note', find: 'Short.', text: 'A much longer note.' })).toMatchObject({ ok: false, content: { error: { code: 'VALIDATION_FAILED' } } });
     expect(e.apply).not.toHaveBeenCalled();
     expect(full.apply).not.toHaveBeenCalled();
+    // Up to the limit exactly is fine.
+    const fits = edit(`Short.\n${'n'.repeat(TEXT_LIMITS.projectNotes - 7)}`);
+    expect((await fits.run({ action: 'replace_note', find: 'Short.', text: 'Sharp.' })).ok).toBe(true);
+    expect(fits.saved()?.length).toBe(TEXT_LIMITS.projectNotes);
   });
 
   it('reads the whole notes as saved a page at a time, whatever they escape to, changing nothing', async () => {
@@ -315,12 +371,55 @@ describe('the edit actions on the notes as saved (#1981)', () => {
     expect(text).toBe(notes);
     expect(e.apply).not.toHaveBeenCalled();
     expect(await e.run({ action: 'read_notes', offset: notes.length + 1 })).toMatchObject({ ok: false });
+    // A character never splits across pages, nor is read from its middle.
+    const emoji = edit(`${'a'.repeat(NOTES_PAGE_CHARS - 3)}😀${'b'.repeat(10)}`);
+    const first = (await emoji.run({ action: 'read_notes' })).content as { notes: string; nextOffset: number };
+    expect(first.notes.endsWith('a') || first.notes.endsWith('😀')).toBe(true);
+    const second = (await emoji.run({ action: 'read_notes', offset: first.nextOffset })).content as { notes: string };
+    expect(first.notes + second.notes).toBe(`${'a'.repeat(NOTES_PAGE_CHARS - 3)}😀${'b'.repeat(10)}`);
+    expect(await edit('A😀B').run({ action: 'read_notes', offset: 2 })).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
   });
 
-  it('never clears the description when no text is sent', async () => {
+  it('reads nothing in a run asked only to add a note', async () => {
+    const apply = vi.fn();
+    const host = { state: () => ({ brief: { schemaVersion: 1, description: DESCRIPTION, notes: NOTES } }), revision: () => 3, briefWrite: () => ({ actions: ['add_note'] }), apply } as unknown as ToolHost;
+    expect(await runUpdateBrief({ action: 'read_notes' }, host, 'c1')).toMatchObject({ ok: false, content: { error: { code: 'SCOPE_MISMATCH' } } });
+  });
+
+  it('never clears the description when no text is sent, only when an empty one is', async () => {
     const e = edit(NOTES);
     expect(await e.run({ action: 'set_description' })).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
     expect(e.apply).not.toHaveBeenCalled();
+    expect((await e.run({ action: 'set_description', text: '' })).ok).toBe(true);
+    expect(e.apply).toHaveBeenCalledWith([{ type: 'brief.update', description: '' }], 3, expect.any(String), 'c1', expect.anything());
+  });
+
+  it('keeps a read of the notes a read: a page read again gives way to the newer one, and a failed read never ends the run', async () => {
+    const page = (id: string) => [
+      { kind: 'assistant', text: '', toolCalls: [{ id, name: 'update_project_brief', arguments: JSON.stringify({ action: 'read_notes' }) }] },
+      { kind: 'tool_result', callId: id, name: 'update_project_brief', content: JSON.stringify({ ok: true, revision: 1, notes: '笔记'.repeat(3000), offset: 0, length: 6000, version: 'v1' }) }
+    ];
+    const items = [{ kind: 'user', text: EDIT_REQUEST }, ...page('a'), ...page('b'), ...page('c'), ...page('d'), ...page('e')] as CanonicalItem[];
+    const r = applyContextBudget(items, { system: 'system', tools: [], capabilities: { contextWindowTokens: 40000, maxOutputTokens: 1000 }, isMutation: (n) => n === 'update_project_brief' });
+    expect(r.tombstoned).toBeGreaterThan(0);
+    expect((items[2] as { content: string }).content).toMatch(/superseded.*read_notes from offset 0/);
+    expect((items[10] as { content: string }).content).not.toMatch(/superseded/);
+
+    // The same read failing twice, after a change landed, costs steps but never undoes the change.
+    const env = await setup(
+      [
+        () => call('c1', 'update_project_brief', { action: 'read_notes' }),
+        (req) => call('c2', 'update_project_brief', { action: 'remove_note', find: 'Tone: calm and exact.', version: JSON.parse((req.items.at(-1) as { content: string }).content).version }),
+        () => call('c3', 'update_project_brief', { action: 'read_notes', offset: 9999 }),
+        () => call('c4', 'update_project_brief', { action: 'read_notes', offset: 9999 }),
+        () => finish('Done.')
+      ],
+      { brief: { description: DESCRIPTION, notes: NOTES } }
+    );
+    await env.run('Remove the tone note from my project brief.');
+    expect(resultOf(env.adapter, 'c4').ok).toBe(false);
+    expect(env.events.some((e) => e.kind === 'message' && /same step failed twice/.test(JSON.stringify(e)))).toBe(false);
+    expect(env.session.state.brief?.notes).toBe('Audience: owners of old houses.');
   });
 });
 

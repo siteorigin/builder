@@ -10,6 +10,7 @@ import { estimateTokens } from '@shared/tokens';
 import type { CanonicalItem, ContextOverflow, ModelCapabilities, ToolDefinition } from './types';
 import { envelopeInstructions } from './constrained';
 import { layoutScope } from './layout-targets';
+import { readsBriefNotes } from './brief-tools';
 
 export { estimateTokens };
 
@@ -160,6 +161,10 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const field = body?.field ?? args.field;
     return entryId ? { ...base, target: `entry:${JSON.stringify([collectionId, entryId, offset, ...(typeof field === 'string' ? [field] : [])])}`, collectionId, entryId } : null;
   }
+  if (readsBriefNotes(item.name, args)) {
+    // Each page of the notes is its own read; a later read of the same page, or a change to the notes, replaces it.
+    return { ...base, target: `brief-notes:${Number(body?.offset ?? args.offset ?? 0)}`, ...(typeof body?.version === 'string' ? { hash: body.version } : {}) };
+  }
   if (item.name === 'audit_seo') {
     // The page it was narrowed to as the result names it (a route and its page's ID are one page), the pillar, and
     // which part of each list it showed: each is its own read, never made out of date by a part or a scope it did not show.
@@ -221,6 +226,7 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     const more = list.length > 12 ? `, and ${list.length - 12} more` : '';
     return `read_page ${id}${title}${rev}.${sections ? ` Sections: ${sections}${more}.` : ''} Read it again before relying on its content.`;
   }
+  if (readsBriefNotes(read.name, args)) return `update_project_brief read_notes from offset ${Number(body?.offset ?? args.offset ?? 0)}${rev}. Read the notes again before copying find from them.`;
   if (read.name === 'read_component') return `read_component ${args.definitionId ?? args.componentId ?? body?.definitionId}. Read it again if you need its contract.`;
   // The hash is left out: only a fresh read gives one a patch can use.
   if (read.name === 'read_source') {
@@ -338,7 +344,7 @@ export function applyContextBudget(
     const entryWrites: Array<{ index: number; collectionId: string; entryId: string }> = [];
     items.forEach((it, i) => {
       if (it.kind !== 'tool_result') return;
-      if (!it.isError && opts.isMutation(it.name)) {
+      if (!it.isError && opts.isMutation(it.name) && !readsBriefNotes(it.name, argsByCall.get(it.callId))) {
         lastMutation = i;
         changes.push({ index: i, text: `${JSON.stringify(argsByCall.get(it.callId) ?? {})} ${it.content}` });
         const written = it.name === 'upsert_collection_entry' ? parse(it.content) : null;
@@ -369,6 +375,8 @@ export function applyContextBudget(
     const stale = (r: ReadInfo): boolean => {
       const changedAfter = (id: string) => changes.some((c) => c.index > r.index && c.text.includes(id));
       if (r.name === 'read_page') return changedAfter(r.pageId!);
+      // A page of the notes, once the notes changed (a later page with another version shows it) or anything did.
+      if (r.target.startsWith('brief-notes:')) return r.index < lastMutation || reads.some((n) => n.index > r.index && n.target.startsWith('brief-notes:') && !!n.hash && n.hash !== r.hash);
       // A post goes out of date when a later write lands on it, and a list of a collection when one lands on any of its posts.
       if (r.name === 'read_collection_entry') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.entryId === r.entryId);
       if (r.name === 'list_collection_entries') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId);

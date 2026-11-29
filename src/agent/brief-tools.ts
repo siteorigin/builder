@@ -30,7 +30,8 @@ export const UPDATE_BRIEF_ARGS = z.object({
       'add_note: add a working note, kept with the notes the author has. set_description: set the one-paragraph description of the project. read_notes: read the notes as saved, from offset. replace_note: replace the one passage of the notes that is find with text. remove_note: remove the one passage that is find.'
     ),
   text: z.string().optional().describe('The note, the description, or what replaces find, in the author’s words. An empty description clears it.'),
-  find: z.string().optional().describe('replace_note and remove_note: the exact words of the notes as saved, enough of them to occur only once.'),
+  find: z.string().optional().describe('replace_note and remove_note: the exact words of the notes as read_notes gave them, enough of them to occur only once.'),
+  version: z.string().optional().describe('replace_note and remove_note: the version of the notes the last read_notes, or the last change, gave.'),
   offset: z.number().int().min(0).optional().describe('read_notes: the character to read from (nextOffset of the last page); 0 when left out.')
 });
 export type UpdateBriefArgs = z.infer<typeof UPDATE_BRIEF_ARGS>;
@@ -40,8 +41,8 @@ export const UPDATE_BRIEF_DESCRIPTION =
 export const UPDATE_BRIEF_BRIEF = 'Change the private project brief, only as the author asked in this message: add_note adds a note (their notes are kept), set_description sets the description. Never site copy.';
 /** What the tool says of the edit actions, when a run is offered them (#1981). */
 const EDIT_DESCRIPTION =
-  "When the author asked to change or remove notes: replace_note replaces the one passage of the notes that is find with text, and remove_note removes it (a line left empty goes too); every other word stays as saved. Copy find exactly from the notes, with enough words to occur only once: the notes you were shown may be only their start, so read_notes reads them as saved, a page at a time (nextOffset reads on). Change only what the author asked; never rewrite notes they did not mention.";
-const EDIT_BRIEF = 'replace_note swaps the one exact passage find for text; remove_note removes it; read_notes reads the notes as saved (offset). Change only the notes the author named.';
+  "When the author asked to change or remove notes: first read_notes, which gives the notes as saved, a page at a time (nextOffset reads on), and their version. Then replace_note replaces the one passage of the notes that is find with text, and remove_note removes it (a line left empty goes too); every other word stays as saved. Copy find exactly from read_notes, never from the brief above, which may show only their start, with enough words to occur only once, and send the version it gave (each change gives the next one). Change only what the author asked; never rewrite notes they did not mention.";
+const EDIT_BRIEF = 'read_notes first: it gives the saved notes (offset pages on) and their version. replace_note swaps the one exact passage find for text; remove_note removes it; send find copied from read_notes, and the latest version. Change only the notes the author named.';
 
 /** The History label of a run that changed the brief and nothing else: never the request's own private words. */
 export const BRIEF_RUN_LABEL = 'AI: Update project brief';
@@ -70,11 +71,28 @@ const WRITES_BRIEF = new RegExp(
   'i'
 );
 /** Taking something out of the brief ("remove the note about the old address from my brief"), not out of a page made from
- *  it ("remove the hero copied from my project brief"). */
-const REMOVES_FROM_BRIEF = new RegExp(String.raw`\b(?:remove|delete|drop|erase|strike|take\s+out)\b[^.?!\n]{0,160}?(?<!\b(?:copied|taken|lifted|quoted|pulled|derived|based|adapted|borrowed|drawn|inspired|built|made|written|ideas|wording|words|text|copy)\s)\bfrom\s+${NAME}`, 'i');
-/** A change to what the brief already says, not only an addition: an edit verb, or "update" of something other than
- *  the brief itself ("update the launch date in my brief", not "update my brief to note…"). */
-const EDITS = new RegExp(String.raw`\b(?:change|edit|rewrite|replace|amend|clear|empty|wipe|remove|delete|drop|erase|strike|fix|correct|revise|tweak|adjust|reword|overwrite|reset)\b|\bupdate\b(?!\s+${NAME})`, 'i');
+ *  it ("remove the heading copied exactly from my project brief"). */
+const SOURCED = String.raw`\b(?:copied|taken|lifted|quoted|pulled|derived|based|adapted|borrowed|drawn|inspired|built|made|written|generated|sourced)\b`;
+const REMOVAL = String.raw`\b(?:remove|delete|drop|erase|strike|take\s+out|cut)\b`;
+const REMOVES_FROM_BRIEF = new RegExp(String.raw`${REMOVAL}(?:(?!${SOURCED})[^.?!\n]){0,160}?\bfrom\s+${NAME}`, 'i');
+/** A verb that changes or takes out what the brief already says, not one that only adds to it. */
+const EDIT_VERB = String.raw`\b(?:change|edit|rewrite|replace|amend|clear|empty|wipe|remove|delete|drop|erase|strike|take\s+out|fix|correct|revise|tweak|adjust|reword|overwrite|reset)\b`;
+/**
+ * A change to what the brief already says, aimed at the brief: an edit verb close before its name ("rewrite my working
+ * notes"), something changed in it ("update the launch date in my brief": "update" counts here, where its object is
+ * not the brief itself), something taken out of it, or the brief named and then the edits listed ("update my working
+ * notes: change the launch date…"). An edit verb anywhere else in the sentence ("add to my brief that we'll remove the
+ * shop") changes nothing of the notes.
+ */
+const EDITS_BRIEF = new RegExp(
+  [
+    `${EDIT_VERB}\\s+(?:(?![(\\["'“‘]*(?:${GUIDED})\\b)\\S+\\s+){0,4}?\\b${NAME}`,
+    `(?:${EDIT_VERB}|\\bupdate\\b)(?!\\s+${NAME})[^.?!\\n]{0,160}?\\b(?:in|on|under|within)\\s+${NAME}`,
+    REMOVES_FROM_BRIEF.source,
+    `\\b${NAME}[^.?!\\n:]{0,40}:\\s*(?:(?:please|also|and|then|just)\\s+)?${EDIT_VERB}`
+  ].join('|'),
+  'i'
+);
 /** The description of the brief by name, not a page's or a section's. */
 const NAMES_DESCRIPTION = /\b(?:project(?:['’]s)?\s+description|brief['’]s\s+description|description\s+(?:in|of)\s+(?:my|our|the|this)\s+(?:project\s+)?brief)\b/i;
 /** Something to remember about the project, without naming the brief: asked to remember a fact ("remember that we…"),
@@ -89,7 +107,9 @@ const ASKS = /\b(?:(?:how|where)\s+(?:do|can|could|should|would)\s+(?:i|we)\b|(?
 /** Quoted words are copy, not what the author asks ("Change the button to 'Clear working notes'"), and stand in the
  *  sentence as one word. An apostrophe inside a word (don't, the brief's) is no quote. */
 const QUOTED = /“[^”\n]*”|"[^"\n]*"|(^|[\s:(\[])'[^'\n]*'(?=$|[\s.,!?;:)\]])|(^|[\s:(\[])‘[^’\n]*’(?=$|[\s.,!?;:)\]])/g;
-const unquoted = (text: string) => text.replace(QUOTED, (_m, a?: string, b?: string) => `${a ?? b ?? ''}QUOTE`);
+/** A line quoted as a block ("> …") is copy too. */
+const QUOTED_LINE = /^[ \t]*>.*$/gm;
+const unquoted = (text: string) => text.replace(QUOTED_LINE, 'QUOTE').replace(QUOTED, (_m, a?: string, b?: string) => `${a ?? b ?? ''}QUOTE`);
 /** A message's sentences, each judged on its own: a "don't" or a question in one never reaches another. "e.g." ends none. */
 const SENTENCE_END = /(?<!\b(?:e\.g|i\.e|etc|vs|cf)\.)(?<=[.!?])\s+|\n+/i;
 const sentences = (text: string) => text.split(SENTENCE_END).map((t) => t.trim()).filter(Boolean);
@@ -97,9 +117,9 @@ const sentences = (text: string) => text.split(SENTENCE_END).map((t) => t.trim()
 function asks(sentence: string): { brief: boolean; description: boolean; edit: boolean } {
   if (DECLINES.test(sentence) || ASKS.test(sentence)) return { brief: false, description: false, edit: false };
   const named = WRITES_BRIEF.test(sentence) || REMOVES_FROM_BRIEF.test(sentence);
-  // The description alone is set, never edited in part: only a sentence about the notes edits them.
   const description = named && NAMES_DESCRIPTION.test(sentence);
-  const edit = named && EDITS.test(sentence) && !(description && !/\bnotes?\b/i.test(sentence));
+  // The description is set whole, never edited in part: an edit of it alone leaves the notes as they are.
+  const edit = named && EDITS_BRIEF.test(sentence.replace(new RegExp(NAMES_DESCRIPTION.source, 'gi'), 'DESCRIPTION'));
   return { brief: named || REMEMBERS.test(sentence), description, edit };
 }
 
@@ -174,26 +194,38 @@ function occurrences(text: string, find: string): number[] {
   return at;
 }
 
-/** A line with nothing left on it but a list marker or space, once a passage was taken out of it. */
-const EMPTIED = /^[ \t]*(?:[-*•+]|\d+[.)])?[ \t]*$/;
+/** What starts a list item: a bullet or number with space after it, and a task box. */
+const MARKER = /^[ \t]*(?:[-*•+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/;
+
+/** The version of the notes an edit was composed against: a short hash of them, as saved. */
+export function notesVersion(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return `${text.length.toString(36)}-${(h >>> 0).toString(36)}`;
+}
 
 /**
- * The notes without the passage at [start, end). A line the passage leaves empty (or with only its list marker) goes
- * too, with the line break after it, and a blank line left doubled where a paragraph went is made one again. Every other
- * character stays as saved.
+ * The notes without the passage at [start, end), its own leading and trailing space and line breaks aside. A line the
+ * passage leaves empty, or holding only its list marker, goes too, with its line break, and one blank line that only
+ * stood between it and the paragraph before goes with it. Every other character stays as saved.
  */
 function withoutPassage(text: string, start: number, end: number): string {
+  while (start < end && /\s/.test(text[start])) start++;
+  while (end > start && /\s/.test(text[end - 1])) end--;
   const lineStart = text.lastIndexOf('\n', start - 1) + 1;
   const nl = text.indexOf('\n', end);
   const lineEnd = nl === -1 ? text.length : nl;
-  const left = text.slice(lineStart, start) + text.slice(end, lineEnd);
-  if (!EMPTIED.test(left.replace(/\r$/, ''))) return text.slice(0, start) + text.slice(end);
-  let before = text.slice(0, lineStart);
+  const line = text.slice(lineStart, lineEnd).replace(/\r$/, '');
+  const left = text.slice(lineStart, start) + text.slice(end, lineEnd).replace(/\r$/, '');
+  const marker = MARKER.exec(line)?.[0] ?? '';
+  const emptied = left.trim() === '' || (marker !== '' && left.trimEnd() === marker.trimEnd() && text.slice(lineStart, start).startsWith(marker.trimEnd()));
+  if (!emptied) return text.slice(0, start) + text.slice(end);
+  const before = text.slice(0, lineStart);
   let after = nl === -1 ? '' : text.slice(nl + 1);
-  // The paragraph that went leaves the blank lines on either side of it: one is enough.
-  const blankBefore = /(?:^|\n)[ \t]*\r?\n$/.test(before) || before === '';
-  if (blankBefore) after = after.replace(/^(?:[ \t]*\r?\n)+/, '');
-  if (!after) before = before.replace(/(?:\r?\n[ \t]*)+$/, '');
+  // The last line went: the notes end where the text before it does.
+  if (!after) return before.replace(/\s+$/, '');
+  // A paragraph went from between two: one of the blank lines that stood either side of it is enough.
+  if (/(?:^|\n)[ \t]*\r?\n$/.test(before) || before === '') after = after.replace(/^[ \t]*\r?\n/, '');
   return before + after;
 }
 
@@ -212,12 +244,14 @@ export async function runUpdateBrief(args: UpdateBriefArgs, host: ToolHost, call
   if (args.action === 'read_notes') {
     const offset = args.offset ?? 0;
     if (offset > base.length) return toolError('INVALID_ARGUMENT', `The notes are ${base.length} characters long: read from an offset up to that.`);
+    // Never from the middle of a character.
+    if (/[\uDC00-\uDFFF]/.test(base.charAt(offset)) && /[\uD800-\uDBFF]/.test(base.charAt(offset - 1))) return toolError('INVALID_ARGUMENT', `Offset ${offset} is inside a character: read from ${offset - 1}.`);
     const notes = notesPage(base, offset);
     const next = offset + notes.length;
-    return { ok: true, content: { ok: true, revision, notes, offset, length: base.length, ...(next < base.length ? { nextOffset: next } : {}) } };
+    return { ok: true, content: { ok: true, revision, notes, offset, length: base.length, version: notesVersion(base), ...(next < base.length ? { nextOffset: next } : {}) } };
   }
   const sent = (args.text ?? '').trim();
-  const unchanged = { ok: true as const, content: { ok: true, revision, updated: field, unchanged: true } };
+  const unchanged = { ok: true as const, content: { ok: true, revision, updated: field, unchanged: true, ...(field === 'notes' ? { version: notesVersion(base) } : {}) } };
   let next: string;
   let placed: 'end' | 'start' | undefined;
   let changed: Record<string, string> = {};
@@ -225,14 +259,19 @@ export async function runUpdateBrief(args: UpdateBriefArgs, host: ToolHost, call
     const find = args.find ?? '';
     if (!find.trim()) return toolError('INVALID_ARGUMENT', 'Send find: the exact words of the notes to change. Nothing was saved.');
     if (args.action === 'replace_note' && !sent) return toolError('INVALID_ARGUMENT', 'Send text to replace find with; to take it out, use remove_note. Nothing was saved.');
+    // Composed against the notes as last read: a find copied from notes that have changed since may now name another passage.
+    if (!args.version) return toolError('INVALID_ARGUMENT', 'Read the notes with read_notes first, copy find from them, and send the version it gave. Nothing was saved.');
+    if (args.version !== notesVersion(base)) return toolError('INVALID_ARGUMENT', 'The notes changed since that version was read: read them again with read_notes, and copy find from what they say now. Nothing was saved.');
     const at = occurrences(base, find);
     if (!at.length) return toolError('INVALID_ARGUMENT', 'find is not in the notes as saved, word for word. Read them with read_notes and copy the passage exactly. Nothing was saved.');
     if (at.length > 1) return toolError('INVALID_ARGUMENT', 'find occurs more than once in the notes: send more of the words around the one to change, so it occurs once. Nothing was saved.');
     const start = at[0];
     const end = start + find.length;
     if (args.action === 'replace_note') {
-      next = base.slice(0, start) + sent + base.slice(end);
-      changed = { replaced: excerpt(find), with: excerpt(sent) };
+      // The replacement as sent: space around it can be part of the passage it stands for ("- Old" to "- New").
+      const text = args.text ?? '';
+      next = base.slice(0, start) + text + base.slice(end);
+      changed = { replaced: excerpt(find), with: excerpt(text) };
     } else {
       next = withoutPassage(base, start, end);
       changed = { removed: excerpt(find) };
@@ -266,8 +305,11 @@ export async function runUpdateBrief(args: UpdateBriefArgs, host: ToolHost, call
   const grant: BriefWriteGrant = { field, text: next, base };
   const res = await host.apply([op], revision, BRIEF_LABEL, callId, { briefWrite: grant });
   if (!res.ok) return applyFailure(res);
-  return { ok: true, mutated: true, ops: [op], results: res.results, content: { ok: true, revision: res.revision, updated: field, ...(placed ? { placed } : {}), ...changed } };
+  return { ok: true, mutated: true, ops: [op], results: res.results, content: { ok: true, revision: res.revision, updated: field, ...(placed ? { placed } : {}), ...changed, ...(field === 'notes' ? { version: notesVersion(next) } : {}) } };
 }
+
+/** Whether an update_project_brief call only reads the notes: no change, whatever the tool's other actions do. */
+export const readsBriefNotes = (name: string, args: unknown): boolean => name === 'update_project_brief' && (args as { action?: unknown } | null)?.action === 'read_notes';
 
 /** Whether a run's changes are to the brief alone, so its History step and its follow-up checks are the brief's. */
 export const briefOnly = (ops: readonly EditOperation[]): boolean => ops.length > 0 && ops.every((o) => o.type === 'brief.update');
