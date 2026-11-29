@@ -26,8 +26,8 @@ const GEN = '\0gen:';
 const INDEX = archiveFile('/homes/');
 
 /**
- * Seven published homes, three to a page of an index with a design of its own, filed by region, with search, a region
- * and a garden filter and two sorts; on Home a Team grid of the first three by title (Café Corner, Cliff Cottage, Dune
+ * Seven published homes, three to a page of an index with a design of its own, filed by region, with search, region,
+ * garden and price filters and two sorts; on Home a Team grid of the first three by title (Café Corner, Cliff Cottage, Dune
  * House, all North Coast), and a loop over the dearest but one and the next two (Dune House, Café Corner, Orchard Farm).
  */
 function site(): ProjectState {
@@ -46,7 +46,7 @@ function site(): ProjectState {
     pageSize: 3,
     fields: { price: { type: 'number', label: 'Price' }, garden: { type: 'boolean', label: 'Garden' }, agent: { type: 'string', label: 'Agent' } },
     taxonomies: { region: { label: 'Region', terms: { north: { label: 'North Coast' }, south: { label: 'South Bay' } } } },
-    browse: { search: true, filters: ['terms.region', 'field.garden'], sort: ['field.price', 'title'] }
+    browse: { search: true, filters: ['terms.region', 'field.garden', 'field.price'], sort: ['field.price', 'title'] }
   } as EditOperation);
   const homes: Array<[string, string, number, boolean, string]> = [
     ['en_cliff', 'Cliff Cottage', 450000, true, 'north'],
@@ -225,6 +225,31 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       expect(await page.getByRole('button', { name: 'Show more' }).count()).toBe(0);
       expect(requests.filter((r) => r.endsWith('.js') && r !== '/app.js')).toEqual([]);
       for (const code of built.get(homeRoute)!.chunks.values()) expect(code).not.toContain('Reef View');
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('keeps each listing’s reversed range, and its message, to itself', async () => {
+    const { page, problems } = await open(homeRoute);
+    try {
+      const forms = page.getByRole('search', { name: 'Browse Homes' });
+      const fill = async (n: number, min: string, max: string) => {
+        await forms.nth(n).getByRole('spinbutton', { name: 'Minimum' }).fill(min);
+        await forms.nth(n).getByRole('spinbutton', { name: 'Maximum' }).fill(max);
+      };
+      const described = (n: number) => forms.nth(n).getByRole('spinbutton', { name: 'Maximum' }).getAttribute('aria-describedby');
+      await fill(0, '2', '1');
+      await fill(1, '2', '1');
+      await expect.poll(() => described(1)).not.toBeNull();
+      const [first, second] = [await described(0), await described(1)];
+      expect(first).not.toBeNull();
+      expect(first).not.toBe(second);
+      await fill(0, '1', '2');
+      await expect.poll(() => described(0)).toBeNull();
+      await expect(described(1)).resolves.toBe(second);
+      await expect(forms.nth(1).getByRole('status').innerText()).resolves.toBe('The minimum must be at or below the maximum.');
       expect(problems).toEqual([]);
     } finally {
       await page.close();

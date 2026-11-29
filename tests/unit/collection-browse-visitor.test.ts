@@ -267,6 +267,54 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     }
   });
 
+  it('says a reversed range is the problem, on the fields too, until the range is put right', async () => {
+    const { page, problems } = await open();
+    try {
+      const price = page.getByRole('group', { name: 'Price' });
+      const min = price.getByRole('spinbutton', { name: 'Minimum' });
+      const max = price.getByRole('spinbutton', { name: 'Maximum' });
+      const wrong = 'The minimum must be at or below the maximum.';
+      const state = (field: typeof min) => field.evaluate((el) => ({ invalid: el.getAttribute('aria-invalid'), says: (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join('') }));
+      await min.fill('400000');
+      await max.fill('200000');
+      await expect.poll(() => status(page).innerText()).toBe(wrong);
+      for (const field of [min, max]) await expect(state(field)).resolves.toEqual({ invalid: 'true', says: wrong });
+      await expect(price.getByText(wrong).isVisible()).resolves.toBe(true);
+      // A range that is the right way round and holds nothing is still an honest empty result.
+      await min.fill('180000');
+      await expect.poll(() => status(page).innerText()).toBe('Nothing matches.');
+      for (const field of [min, max]) await expect(state(field)).resolves.toEqual({ invalid: null, says: '' });
+      expect(await price.getByText(wrong).count()).toBe(0);
+      // The same number both ways is a range, not a reversed one.
+      await min.fill('210000');
+      await max.fill('210000');
+      await expect.poll(() => titles(page)).toEqual(['Quay Flat']);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('shows a reversed range before the entries load, in place of the cards, however loading goes', async () => {
+    const { page } = await open({ index: () => 'fail' });
+    try {
+      const price = page.getByRole('group', { name: 'Price' });
+      const width = (await price.boundingBox())!.width;
+      await price.getByRole('spinbutton', { name: 'Minimum' }).fill('400000');
+      await price.getByRole('spinbutton', { name: 'Maximum' }).fill('2');
+      await expect.poll(() => titles(page)).toEqual([]);
+      await expect(status(page).innerText()).resolves.toBe('The minimum must be at or below the maximum.');
+      expect(await page.getByRole('button', { name: 'Try again' }).count()).toBe(0);
+      // The message wraps under the two fields rather than widening them.
+      expect((await price.boundingBox())!.width).toBeCloseTo(width, 0);
+      await price.getByRole('spinbutton', { name: 'Maximum' }).fill('500000');
+      await expect.poll(() => status(page).innerText()).toBe('The list could not load.');
+      await expect(titles(page)).resolves.toEqual(['Reef View', 'Café Corner', 'Quay Flat']);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('keeps all browse controls inside the listing at phone width with enlarged text', async () => {
     const { page, problems } = await open();
     try {
