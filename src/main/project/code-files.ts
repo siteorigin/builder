@@ -439,6 +439,16 @@ async function stillThere(abs: string, was: FileId): Promise<boolean> {
   return !!st && st.isFile() && st.dev === was.dev && st.ino === was.ino;
 }
 
+/** Whether something other than `was` is at `abs`, or nothing is: false when that cannot be told (a look that failed). */
+async function replaced(abs: string, was: FileId): Promise<boolean> {
+  try {
+    const st = await fs.lstat(abs, { bigint: true });
+    return !st.isFile() || st.dev !== was.dev || st.ino !== was.ino;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
+
 /**
  * Create one of the project's own code files at `path`, never over anything there, in folders made as needed. It starts
  * as starterText says. Checked again inside the fence, just before anything is made: the opening, and that the app
@@ -570,16 +580,19 @@ export async function renameCodeFile(dir: string, from: unknown, to: unknown, ex
         // Then, before the old name goes: the new name still holds what this rename put there, as it put it, and (last)
         // the old one still holds what was read (asked whether, not whether the app holds it now: with a server hook's
         // new name in place, the old one, src/hooks.server.js, is the generated one's).
-        const kept = (await stillThere(abs, ours)) ? await readChecked(dest, abs, await fs.lstat(abs, { bigint: true })) : null;
+        const here = await stillThere(abs, ours);
+        const kept = here ? await readChecked(dest, abs, await fs.lstat(abs, { bigint: true })) : null;
         if (!kept?.ok || sha(kept.bytes) !== expectedHash) {
-          if (!kept) placed = null;
+          // Another file at the new name, or bytes written into this one since, stay; a look or read that failed
+          // leaves the name this rename made to take away.
+          if ((kept?.ok && sha(kept.bytes) !== expectedHash) || (!here && (await replaced(abs, ours)))) placed = null;
           return void (outcome = refuse('changed', `${dest} changed while ${src} was being renamed to it, so ${src} was kept.`));
         }
         const late = await read.still(false);
         if (late) return void (outcome = late);
         // And the new name once more, quickly, for anything put there while the old one was read.
         if (!(await stillThere(abs, ours))) {
-          placed = null;
+          if (await replaced(abs, ours)) placed = null;
           return void (outcome = refuse('changed', `${dest} changed while ${src} was being renamed to it, so ${src} was kept.`));
         }
         await fs.rm(read.abs);
