@@ -19,6 +19,7 @@ import { hasArchivePages } from '@shared/collections';
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@engine/seo-rules';
 import { samplePlace } from '@engine/sample-content';
+import { headingQuote } from '@engine/validate';
 import { pageName, quoted } from './chatSuggestions';
 import { entryNounLower, isReadOnlyCollection } from './content';
 import { pageOutline, type OutlineRow } from './outline';
@@ -31,16 +32,17 @@ export type SeoHandoff =
   | { mode: 'edit'; scope: 'selection'; pageId: string; ref: ElementRef; text: string }
   /** An edit of one collection entry, which is open when the chat opens. */
   | { mode: 'edit'; scope: 'entry'; collectionId: string; entryId: string; text: string }
-  /** An edit that may change the whole site; the page on screen stays. */
-  | { mode: 'edit'; scope: 'site'; text: string }
+  /** An edit that may change the whole site; the page on screen stays. `hostOnly`: of settings no guest may change. */
+  | { mode: 'edit'; scope: 'site'; text: string; hostOnly?: true }
   /** A question, which changes nothing. */
   | { mode: 'ask'; text: string };
 
 /**
  * Whether a live session's guest can send it (#1854): the host's AI takes a guest's requests about a page or the whole
- * site. A guest is offered no request about one element, and none that changes an entry.
+ * site. A guest is offered no request about one element, none that changes an entry, and none of the site's settings or
+ * collections, which only the host changes (shared/live/capabilities.ts).
  */
-export const guestCanSend = (h: SeoHandoff): boolean => h.mode === 'ask' || h.scope === 'page' || h.scope === 'site';
+export const guestCanSend = (h: SeoHandoff): boolean => h.mode === 'ask' || h.scope === 'page' || (h.scope === 'site' && !h.hostOnly);
 
 const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined => (map && Object.hasOwn(map, key) ? map[key] : undefined);
 
@@ -67,6 +69,7 @@ export function findingHandoff(state: ProjectState, f: SeoFinding): SeoHandoff |
 }
 
 const site = (text: string): SeoHandoff => ({ mode: 'edit', scope: 'site', text });
+const siteSettings = (text: string): SeoHandoff => ({ mode: 'edit', scope: 'site', text, hostOnly: true });
 
 /** A collection of the project's own that the AI may change: never one synced from an external source. */
 function writable(state: ProjectState, collectionId: string) {
@@ -93,7 +96,8 @@ function forEntryFinding(state: ProjectState, f: SeoFinding, collectionId: strin
   const at = entryTarget(state, collectionId, entryId);
   if (!at) return null;
   if (f.code === 'SEO_ENTRY_HEADING_SKIP') {
-    const m = /the heading(?: “([\s\S]*)”)? is a Heading (\d) after a Heading (\d)/.exec(f.message);
+    // Read from the end: the entry's own title, quoted at the start, may hold any words.
+    const m = /: the heading(?: “([\s\S]*)”)? is a Heading (\d) after a Heading (\d), skipping a level\.$/.exec(f.message);
     if (!m) return null;
     const words = m[1] ? `the heading ${quoted(clip(m[1], POST_LINE))}` : `the Heading ${m[2]}`;
     return at.edit(`Make ${words} in the text of ${at.name} a Heading ${Number(m[3]) + 1}, so its headings skip no level`);
@@ -141,11 +145,11 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
     return null;
   }
   if (d.kind === 'site') {
-    if (f.code === 'SEO_WEBMCP_OFF') return site('Turn on WebMCP so AI agents in visitors’ browsers can use the site’s forms and search');
-    if (f.code === 'SEO_LLMS_TXT_OFF') return site('Turn on llms.txt so AI agents get an index of the site’s pages');
-    if (f.code === 'SEO_SEARCH_CRAWLERS_BLOCKED') return site('Let search engines crawl the whole website again in robots.txt, keeping the other crawler rules');
+    if (f.code === 'SEO_WEBMCP_OFF') return siteSettings('Turn on WebMCP so AI agents in visitors’ browsers can use the site’s forms and search');
+    if (f.code === 'SEO_LLMS_TXT_OFF') return siteSettings('Turn on llms.txt so AI agents get an index of the site’s pages');
+    if (f.code === 'SEO_SEARCH_CRAWLERS_BLOCKED') return siteSettings('Let search engines crawl the whole website again in robots.txt, keeping the other crawler rules');
     // Only the AI search engines the audit names: whether AI training crawlers are let in is the author's choice, kept as it is.
-    if (f.code === 'SEO_AI_SEARCH_CRAWLERS_BLOCKED') return site('Let AI search engines crawl the whole website again in robots.txt, keeping the other crawler rules');
+    if (f.code === 'SEO_AI_SEARCH_CRAWLERS_BLOCKED') return siteSettings('Let AI search engines crawl the whole website again in robots.txt, keeping the other crawler rules');
     return null;
   }
   if (d.kind === 'element' && f.code === 'SEO_LINK_TEXT_GENERIC') {
@@ -194,7 +198,7 @@ export function diagnosticHandoff(state: ProjectState, d: Diagnostic, places = 1
 function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoHandoff | null {
   const sample = SAMPLE_TEXT_CODES.has(d.code);
   const at = sample ? samplePlace(d) : null;
-  if (at?.kind === 'site') return at.field === 'description' ? site(`Write a site description to replace the sample one, from what the site says about itself, ${NO_FACTS}`) : null;
+  if (at?.kind === 'site') return at.field === 'description' ? siteSettings(`Write a site description to replace the sample one, from what the site says about itself, ${NO_FACTS}`) : null;
   if (at?.kind === 'pageSeo') {
     const page = own(state.pages, at.pageId);
     return page && at.field === 'description' ? { mode: 'edit', scope: 'page', pageId: page.id, text: `Write a meta description for the ${pageName(state, page)} page to replace the sample one` } : null;
@@ -202,6 +206,8 @@ function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoH
   if (d.code.startsWith('HEADING_')) return forHeading(state, d);
   const request = own(ELEMENT_REQUESTS, d.code);
   if ((!request && !sample) || !d.owner || !d.nodeId) return null;
+  // A card showing its page's own sharing image: what describes it is the library's, which the AI can't change.
+  if (d.code === 'ALT_MISSING' && d.message.includes('card shows its page’s sharing image')) return null;
   const { kind, id } = d.owner;
   // Pages and the shared header and footer: a component's design and a collection's layouts are opened to be changed.
   const page = kind === 'page' ? own(state.pages, id) : undefined;
@@ -240,9 +246,9 @@ function forHeading(state: ProjectState, d: Diagnostic): SeoHandoff | null {
     return extra.length && extra.every((r) => r.fix) ? edit(`Keep one Heading 1 ${on} and make ${extra.map((r) => named(r.heading.text)).join(' and ')} Heading 2`, ...extra) : null;
   }
   if (d.code !== 'HEADING_LEVEL_SKIP') return null;
-  // One warning per skip: the skip it is about is the flagged row of its element whose words it quotes.
+  // One warning per skip: of an element's flagged headings, the one it quotes (as validation quotes it), never a guess.
   const skips = outline.rows.filter((r) => r.skip && r.heading.nodeId === d.nodeId);
-  const row = skips.find((r) => d.message.includes(`“${r.heading.text}”`)) ?? skips[0];
+  const row = skips.length === 1 ? skips[0] : skips.find((r) => d.message.includes(`: ${headingQuote(r.heading.text)} is a Heading ${r.heading.level} `));
   return row?.fix ? edit(`Make ${named(row.heading.text)} ${on} a Heading ${row.fix}, so its headings skip no level`, row) : null;
 }
 
@@ -254,7 +260,7 @@ export function archiveHandoff(state: ProjectState, collectionId: string, term: 
   const category = term ? own(collection.settings.taxonomies?.categories?.terms, term.id) : undefined;
   if (term && !category) return null;
   const what = category ? `the ${quoted(category.label)} category of ${name}` : `the ${name} index`;
-  return site(`Write a meta description of ${SEO_DESCRIPTION_RANGE.min} to ${SEO_DESCRIPTION_RANGE.max} characters for ${what}`);
+  return siteSettings(`Write a meta description of ${SEO_DESCRIPTION_RANGE.min} to ${SEO_DESCRIPTION_RANGE.max} characters for ${what}`);
 }
 
 /** How much of a post the question quotes, in characters: enough to write from, short enough to read before sending. */

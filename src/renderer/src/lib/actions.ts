@@ -1343,7 +1343,7 @@ let seoOpening = false;
  * changes it if they like, and sends it. A message already being written is never replaced: the request goes to a new
  * conversation, and the message stays with its own (offered under Not sent yet). True once the chat shows the request.
  */
-export async function openSeoChat(h: SeoHandoff): Promise<boolean> {
+export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean> {
   const s = getState();
   const snap = s.snapshot;
   if (!snap || seoOpening) return false;
@@ -1361,6 +1361,21 @@ export async function openSeoChat(h: SeoHandoff): Promise<boolean> {
     if (typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) return (toast('There isn’t room to show the entry beside the AI panel. Zoom out or widen the window, then try again.', 'info'), false);
   }
   const opening = snap.workspaceKey;
+  // Another entry open in the writer saves what it holds first, as leaving it does. Nothing moves until it has, and
+  // then everything is checked again: a dialog or project opened meanwhile is the author's latest choice.
+  if (!saved && h.mode === 'edit' && h.scope === 'entry' && !showsEntry(s, h) && s.post && s.post.entryId !== h.entryId) {
+    seoOpening = true;
+    let flushed = false;
+    try {
+      flushed = await flushOpenPost();
+    } finally {
+      seoOpening = false;
+    }
+    const after = getState();
+    if (after.snapshot?.workspaceKey !== opening || after.modal !== s.modal) return false;
+    if (!flushed) return (toast('The post you are writing has text that is not saved yet. See the note above its text.', 'error'), false);
+    return openSeoChat(h, true);
+  }
   let conversation = s.conversation;
   if (draftFor(s.chatDrafts, conversation.id).trim() || imagesFor(s.chatImages, conversation.id).length) {
     seoOpening = true;
@@ -1380,21 +1395,12 @@ export async function openSeoChat(h: SeoHandoff): Promise<boolean> {
     // A dialog opened meanwhile is the author's latest choice: the request doesn't close it to open the chat.
     if (getState().modal !== s.modal) return false;
   }
-  if (h.mode === 'edit' && h.scope === 'entry' && !showsEntry(getState(), h)) {
-    seoOpening = true;
-    try {
-      // Refused, with its own toast, while the entry open now holds text it could not save.
-      if (!(await openPost(h.collectionId, h.entryId))) return false;
-    } finally {
-      seoOpening = false;
-    }
-    if (getState().snapshot?.workspaceKey !== opening) return false;
-  }
   const now = getState();
   const st = now.snapshot!.state;
   if (h.mode === 'edit' && h.scope === 'entry') {
-    // Removed while the conversation, or the entry open before it, saved.
+    // Removed while the conversation opened.
     if (!postAt(st, h)) return (toast('That entry is no longer on the site.', 'info'), false);
+    if (!showsEntry(now, h)) setState({ leftTab: 'posts', postView: 'write', post: { collectionId: h.collectionId, entryId: h.entryId }, postReveal: null });
   } else if (h.mode === 'edit' && (h.scope === 'page' || h.scope === 'selection')) {
     // Removed while the conversation opened.
     if (pageGone(st)) return (toast('That page is no longer on the site.', 'info'), false);

@@ -199,12 +199,15 @@ describe('collection tools for every model', () => {
     const { h, now } = host(before, { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', label: 'the post' });
     expect((await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content).toMatchObject({ seoTitle: 'Spring open studio at Riverside' });
     const description = 'Meet twenty makers at the spring open studio, with kiln tours and clay to try.';
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoTitle: 'Spring open studio' })).ok).toBe(true);
     expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoDescription: description })).ok).toBe(true);
     const was = entry(before, 'en_spring');
-    expect(entry(now(), 'en_spring')).toEqual({ ...was, seo: { title: 'Spring open studio at Riverside', description } });
+    expect(entry(now(), 'en_spring')).toEqual({ ...was, seo: { title: 'Spring open studio', description } });
     expect((await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content).toMatchObject({ seoDescription: description, excerpt: was.excerpt });
-    // "" clears an override, so its title and excerpt show again.
-    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoTitle: '', seoDescription: '' })).ok).toBe(true);
+    // "" clears one override, so its title or excerpt shows again, and leaves the other.
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoTitle: '' })).ok).toBe(true);
+    expect(entry(now(), 'en_spring').seo).toEqual({ description });
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoDescription: '' })).ok).toBe(true);
     expect(entry(now(), 'en_spring').seo).toBeUndefined();
   });
 

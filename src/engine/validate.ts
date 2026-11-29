@@ -986,7 +986,7 @@ export function searchSocketNote(state: ProjectState): ExportNote | null {
 }
 
 /** A heading's words, quoted, for a message. */
-const quoted = (text: string) => (text ? `“${text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text}”` : 'an empty heading');
+export const headingQuote = (text: string) => (text ? `“${text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text}”` : 'an empty heading');
 
 /**
  * Each page's heading outline, as warnings to review: they never block a save or an export, since a second Heading 1
@@ -1011,7 +1011,7 @@ function pageHeadingDiagnostics(state: ProjectState, id: string, page: PageDoc):
     out.push({ severity: 'warning', code: 'HEADING_MISSING_H1', message: `${page.title}: no heading is a Heading 1, so the page has no title for screen readers to announce. Make the page’s main heading Heading 1.`, owner });
   if (review.extraTitles) {
     const titles = review.titles.map((i) => outline[i]);
-    const names = listed([...new Set(titles.map((h) => quoted(h.text)))]);
+    const names = listed([...new Set(titles.map((h) => headingQuote(h.text)))]);
     const lead = titles.length === 1 ? `the Heading 1 ${names} is shown more than once` : `${titles.length} headings are Heading 1s (${names})`;
     const second = titles[1] ?? titles[0];
     out.push({
@@ -1027,7 +1027,7 @@ function pageHeadingDiagnostics(state: ProjectState, id: string, page: PageDoc):
     out.push({
       severity: 'warning',
       code: 'HEADING_LEVEL_SKIP',
-      message: `${page.title}: ${quoted(h.text)} is a Heading ${h.level} right after a Heading ${skip.after}, so the outline skips a level. Make it Heading ${skip.suggest}.`,
+      message: `${page.title}: ${headingQuote(h.text)} is a Heading ${h.level} right after a Heading ${skip.after}, so the outline skips a level. Make it Heading ${skip.suggest}.`,
       owner,
       nodeId: h.nodeId
     });

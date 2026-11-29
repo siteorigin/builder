@@ -46,7 +46,7 @@ describe('the request for a finding', () => {
   });
 
   it('asks for llms.txt and robots.txt as changes to the whole site', () => {
-    const site = (text: string): SeoHandoff => ({ mode: 'edit', scope: 'site', text });
+    const site = (text: string): SeoHandoff => ({ mode: 'edit', scope: 'site', text, hostOnly: true });
     expect(findingHandoff(base, finding('SEO_LLMS_TXT_OFF', { kind: 'site', field: 'llmsTxt' }, { severity: 'info', pillar: 'agentic' }))).toEqual(site('Turn on llms.txt so AI agents get an index of the site’s pages'));
     expect(findingHandoff(base, finding('SEO_SEARCH_CRAWLERS_BLOCKED', { kind: 'site', field: 'crawlerPolicy' }))).toEqual(site('Let search engines crawl the whole website again in robots.txt, keeping the other crawler rules'));
     // Whether AI training crawlers are let in is the author's own choice, which the request leaves alone.
@@ -135,7 +135,13 @@ describe('the request for a finding', () => {
     (synced.collections.posts.settings as { sourceId?: string }).sourceId = 'src_1';
     for (const f of found) expect(findingHandoff(synced, f)).toBeNull();
     expect(previewHandoff(synced, { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' })).toBeNull();
-    for (const f of runSeoAudit(synced).filter((x) => x.owner?.kind === 'entry')) expect(f.aiFixable).toBe(false);
+    const theirs = runSeoAudit(synced).filter((x) => x.owner?.kind === 'entry');
+    expect(theirs.map((f) => f.code)).toEqual(expect.arrayContaining(['SEO_ENTRY_HEADING_SKIP', 'SEO_LINK_TEXT_GENERIC']));
+    for (const f of theirs) expect(f.aiFixable, f.code).toBe(false);
+    // The entry's own title is never read as the warning about its heading.
+    const skip = found.find((f) => f.code === 'SEO_ENTRY_HEADING_SKIP')!;
+    const titled = { ...skip, message: `Blog: “the heading is a Heading 4 after a Heading 1”: the heading “Fees” is a Heading 4 after a Heading 2, skipping a level.` };
+    expect(findingHandoff(posted, titled)?.text).toContain('a Heading 3,');
   });
 
   it('asks for a link to a collection nothing leads to, and a description of its index', () => {
@@ -146,7 +152,13 @@ describe('the request for a finding', () => {
     const unlinked = runSeoAudit(s).find((f) => f.code === 'SEO_ARCHIVE_UNLINKED')!;
     const name = s.collections.posts.settings.name;
     expect(findingHandoff(s, unlinked)).toEqual({ mode: 'edit', scope: 'site', text: `Add a link to the “${name}” index in the site’s menu or on a page, so visitors and search engines can find it` });
-    expect(archiveHandoff(s, 'posts', undefined)).toEqual({ mode: 'edit', scope: 'site', text: `Write a meta description of 50 to 160 characters for the “${name}” index` });
+    expect(archiveHandoff(s, 'posts', undefined)).toEqual({ mode: 'edit', scope: 'site', hostOnly: true, text: `Write a meta description of 50 to 160 characters for the “${name}” index` });
+    // A published category has one of its own to write.
+    const filed = applyOperations(s, [
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News', termId: 'news' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['news'] } }
+    ]).state;
+    expect(archiveHandoff(filed, 'posts', { taxonomy: 'categories', id: 'news' })?.text).toBe(`Write a meta description of 50 to 160 characters for the “News” category of “${name}”`);
     // A tag has no description of its own, and a collection or category that has gone gets none.
     expect(archiveHandoff(s, 'posts', { taxonomy: 'tags', id: 'x' })).toBeNull();
     expect(archiveHandoff(s, 'posts', { taxonomy: 'categories', id: 'gone' })).toBeNull();
@@ -470,7 +482,7 @@ describe('Optimize with AI on a picked document', () => {
         saves.push('all');
         // What the writer held lands in the project a moment later, before the question is worked out.
         await new Promise((r) => setTimeout(r, 0));
-        view.setState({ snapshot: snap(withExcerpt('en_spring', 'Evening wheel classes.'), 2) });
+        view.setState({ snapshot: snap(applyOperations(blog, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', title: 'Evening classes' }]).state, 2) });
         return true;
       },
       { collectionId: 'posts', entryId: 'en_spring' }
@@ -478,7 +490,7 @@ describe('Optimize with AI on a picked document', () => {
     view.setState({ post: { collectionId: 'posts', entryId: 'en_spring' } });
     const h = await handoff.postPreviewHandoff(spring, {}, 'view');
     expect(saves).toEqual(['all']);
-    expect(h).toEqual(editOf('en_spring', 'Spring classes'));
+    expect(h).toEqual(editOf('en_spring', 'Evening classes'));
     // A refused save still asks: the writer says what could not be saved, and Send saves it again first.
     view.setState({ snapshot: snap(withExcerpt('en_spring', 'Saved before.'), 3) });
     const refused = writer.setOpenWriter(
@@ -598,10 +610,11 @@ describe('the request for a Project health warning', () => {
   it('asks for copy in place of the starter’s sample words, and leaves its photos to the author', () => {
     const s = createStarterState('business', 'Studio', true);
     const samples = validateState(s).filter((d) => d.code.startsWith('SAMPLE_'));
-    const copy = samples.filter((d) => d.code === 'SAMPLE_STARTER_COPY' || d.code === 'SAMPLE_DEFAULT' || d.code === 'SAMPLE_ELEMENT_STUB');
+    const copy = samples.filter((d) => (d.code === 'SAMPLE_STARTER_COPY' || d.code === 'SAMPLE_DEFAULT' || d.code === 'SAMPLE_ELEMENT_STUB') && d.owner?.kind === 'page' && d.nodeId);
     expect(copy.length).toBeGreaterThan(0);
-    for (const d of copy.filter((x) => x.owner?.kind === 'page' || x.owner?.kind === 'shell')) expect(diagnosticHandoff(s, d), d.message).toMatchObject({ mode: 'edit' });
-    for (const d of samples.filter((x) => x.code === 'SAMPLE_STARTER_PHOTO')) expect(diagnosticHandoff(s, d)).toBeNull();
+    for (const d of copy) expect(diagnosticHandoff(s, d), d.message).toMatchObject({ mode: 'edit', scope: 'selection', text: expect.stringMatching(/^Replace the sample text/) });
+    const photo = { severity: 'warning' as const, code: 'SAMPLE_STARTER_PHOTO', message: 'photo', owner: { kind: 'page', id: about }, nodeId: s.pages[about]?.rootIds[0] ?? copy[0].nodeId, site: JSON.stringify({ kind: 'element', nodeId: 'n', value: 'a' }) };
+    expect(diagnosticHandoff(s, photo)).toBeNull();
   });
 
   it('asks for a heading level only where the page can set it, on the heading’s own element', () => {
@@ -615,7 +628,13 @@ describe('the request for a Project health warning', () => {
       { type: 'node.setContent', owner, nodeId, field: 'text', value: 'Firing times' }
     ]);
     const skip = warning(added.state, 'HEADING_LEVEL_SKIP', (d) => d.owner?.id === pageId);
-    expect(diagnosticHandoff(added.state, skip)).toMatchObject({ mode: 'edit', scope: 'selection', pageId, text: expect.stringMatching(/^Make the heading “Firing times” on the “Kilns” page a Heading \d/) });
+    const level = /Make it Heading (\d)\.$/.exec(skip.message)![1];
+    expect(diagnosticHandoff(added.state, skip)).toMatchObject({ mode: 'edit', scope: 'selection', pageId, ref: { nodeId }, text: `Make the heading “Firing times” on the “Kilns” page a Heading ${level}, so its headings skip no level` });
+  });
+
+  it('offers none for a card’s inherited picture, whose description is the library’s', () => {
+    const card = { severity: 'warning' as const, code: 'ALT_MISSING', message: 'About: the “Team” card shows its page’s sharing image, which has no description.', owner: { kind: 'page', id: about }, nodeId: base.pages[about].rootIds[0] };
+    expect(diagnosticHandoff(base, card)).toBeNull();
   });
 
   it('offers none for what only the author knows or chooses', () => {
@@ -627,7 +646,8 @@ describe('the request for a Project health warning', () => {
   it('gives a live session’s guest only what its host takes: a page’s or the whole site’s', () => {
     const entry: SeoHandoff = { mode: 'edit', scope: 'entry', collectionId: 'posts', entryId: 'en_1', text: 'x' };
     const element: SeoHandoff = { mode: 'edit', scope: 'selection', pageId: about, ref: { owner: { kind: 'page', id: about }, instancePath: [], nodeId: 'n' }, text: 'x' };
-    expect([entry, element, toAbout, toSite, { mode: 'ask' as const, text: 'x' }].map(guestCanSend)).toEqual([false, false, true, true, true]);
+    const settings = findingHandoff(base, finding('SEO_LLMS_TXT_OFF', { kind: 'site', field: 'llmsTxt' }))!;
+    expect([entry, element, settings, toAbout, toSite, { mode: 'ask' as const, text: 'x' }].map(guestCanSend)).toEqual([false, false, false, true, true, true]);
   });
 });
 
@@ -657,6 +677,27 @@ describe('opening the chat on an entry or an element', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('saves another post open in the writer first, and goes no further when the author moved on meanwhile', async () => {
+    const writer = await load('../../src/renderer/src/lib/post-draft');
+    let land!: () => void;
+    const off = writer.setOpenWriter(
+      () => new Promise<boolean>((r) => (land = () => r(true))),
+      async () => true,
+      { collectionId: 'posts', entryId: 'en_winter' }
+    );
+    view.setState({ post: { collectionId: 'posts', entryId: 'en_winter' } });
+    let opened = open(toPost);
+    view.setState({ modal: { kind: 'settings' } });
+    land();
+    expect(await opened).toBe(false);
+    expect([view.getState().modal, view.getState().leftTab, view.getState().chatDrafts]).toEqual([{ kind: 'settings' }, 'pages', {}]);
+    opened = open(toPost);
+    land();
+    expect(await opened).toBe(true);
+    expect(view.getState().post).toEqual({ collectionId: 'posts', entryId: 'en_spring' });
+    off();
+  });
+
   it('keeps the SEO view that has the post chosen', async () => {
     view.setState({ modal: null, leftTab: 'seo', seoSubject: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' } });
     expect(await open(toPost)).toBe(true);
@@ -664,11 +705,12 @@ describe('opening the chat on an entry or an element', () => {
   });
 
   it('changes nothing in a window with no room for the post beside the chat, or for a post that has gone', async () => {
-    window.innerWidth = 700;
+    const screen = (globalThis as unknown as { window: { innerWidth?: number } }).window;
+    screen.innerWidth = 700;
     try {
       expect(await open(toPost)).toBe(false);
     } finally {
-      delete (window as { innerWidth?: number }).innerWidth;
+      delete screen.innerWidth;
     }
     expect(await open({ ...toPost, entryId: 'en_gone' } as SeoHandoff)).toBe(false);
     const s = view.getState();
