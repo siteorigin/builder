@@ -606,7 +606,7 @@ describe('writing a review edition', () => {
       // An edition of a thousand pages and more names its later pictures with more digits, and is listed all the same.
       const many = '2026-11-27T07-00-00Z-3badc0de';
       mkdirSync(join(project, REVIEWS_DIR, many));
-      writeFileSync(join(project, REVIEWS_DIR, many, 'manifest.json'), JSON.stringify({ ...m, editionId: many, captures: m.captures.map((c, i) => (i === 1 && c.status === 'captured' ? { ...c, file: 'images/1000-1440.png' } : c)) }));
+      writeFileSync(join(project, REVIEWS_DIR, many, 'manifest.json'), JSON.stringify({ ...m, editionId: many, captures: m.captures.map((c, i) => (i === 1 && c.status === 'captured' ? { ...c, file: 'images/1000-1440.png', copy: c.copy && { ...c.copy, file: 'text/1000-1440.json' } } : c)) }));
       expect((await listReviewEditions(project)).map((e: Manifest) => e.editionId)).toEqual([kept.manifest.editionId, many]);
     } finally {
       s.stop();
@@ -772,6 +772,10 @@ describe('saving a review edition as its offline sheet (#1134)', () => {
     writeFileSync(manifest, JSON.stringify({ ...twice, contentDigest: sha(reviewDigestInput(twice)) }));
     expect(await c.exportReviewSheet(edition.editionId, dest)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
     writeFileSync(manifest, whole);
+    // A picture's text named as another picture's, with a digest made to match: not an edition at all.
+    const swapped = { ...m, captures: m.captures.map((x) => (x.status === 'captured' && x.copy ? { ...x, copy: { ...x.copy, file: 'text/777-1234.json' } } : x)) };
+    writeFileSync(manifest, JSON.stringify({ ...swapped, contentDigest: sha(reviewDigestInput(swapped)) }));
+    expect(await c.exportReviewSheet(edition.editionId, dest)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
     // Words of the right digest that are not text an edition keeps.
     const odd = { ...m, captures: m.captures.map((x) => (x.status === 'captured' && x.copy ? { ...x, copy: { ...x.copy, sha256: sha(Buffer.from('{"blocks":[{"type":"text","text":"x","extra":1}],"complete":true}')) } } : x)) };
     const oddWords = join(path, (m.captures.find((x) => x.status === 'captured') as { copy: { file: string } }).copy.file);

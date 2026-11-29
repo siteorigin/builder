@@ -127,7 +127,8 @@ const COPY = `(() => {
   const none = { blocks: [], complete: true };
   if (!root) return none;
   for (let el = root; el; el = el.parentElement) if (el.getAttribute('aria-hidden') === 'true') return none;
-  if (root.checkVisibility && !root.checkVisibility({ opacityProperty: true })) return none;
+  // A box-less main still lays its children out.
+  if (getComputedStyle(root).display !== 'contents' && root.checkVisibility && !root.checkVisibility({ opacityProperty: true })) return none;
   const SKIP = new Set(['script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'object', 'embed', 'select', 'textarea', 'datalist', 'option', 'audio', 'video', 'math']);
   const TEXT = new Set(['p', 'blockquote', 'pre', 'dt', 'dd', 'figcaption', 'caption', 'th', 'td', 'address', 'summary', 'legend']);
   const styles = new Map();
@@ -146,8 +147,7 @@ const COPY = `(() => {
   let chars = 0;
   let complete = true;
   const add = (block, raw) => {
-    // A box inside a line (a flex link) is set apart from the stop after it by a line break, which is no space.
-    const text = raw.replace(/\\s+/g, ' ').replace(/ ([.,;:!?])/g, '$1').trim();
+    const text = raw.replace(/\\s+/g, ' ').trim();
     if (!text || !complete) return;
     if (blocks.length >= ${MAX_REVIEW_COPY_BLOCKS} || chars + text.length > ${MAX_REVIEW_COPY_CHARS}) return void (complete = false);
     chars += text.length;
@@ -159,17 +159,43 @@ const COPY = `(() => {
     run = null;
   };
   const range = document.createRange();
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-    acceptNode(n) {
-      if (n.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
-      if (SKIP.has(n.localName) || n.getAttribute('aria-hidden') === 'true') return NodeFilter.FILTER_REJECT;
-      // A box-less wrapper's children are laid out as its parent's.
-      if (style(n).display === 'contents') return NodeFilter.FILTER_SKIP;
-      // Not laid out at all (display: none, content-visibility: hidden) or see-through: nothing of it is in the picture.
-      if (n.checkVisibility && !n.checkVisibility({ opacityProperty: true })) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
+  const accept = (n) => {
+    if (n.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+    if (SKIP.has(n.localName) || n.getAttribute('aria-hidden') === 'true') return NodeFilter.FILTER_REJECT;
+    // A box-less wrapper's children are laid out as its parent's.
+    if (style(n).display === 'contents') return NodeFilter.FILTER_SKIP;
+    // Not laid out at all (display: none, content-visibility: hidden) or see-through: nothing of it is in the picture.
+    if (n.checkVisibility && !n.checkVisibility({ opacityProperty: true })) return NodeFilter.FILTER_REJECT;
+    return NodeFilter.FILTER_ACCEPT;
+  };
+  /**
+   * The words of a block the page marks as one, as innerText puts them (a box of its own on a line of its own, except
+   * inside a box laid out within the line, such as a flex link), but leaving out what the walk below leaves out.
+   */
+  const textOf = (el, inLine) => {
+    let out = '';
+    for (const c of el.childNodes) {
+      if (c.nodeType === Node.TEXT_NODE) {
+        if (style(el).visibility === 'visible' && !(el.localName === 'details' && !el.open)) out += c.data;
+        continue;
+      }
+      if (c.nodeType !== Node.ELEMENT_NODE) continue;
+      const how = accept(c);
+      if (how === NodeFilter.FILTER_REJECT) continue;
+      if (how === NodeFilter.FILTER_SKIP) {
+        out += textOf(c, inLine);
+        continue;
+      }
+      if (c.localName === 'br') {
+        out += '\\n';
+        continue;
+      }
+      const own = !inLine && !inline(c);
+      out += (own ? '\\n' : '') + textOf(c, inLine || style(c).display.startsWith('inline-')) + (own ? '\\n' : '');
     }
-  });
+    return out;
+  };
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: accept });
   /** On past everything inside the node the walker is at. */
   const past = () => {
     for (;;) {
@@ -182,14 +208,15 @@ const COPY = `(() => {
     if (n.nodeType === Node.ELEMENT_NODE) {
       const tag = n.localName;
       const heading = /^h[1-6]$/.test(tag);
-      if (heading || tag === 'li' || TEXT.has(tag)) {
+      // A list item holding a heading (a card of an archive's grid) is read for its heading and text instead.
+      if (heading || (tag === 'li' && !n.querySelector('h1, h2, h3, h4, h5, h6')) || TEXT.has(tag)) {
         flush();
-        if (heading) add({ type: 'heading', level: Number(tag[1]) }, n.innerText);
+        if (heading) add({ type: 'heading', level: Number(tag[1]) }, textOf(n, false));
         else if (tag === 'li') {
           const list = n.parentElement && /^(ol|ul|menu)$/.test(n.parentElement.localName) ? n.parentElement : n;
           if (!lists.has(list)) lists.set(list, lists.size);
-          add({ type: 'item', list: lists.get(list), ordered: list.localName === 'ol' }, n.innerText);
-        } else add({ type: 'text' }, n.innerText);
+          add({ type: 'item', list: lists.get(list), ordered: list.localName === 'ol' }, textOf(n, false));
+        } else add({ type: 'text' }, textOf(n, false));
         n = past();
         continue;
       }
@@ -398,15 +425,6 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
     const png = Buffer.from(shot.data, 'base64');
     const size = pngSize(png);
     if (!size || size.width !== width || size.height !== height) throw new Stop('failed', `The picture came out ${size ? `${size.width} × ${size.height}` : 'unreadable'} instead of ${width} × ${height}.`);
-    // The words the picture shows, as text, read straight after it as it was laid out; a page whose text cannot be
-    // read keeps its picture all the same (unless the capture was stopped).
-    let copy: ReviewCopy | null = null;
-    try {
-      const read = await evaluate<unknown>(COPY);
-      if (isReviewCopy(read)) copy = read;
-    } catch (e) {
-      if (opts.signal?.aborted) throw e;
-    }
     // A request of the page's own that failed while the picture was being taken is missing from it, and so is an
     // image the page put in place meanwhile (a timer of its own) that cannot be drawn.
     assetsOk();
@@ -414,6 +432,15 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
     assetsOk();
     // Something the page asked for before the picture and is still waiting for may be missing from it.
     if (pending.size) throw new Stop('assets', `The page was still loading: ${[...pending.values()].slice(0, 5).map((u) => shortUrl(u, origin)).join(', ')}.`);
+    // The words the picture shows, as text, read once the picture is known to be whole (so a page whose text cannot
+    // be read in the time left keeps its picture all the same, unless the capture was stopped).
+    let copy: ReviewCopy | null = null;
+    try {
+      const read = await evaluate<unknown>(COPY);
+      if (isReviewCopy(read)) copy = read;
+    } catch (e) {
+      if (opts.signal?.aborted) throw e;
+    }
     if (opts.signal?.aborted) throw new Stop('failed', 'The capture was stopped.');
     return { ok: true, png, height, copy };
   } catch (e) {

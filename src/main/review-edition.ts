@@ -221,8 +221,8 @@ function isManifest(m: unknown, id: string): m is ReviewEditionManifest {
     o.captures.every((c, i) => c?.route === o.routes![Math.floor(i / o.widths!.length)].route && c?.width === o.widths![i % o.widths!.length].width) &&
     // Each picture its own file, as the writer names them: one file shown as two pictures would be checked once.
     new Set(o.captures.flatMap((c) => (c?.status === 'captured' ? [c.file] : []))).size === o.captures.filter((c) => c?.status === 'captured').length &&
-    new Set(o.captures.flatMap((c) => (c?.status === 'captured' && c.copy ? [c.copy.file] : []))).size === o.captures.filter((c) => c?.status === 'captured' && c.copy).length &&
-    o.captures.every((c) => text(c?.route) && typeof c?.width === 'number' && (c.status === 'captured' ? text(c.file) && /^images\/\d{3,}-\d+\.png$/.test(c.file) && hex(c.sha256) && Number.isInteger(c.height) && c.height > 0 && (c.copy === null || (!!c.copy && typeof c.copy === 'object' && text(c.copy.file) && /^text\/\d{3,}-\d+\.json$/.test(c.copy.file) && hex(c.copy.sha256))) : c?.status === 'unavailable' && REASONS.includes(c.reason) && text(c.detail)))
+    // A picture's text is in the file named as the picture is, so it is as much its own as the picture.
+    o.captures.every((c) => text(c?.route) && typeof c?.width === 'number' && (c.status === 'captured' ? text(c.file) && /^images\/\d{3,}-\d+\.png$/.test(c.file) && hex(c.sha256) && Number.isInteger(c.height) && c.height > 0 && (c.copy === null || (!!c.copy && typeof c.copy === 'object' && Object.keys(c.copy).length === 2 && c.copy.file === c.file.replace(/^images\/(.*)\.png$/, 'text/$1.json') && hex(c.copy.sha256))) : c?.status === 'unavailable' && REASONS.includes(c.reason) && text(c.detail)))
   );
 }
 

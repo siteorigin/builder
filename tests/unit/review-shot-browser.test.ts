@@ -83,6 +83,8 @@ beforeAll(async () => {
         <p class="desk">Wide directions</p><p class="phone">Phone directions</p>
         <p hidden>Hidden words</p><p style="opacity:0">Faded words</p><p aria-hidden="true">Decorative words</p>
         <div style="visibility:hidden">Invisible <span style="visibility:visible">but this</span></div>
+        <p>Choose <select><option>Option words</option><option>Other option</option></select> a time<span aria-hidden="true">Icon words</span><span style="opacity:0">Faded inline</span>. Try <span class="badge">this</span>.</p>
+        <ul class="cards"><li><h2>Card title</h2><p>Card excerpt</p></li></ul>
         <h3>Opening   hours</h3>
         <script>window.secret = "Script words";</script>
         <select><option>Option words</option></select>
@@ -91,6 +93,7 @@ beforeAll(async () => {
     )
   );
   put('plain-main/index.html', page('Plain main', '', '<p>Outside</p><main><p>Inside</p></main>'));
+  put('boxless-main/index.html', page('Boxless main', '', '<main id="main" style="display:contents"><p>Visible copy</p></main>'));
   put('hidden-main/index.html', page('Hidden main', '', '<main aria-hidden="true">Kept from readers<p>and this</p></main>'));
   put('lazy/index.html', page('Lazy', '', `${tall(3000)}<img id="late" loading="lazy" src="/client/blue.png" width="40" height="40" style="display:block">`));
   server = await previews.serve(root, '/client');
@@ -177,6 +180,9 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
       { type: 'text', text: 'More' },
       { type: 'text', text: 'Wide directions' },
       { type: 'text', text: 'but this' },
+      { type: 'text', text: 'Choose a time. Try this.' },
+      { type: 'heading', level: 2, text: 'Card title' },
+      { type: 'text', text: 'Card excerpt' },
       { type: 'heading', level: 3, text: 'Opening hours' }
     ];
     expect(desk.copy).toEqual({ complete: true, blocks });
@@ -187,6 +193,8 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
     expect(await shoot('plain-main/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [{ type: 'text', text: 'Inside' }] } });
     expect(await shoot('über/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [{ type: 'text', text: 'Über uns' }] } });
     expect(await shoot('hidden-main/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [] } });
+    // A main laid out without a box of its own still shows its children.
+    expect(await shoot('boxless-main/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [{ type: 'text', text: 'Visible copy' }] } });
   });
 
   it('lays the page out at a phone width', async () => {
