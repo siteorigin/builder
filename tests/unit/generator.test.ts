@@ -634,12 +634,30 @@ describe('SEO and performance', () => {
     expect(hero).toMatch(/<SoImage \{image\} eager=\{so_eager\} sizes="\(min-width: 1024px\) 59vw, 100vw"/);
   });
 
-  // Release gap: the release's testimonials portraits give their images no sizes.
-  it.fails('gives the testimonial portraits realistic sizes', () => {
+  it('gives the testimonial portraits realistic sizes', () => {
     const files = generateProject(fresh());
     const testimonials = [...files.entries()].find(([p]) => p.endsWith('testimonials-grid.svelte'))![1];
-    expect(testimonials).toMatch(/\bsizes="[^"]+"/);
+    // The portrait is a 44px circle at every size.
+    expect(testimonials).toContain('<SoImage image={item.portrait} sizes="44px" class="testimonials__portrait" />');
   });
+
+  // Issue #1988: an image with no sizes takes the runtime's 100vw, so a browser downloads a copy for the whole window.
+  for (const pack of ['foundation', 'foundation-alt']) {
+    it(`${pack} gives every picture its sections show the sizes their layout gives it`, () => {
+      const images = getTheme(pack).components.flatMap((c) => [...(c.source ?? '').matchAll(/<SoImage\b[^>]*?\/>/g)].map((m) => [c.componentId, m[0]] as const));
+      expect(images.length).toBeGreaterThan(15);
+      expect(images.filter(([, tag]) => !/\ssizes=/.test(tag)).map(([id]) => id)).toEqual([]);
+      const sizes = (id: string) => images.find(([c]) => c === id)![1].match(/\ssizes="([^"]+)"/)?.[1];
+      // Seven of twelve columns from desktop, capped by the 1200px container (less the frame), the whole width below.
+      expect(sizes('content.media')).toBe('(min-width: 1280px) 640px, (min-width: 1024px) 50vw, 100vw');
+      expect(sizes('hero.screenshot')).toBe('(min-width: 1280px) 1200px, 100vw');
+      expect(sizes('features.bento')).toBe('(min-width: 1280px) 793px, (min-width: 1024px) 62vw, 100vw');
+      expect(sizes('tabs.showcase')).toBe('(min-width: 1280px) 654px, (min-width: 768px) 50vw, 100vw');
+      // A logo and a block fill what their place gives them: the browser measures it where it can, for a lazy picture.
+      expect(sizes('logos.strip')).toMatch(/^auto, /);
+      expect(sizes('block.feature')).toBe('auto, 100vw');
+    });
+  }
 
   /**
    * A Section on the home page holding a Grid of three photos, built the way the editor builds it (issue #170). The
