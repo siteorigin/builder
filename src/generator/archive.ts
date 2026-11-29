@@ -363,11 +363,11 @@ font-size: var(--so-text-small-size, 0.875rem);
 line-height: var(--so-text-small-line-height, 1.5);`
   ],
   [
-    // A record's facts: each its label over its value, as many to a row as fit the card, in the small type a date
-    // line takes.
+    // A record's facts: each its label over its value, as many to a row as fit the card (one, in a card narrower than
+    // a column, as with enlarged text on a phone), in the small type a date line takes.
     [['.so-archive__facts', 'facts']],
     `display: grid;
-grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+grid-template-columns: repeat(auto-fill, minmax(min(7.5rem, 100%), 1fr));
 gap: var(--so-space-xs, 0.5rem) var(--so-space-md, 1rem);
 margin: 0;
 font-family: var(--so-text-small-family, inherit);
@@ -375,7 +375,9 @@ font-size: var(--so-text-small-size, 0.875rem);
 line-height: var(--so-text-small-line-height, 1.5);`
   ],
   [[['.so-archive__facts dt', 'facts']], `color: var(--so-color-muted, inherit);`],
-  [[['.so-archive__facts dd', 'facts']], `margin: 0;`],
+  // A long value (a catalogue number, an address) wraps inside its card rather than running past its border.
+  [[['.so-archive__facts dd', 'facts']], `margin: 0;
+overflow-wrap: anywhere;`],
   [
     // The Post grid section's columns: one on phones, two on tablets, three from desktops.
     [['.so-archive__grid', 'grid']],

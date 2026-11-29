@@ -180,6 +180,25 @@ describe('the browse index', () => {
     expect(rows.find((r) => r.id === 'en_quay')!.values['field.price']).toBe(0);
   });
 
+  it('gives a record no author, and keeps an article\u2019s date and author with no facts, in the index and its results (#1857)', () => {
+    const s = run(homes(FULL), { type: 'entry.update', collectionId: 'homes', entryId: 'en_cliff', author: 'Zoë Lane' } as EditOperation);
+    expect(buildBrowseIndex(s, 'homes').find((r) => r.id === 'en_cliff')).toMatchObject({ byline: '', date: '' });
+    const records = generateProject(s).get(archiveFile('/homes/'))!;
+    expect(records).toContain('{#each entry.facts as fact');
+    expect(records).not.toContain('{#if entry.date || entry.byline}');
+    const posts = run(
+      createStarterState('business', 'Coast Realty', false),
+      { type: 'collection.create', collectionId: 'posts', fields: { price: { type: 'string', label: 'Price', default: '' } } } as EditOperation,
+      { type: 'collection.update', collectionId: 'posts', browse: { search: true } } as EditOperation,
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_hello', title: 'Hello', draft: false, publishedAt: '2026-03-01', author: 'Ana', body: ['Hi.'], values: { price: '£5' } } as EditOperation
+    );
+    expect(buildBrowseIndex(posts, 'posts')[0]).toMatchObject({ date: '2026-03-01', dateLabel: expect.stringContaining('2026'), byline: 'Ana', facts: [] });
+    const blog = generateProject(posts).get(archiveFile('/blog/'))!;
+    expect(blog).toContain('{#if entry.date || entry.byline}');
+    expect(blog).not.toContain('entry.facts');
+    expect(blog).not.toContain('so-archive__facts');
+  });
+
   it('finds an entry by what the site shows of it: never by a field no control shows', () => {
     const s = homes(FULL);
     const text = buildBrowseIndex(s, 'homes').find((r) => r.id === 'en_cliff')!.text!;

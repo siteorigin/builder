@@ -75,7 +75,7 @@ function blockOf(f: CollectionFieldSchema): FieldBlock {
     case 'richtext':
       return 'passage';
     case 'string':
-      return f.multiline ? 'passage' : 'fact';
+      return 'passage';
     default:
       return 'fact';
   }
