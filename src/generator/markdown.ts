@@ -185,7 +185,7 @@ function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock, columns: ListColu
     const indent = ' '.repeat(depth ? columns[depth - 1] : 0);
     // An item with no words is kept where it holds the list after it.
     const items = b.items.map((it) => spansMarkdown(ctx, it)).filter((lines, i) => lines.length || i === b.items.length - 1);
-    if (!items.some((lines) => lines.length)) return null;
+    if (!items.length) return null;
     let last = indent.length;
     const text = items
       .map((lines, i) => {

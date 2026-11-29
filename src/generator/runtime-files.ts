@@ -398,7 +398,7 @@ export const RICHTEXT_SVELTE = `<script>
 		for (const entry of entries(input)) {
 			if (typeof entry === 'string') out.push(segments(entry));
 			else if (entry?.type === 'p' && Array.isArray(entry.spans)) out.push(entry.spans);
-			else if (entry?.type === kind && Array.isArray(entry.items)) out.push(...entry.items);
+			else if (entry?.type === kind && Array.isArray(entry.items) && !entry.depth) out.push(...entry.items);
 			else return null;
 		}
 		return out;
@@ -852,7 +852,7 @@ export function richList(value, kind) {
 	const items = [];
 	for (const b of value) {
 		if (b && b.type === 'p' && Array.isArray(b.spans)) items.push(b.spans);
-		else if (b && b.type === kind && Array.isArray(b.items)) items.push(...b.items);
+		else if (b && b.type === kind && Array.isArray(b.items) && !b.depth) items.push(...b.items);
 		else return value;
 	}
 	return items.length ? [{ type: kind, items }] : value;

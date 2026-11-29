@@ -75,6 +75,8 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
   let list: RichListBlock | null = null;
   /** Whether the list item being read has put an item in its list yet. */
   let itemPut = false;
+  /** Words of a list item after a list inside it: they go on in that item's own words, after a line break. */
+  let after: RichSpan[] | null = null;
   let type: RichTextBlock['type'] = 'p';
   let droppedLinks = 0;
   /** The breaks read from <br>: the last one in a block shows no line (see flush). */
@@ -89,7 +91,8 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
     while (last >= 0 && !brs.has(run[last]) && !shown.has(run[last])) last--;
     if (last >= 0 && brs.has(run[last])) run.splice(last, 1);
     if (run.some((s) => s.text.trim())) {
-      if (list) {
+      if (list && after) after.push({ text: '\n' }, ...run);
+      else if (list) {
         list.items.push(run);
         itemPut = true;
       } else blocks.push({ type, spans: run });
@@ -176,11 +179,14 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
       // In an article it is a list of its own one level down, belonging to the item it is in: an item with no words
       // before it holds it all the same.
       if (outer && !itemPut) outer.items.push([]);
+      const holder = outer ? outer.items[outer.items.length - 1] : null;
       const depth = outer ? (outer.depth ?? 0) + 1 : 0;
       const own: RichListBlock = { type: tag === 'ol' ? 'ol' : n.check ? 'check' : 'ul', items: [], ...(depth ? { depth } : {}) };
       list = own;
       blocks.push(own);
       const was = itemPut;
+      const wasAfter = after;
+      after = null;
       children();
       flush();
       if (outer) {
@@ -188,17 +194,26 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
         list = { type: outer.type, items: [], ...(outer.depth ? { depth: outer.depth } : {}) };
         blocks.push(list);
         itemPut = true;
+        after = holder;
       } else {
         list = null;
         itemPut = was;
+        after = wasAfter;
       }
     } else if (tag === 'li' && list) {
       flush();
       const was = itemPut;
+      const wasAfter = after;
       itemPut = false;
+      after = null;
       children();
       flush();
       itemPut = was;
+      after = wasAfter;
+    } else if ((tag === 'td' || tag === 'th') && list) {
+      // A table inside a list item keeps its cells' words apart.
+      run.push({ text: ' ', ...inner });
+      children();
     } else if (Object.hasOwn(TEXT_BLOCK, tag) && !list) {
       flush();
       const outer = type;

@@ -955,6 +955,39 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
     expect(text).toContain('    - [x] Deepest');
   });
 
+  it('writes cells and code that look like the text form\'s own marks so they read back as they were', () => {
+    const tricky: RichText = cleanBlocks([
+      { type: 'table', head: true, rows: [[[{ text: '---' }]], [[{ text: ':--' }]], [[{ text: 'a<br>b' }]]] },
+      { type: 'table', rows: [[[{ text: '---' }], [{ text: '-5' }]]] },
+      { type: 'p', spans: [{ text: 'x**y', code: true, strong: true }, { text: ' and ' }, { text: 'a*b*', code: true, em: true }] }
+    ]);
+    expect(read(write(tricky))).toEqual(tricky);
+  });
+
+  it('refuses a table larger than a table holds, counted with every row as wide as the widest', () => {
+    const rows = [Array.from({ length: 30 }, () => [{ text: 'x' }]), ...Array.from({ length: 167 }, () => [[{ text: 'y' }]])];
+    expect(() => normalizeRichText([{ type: 'table', rows }], s, 'Body', undefined, { article: true })).toThrow('a table has at most 30 columns and 5000 cells');
+    const wide = [Array.from({ length: 31 }, (_, i) => [{ text: String(i) }])];
+    expect(() => normalizeRichText([{ type: 'table', rows: wide }], s, 'Body', undefined, { article: true })).toThrow('a table has at most 30 columns');
+  });
+
+  it('reads body lines side by side together in an article, a break or a table without headings still starting afresh', () => {
+    const body = (lines: string[]) => normalizeRichText(lines, s, 'Body', undefined, { article: true });
+    expect(body(['A\\', 'B'])).toEqual([{ type: 'p', spans: [{ text: 'A\n' }] }, { type: 'p', spans: [{ text: 'B' }] }]);
+    const headless = '| --- | --- |\n| a | b |';
+    expect(body([headless, headless]).filter((b) => b.type === 'table')).toHaveLength(2);
+    expect(body(['- One', '  - Two'])).toEqual([{ type: 'ul', items: [[{ text: 'One' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'Two' }]] }]);
+  });
+
+  it('keeps the words a list item has after a list inside it in that item', () => {
+    const read = blocksFromDom([{ tag: 'ol', children: [{ tag: 'li', children: ['Before', { tag: 'ul', children: [{ tag: 'li', children: ['Child'] }] }, 'After'] }, { tag: 'li', children: ['Next'] }] }], pages, { link: () => null });
+    expect(read.blocks).toEqual([
+      { type: 'ol', items: [[{ text: 'Before\nAfter' }]] },
+      { type: 'ul', depth: 1, items: [[{ text: 'Child' }]] },
+      { type: 'ol', items: [[{ text: 'Next' }]] }
+    ]);
+  });
+
   it('reads the forms only in an article: elsewhere they stay words', () => {
     const plain = parseRichText('```\ncode\n```\n\n---\n\n| a | b |\n\n- top\n  - inner\n\nwith `ticks`', { markdown: true });
     expect(plain.some((b) => b.type !== 'p' && b.type !== 'ul')).toBe(false);

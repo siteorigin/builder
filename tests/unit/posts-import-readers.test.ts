@@ -286,6 +286,9 @@ describe('formatting post text has no form for (#1506)', () => {
         ]
       }
     ]);
+    // Nested items keep their depth, and a fenced block keeps its tabs and what a reference definition looks like in it.
+    expect(md('- A\n  - B\n    - C').blocks).toEqual([{ type: 'ul', items: [[{ text: 'A' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'B' }]] }, { type: 'ul', depth: 2, items: [[{ text: 'C' }]] }]);
+    expect(md('```\n\tif (a)\n```js\n[example]: /target\n```').blocks).toEqual([{ type: 'pre', spans: [{ text: '\tif (a)\n```js\n[example]: /target' }] }]);
     expect(md('Above\n\n---\n\nBelow').blocks).toEqual([{ type: 'p', spans: [{ text: 'Above' }] }, { type: 'hr' }, { type: 'p', spans: [{ text: 'Below' }] }]);
   });
 });

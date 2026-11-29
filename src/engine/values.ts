@@ -1,6 +1,6 @@
 import type { ChoiceOption, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
 import { canonicalRels } from '@shared/link-rel';
-import { articleOnly, cleanBlocks, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
+import { articleOnly, cleanBlocks, endsWithBreak, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, headingRowEnds, isTableBlock, startsHeadlessTable, tableFits, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
 import { collectionRoutes, findEntry } from '@shared/collections';
 import { collectionIndexRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
@@ -234,8 +234,6 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     if (isImageBlock(raw)) return figure(raw as unknown as Record<string, unknown>);
     if (raw.type === 'hr') return { type: 'hr' };
     if (raw.type === 'table') {
-      const cells = raw.rows.reduce((n, r) => n + r.length, 0);
-      if (raw.rows.some((r) => r.length > MAX_TABLE_COLUMNS) || cells > MAX_TABLE_CELLS) fail(`${label}: a table has at most ${MAX_TABLE_COLUMNS} columns and ${MAX_TABLE_CELLS} cells.`);
       return { type: 'table', rows: raw.rows.map((r) => r.map(run)), ...(raw.head ? { head: true as const } : {}) };
     }
     if (isListBlock(raw)) return { type: raw.type, items: raw.items.map(run), ...(raw.depth ? { depth: raw.depth } : {}) };
@@ -252,11 +250,13 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   if (typeof v === 'string') blocks = fromText(v);
   else if (Array.isArray(v)) {
     // In an article, lines side by side are read together: a fenced block of code or a table takes several, and an
-    // item indented under another belongs to it.
+    // item indented under another belongs to it. A line that ends in a break, or a table that starts with its line of
+    // dashes (one without headings), still starts afresh, as it did on its own.
     const parts: unknown[] = [];
     for (const x of v) {
       const text = typeof x === 'string' || typeof x === 'number' ? String(x) : null;
-      if (isArticle && text !== null && typeof parts[parts.length - 1] === 'string') parts[parts.length - 1] += `\n${text}`;
+      const prev = parts[parts.length - 1];
+      if (isArticle && text !== null && typeof prev === 'string') parts[parts.length - 1] = `${prev}${endsWithBreak(prev) || (startsHeadlessTable(text) && !headingRowEnds(prev)) ? '\n\n' : '\n'}${text}`;
       else parts.push(text ?? x);
     }
     blocks = parts.flatMap((x) => {
@@ -267,6 +267,8 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   }
   else fail(`${label}: expected text, paragraphs or rich text blocks.`);
   const out = mergeLists(cleanBlocks(blocks!));
+  // A table's size is counted with every row as wide as the widest, as it is kept.
+  if (out.some((b) => isTableBlock(b) && !tableFits(b.rows))) fail(`${label}: a table has at most ${MAX_TABLE_COLUMNS} columns and ${MAX_TABLE_CELLS} cells.`);
   // Code, tables, rules and lists inside lists belong to an article, as its headings and pictures do.
   if (!isArticle)
     for (const b of out) {

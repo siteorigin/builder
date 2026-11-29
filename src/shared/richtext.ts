@@ -115,7 +115,8 @@ export function articleOnly(b: RichBlock): string | null {
   if (b.type === 'table') return 'tables';
   if (b.type === 'hr') return 'horizontal rules';
   if (isListBlock(b) && b.depth) return 'lists inside list items';
-  return spanRuns(b).some((run) => run.some((s) => s.code)) ? 'code' : null;
+  // Damaged text (a hand edit) holds runs that are not lists of spans: none of them is code.
+  return spanRuns(b).some((run) => Array.isArray(run) && run.some((s) => !!s && typeof s === 'object' && s.code)) ? 'code' : null;
 }
 
 /** Text of a picture's description or caption as a page shows it: one line, spaces collapsed. */
@@ -132,12 +133,16 @@ const oneLine = (v: unknown) =>
 export function withoutArticleForms(blocks: RichText): RichText {
   const plain = (run: RichSpan[]) => run.map(({ code: _code, ...s }) => s);
   const out: RichBlock[] = [];
+  /** The kind of the list at the top that lists inside its items join. */
+  let top: RichListType | null = null;
   for (const b of blocks) {
+    if (!isListBlock(b)) top = null;
     if (isImageBlock(b) || isRuleBlock(b)) continue;
-    if (isTableBlock(b)) {
-      for (const r of b.rows) out.push({ type: 'p', spans: r.filter((c) => c.length).flatMap((c, i) => [...(i ? [{ text: ' · ' }] : []), ...plain(c)]) });
-    } else if (isListBlock(b)) out.push({ type: b.type, items: b.items.map(plain) });
-    else if (isTextBlock(b)) out.push({ type: b.type === 'h2' ? 'h3' : b.type === 'pre' ? 'p' : b.type, spans: plain(b.spans) });
+    if (isTableBlock(b)) out.push(...tableAsParagraphs(b, plain));
+    else if (isListBlock(b)) {
+      if (!b.depth || !top) top = b.type;
+      out.push({ type: top, items: b.items.map(plain) });
+    } else if (isTextBlock(b)) out.push({ type: b.type === 'h2' ? 'h3' : b.type === 'pre' ? 'p' : b.type, spans: plain(b.spans) });
   }
   return mergeLists(cleanBlocks(out));
 }
@@ -222,14 +227,28 @@ export function codeText(text: string): string {
     .replace(/\s+$/, '');
 }
 
+/** Whether a table is within what a table holds (MAX_TABLE_COLUMNS wide, MAX_TABLE_CELLS once every row is as wide as the widest). */
+export function tableFits(rows: unknown[][]): boolean {
+  const width = Math.max(0, ...rows.map((r) => (Array.isArray(r) ? r.length : 0)));
+  return width <= MAX_TABLE_COLUMNS && rows.length * width <= MAX_TABLE_CELLS;
+}
+
+/** A table as paragraphs, one a row, its cells parted by " · ": for text that cannot keep the table itself. */
+export function tableAsParagraphs(b: RichTableBlock, keep: (run: RichSpan[]) => RichSpan[] = (r) => r): RichTextBlock[] {
+  return b.rows.map((r) => ({ type: 'p' as const, spans: r.filter((c) => Array.isArray(c) && c.length).flatMap((c, i) => [...(i ? [{ text: ' · ' }] : []), ...keep(c)]) }));
+}
+
+/** Far past what a table holds: a damaged one is cut here rather than padded out without end (normalizeRichText refuses one too big). */
+const TABLE_SAFETY_CELLS = 200_000;
+
 /** A table's rows as it keeps them: every cell's run canonical, and every row as wide as the widest. Null when it holds no words. */
 function cleanTable(b: RichTableBlock): RichTableBlock | null {
-  const rows = (Array.isArray(b.rows) ? b.rows : []).map((r) => (Array.isArray(r) ? r : []).slice(0, MAX_TABLE_COLUMNS).map((c) => (Array.isArray(c) ? cleanSpans(c) : [])));
+  const rows = (Array.isArray(b.rows) ? b.rows : []).map((r) => (Array.isArray(r) ? r : []).slice(0, TABLE_SAFETY_CELLS).map((c) => (Array.isArray(c) ? cleanSpans(c) : [])));
   // Empty rows at the end of a table show nothing; one between rows is a row.
   while (rows.length && !rows[rows.length - 1].some((c) => c.length)) rows.pop();
   const width = Math.max(0, ...rows.map((r) => r.length));
   if (!width || !rows.some((r) => r.some((c) => c.length))) return null;
-  const kept = rows.slice(0, Math.max(1, Math.floor(MAX_TABLE_CELLS / width)));
+  const kept = rows.slice(0, Math.max(1, Math.floor(TABLE_SAFETY_CELLS / width)));
   for (const r of kept) while (r.length < width) r.push([]);
   return { type: 'table', rows: kept, ...(b.head ? { head: true as const } : {}) };
 }
@@ -426,11 +445,19 @@ function codeClose(text: string, from: number, n: number): number {
 }
 
 /** Where the closing run for an opening run of `n` asterisks starts, or -1. */
-function findClose(text: string, from: number, n: number, escapes: boolean): number {
+function findClose(text: string, from: number, n: number, escapes: boolean, code = false): number {
   let stars = 0;
   for (let i = from; i < text.length; ) {
     if (escapes && text[i] === '\\') {
       i += 2;
+      continue;
+    }
+    // Code within a line holds its asterisks as written: none of them closes a mark.
+    if (code && text[i] === '`') {
+      let end = i;
+      while (text[end] === '`') end++;
+      const close = codeClose(text, end, end - i);
+      i = close < 0 ? end : close + (end - i);
       continue;
     }
     if (text[i] !== '*') {
@@ -477,6 +504,12 @@ function parseInline(text: string, marks: Partial<RichSpan>, opts: ParseOptions,
       i += 2;
       continue;
     }
+    // `\<` is a "<" the cell holds (its text "<br>" written so).
+    if (opts.cell && c === '\\' && text[i + 1] === '<') {
+      buf += '<';
+      i += 2;
+      continue;
+    }
     if (opts.cell && c === '<' && text.startsWith('<br>', i)) {
       buf += '\n';
       i += 4;
@@ -511,7 +544,7 @@ function parseInline(text: string, marks: Partial<RichSpan>, opts: ParseOptions,
       while (text[end] === '*') end++;
       const run = end - i;
       const canOpen = depth < MAX_MARK_DEPTH && run <= 3 && end < text.length && !/\s/.test(text[end]) && !unclosed.has(run);
-      const close = canOpen ? findClose(text, end, run, escapes) : -1;
+      const close = canOpen ? findClose(text, end, run, escapes, !!opts.articles && escapes) : -1;
       if (close < 0) {
         if (canOpen) unclosed.add(run);
         buf += text.slice(i, end);
@@ -631,6 +664,17 @@ const RULE_RE = /^ {0,3}-{3,}\s*$/;
 const TABLE_LINE_RE = /^ {0,3}\|/;
 /** A table's line of dashes: `| --- | :-: |`. */
 const DELIMITER_RE = /^ {0,3}\|(?:\s*:?-+:?\s*\|)+\s*$/;
+
+/** Whether text starts with a table's line of dashes: a table without headings, as the text form writes one. */
+export const startsHeadlessTable = (text: string): boolean => DELIMITER_RE.test(text.split(/\r?\n/, 1)[0]);
+
+/** Whether text ends in a table's one row so far, which a line of dashes next makes its row of headings. */
+export function headingRowEnds(text: string): boolean {
+  const lines = text.split(/\r?\n/);
+  let rows = 0;
+  for (let i = lines.length - 1; i >= 0 && TABLE_LINE_RE.test(lines[i]); i--) rows++;
+  return rows === 1 && !DELIMITER_RE.test(lines[lines.length - 1]);
+}
 
 /** One line of a table split into its cells' text, at each `|` not escaped. */
 function tableCells(line: string): string[] {
@@ -769,6 +813,8 @@ export function toRichText(v: unknown, plainAs?: RichListType): RichText {
  */
 export function asParagraphList(blocks: RichText, kind: RichListType): RichText {
   const items: RichSpan[][] = [];
+  // Lists inside list items (an article's) show as written: one list of items would lose who holds them.
+  if (blocks.some((b) => isListBlock(b) && b.depth)) return blocks;
   for (const b of blocks) {
     if (b.type === 'p') items.push(b.spans);
     else if (b.type === kind && isListBlock(b)) items.push(...b.items);
@@ -813,7 +859,7 @@ export function richTextToPlain(blocks: RichText): string {
 /** A line break inside a block ends its line with a backslash, and the block goes on in the next line. In a table's cell it is `<br>`, and a pipe is escaped. */
 function escapeInline(text: string, cell = false): string {
   const marks = text.replace(/[\\*[\]`]/g, '\\$&');
-  return cell ? marks.replace(/\|/g, '\\|').replace(/\n/g, '<br>') : marks.replace(/\n/g, '\\\n');
+  return cell ? marks.replace(/\|/g, '\\|').replace(/<br>/g, '\\<br>').replace(/\n/g, '<br>') : marks.replace(/\n/g, '\\\n');
 }
 
 /** A line that would read as a block marker keeps its first character literal. */
@@ -867,7 +913,9 @@ function fenceToMarkdown(text: string): string {
 /** A table as the text form writes it: a row a line, `|` between cells, a line of dashes under a row of headings or, with none, first. */
 function tableToMarkdown(b: RichTableBlock, pages: RichPages): string {
   const width = b.rows[0]?.length ?? 0;
-  const row = (r: RichSpan[][]) => `| ${r.map((c) => spansToMarkdown(c, pages, true)).join(' | ')} |`;
+  // A cell of dashes alone keeps its first one literal, so no row of words reads as the line of dashes.
+  const cell = (c: RichSpan[]) => spansToMarkdown(c, pages, true).replace(/^(:?)-/, '$1\\-');
+  const row = (r: RichSpan[][]) => `| ${r.map(cell).join(' | ')} |`;
   const dashes = `|${' --- |'.repeat(width)}`;
   const rows = b.rows.map(row);
   return (b.head ? [rows[0], dashes, ...rows.slice(1)] : [dashes, ...rows]).join('\n');

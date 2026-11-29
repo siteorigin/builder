@@ -15,7 +15,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import type { EditOperation } from '@shared/ops';
 import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
 import { syncedRefusal } from '@shared/collection-grant';
-import { ENTRY_LINK_PREFIX, entryTarget, isImageBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
+import { ENTRY_LINK_PREFIX, entryTarget, isImageBlock, isListBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
 import { sha256Hex } from '@shared/sha256';
 import { libraryAlt } from '@shared/asset-alt';
 import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeRichText } from '@engine/values';
@@ -458,14 +458,17 @@ function blockEditValue(edit: NonNullable<UpsertEntryArgs['blockEdit']>, body: R
   if (typeof made === 'string') return issue(made.replace(/\.$/, ''));
   if (!made.length) return issue('the block is empty. To take a block out, send body with the whole text without it');
   if (made.length > 1) return issue(`this Markdown makes ${made.length} blocks, and blockEdit changes one. Send the one block (its lines are one block when they are items of one list), or body to add blocks`);
+  // A list inside a list item, read alone, is at the top: it stays as deep as the block it replaces.
+  const was = body[edit.block];
+  if (was && isListBlock(was) && was.depth && isListBlock(made[0]) && !made[0].depth) made[0] = { ...made[0], depth: was.depth };
   const next = body.slice();
   next[edit.block] = made[0];
   const stored = store(next);
   if (typeof stored === 'string') return issue(stored.replace(/\.$/, ''));
   // Every other block as any write stores it: one kept in a form the engine writes more simply (two spans with the same
   // marks, left by a link pointed elsewhere) is no change of the author's, and does not stand in the way.
-  const was = store(body);
-  const expected = typeof was === 'string' || was.length !== body.length ? null : was.map((b, i) => (i === edit.block ? made[0] : b));
+  const before = store(body);
+  const expected = typeof before === 'string' || before.length !== body.length ? null : before.map((b, i) => (i === edit.block ? made[0] : b));
   if (!expected || sortedJson(stored) !== sortedJson(expected)) return issue('stored there, this block would join or change the block next to it (a list beside a list becomes one). Send another kind of block, or body with the whole text');
   return stored;
 }
