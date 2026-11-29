@@ -289,10 +289,10 @@ try {
   await aiSwitch().click();
   await eventually(async () => assert.equal((await hostState()).ai?.[ann.guestId]?.allowed, true, 'the host lets Ann use its AI'));
   await closeShare();
-  const ask = gw.getByRole('textbox', { name: 'Ask the host’s AI' });
+  const ask = gw.getByRole('textbox', { name: 'Your request to the host’s AI' });
   await ask.waitFor({ timeout: 15000 });
-  await gw.getByText('Running on the host’s AI.').waitFor();
-  assert.equal(await gw.getByRole('radio', { name: /^Selection · / }).isChecked(), true, 'the request is about the selected hero');
+  await gw.getByText('Runs on the host’s AI').waitFor();
+  assert.equal(await gw.locator('button.scope-chip svg.lucide-mouse-pointer-click').count(), 1, 'the request is about the selected hero');
   const log = gw.getByRole('list', { name: 'Your AI requests' });
   const turn = (text) => log.locator('.remote-chat-turn', { hasText: text });
   const before = await hostSnap();

@@ -17,9 +17,10 @@ export interface LiveHostAiDeps {
 
 /**
  * The host's assistant as live-session collaborators reach it (#769), for LiveHostManager.ai. A collaborator's request
- * names the page it shows, or the element selected there, and nothing else: the request the assistant is given is an
- * edit of that, made in the project opening the session belongs to, sent to whichever model this computer's Settings
- * choose. The page's title is the host's, read here, never the guest's word for it.
+ * names the page it shows, the element selected there, or the whole site from that page, and nothing else: the request
+ * the assistant is given is an edit of that, or a question about the page or element, which changes nothing (#1806),
+ * made in the project opening the session belongs to, sent to whichever model this computer's Settings choose. The
+ * page's title is the host's, read here, never the guest's word for it.
  */
 export function liveHostAi(deps: LiveHostAiDeps): LiveHostAi {
   return {
@@ -28,14 +29,16 @@ export function liveHostAi(deps: LiveHostAiDeps): LiveHostAi {
       if (!state || deps.opening() !== opening) return { ok: false, message: 'The host’s project is not open.' };
       const page = Object.hasOwn(state.pages, context.pageId) ? state.pages[context.pageId] : undefined;
       if (!page) return { ok: false, message: 'That page is no longer in the site.' };
+      // A question has no scope: it reads the page or the element and changes nothing, as the author's own do.
+      const ask = context.mode === 'ask';
       const chat: ChatContext = {
         pageId: context.pageId,
         pageTitle: page.title,
         selection: context.selection,
         selectionLabel: context.selectionLabel ?? null,
         viewport: context.viewport,
-        mode: 'edit',
-        scope: context.scope
+        mode: ask ? 'ask' : 'edit',
+        ...(ask ? {} : { scope: context.scope })
       };
       return deps.send(text, chat, delegation);
     },

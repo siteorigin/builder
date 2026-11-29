@@ -402,6 +402,10 @@ describe('checking an AI call (#769)', () => {
     expect(checkRpcRequest('collaborator', 'ai.send', ['  Make the heading bigger  ', page])).toEqual({ ok: true, value: { method: 'ai.send', args: ['Make the heading bigger', page] } });
     expect(checkRpcRequest('collaborator', 'ai.send', ['Bolder', { ...page, scope: 'selection', selection: heading, selectionLabel: 'Home → Heading' }])).toMatchObject({ ok: true, value: { args: ['Bolder', { scope: 'selection', selection: heading, selectionLabel: 'Home → Heading' }] } });
     expect(checkRpcRequest('collaborator', 'ai.send', ['Bolder', { ...page, scope: 'selection', selection: header }])).toEqual({ ok: true, value: { method: 'ai.send', args: ['Bolder', { ...page, scope: 'selection', selection: header }] } });
+    // A question about the page or the element, and an edit of the whole site from the page shown (#1806).
+    expect(checkRpcRequest('collaborator', 'ai.send', ['Why?', { ...page, mode: 'ask' }])).toEqual({ ok: true, value: { method: 'ai.send', args: ['Why?', { ...page, mode: 'ask' }] } });
+    expect(checkRpcRequest('collaborator', 'ai.send', ['Warmer buttons', { ...page, scope: 'site' }])).toEqual({ ok: true, value: { method: 'ai.send', args: ['Warmer buttons', { ...page, scope: 'site' }] } });
+    expect(checkRpcRequest('collaborator', 'ai.send', ['Hi', { ...page, mode: 'edit' }])).toEqual({ ok: true, value: { method: 'ai.send', args: ['Hi', page] } });
     expect(checkRpcRequest('collaborator', 'ai.stop', ['run-1'])).toEqual({ ok: true, value: { method: 'ai.stop', args: ['run-1'] } });
     expect(checkRpcRequest('collaborator', 'ai.answer', ['run-1', 'q1', ' Yes '])).toEqual({ ok: true, value: { method: 'ai.answer', args: ['run-1', 'q1', 'Yes'] } });
   });
@@ -414,10 +418,12 @@ describe('checking an AI call (#769)', () => {
     refused(['x'.repeat(8001), page]);
     refused(['Hi']);
     refused(['Hi', page, 'conversation-1']);
-    // A model, a mode, a component edited everywhere, a post, a layout, attached images or the whole site: the host's.
-    for (const extra of [{ recipient: { provider: 'openai', model: 'x' } }, { mode: 'ask' }, { component: { id: 'c', name: 'C' } }, { post: { collectionId: 'c', entryId: 'e', title: 't' } }, { template: { collectionId: 'c', name: 'C' } }, { assetIds: ['a1'] }, { task: 'component' }])
+    // A model, a mode of its own, a component edited everywhere, a post, a layout or attached images: the host's.
+    for (const extra of [{ recipient: { provider: 'openai', model: 'x' } }, { mode: 'chat' }, { component: { id: 'c', name: 'C' } }, { post: { collectionId: 'c', entryId: 'e', title: 't' } }, { template: { collectionId: 'c', name: 'C' } }, { assetIds: ['a1'] }, { task: 'component' }])
       refused(['Hi', { ...page, ...extra }]);
-    refused(['Hi', { ...page, scope: 'site' }]);
+    // A question is about the page or the element, never the whole site, and a whole-site edit names no selection.
+    refused(['Hi', { ...page, mode: 'ask', scope: 'site' }]);
+    refused(['Hi', { ...page, scope: 'site', selection: heading }]);
     // A selection request names its selection, on the page it is about or in the shared header and footer.
     refused(['Hi', { ...page, scope: 'selection' }]);
     refused(['Hi', { ...page, selection: heading }]);

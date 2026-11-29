@@ -1,5 +1,5 @@
-import type { ChatMessage, RunStatus } from '../api';
-import { turnQuestions } from '../api';
+import type { ChatMessage, ChatMode, RunStatus } from '../api';
+import { grantsWider, turnQuestions } from '../api';
 import type { ElementRef } from '../types';
 
 /**
@@ -30,11 +30,14 @@ export const LIVE_AI_TEXT_MAX = 8000;
 export const LIVE_AI_LABEL_MAX = 120;
 
 /**
- * What a collaborator's request is about: the page it shows, or the element selected there (on that page, or in the
- * shared header or footer). The host's AI may change only that, and only as a collaborator could by hand.
+ * What a collaborator's request is about: the page it shows, the element selected there (on that page, or in the
+ * shared header or footer), or the whole site from that page (#1806). The host's AI may change only that, and only as
+ * a collaborator could by hand. A question (`mode` ask) is about the page or the element, and changes nothing.
  */
 export interface LiveAiContext {
-  scope: 'page' | 'selection';
+  /** ask: a read-only question, which changes nothing and is never about the whole site. Absent: an edit. */
+  mode?: ChatMode;
+  scope: 'page' | 'selection' | 'site';
   pageId: string;
   selection: ElementRef | null;
   selectionLabel?: string | null;
@@ -52,6 +55,8 @@ export interface LiveAiQuestion {
   id: string;
   text: string;
   choices: string[];
+  /** It asks to change more than the request was sent about: its first choice lets this request change the whole site. */
+  widen?: true;
 }
 
 /** How the request ended. `changes` are what it changed, in plain words. */
@@ -65,11 +70,38 @@ export interface LiveAiResult {
    * the request it spent is given back, and the guest's words are offered back to send again (#1805).
    */
   setupFailure?: true;
+  /** It is not finished: what it set out to make is not all made, and "continue" carries it on. */
+  incomplete?: true;
+}
+
+/**
+ * What a request was about, as its caption and run strip name it: the reach, the page (the host's title for it when the
+ * request was taken), and the element selected, by its label, with the shared header or footer it sits in.
+ */
+export interface LiveAiAbout {
+  scope: LiveAiContext['scope'];
+  page: string;
+  selection?: string;
+  shell?: 'header' | 'footer';
+}
+
+/** A question the host's AI asked during a request, with the answer it was given. */
+export interface LiveAiAnswer {
+  question: string;
+  answer: string;
 }
 
 /** A collaborator's own request to the host's AI, as the collaborator sees it. */
 export interface LiveAiTurn {
   runId: string;
+  /** A read-only question, which changes nothing (#1806). Absent: an edit. */
+  ask?: true;
+  /** The collaborator let this request change the whole site, answering the AI's question. */
+  widened?: true;
+  /** The questions it asked that have been answered, in order, with their answers (the guest's, or the host's). */
+  answers?: LiveAiAnswer[];
+  /** What it was sent about (#1806), so the guest's panel names it however the turn reaches it. */
+  about?: LiveAiAbout;
   request: string;
   reply: string;
   status: RunStatus | null;
@@ -91,6 +123,8 @@ const CHANGES_MAX = 40;
 const SHORT_MAX = 300;
 const SUMMARY_MAX = 4000;
 const CHOICES_MAX = 12;
+const ANSWERS_MAX = 6;
+const ANSWERED_MAX = 600;
 
 const cut = (text: unknown, max: number): string => (typeof text === 'string' ? (text.length > max ? `${text.slice(0, max - 1)}…` : text) : '');
 
@@ -109,6 +143,24 @@ export const LIVE_AI_PROVIDER_PROBLEM = 'The host’s AI provider couldn’t fin
 const PROVIDER_STEP = 'Waiting for the host’s AI provider…';
 /** The summaries a failed request carries the provider's (or the app's) own error words in. */
 const RAW_FAILURE = /^(?:The AI request failed|Something went wrong)\b/;
+/** What the assistant adds to a failed request whose changes it could not all put back (orchestrator.ts). */
+const NOT_UNDONE = /\bcould not all be undone\b/;
+/**
+ * The author's way to carry an unfinished request on. A guest's Continue puts "continue" in its box, about what its
+ * composer shows, for it to send: never sent at once, so the guest sees where it goes first.
+ */
+const PRESS_CONTINUE = /Press Continue, or reply "continue",/g;
+const guestContinue = (text: string) => text.replace(PRESS_CONTINUE, 'Press Continue and send “continue”');
+
+/** What a request was about, as a guest is sent it: its words cut to size. */
+export function liveAiAbout(about: LiveAiAbout, cutTo: (text: string, max: number) => string = cut): LiveAiAbout {
+  return { scope: about.scope, page: cutTo(about.page, SHORT_MAX), ...(about.selection ? { selection: cutTo(about.selection, LIVE_AI_LABEL_MAX) } : {}), ...(about.shell ? { shell: about.shell } : {}) };
+}
+
+/** Where that addition starts, so what came before it is kept and the rest (the rollback's own error) is not. */
+const NOT_UNDONE_FROM = /\s*Its changes could not all be undone\b/;
+/** What a guest is told of that, when the rest of the summary is the provider's own words, which it is never sent. */
+export const LIVE_AI_NOT_UNDONE = 'Some of its changes may still be on the site. Ask the host to check.';
 
 /**
  * Whether a run's result is one the host's AI setup stopped, not the request (LiveAiResult.setupFailure): failed, with
@@ -122,24 +174,42 @@ export const liveAiSetupFailure = (result: Pick<NonNullable<ChatMessage['result'
  * Anything technical (operations, the model, the provider and where it runs, usage, diagnostics, error details,
  * recovery files) stays on the host; a request the host's AI setup stopped says only that.
  */
-export function liveAiTurn(request: string, message: ChatMessage, status: RunStatus | null, scrub: (text: string) => string): LiveAiTurn {
+export function liveAiTurn(request: string, message: ChatMessage, status: RunStatus | null, scrub: (text: string) => string, mode: ChatMode = 'edit', about?: LiveAiAbout): LiveAiTurn {
   const s = (text: unknown, max: number) => cut(scrubPrivateAddresses(scrub(typeof text === 'string' ? text : '')), max);
-  const waiting = turnQuestions(message).find((q) => q.id && q.answered === undefined) ?? null;
+  const questions = turnQuestions(message);
+  const waiting = questions.find((q) => q.id && q.answered === undefined) ?? null;
   const r = message.result;
   return {
     runId: message.runId ?? '',
+    ...(mode === 'ask' ? { ask: true as const } : {}),
+    ...(questions.some((q) => grantsWider(q, q.answered)) ? { widened: true as const } : {}),
+    ...(about ? { about: liveAiAbout(about, (t, max) => s(t, max)) } : {}),
+    ...(questions.some((q) => typeof q.answered === 'string')
+      ? { answers: questions.filter((q) => typeof q.answered === 'string').slice(-ANSWERS_MAX).map((q) => ({ question: s(q.text, ANSWERED_MAX), answer: s(q.answered, ANSWERED_MAX) })) }
+      : {}),
     request: s(request, LIVE_AI_TEXT_MAX),
     reply: s(message.text, LIVE_AI_REPLY_MAX),
     status: r ? r.status : status,
     activities: (message.activities ?? []).slice(-ACTIVITIES_MAX).map((a) => ({ label: a.tool === 'provider' ? PROVIDER_STEP : s(a.label, SHORT_MAX), status: a.status })),
-    question: !r && waiting ? { id: waiting.id!, text: s(waiting.text, SUMMARY_MAX), choices: waiting.choices.slice(0, CHOICES_MAX).map((c) => s(c, SHORT_MAX)) } : null,
+    question: !r && waiting ? { id: waiting.id!, text: s(waiting.text, SUMMARY_MAX), choices: waiting.choices.slice(0, CHOICES_MAX).map((c) => s(c, SHORT_MAX)), ...(waiting.widen ? { widen: true as const } : {}) } : null,
     // A summary that only repeats the reply is not sent twice.
     result: r
       ? {
           status: r.status,
-          summary: r.repair ? LIVE_AI_SETUP_PROBLEM : r.status === 'failed' && RAW_FAILURE.test(r.summary) ? LIVE_AI_PROVIDER_PROBLEM : r.summary === message.text ? '' : s(r.summary, SUMMARY_MAX),
+          summary: r.repair
+            ? LIVE_AI_SETUP_PROBLEM
+            : NOT_UNDONE.test(r.summary)
+              ? // Changes it could not all put back are said in plain words, whatever ended it (a stop, a failure), and
+                // never with the error that stopped the rollback, which is the host's.
+                `${RAW_FAILURE.test(r.summary) ? LIVE_AI_PROVIDER_PROBLEM : s(r.summary.split(NOT_UNDONE_FROM)[0].trim(), SUMMARY_MAX)} ${LIVE_AI_NOT_UNDONE}`.trim()
+              : r.status === 'failed' && RAW_FAILURE.test(r.summary)
+                ? LIVE_AI_PROVIDER_PROBLEM
+                : r.summary === message.text
+                  ? ''
+                  : guestContinue(s(r.summary, SUMMARY_MAX)),
           changes: r.changes.slice(0, CHANGES_MAX).map((c) => s(c.label, SHORT_MAX)),
-          ...(liveAiSetupFailure(r) ? { setupFailure: true as const } : {})
+          ...(liveAiSetupFailure(r) ? { setupFailure: true as const } : {}),
+          ...(r.incomplete ? { incomplete: true as const } : {})
         }
       : null
   };
@@ -171,6 +241,19 @@ export function readAiTurnEvent(value: unknown): LiveAiTurnEvent | null {
   if (value.kind !== 'turn' || !isRecord(value.turn)) return null;
   const t = value.turn;
   if (!isText(t.runId, 128) || !t.runId || !isText(t.request, LIVE_AI_TEXT_MAX + 1) || !isText(t.reply, LIVE_AI_REPLY_MAX + 1) || !(t.status === null || isStatus(t.status))) return null;
+  if ((t.ask !== undefined && t.ask !== true) || (t.widened !== undefined && t.widened !== true)) return null;
+  let about: LiveAiAbout | undefined;
+  if (t.about !== undefined) {
+    const a = t.about;
+    if (!isRecord(a) || !(a.scope === 'page' || a.scope === 'selection' || a.scope === 'site') || !isText(a.page, SHORT_MAX + 1)) return null;
+    if ((a.selection !== undefined && !isText(a.selection, LIVE_AI_LABEL_MAX + 1)) || (a.shell !== undefined && a.shell !== 'header' && a.shell !== 'footer')) return null;
+    about = { scope: a.scope, page: a.page, ...(typeof a.selection === 'string' ? { selection: a.selection } : {}), ...(a.shell ? { shell: a.shell as 'header' | 'footer' } : {}) };
+  }
+  let answers: LiveAiAnswer[] | undefined;
+  if (t.answers !== undefined) {
+    if (!Array.isArray(t.answers) || t.answers.length > ANSWERS_MAX || !t.answers.every((a) => isRecord(a) && isText(a.question, ANSWERED_MAX + 1) && isText(a.answer, ANSWERED_MAX + 1))) return null;
+    answers = (t.answers as LiveAiAnswer[]).map((a) => ({ question: a.question, answer: a.answer }));
+  }
   if (!Array.isArray(t.activities) || t.activities.length > ACTIVITIES_MAX) return null;
   const activities: LiveAiActivity[] = [];
   for (const a of t.activities) {
@@ -181,7 +264,8 @@ export function readAiTurnEvent(value: unknown): LiveAiTurnEvent | null {
   if (t.question !== null) {
     const q = t.question;
     if (!isRecord(q) || !isText(q.id, 128) || !q.id || !isText(q.text, SUMMARY_MAX + 1) || !Array.isArray(q.choices) || q.choices.length > CHOICES_MAX || !q.choices.every((c) => isText(c, SHORT_MAX + 1))) return null;
-    question = { id: q.id, text: q.text, choices: [...(q.choices as string[])] };
+    if (q.widen !== undefined && q.widen !== true) return null;
+    question = { id: q.id, text: q.text, choices: [...(q.choices as string[])], ...(q.widen ? { widen: true as const } : {}) };
   }
   let result: LiveAiResult | null = null;
   if (t.result !== null) {
@@ -190,7 +274,8 @@ export function readAiTurnEvent(value: unknown): LiveAiTurnEvent | null {
     // The host's setup stopped it before it kept anything: a request that failed, with nothing changed.
     if (r.setupFailure !== undefined && (r.setupFailure !== true || r.status !== 'failed' || r.changes.length > 0)) return null;
     if (r.error !== undefined && !isText(r.error, SHORT_MAX + 1)) return null;
-    result = { status: r.status, summary: r.summary, changes: [...(r.changes as string[])], ...(typeof r.error === 'string' ? { error: r.error } : {}), ...(r.setupFailure ? { setupFailure: true as const } : {}) };
+    if (r.incomplete !== undefined && r.incomplete !== true) return null;
+    result = { status: r.status, summary: r.summary, changes: [...(r.changes as string[])], ...(typeof r.error === 'string' ? { error: r.error } : {}), ...(r.setupFailure ? { setupFailure: true as const } : {}), ...(r.incomplete ? { incomplete: true as const } : {}) };
   }
-  return { kind: 'turn', turn: { runId: t.runId, request: t.request, reply: t.reply, status: t.status as RunStatus | null, activities, question, result } };
+  return { kind: 'turn', turn: { runId: t.runId, ...(t.ask ? { ask: true as const } : {}), ...(t.widened ? { widened: true as const } : {}), ...(answers ? { answers } : {}), ...(about ? { about } : {}), request: t.request, reply: t.reply, status: t.status as RunStatus | null, activities, question, result } };
 }
