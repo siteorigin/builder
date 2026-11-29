@@ -130,7 +130,7 @@ const GUEST_COMMANDS: ReadonlySet<string> = new Set(['find', 'preview', 'edit', 
 export function guestCommand(id: string, role: GuestRole, writable: boolean): boolean {
   if (id.startsWith('page:')) return true;
   if (id.startsWith('panel:')) return remoteLeftTabs(role).has(id.slice('panel:'.length));
-  if (id === 'styles' || id === 'redirects') return remoteRightTabs(role).has('styles');
+  if (id === 'styles' || id === 'redirects' || id.startsWith('site-')) return remoteRightTabs(role).has('styles');
   if (id === 'ai') return remoteRightTabs(role).has('chat');
   if (id === 'newpage' || id.startsWith('ins:')) return writable && remoteLeftTabs(role).has('insert');
   return GUEST_COMMANDS.has(id);
