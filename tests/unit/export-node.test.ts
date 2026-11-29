@@ -11,7 +11,7 @@ import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { geotaggedJpeg } from './fixtures/photos';
 
-const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false }));
+const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false, unredirected: false }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -24,11 +24,16 @@ vi.mock('electron', () => ({
 const filesIn = (dir: string): string[] =>
   existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')).sort() : [];
 
-/** The stand-in server: the prerendered pages, then the files, then the one endpoint, under the base path. */
-const handlerJs = (base: string) => `import { existsSync, readFileSync, statSync } from 'node:fs';
+/**
+ * The stand-in server, under the base path: the one endpoint, the prerendered pages, then the files, then each route
+ * module's permanent redirect as SvelteKit answers it (`redirects`: the decoded address without its trailing slash,
+ * with the module's Location and whether the query goes along).
+ */
+const handlerJs = (base: string, redirects: Record<string, { location: string; query: boolean }>) => `import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const dir = dirname(fileURLToPath(import.meta.url));
+const REDIRECTS = ${JSON.stringify(redirects)};
 export const handler = (req, res, next) => {
 	const url = new URL(req.url, 'http://x');
 	if (url.pathname === ${JSON.stringify(`${base}/api/hello`)}) {
@@ -42,6 +47,12 @@ export const handler = (req, res, next) => {
 			res.setHeader('content-type', p.endsWith('.html') ? 'text/html' : 'application/octet-stream');
 			return res.end(readFileSync(p));
 		}
+	}
+	const moved = REDIRECTS[decodeURIComponent(url.pathname).replace(/\\/$/, '')];
+	if (moved) {
+		res.statusCode = 301;
+		res.setHeader('location', moved.location + (moved.query ? url.search : ''));
+		return res.end();
 	}
 	next();
 };
@@ -67,7 +78,19 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     const pages = node ? join(out, 'prerendered', ...mount) : out;
     const assets = node ? join(out, 'client', ...mount) : out;
     if (existsSync(join(dir, 'static'))) cpSync(join(dir, 'static'), assets, { recursive: true });
+    // A route that is not prerendered (an old address a Node.js server answers with a redirect) gets no file: its
+    // module's redirect is answered by the server, as SvelteKit answers it.
+    const redirects: Record<string, { location: string; query: boolean }> = {};
+    const unprerendered = new Set<string>();
+    for (const f of filesIn(join(dir, 'src/routes')).filter((f) => f.endsWith('+page.js'))) {
+      const module = readFileSync(join(dir, 'src/routes', f), 'utf8');
+      if (!module.includes('export const prerender = false;')) continue;
+      unprerendered.add(dirname(f));
+      const [, location, rest] = /redirect\(301, ("(?:[^"\\]|\\.)*")(.*)\);/.exec(module)!;
+      if (!env.unredirected) redirects[`${paths.base}/${dirname(f)}`] = { location: JSON.parse(location), query: rest.includes('url.search') };
+    }
     for (const f of filesIn(join(dir, 'src/routes')).filter((f) => f.endsWith('+page.svelte'))) {
+      if (unprerendered.has(dirname(f))) continue;
       const html = dirname(f).endsWith('.html') ? join(pages, dirname(f)) : join(pages, dirname(f), 'index.html');
       mkdirSync(dirname(html), { recursive: true });
       writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8"></head><body><main id="main"><p>Built ${f}</p></main></body></html>`);
@@ -76,7 +99,7 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
       mkdirSync(join(out, 'server'), { recursive: true });
       writeFileSync(join(out, 'server', 'index.js'), 'export const server = {};\n');
       writeFileSync(join(out, 'index.js'), `export * from './handler.js';\n`);
-      writeFileSync(join(out, 'handler.js'), handlerJs(paths.base));
+      writeFileSync(join(out, 'handler.js'), handlerJs(paths.base, redirects));
       if (existsSync(join(dir, 'pkg-photo.jpg'))) cpSync(join(dir, 'pkg-photo.jpg'), join(assets, '_app', 'immutable', 'assets', 'pkg.abc.jpg'));
     }
     return { ok: true, logs: [] };
@@ -115,6 +138,7 @@ beforeEach(() => {
   env.userData = temp('userdata');
   env.served = [];
   env.unstartable = false;
+  env.unredirected = false;
 });
 afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
@@ -180,10 +204,12 @@ describe('a website built as a Node.js server', () => {
     expect(pkg).toMatchObject({ private: true, type: 'module', scripts: { start: 'node index.js' }, engines: { node: expect.any(String) } });
     expect(pkg.dependencies).toBeUndefined();
     expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain('node index.js');
-    // No host's redirect rules: the old address is a page of its own.
+    // No host's redirect rules, nor a page at the old address: the server answers it with a permanent redirect, which
+    // the export asked of it.
     expect(existsSync(join(dest, 'vercel.json'))).toBe(false);
     expect(filesIn(dest).some((f) => f.endsWith('_redirects'))).toBe(false);
-    expect(existsSync(join(dest, 'prerendered/harbour/old/index.html'))).toBe(true);
+    expect(existsSync(join(dest, 'prerendered/harbour/old/index.html'))).toBe(false);
+    expect(readFileSync(join(dest, 'README.md'), 'utf8')).toContain('permanent redirect (HTTP 301)');
     // Started where it is published: guidance, and no preview of its own.
     expect(r.hosting).toContain('node index.js');
     expect(r.previewUrl).toBeUndefined();
@@ -268,6 +294,17 @@ describe('what a Node.js server must not answer', () => {
       expect(existsSync(dest)).toBe(false);
       for (const ctl of controllers.splice(0)) await ctl.close();
     }
+  });
+});
+
+describe('the old addresses a Node.js server keeps', () => {
+  it('stops, delivering nothing, when the server answers one with anything but its permanent redirect', async () => {
+    const { c } = await site('node', { base: '/harbour', vercel: true });
+    env.unredirected = true;
+    const dest = join(temp('out'), 'server');
+    const r = await c.buildStaticTo(dest);
+    expect(r).toMatchObject({ ok: false, message: 'The website’s Node.js server answers /old/, an old address, with HTTP 404 instead of a permanent redirect to /harbour/contact/. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.' });
+    expect(existsSync(dest)).toBe(false);
   });
 });
 
