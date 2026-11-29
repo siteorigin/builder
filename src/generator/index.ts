@@ -101,7 +101,8 @@ import { resolveVisitorText, siteVisitorText, visitorTextLanguage } from '@share
 import { stableHash } from '@shared/ids';
 import { fontFaceCss, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
-import { asParagraphList, linkQuery, isImageBlock, isListBlock, isTelephone, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
+import { asParagraphList, linkQuery, isImageBlock, isListBlock, isTelephone, mapRuns, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
+import { cellSpans, columnAlign } from '@shared/table-cells';
 import { linkRels, relAttribute, withAuthoredRel } from '@shared/link-rel';
 import { axesOf, codeAxisProps, selectedVariants, selectedVariantStyles } from '@shared/variants';
 import { copyMime, MODERN_FORMATS } from '@shared/picture-formats';
@@ -496,14 +497,44 @@ export function resolveRichText(value: unknown, ctx: ResolveContext, plainAs?: R
       return resolved ? { ...s, link: resolved } : s;
     });
   return toRichText(value, plainAs).map((b) => {
-    if (isListBlock(b)) return { type: b.type, items: b.items.map(spans) };
     if (isImageBlock(b)) {
       const asset = Object.hasOwn(ctx.state.assets.assets, b.assetId) ? ctx.state.assets.assets[b.assetId] : undefined;
       const image = resolveImage({ assetId: asset?.kind === 'image' ? b.assetId : null, alt: b.alt, ...(b.decorative ? { decorative: true } : {}) }, ctx);
       return { type: b.type, image, ...(b.caption ? { caption: b.caption } : {}) };
     }
-    return { type: b.type, spans: spans(b.spans) };
+    // Each run's links resolved to where they go now, the block's shape (a table's cells, a list's depth) kept.
+    return mapRuns(b, spans as unknown as (run: RichSpan[]) => RichSpan[]);
   });
+}
+
+/**
+ * A table as a component shows it: each column's ID, name and alignment (`center` or `end`; none at the start), and each row's
+ * cells by column ID, as spans whose links are their current destinations (`{ href, newTab?, rel?, download? }`). A
+ * link that goes nowhere now (a page made a draft, say) leaves its words. A damaged saved value shows what it can.
+ */
+export function resolveTable(value: unknown, ctx: ResolveContext) {
+  const t = value && typeof value === 'object' && !Array.isArray(value) ? (value as { columns?: unknown; rows?: unknown }) : {};
+  const entry = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  // A column at the start says nothing: a table without links reaches code as it is stored.
+  const columns = (Array.isArray(t.columns) ? t.columns : [])
+    .filter((c): c is Record<string, unknown> & { id: string } => entry(c) && typeof c.id === 'string')
+    .map((c) => {
+    const align = columnAlign(c);
+    return { id: c.id, label: typeof c.label === 'string' ? c.label : '', ...(align === 'start' ? {} : { align }) };
+  });
+  const rows = (Array.isArray(t.rows) ? t.rows : []).filter(entry).map((r) => ({
+    id: r.id,
+    cells: Object.fromEntries(
+      columns.map((c) => [
+        c.id,
+        cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []).map(({ link, ...s }) => {
+          const resolved = link ? resolveLink(link, ctx) : null;
+          return resolved ? { ...s, link: resolved } : s;
+        })
+      ])
+    )
+  }));
+  return { columns, rows };
 }
 
 /**
@@ -543,6 +574,8 @@ export function resolveValue(schema: PropSchema | undefined, value: unknown, ctx
         return out;
       });
     }
+    case 'table':
+      return resolveTable(value ?? schema.default, ctx);
     case 'number':
       return typeof value === 'number' ? value : Number(value ?? schema.default);
     case 'boolean':
@@ -5319,6 +5352,49 @@ const ARTICLE_STYLE = `<style>
 		line-height: var(--so-text-small-line-height, 1.5);
 		max-inline-size: 56ch;
 		color: var(--so-color-muted, inherit);
+	}
+	:global(.so-article-body :is(code, pre)) {
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-size: 0.9em;
+	}
+	:global(.so-article-body :not(pre) > code) {
+		padding: 0.1em 0.3em;
+		border-radius: var(--so-radius-sm, 0.25rem);
+		background: color-mix(in srgb, currentColor 8%, transparent);
+	}
+	:global(.so-article-body .so-rich__code) {
+		margin-block: var(--so-space-md, 1rem);
+		padding: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem);
+		overflow-x: auto;
+		white-space: pre;
+		tab-size: 4;
+		line-height: 1.5;
+		border-radius: var(--so-radius-md, 0.375rem);
+		background: color-mix(in srgb, currentColor 6%, transparent);
+	}
+	:global(.so-article-body .so-rich__table) {
+		margin-block: var(--so-space-md, 1rem);
+		max-inline-size: 100%;
+		overflow-x: auto;
+	}
+	:global(.so-article-body .so-rich__table table) {
+		border-collapse: collapse;
+		min-inline-size: min(100%, 32rem);
+	}
+	:global(.so-article-body .so-rich__table :is(th, td)) {
+		padding: 0.5em 0.75em;
+		text-align: start;
+		vertical-align: top;
+		border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+	}
+	:global(.so-article-body .so-rich__table th) {
+		font-weight: 600;
+		border-bottom-width: 2px;
+	}
+	:global(.so-article-body hr) {
+		margin-block: var(--so-space-xl, 2rem);
+		border: 0;
+		border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
 	}
 </style>
 `;
