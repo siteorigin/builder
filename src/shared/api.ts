@@ -501,6 +501,8 @@ export interface LocalWorkspaceState {
   chatDrafts?: Record<string, string>;
   /** Library images attached to those unsent messages, by asset ID, keyed the same way. */
   chatImages?: Record<string, string[]>;
+  /** Text files attached to those unsent messages (#1925), keyed the same way: kept whole, since nothing else holds them. */
+  chatTextFiles?: Record<string, ChatTextFile[]>;
   /** The AI conversations in which the author allowed the whole site, by ID (#1412): they keep it when reopened. */
   chatSiteGrants?: Record<string, true>;
   /** The AI conversation that was open, shown again (with its draft) when the project reopens. */
@@ -678,8 +680,9 @@ export type ExportFormat = 'folder' | 'zip';
 export type EditorDestination =
   | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
   | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' }
-  | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' }
-  | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'body'; picture?: number }
+  /** A page's own setting, shown when the page itself is selected: Search & sharing, Structured data, Page, or Header & footer. */
+  | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' | 'route' | 'draft' | 'showHeader' | 'showFooter' }
+  | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body'; picture?: number }
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
   /** Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one. */
   | { kind: 'colors'; scheme: 'light' | 'dark'; token?: string }
@@ -691,6 +694,39 @@ export interface ExportNote {
   message: string;
   destination?: EditorDestination;
 }
+
+/** A page of a delivered website, at its address on the website (under the base path) and with its title, and why. */
+export interface ExportCheckedPage {
+  route: string;
+  title: string;
+  /** Why it was not checked, or what it showed: lower case, with no closing full stop ("the export ran out of time to open it"). */
+  detail: string;
+}
+
+/**
+ * What the browser check of a delivered website left to do (#1890): the pages it could not open, which nobody has
+ * yet seen start in a browser, and those a later check found showing the site's error page. Kept with the export it
+ * describes, under an id of its own, so checking the pages again updates that delivery and no other.
+ */
+export interface ExportBrowserCheck {
+  id: string;
+  /** How many pages the website has to check, all told. */
+  total: number;
+  /** The site's public address path ('' or "/studio"): where the pages are once it is served. */
+  basePath: string;
+  /** Built as a Node.js server, which only starting it serves. */
+  nodeServer?: boolean;
+  unchecked: ExportCheckedPage[];
+  failed: ExportCheckedPage[];
+  /**
+   * Where in `unchecked` the next check begins: just after the pages the last one had time to begin, so pages that
+   * keep running out of time never keep the rest from being checked.
+   */
+  next?: number;
+}
+
+/** Checking a delivered website's unchecked pages again: what is left to check now, or why it could not be done. */
+export type RecheckExportResult = { ok: true; check: ExportBrowserCheck; passed: number } | { ok: false; message: string };
 
 /** A production build's failure when nothing in its output names where it was: no page, address or component (#1395). */
 export const BUILD_FAILED_UNPLACED = 'The production build failed.';
@@ -737,6 +773,8 @@ export interface ExportResult {
    * author or a collaborator. The export delivers the snapshot `revision` stands for; exporting again includes the edit.
    */
   laterEdits?: true;
+  /** A delivered website some of whose pages the browser check could not open: never one of the warnings. */
+  browserCheck?: ExportBrowserCheck;
 }
 
 /** A collection layout an export failure leads to (ExportResult.layout): an entry's layout on that entry, or the index layout. */
@@ -770,6 +808,8 @@ export interface RecentExport {
   netlifyForms?: boolean;
   /** Website content edited while it was built is missing from it (#1892, ExportResult.laterEdits). */
   laterEdits?: true;
+  /** What the browser check left to do on this website, as ExportResult's, updated as its pages are checked again. */
+  browserCheck?: ExportBrowserCheck;
 }
 
 // ---------------------------------------------------------------------------
@@ -838,22 +878,24 @@ export interface ChatContext {
   viewport: number;
   /** Library images the author attached to the request, by asset ID. The AI is told their names and IDs alone, never the pictures or their files (search_assets reads what the library says about them). */
   assetIds?: string[];
+  /**
+   * Text files the author attached as source copy (#1925), each its name and exact text as it was when attached. The
+   * AI is given their names and text like the message's own words; they are never imported into Assets or exported.
+   */
+  textFiles?: ChatTextFile[];
   /** Absent in messages sent before questions existed, which were all edits. */
   mode?: ChatMode;
   /** What the request is for, when the editor says: "component" builds a new project component (Create component). */
   task?: 'component';
 }
 
-/** A content field the AI located while answering a question, opened from the answer with "Open in inspector". */
+/** What the AI can point an author to while answering a question: a site setting, a colour, a page's setting, an entry's field, or a placement's content field. */
+export type LocatedDestination = Extract<EditorDestination, { kind: 'site' | 'colors' | 'pageSeo' | 'entry' | 'prop' }>;
+
+/** A place in the editor the AI located while answering a question, opened from the answer with its own button. */
 export interface FieldLocation {
-  owner: OwnerRef;
-  /** The placed component the field belongs to. */
-  nodeId: string;
-  prop: string;
-  /** For a field of one list item: the item, and its field. */
-  itemId?: string;
-  field?: string;
-  /** The Inspector labels that led to it when it was located: page, component, Content, group or list, item, field. */
+  destination: LocatedDestination;
+  /** The labels that led to it when it was located, as the editor shows them: for a placement, page, component, Content, group or list, item, field. */
   path: string[];
 }
 
@@ -868,6 +910,14 @@ export interface ChatImageRef {
   kind?: 'document';
   /** What a document is ("PDF", "Excel spreadsheet"). */
   format?: string;
+}
+
+/** A text file attached to a message as source copy (#1925): its name and its text as read when it was attached. */
+export interface ChatTextFile {
+  /** `tf_` and a short random ID: two files with the same name are told apart by it. */
+  id: string;
+  name: string;
+  text: string;
 }
 
 export interface ChatActivity {
@@ -1359,6 +1409,8 @@ export interface PostImportResult {
   firstEntryId?: string;
   /** Whether the new blog's link joined the header menu; absent when none was asked for. */
   addedToNavigation?: boolean;
+  /** Whether it joined the footer's links (#1882); absent when none was asked for. */
+  addedToFooter?: boolean;
   /** The pictures that did not come through (the library refused them): the file, the posts that show it, and why. */
   notes?: Array<{ file: string; posts: string[]; reason: string }>;
   message?: string;
@@ -1884,6 +1936,8 @@ export interface BuilderApi {
      * ends `cancelled`, having delivered and recorded nothing. Any other export, or one already saving, goes on.
      */
     stopExport(id: string): Promise<void>;
+    /** Open a delivered website folder's unchecked pages in a browser again, from its preview (RecentExport.browserCheck). */
+    recheckExportPages(id: string): Promise<RecheckExportResult>;
     /** The project's review editions (#1133), newest first. */
     reviewEditions(): Promise<ReviewEditionManifest[]>;
     /**
@@ -2006,6 +2060,12 @@ export interface BuilderApi {
      * `recipient` is the model the composer named for it: a run that would go to another one sends nothing.
      */
     send(text: string, context: ChatContext, conversationId?: string, recipient?: Recipient): Promise<{ ok: boolean; runId?: string; message?: string }>;
+    /**
+     * Choose text files to attach to a message (#1925): Markdown, text, CSV, TSV or JSON, each read and checked once.
+     * `files` are those that can be attached (without IDs: the message gives them theirs); `refused` says why each
+     * other one can't be. Null when nothing was chosen.
+     */
+    chooseTextFiles(): Promise<{ files: Array<{ name: string; text: string }>; refused: string[] } | null>;
     /** Stop the AI. Given the request's ID, resolves once that request has ended and its changes are
      *  rolled back; `stopped` is false when it had already ended (or another request is running). */
     stop(): Promise<void>;
@@ -2163,6 +2223,8 @@ export interface BuilderApi {
   on(channel: 'remote:notes', cb: (notes: { joinId: string; notes: LiveNotes }) => void): () => void;
   /** The shown project's pinned notes changed, or whether guests may leave them (#770). */
   on(channel: 'notes:changed', cb: (notes: LiveNotes) => void): () => void;
+  /** The personal component library changed outside the editor's own controls: an AI request saved to it (#1970). */
+  on(channel: 'library:changed', cb: () => void): () => void;
   inspectResult(requestId: string, report: unknown): void;
   componentPreviewResult(requestId: string, results: ComponentPreviewResult[]): void;
   previewControlResult(requestId: string, result: PreviewControlResult): void;

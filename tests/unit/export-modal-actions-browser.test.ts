@@ -43,7 +43,9 @@ const ENTRY = [
   `import { registerFlush } from ${renderer('lib/pending')};`,
   'window.__holdEdits = () => { let release; const held = new Promise((r) => (release = r)); const gone = registerFlush(() => held); return () => (release(), gone()); };',
   // The project changed meanwhile (by a collaborator, say), for a test to send.
-  'window.__setProject = (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } })));'
+  'window.__setProject = (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } })));',
+  // The recent exports the main process lists after an export, or a later check of its pages, for a bridge to send.
+  'window.__setRecent = (recentExports) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, recentExports } })));'
 
 ].join('\n');
 
@@ -149,6 +151,34 @@ const LATER_BRIDGE = `
   ];
   const project = new Proxy({}, { get: (_, key) =>
     key === 'exportStatic' ? async (...a) => (window.__calls.push(a), window.__answers.shift())
+    : key === 'reviewEditions' ? async () => []
+    : any('project.' + String(key)) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
+`;
+
+/**
+ * The bridge answering the website export as delivered, with the browser check out of time for 271 of its 600 pages
+ * (#1890), listed with its preview; checking them again (recorded on window.__rechecks) finds them all working.
+ */
+const PARTLY_CHECKED_BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  const unchecked = Array.from({ length: 271 }, (_, i) => ({ route: '/posts/post-' + (i + 330) + '/', title: 'Post ' + (i + 330), detail: 'the export ran out of time to open it' }));
+  const check = { id: 'delivery-1', total: 600, basePath: '/studio', unchecked, failed: [] };
+  const row = (browserCheck) => ({ kind: 'site', format: 'folder', path: '/exports/site', exportedAt: '2026-11-29T09:00:00.000Z', revision: 1, notes: [], previewUrl: 'http://127.0.0.1:4000/studio/', browserCheck });
+  window.__rechecks = [];
+  // The test page is not a secure context, so it has no clipboard of its own: what is copied is kept here.
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void (window.__copied = text) } });
+  const project = new Proxy({}, { get: (_, key) =>
+    key === 'exportStatic' ? async () => (window.__setRecent([row(check)]), { ok: true, path: '/exports/site', message: 'Exported 3 pages and 597 entries from Posts.', warnings: [], notes: [], revision: 1, previewUrl: 'http://127.0.0.1:4000/studio/', browserCheck: check })
+    : key === 'recheckExportPages' ? async (id) => {
+        window.__rechecks.push(id);
+        const done = { ...check, unchecked: [] };
+        window.__setRecent([row(done)]);
+        return { ok: true, check: done, passed: 271 };
+      }
     : key === 'reviewEditions' ? async () => []
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
@@ -524,6 +554,49 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(calls[0][1]).not.toContain('pg_later');
     expect(calls[1][1]).toEqual(calls[0][1]);
     expect(calls[2][1]).toEqual(calls[0][1]);
+  });
+
+  it('says in the result that the browser check is incomplete, lists every unchecked page, and checks them again from the same delivery (#1890)', async () => {
+    await open(1480, 920, { quiet: true, bridge: PARTLY_CHECKED_BRIDGE });
+    await page.locator('.export-card:not(.secondary)').click();
+    const result = page.locator('.export-result');
+    await expect.poll(() => result.count()).toBe(1);
+    // Delivered, and apart from that, the check left undone: never "Nothing to fix.", never one note among the others.
+    expect(await result.innerText()).toContain('Exported 3 pages and 597 entries from Posts.');
+    expect(await page.getByTestId('export-browser-check-status').innerText()).toBe('Browser check incomplete: 271 of 600 pages weren’t confirmed to show their content in a browser. The files were delivered.');
+    expect(await result.innerText()).not.toMatch(/Nothing to fix|note/);
+    // Every page, under the site's base path, to read or copy.
+    const panel = page.getByTestId('export-browser-check');
+    expect(await panel.locator('li').count()).toBe(271);
+    await panel.getByRole('button', { name: 'Show the 271 pages' }).click();
+    expect(await panel.getByRole('button', { name: 'Hide the 271 pages' }).count()).toBe(1);
+    // A stop of its own, so the long list scrolls from the keyboard.
+    expect(await panel.locator('ul').getAttribute('tabindex')).toBe('0');
+    expect(await panel.locator('li').last().innerText()).toBe('/studio/posts/post-600/ Post 600 (not checked: the export ran out of time to open it)');
+    await panel.getByRole('button', { name: 'Copy page paths' }).click();
+    await expect.poll(() => panel.getByRole('status').innerText()).toBe('Copied 271 page paths to the clipboard.');
+    const copied = (await page.evaluate<string>('window.__copied')).split('\n');
+    expect(copied).toHaveLength(271);
+    expect([copied[0], copied[270]]).toEqual(['/studio/posts/post-330/', '/studio/posts/post-600/']);
+    // Checked again from the same delivery: the result says so, and the earlier list is gone.
+    await panel.getByRole('button', { name: 'Check these pages again' }).click();
+    await expect.poll(() => page.getByTestId('export-browser-check-status').innerText()).toBe('All 600 pages have now been checked in a browser.');
+    expect(await page.evaluate('window.__rechecks')).toEqual(['delivery-1']);
+    // What the check said stays, with focus, once its button goes with the last page.
+    expect(await panel.getByRole('status').innerText()).toBe('271 pages opened as they should.');
+    expect(await panel.getByRole('button').count()).toBe(0);
+    expect(await page.evaluate<string>('document.activeElement.dataset.testid')).toBe('export-browser-check');
+    expect(await page.locator('.export-history').innerText()).not.toMatch(/Browser check/);
+  });
+
+  it('lists an earlier export’s unchecked pages in its row, with how to check a ZIP file by hand (#1890)', async () => {
+    const check = { id: 'zip-1', total: 4, basePath: '', unchecked: [{ route: '/about/', title: 'About', detail: 'the page did not finish starting in time' }], failed: [] };
+    await open(1100, 700, { quiet: true, recent: [{ kind: 'site', format: 'zip', path: '/exports/site.zip', exportedAt: '2026-01-01T00:00:00.000Z', revision: 1, notes: [], browserCheck: check }] });
+    const row = page.locator('.export-history li').first();
+    expect(await row.innerText()).toContain('Browser check incomplete: 1 of 4 pages wasn’t confirmed to show its content in a browser');
+    expect(await row.innerText()).toContain('Unzip the file, serve the unzipped folder from a web server, then open the page’s path after the server’s address in a browser to check that it shows its content.');
+    expect(await row.locator('li').innerText()).toBe('/about/ About (not checked: the page did not finish starting in time)');
+    expect(await row.getByRole('button', { name: /Check/ }).count()).toBe(0);
   });
 
   it('opens on the format, not on a recent export below, when there is nothing to see to', async () => {

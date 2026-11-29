@@ -124,6 +124,9 @@ export function asksToSaveVersion(text: string): boolean {
   );
 }
 
+/** The library, as a request names it: "my library", "the component library", "my personal library". */
+const LIBRARY = String.raw`(?:the\s+|my\s+|our\s+|your\s+)?(?:(?:personal|own|component|components|saved)\s+){0,2}librar(?:y|ies)\b`;
+
 /**
  * A client review edition named (#1984): "a review edition", "the client review snapshots", "sign-off screenshots",
  * "screenshots for the client". Pictures of pages for a client to approve, kept in the project. The words naming it sit
@@ -161,6 +164,29 @@ export function asksToCaptureReviewEdition(text: string): boolean {
     const made = clause.search(MAKE_EDITION);
     return named >= 0 && made >= 0 && made < named + 40 && !NOT_MADE.test(clause.slice(0, Math.max(named, made)));
   });
+}
+
+/**
+ * Whether a request asks to save a component to the author's personal component library (#1970), kept on this computer
+ * for every project: "save it to my library for other projects", "add the pricing card to my component library". Only
+ * then is the tool that writes to it offered.
+ */
+export function asksToSaveToLibrary(text: string): boolean {
+  // Asking how to save one is a question, never a request to save it.
+  if (HOW_TO.test(text)) return false;
+  return new RegExp(String.raw`\b(?:save|add|put|keep|store|copy)\b[^.?!\n]{0,60}?\b(?:to|in|into)\s+` + LIBRARY, 'iu').test(text);
+}
+
+/**
+ * Whether a request is about using a component from the author's personal library (#1970): "insert the estimator from
+ * my component library", "my saved pricing card", "the components I saved". Only then is the tool that inserts one
+ * offered; any request's component search lists what the library holds.
+ */
+export function asksToUseLibrary(text: string): boolean {
+  return (
+    /\b(?:my|personal|component|components)\s+librar(?:y|ies)\b|\bsaved\s+components?\b|\b(?:my|our)\s+saved\s+(?!versions?\b|snapshots?\b)\w|\bcomponents?\s+(?:i|we)(?:'ve|\s+have)?\s+saved\b/iu.test(text) ||
+    new RegExp(String.raw`\b(?:from|in)\s+` + LIBRARY, 'iu').test(text)
+  );
 }
 
 /** "On this page", "here": a section the author asks for is on the page they are on, and only there (#1406). */

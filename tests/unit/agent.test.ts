@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext, ChatMessage, Conversation } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
-import { Orchestrator } from '@agent/orchestrator';
+import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
-import { LIMITS, plainFailure } from '@agent/orchestrator';
+import { LIMITS, plainFailure, pointsThroughEditor } from '@agent/orchestrator';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
-import { asksForReviewEdition, asksToCaptureReviewEdition, asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
+import { asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
 import { openingInSite } from '@shared/editor-opening';
 import { answerOnly } from '../../src/renderer/src/lib/result';
 import type { ReviewEditionManifest, ReviewEditionResult, ReviewWidth } from '@shared/review-edition';
@@ -97,6 +97,8 @@ interface SetupOptions {
   performance?: () => PerformanceStatus | null;
   /** The main process's client review editions (#1984): those listed, and the capture a run asks for once its changes are kept. */
   review?: Pick<ConstructorParameters<typeof Orchestrator>[0], 'reviewEditions' | 'captureReviewEdition'>;
+  /** The personal component library, as the main process lets a request reach it (#1970). */
+  library?: AgentLibrary;
 }
 
 async function setup(turns: Turn[], opts: SetupOptions = {}) {
@@ -117,7 +119,8 @@ async function setup(turns: Turn[], opts: SetupOptions = {}) {
     onBusyChange: (b) => (busy = b),
     ...(opts.codeEnabled !== undefined ? { codeEnabled: async () => opts.codeEnabled! } : {}),
     ...(opts.performance ? { performance: opts.performance } : {}),
-    ...opts.review
+    ...opts.review,
+    ...(opts.library ? { library: () => opts.library! } : {})
   });
   const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
   const run = async (text: string, extra: Partial<ChatContext> = {}) => {
@@ -552,6 +555,165 @@ describe('asksToOpenPage', () => {
     expect(asksToOpenPage('open company', named)).toBe(true);
     expect(asksToOpenPage('open our team', named)).toBe(true);
     expect(asksToOpenPage('View a list of fonts', named)).toBe(false);
+  });
+});
+
+describe('the personal component library from Chat (#1970)', () => {
+  const lastResult = (adapter: FakeAdapter, i: number) => JSON.parse((adapter.requests[i].items.at(-1) as { content: string }).content);
+  const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
+  const DIGEST = 'b'.repeat(24);
+  /** A library holding a managed estimator and a code badge, recording what each request asked of it. */
+  const libraryWith = () => {
+    const seen = { listed: 0, saved: [] as string[], inserted: [] as Array<{ runId: string; id: string; place: unknown; revision: number }> };
+    const library: AgentLibrary = {
+      list: async () => {
+        seen.listed++;
+        return [
+          { id: 'saved_est', digest: DIGEST, name: 'Solar Savings Estimator', description: 'Monthly savings from panel size', role: 'section', code: false, savedAt: '2026-11-01T00:00:00.000Z', from: 'Sunny Roofs' },
+          { id: 'saved_badge', digest: DIGEST, name: 'Solar badge', role: 'element', code: true, savedAt: '2026-11-01T00:00:00.000Z', from: 'Sunny Roofs' }
+        ];
+      },
+      save: async (definitionId) => {
+        seen.saved.push(definitionId);
+        return { ok: true, id: 'saved_new', name: 'Solar Savings Estimator', replaced: seen.saved.length > 1, notes: ['Links to this site’s pages were left out.'] };
+      },
+      insert: async (runId, id, _digest, place, revision) => {
+        seen.inserted.push({ runId, id, place, revision });
+        return { ok: true, name: 'Solar Savings Estimator', definitionId: 'def_x', nodeId: 'n_x', revision };
+      }
+    };
+    return { library, seen };
+  };
+  /** A project component made by hand before the request. */
+  const ownComponent = async (session: ProjectSession) => {
+    const owner = { kind: 'page' as const, id: session.state.site.homePageId };
+    const section = (await session.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
+    return (await session.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Solar Savings Estimator' }] }, { label: 'Create' })).results![0].definitionId as string;
+  };
+
+  it('knows a request to save to the library, or to use it, from one about anything else', () => {
+    for (const yes of ['Save the Solar Savings Estimator to my personal component library for reuse across projects', 'save it to my library', 'Add the pricing card to the library so I can use it in other projects', 'put this section in my component library'])
+      expect(asksToSaveToLibrary(yes), yes).toBe(true);
+    // Reading or using the library is not saving to it.
+    for (const no of ['What is in my component library?', 'Insert the estimator from my component library', 'Use a photo from my library', 'Save a version called Launch', 'Write a post about the local library opening', 'How do I save this to my library?'])
+      expect(asksToSaveToLibrary(no), no).toBe(false);
+    for (const yes of ['Insert the estimator from my component library on the About page', 'What saved components do I have?', 'Insert my saved pricing card', 'use the hero I saved in my library', 'add the components I saved'])
+      expect(asksToUseLibrary(yes), yes).toBe(true);
+    for (const no of ['Make the hero background blue', 'Add a pricing section to the About page', 'Write a post about the local library opening', 'Save a version called Launch', 'Restore my saved version']) expect(asksToUseLibrary(no), no).toBe(false);
+  });
+
+  it('lists saved components in search beside the theme and project ones, without code when Developer mode is off', async () => {
+    const { library, seen } = libraryWith();
+    const { run, adapter } = await setup([() => [call('s', 'search_components', { query: 'solar' })], () => finish('Found it.')], { library, codeEnabled: false });
+    await run('Find something for solar savings');
+    const found = lastResult(adapter, 1).results;
+    expect(found).toEqual([{ savedId: 'saved_est', digest: DIGEST, name: 'Solar Savings Estimator', description: 'Monthly savings from panel size', role: 'section', savedFrom: 'Sunny Roofs', savedComponent: true }]);
+    expect(seen.listed).toBe(1);
+    // A request that never mentions the library is offered nothing that writes to it.
+    expect(offered(adapter)).not.toContain('save_component_to_library');
+    expect(offered(adapter)).not.toContain('insert_saved_component');
+
+    const dev = libraryWith();
+    const withCode = await setup([() => [call('s', 'search_components', { query: 'solar' })], () => finish('Found them.')], { library: dev.library, codeEnabled: true });
+    await withCode.run('Find something for solar savings');
+    expect(lastResult(withCode.adapter, 1).results.map((r: { savedId: string; code?: boolean }) => [r.savedId, r.code ?? false])).toEqual([
+      ['saved_est', false],
+      ['saved_badge', true]
+    ]);
+  });
+
+  it('saves a project component to the library when asked, with no change to the site, and says what it left out', async () => {
+    const { library, seen } = libraryWith();
+    let id = '';
+    const { session, run, adapter } = await setup([() => [call('v', 'save_component_to_library', { definitionId: id })], () => [call('v2', 'save_component_to_library', { definitionId: id })], () => finish('Saved it to your library.')], { library });
+    id = await ownComponent(session);
+    const revision = session.revision;
+    const entries = session.historyInfo().entries.length;
+    const { result } = await run('Save the Solar Savings Estimator to my personal library so I can reuse it across projects');
+    expect(offered(adapter)).toContain('save_component_to_library');
+    expect(seen.saved).toEqual([id, id]);
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, saved: { savedId: 'saved_new', name: 'Solar Savings Estimator' }, replaced: false, notes: ['Links to this site’s pages were left out.'] });
+    expect(lastResult(adapter, 2)).toMatchObject({ ok: true, replaced: true, notes: ['Links to this site’s pages were left out.'], note: expect.stringMatching(/replaced the copy saved/) });
+    expect(session.revision).toBe(revision);
+    expect(session.historyInfo().entries).toHaveLength(entries);
+    expect(result?.status).toBe('no-changes');
+  });
+
+  it('offers a request that only asks what the library holds nothing that saves to it, and says when it cannot be read', async () => {
+    const { library } = libraryWith();
+    const { run, adapter } = await setup([() => [call('s', 'search_components', { query: 'saved' })], () => finish('I could not read it.')], { library: { ...library, list: async () => Promise.reject(new Error('EACCES')) } });
+    await run('What is in my component library?');
+    expect(offered(adapter)).toContain('insert_saved_component');
+    expect(offered(adapter)).not.toContain('save_component_to_library');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, libraryNote: expect.stringMatching(/could not be read/) });
+  });
+
+  it('lists what Developer mode allows as it is set when the search runs', async () => {
+    const { library } = libraryWith();
+    let dev = false;
+    const { run, adapter, orch } = await setup(
+      [
+        () => [call('s1', 'search_components', { query: 'solar' })],
+        () => {
+          // The author turns Developer mode on while the request runs.
+          dev = true;
+          return [call('s2', 'search_components', { query: 'solar' })];
+        },
+        () => finish('Found them.')
+      ],
+      { library }
+    );
+    (orch as unknown as { deps: { codeEnabled: () => Promise<boolean> } }).deps.codeEnabled = async () => dev;
+    await run('Find something for solar savings');
+    expect(lastResult(adapter, 1).results.map((r: { savedId: string }) => r.savedId)).toEqual(['saved_est']);
+    expect(lastResult(adapter, 2).results.map((r: { savedId: string }) => r.savedId)).toEqual(['saved_est', 'saved_badge']);
+  });
+
+  it('saves only a component of the project’s own', async () => {
+    const { library, seen } = libraryWith();
+    const { run, adapter } = await setup([() => [call('v', 'save_component_to_library', { definitionId: 'foundation.layout.section' })], () => finish('That one is the theme’s.')], { library });
+    await run('Save the section to my library');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(seen.saved).toEqual([]);
+  });
+
+  it('inserts a saved component on a page as the run’s own change, and asks to widen a request limited to a page first', async () => {
+    const { library, seen } = libraryWith();
+    let session!: ProjectSession;
+    const insert = () => [call('i', 'insert_saved_component', { savedId: 'saved_est', digest: DIGEST, expectedRevision: session.revision, pageId: '/about/' })];
+    const site = await setup([insert, () => finish('Inserted it.')], { library });
+    session = site.session;
+    await site.run('Insert the Solar Savings Estimator from my library on the About page');
+    const about = Object.values(session.state.pages).find((p) => p.route === '/about/')!;
+    expect(seen.inserted).toEqual([{ runId: expect.any(String), id: 'saved_est', place: { owner: { kind: 'page', id: about.id }, parentId: null }, revision: session.revision }]);
+    expect(lastResult(site.adapter, 1)).toMatchObject({ ok: true, definitionId: 'def_x', nodeId: 'n_x', pageId: about.id });
+
+    const limited = libraryWith();
+    const page = await setup([insert, () => finish('I need to change more than this page.')], { library: limited.library });
+    session = page.session;
+    await page.run('Insert the Solar Savings Estimator from my library on this page', { scope: 'page' });
+    expect(lastResult(page.adapter, 1)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', recoverable: true, message: expect.stringMatching(/widenScope|request_wider_scope/) } });
+    expect(limited.seen.inserted).toEqual([]);
+  });
+
+  it('never lets a question or a guest write to the library, nor a guest read it', async () => {
+    const { library, seen } = libraryWith();
+    const asked = await setup([() => [call('s', 'search_components', { query: 'solar' })], () => finish('You have a Solar Savings Estimator saved.')], { library });
+    await asked.run('What is in my component library?', { mode: 'ask' });
+    expect(offered(asked.adapter)).not.toContain('save_component_to_library');
+    expect(offered(asked.adapter)).not.toContain('insert_saved_component');
+    expect(lastResult(asked.adapter, 1).results.map((r: { savedId?: string }) => r.savedId)).toContain('saved_est');
+
+    const guest = libraryWith();
+    const g = await setup([() => [call('s', 'search_components', { query: 'solar' })], () => finish('Nothing saved.')], { library: guest.library });
+    const r = await g.orch.send('Insert the estimator from my library', { pageId: g.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, mode: 'edit', scope: 'site' }, undefined, undefined, { guestName: 'Ana', grantId: 'g1', accept: () => null, check: () => null });
+    expect(r.ok).toBe(true);
+    while (g.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(offered(g.adapter)).not.toContain('insert_saved_component');
+    expect(offered(g.adapter)).not.toContain('save_component_to_library');
+    expect(lastResult(g.adapter, 1).results.some((x: { savedId?: string }) => x.savedId)).toBe(false);
+    expect(guest.seen.listed).toBe(0);
+    expect(seen.saved).toEqual([]);
   });
 });
 
@@ -1320,6 +1482,27 @@ describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
   });
 });
 
+describe('telling a path through the editor from any arrow (#1949)', () => {
+  it.each([
+    'Open Site styles → Site details → Images → Favicon.',
+    'Contact → Contact details → Content → Contact methods → Hours → Value',
+    'Select the page, then **Search & sharing** -> Sharing image.',
+    'Go to About → Search & sharing → Sharing image'
+  ])('hears "%s" as a path through the editor', (text) => {
+    expect(pointsThroughEditor(text)).toBe(true);
+  });
+  it.each([
+    'The toggle switches the prices from Monthly → Annual.',
+    'The Pro plan went from $10 → $12 a month.',
+    'Visitors go Home → Pricing → Book a call.',
+    'The button reads “Content → Pricing” today.',
+    'Its label is `Site styles → Colors`.',
+    'No arrows here at all.'
+  ])('hears "%s" as no path through the editor', (text) => {
+    expect(pointsThroughEditor(text)).toBe(false);
+  });
+});
+
 describe('read-only questions (#203)', () => {
   const contactOf = (session: ProjectSession) => {
     const page = Object.values(session.state.pages).find((p) => p.title === 'Contact')!;
@@ -1350,7 +1533,7 @@ describe('read-only questions (#203)', () => {
       () => [call('q1', 'read_page', { pageId: target.page.id })],
       () => {
         editingMidRun = orchRef!.editing;
-        return [call('q2', 'locate_field', { owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' })];
+        return [call('q2', 'locate_field', { target: { kind: 'prop', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' } })];
       },
       () => finish('The hours read “Monday to Friday, 9am – 5pm”. Change them at Contact → Contact details → Content → Contact methods → Hours → Value.')
       ],
@@ -1367,7 +1550,7 @@ describe('read-only questions (#203)', () => {
     const { result } = await run('Tell me the studio hours and where I change them. Leave the site unchanged.', { mode: 'ask' });
     expect(result).toMatchObject({ status: 'no-changes', ask: true, changes: [], canUndo: false });
     const path = ['Contact', 'Contact details', 'Content', 'Contact methods', 'Hours', 'Value'];
-    expect(result?.locations).toEqual([{ owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value', path }]);
+    expect(result?.locations).toEqual([{ destination: { kind: 'prop', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' }, path }]);
     // The tool told the model the exact path and the value it found there.
     const located = adapter.requests[2].items.at(-1) as { content: string };
     expect(JSON.parse(located.content)).toMatchObject({ path: path.join(' → '), value: 'Monday to Friday, 9am – 5pm' });
@@ -1394,7 +1577,7 @@ describe('read-only questions (#203)', () => {
     const { session, run, adapter } = await setup([
       async () => {
         manual = await session.apply({ operations: [{ type: 'instance.setProp', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, value: { value: 'Weekends only' } }] }, { label: 'Edit Value', source: 'user' });
-        return [call('q1', 'locate_field', { owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' })];
+        return [call('q1', 'locate_field', { target: { kind: 'prop', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' } })];
       },
       () => finish('Monday to Friday, 9am – 5pm.')
     ]);
@@ -1446,23 +1629,121 @@ describe('read-only questions (#203)', () => {
   it('sends an answer that names an Inspector path it never located back once to locate it', async () => {
     let target!: ReturnType<typeof contactOf>;
     const { session, run, adapter } = await setup([
-      () => finish('Change them at Items → Hours → Value.'),
-      () => [call('l1', 'locate_field', { owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' })],
+      () => finish('Change them at Contact details → Content → Hours → Value.'),
+      () => [call('l1', 'locate_field', { target: { kind: 'prop', owner: target.owner, nodeId: target.nodeId, prop: 'items', itemId: target.hours.id, field: 'value' } })],
       () => finish('Change them at Contact → Contact details → Content → Contact methods → Hours → Value.')
     ]);
     target = contactOf(session);
     const { result } = await run('Where do I change the hours?', { mode: 'ask' });
-    expect(JSON.stringify(adapter.requests[1].items.at(-1))).toContain('without having called locate_field');
+    expect(JSON.stringify(adapter.requests[1].items.at(-1))).toContain('without having located the places it names');
     expect(result).toMatchObject({ status: 'no-changes', summary: 'Change them at Contact → Contact details → Content → Contact methods → Hours → Value.' });
     expect(result?.locations).toHaveLength(1);
   });
 
   it('nudges only once, and calls an empty answer a failure rather than an answer', async () => {
-    const once = await setup([() => finish('Try Items → Hours.'), () => finish('Try Items → Hours.')]);
-    expect((await once.run('Where?', { mode: 'ask' })).result).toMatchObject({ status: 'no-changes', summary: 'Try Items → Hours.' });
+    const once = await setup([() => finish('Try Content → Hours.'), () => finish('Try Content → Hours.')]);
+    expect((await once.run('Where?', { mode: 'ask' })).result).toMatchObject({ status: 'no-changes', summary: 'Try Content → Hours.' });
     expect(once.adapter.requests).toHaveLength(2);
     const empty = await setup([() => finish('')]);
     expect((await empty.run('Anything?', { mode: 'ask' })).result).toMatchObject({ status: 'failed', ask: true });
+  });
+
+  it('links site settings and a page setting the answer points to, and never asks about them again (#1949)', async () => {
+    let about!: { id: string };
+    const answer = 'Set the favicon at Site styles → Site details → Images → Favicon, the public website address at Site styles → Site details → Website → Public URL, and the About page’s link preview image at About → Search & sharing → Sharing image.';
+    const { session, run, adapter, events } = await setup([
+      () => finish('Set the favicon under Site styles → Site details, and the About preview image in the page’s Search & sharing.'),
+      () => [call('l1', 'locate_field', { target: { kind: 'site', field: 'favicon' } })],
+      () => [call('l2', 'locate_field', { target: { kind: 'site', field: 'baseUrl' } })],
+      () => [call('l3', 'locate_field', { target: { kind: 'pageSeo', pageId: '/about/', field: 'socialImage' } })],
+      () => finish(answer)
+    ]);
+    about = Object.values(session.state.pages).find((p) => p.title === 'About')!;
+    const revision = session.revision;
+    const { result } = await run('Where do I set the site favicon, the public website URL, and the About page’s link preview image?', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', summary: answer });
+    expect(result?.locations).toEqual([
+      { destination: { kind: 'site', field: 'favicon' }, path: ['Site styles', 'Site details', 'Images', 'Favicon'] },
+      { destination: { kind: 'site', field: 'baseUrl' }, path: ['Site styles', 'Site details', 'Website', 'Public URL'] },
+      { destination: { kind: 'pageSeo', pageId: about.id, field: 'socialImage' }, path: ['About', 'Search & sharing', 'Sharing image'] }
+    ]);
+    // The check asks the model to link what it said, keeping its guidance, and never to talk about its tools.
+    const nudge = JSON.stringify(adapter.requests[1].items.at(-1));
+    expect(nudge).toContain('Keep the guidance you gave');
+    expect(nudge).toContain('never mention tools');
+    expect(events.some((e) => e.kind === 'open-editor')).toBe(false);
+    expect(session.revision).toBe(revision);
+    expect(session.historyInfo().entries).toHaveLength(0);
+  });
+
+  it('keeps the first answer when the check finds nothing to link (#1949)', async () => {
+    const first = 'Open Site styles → Site details → Images → Favicon and choose a square image.';
+    const { run, adapter } = await setup([
+      () => finish(first),
+      () => [call('l1', 'locate_field', { target: { kind: 'site', field: 'nothing' } })],
+      () => finish('locate_field only works for content inside components, so I can’t verify the paths I gave earlier.')
+    ]);
+    const { result } = await run('Where do I set the favicon?', { mode: 'ask' });
+    expect(adapter.requests).toHaveLength(3);
+    expect(result).toMatchObject({ status: 'no-changes', summary: first });
+    expect(result?.locations ?? []).toEqual([]);
+  });
+
+  it('keeps the first answer when the check is stopped, and when it links a place but answers nothing (#1949)', async () => {
+    const first = 'Open Site styles → Site details → Images → Favicon.';
+    let orchRef: Orchestrator | null = null;
+    const stopped = await setup([
+      () => finish(first),
+      () => {
+        setTimeout(() => orchRef!.stop(), 30);
+        return [call('c1', 'request_clarification', { question: 'Which image?' })];
+      }
+    ]);
+    orchRef = stopped.orch;
+    // Stopped stays stopped, and says the answer it had.
+    expect((await stopped.run('Where do I set the favicon?', { mode: 'ask' })).result).toMatchObject({ status: 'cancelled', summary: first });
+    // A failure the AI setup must fix keeps its way to Settings.
+    const rejected = await setup([() => finish(first), () => [{ type: 'error', code: 'auth', message: 'Invalid API key' }]]);
+    expect((await rejected.run('Where do I set the favicon?', { mode: 'ask' })).result).toMatchObject({ status: 'failed', repair: 'key' });
+    const linked = await setup([() => finish(first), () => [call('l1', 'locate_field', { target: { kind: 'site', field: 'favicon' } })], () => finish('')]);
+    const { result } = await linked.run('Where do I set the favicon?', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', summary: first, locations: [{ destination: { kind: 'site', field: 'favicon' } }] });
+    // The answer the card keeps is the one the message says.
+    const said = [...linked.events].reverse().find((e) => e.kind === 'message' && e.message?.role === 'assistant')?.message;
+    expect(said?.text).toBe(first);
+  });
+
+  it('answers from what the author chose once the check asked them something (#1949)', async () => {
+    let orchRef: Orchestrator | null = null;
+    const { run, orch, events } = await setup([
+      () => finish('On desktop, open Site styles → Site details → Images → Favicon.'),
+      () => {
+        setTimeout(() => {
+          const q = [...events].reverse().find((e) => e.kind === 'message' && e.message?.questions?.length)?.message?.questions?.at(-1);
+          orchRef!.answer(orchRef!.runId!, q!.id!, 'Mobile');
+        }, 20);
+        return [call('c1', 'request_clarification', { question: 'Desktop or mobile?', choices: ['Desktop', 'Mobile'] })];
+      },
+      () => finish('On mobile, the favicon is set from a desktop: the editor runs on desktops only.')
+    ]);
+    orchRef = orch;
+    const { result } = await run('Where do I set the favicon?', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'On mobile, the favicon is set from a desktop: the editor runs on desktops only.' });
+  });
+
+  it('takes an answer as it stands once it has looked a place up, found or not (#1949)', async () => {
+    const answer = 'Open Site styles → Crawlers and choose who may read the site.';
+    const { run, adapter } = await setup([() => [call('l1', 'locate_field', { target: { kind: 'pageSeo', pageId: 'pg_gone', field: 'title' } })], () => finish(answer)]);
+    const { result } = await run('Where do I block AI crawlers?', { mode: 'ask' });
+    expect(adapter.requests).toHaveLength(2);
+    expect(result).toMatchObject({ status: 'no-changes', summary: answer });
+  });
+
+  it.each(['The toggle switches the prices from Monthly → Annual.', 'The Pro plan went from $10 → $12 a month.'])('keeps an answer whose arrows are not a path in the editor: "%s" (#1949)', async (answer) => {
+    const { run, adapter } = await setup([() => finish(answer), () => finish('Sorry, I cannot verify that.')]);
+    const { result } = await run('How does the pricing toggle work?', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', summary: answer });
+    expect(adapter.requests).toHaveLength(1);
   });
 
   it('can be stopped while it waits for an answer, still without touching the project', async () => {

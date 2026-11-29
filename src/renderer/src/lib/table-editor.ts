@@ -1,7 +1,9 @@
 // What a table editor shows and says, and where focus goes after a change. Plain functions, so the wording and the
 // focus rules are tested without a renderer.
-import type { TableColumn, TableRow, TableValue } from '@shared/types';
+import type { TableAlign, TableColumn, TableRow, TableValue } from '@shared/types';
 import { TABLE_LIMITS } from '@engine/table';
+import { spansToText, type RichPages } from '@shared/richtext';
+import { cellSpans, cellWords, columnAlign } from '@shared/table-cells';
 
 const entry = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -20,11 +22,25 @@ export function tableCount(t: TableValue): string {
   return `${plural(t.columns.length, 'column')} · ${plural(t.rows.length, 'row')}`;
 }
 
-/** A cell's text, or '' when the row has none for that column. */
+/** A cell's words as visitors read them (no marks, no destinations), or '' when the row has none for that column. */
 export function cellText(row: TableRow, columnId: string): string {
-  const v = entry(row.cells) ? row.cells[columnId] : undefined;
-  return typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
+  return cellWords(entry(row.cells) ? row.cells[columnId] : undefined);
 }
+
+/** A cell in the text form its field edits: **bold**, *italic* and [label](/route/) links. */
+export function cellSource(row: TableRow, columnId: string, pages: RichPages): string {
+  return spansToText(cellSpans(entry(row.cells) ? row.cells[columnId] : undefined), pages);
+}
+
+/** The alignments a column offers, in the order its menu lists them. */
+export const ALIGN_OPTIONS: ReadonlyArray<{ value: 'start' | TableAlign; label: string }> = [
+  { value: 'start', label: 'Start' },
+  { value: 'center', label: 'Center' },
+  { value: 'end', label: 'End' }
+];
+
+/** Where a column's values sit, as its menu shows it. */
+export const columnAlignment = (column: TableColumn): 'start' | TableAlign => columnAlign(column);
 
 /** A row's name in the editor: its first two filled cells, else its position ("Row 2"). */
 export function rowTitle(t: TableValue, row: TableRow, index: number): string {

@@ -5,7 +5,7 @@
  * component, and delivers nothing. The check is the app's (src/main/page-check.ts), run here in a headless Chromium
  * through the controller's `pageCheck`, on a stand-in build whose pages start in the browser as SvelteKit's do.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, cpSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { chromium, type Browser } from 'playwright';
@@ -62,7 +62,7 @@ const { applyOperations } = await import('@engine/apply');
 const { checkBuiltPage } = await import('../../src/main/page-check');
 const { reviewPages } = await import('@shared/review-edition');
 const { publishedState } = await import('@generator/index');
-const { brokenPagesStop, routeCodeComponents, uncheckedPagesWarning } = await import('../../src/main/export');
+const { brokenPagesStop, checkedPage, errorPageDetail, routeCodeComponents } = await import('../../src/main/export');
 type PageCheck = import('../../src/main/page-check').PageCheck;
 
 const LOOP_SOURCE = `<script>\n\tlet { class: className = '' } = $props();\n\tlet count = $state(0);\n\t$effect(() => { count = count + 1; });\n</script>\n\n<section class={className}><p>Loop count {count}</p></section>\n`;
@@ -193,24 +193,38 @@ describe('how a website export opens its pages', () => {
     expect(called).toHaveLength(2);
   });
 
-  it('stops waiting once its time is up, even for a check that never ends, and says which pages it could not open', async () => {
-    const { c, asked } = await siteWithLoop(() => new Promise<PageCheck>(() => undefined));
+  it('stops waiting once its time is up, even for a check that never ends, and lists every page it could not open (#1890)', async () => {
+    const { c, asked } = await siteWithLoop(() => new Promise<PageCheck>(() => undefined), { pages: ['Services', 'Team', 'Prices'] });
     c.pageChecksMs = 200;
-    const pages = reviewPages(publishedState(c.snapshot()!.state)).length;
-    const r = await c.buildStaticTo(join(temp('out'), 'site'));
+    const pages = reviewPages(publishedState(c.snapshot()!.state));
+    expect(pages.length).toBeGreaterThan(3);
+    const dest = join(temp('out'), 'site');
+    const r = await c.buildStaticTo(dest);
     expect(r.ok).toBe(true);
+    expect(existsSync(join(dest, 'index.html'))).toBe(true);
     expect(asked).toHaveLength(3);
-    expect(r.warnings).toContain(`${pages} pages could not be opened in a browser to check that they still show their content once they start, such as “Home” (/): the export ran out of time to open it.`);
+    // Every page, those under way and those never begun, in the website's order: not one example in a note.
+    expect(r.browserCheck).toEqual({ id: expect.any(String), total: pages.length, basePath: '', unchecked: pages.map((p) => ({ route: p.route, title: p.title, detail: 'the export ran out of time to open it' })), failed: [] });
+    expect(r.warnings.join('\n')).not.toMatch(/browser/);
+    expect(c.snapshot()!.recentExports[0].browserCheck).toEqual(r.browserCheck);
     await expect(fetch(asked[0])).rejects.toThrow();
   });
 });
 
 describe('a website export whose pages could not all be opened', () => {
-  it('delivers the website with a warning naming a page that could not be checked', async () => {
+  it('delivers the website listing the page that could not be checked, and why', async () => {
     const { c } = await siteWithLoop(async (url) => (new URL(url).pathname === '/' ? { status: 'unchecked', detail: 'The page did not finish starting in time.' } : { status: 'working' }));
     const r = await c.buildStaticTo(join(temp('out'), 'site'));
     expect(r.ok).toBe(true);
-    expect(r.warnings).toContain('“Home” (/) could not be opened in a browser to check that it still shows its content once it starts: the page did not finish starting in time.');
+    expect(r.browserCheck?.unchecked).toEqual([{ route: '/', title: 'Home', detail: 'the page did not finish starting in time' }]);
+  });
+
+  it('says nothing of the browser check when every page was opened', async () => {
+    const { c } = await siteWithLoop(async () => ({ status: 'working' }));
+    const r = await c.buildStaticTo(join(temp('out'), 'site'));
+    expect(r.ok).toBe(true);
+    expect(r.browserCheck).toBeUndefined();
+    expect(c.snapshot()!.recentExports[0].browserCheck).toBeUndefined();
   });
 
   it('delivers nothing when the project closes while its pages are being opened', async () => {
@@ -230,6 +244,132 @@ describe('a website export whose pages could not all be opened', () => {
     const r = await exporting;
     expect(r).toMatchObject({ ok: false, message: 'The project was closed before the export finished.' });
     expect(existsSync(dest)).toBe(false);
+  });
+});
+
+describe('checking a delivered website’s unchecked pages again (#1890)', () => {
+  /** A site whose first export leaves every page but Home unchecked; later checks answer as `next` says, by path. */
+  async function partlyChecked(opts: { base?: string } = {}) {
+    let next: (path: string, signal: AbortSignal) => Promise<PageCheck> = async (path) => (path.endsWith('/') && path.split('/').filter(Boolean).length <= (opts.base ? 1 : 0) ? { status: 'working' } : { status: 'unchecked', detail: 'The page did not finish starting in time.' });
+    const site = await siteWithLoop((url, signal) => next(new URL(url).pathname, signal), { ...opts, pages: ['Services', 'Team', 'Prices'] });
+    const dest = join(temp('out'), 'site');
+    const r = await site.c.buildStaticTo(dest);
+    expect(r.ok).toBe(true);
+    return { ...site, dest, r, answer: (f: typeof next) => void (next = f) };
+  }
+
+  it('opens only the unchecked pages, from the preview of the very folder delivered, and keeps what is still left', async () => {
+    const { c, r, asked, answer } = await partlyChecked({ base: '/harbour' });
+    const first = r.browserCheck!;
+    expect(first.basePath).toBe('/harbour');
+    expect(first.unchecked.length).toBeGreaterThan(3);
+    const [works, broken, ...slow] = first.unchecked.map((p) => p.route);
+    const previewUrl = c.snapshot()!.recentExports[0].previewUrl!;
+    expect(previewUrl).toMatch(/\/harbour\/$/);
+    // The project changes after the export: what is checked is still the folder delivered.
+    asked.length = 0;
+    c.pageChecksMs = 300;
+    answer(async (path, signal) =>
+      path === `/harbour${works}`
+        ? { status: 'working' }
+        : path === `/harbour${broken}`
+          ? { status: 'error-page', heading: 'Error 500', cause: 'Error: broken', logged: ['Error: broken'] }
+          : new Promise<PageCheck>((resolve) => signal.addEventListener('abort', () => resolve({ status: 'unchecked', detail: 'The check was stopped.' }), { once: true }))
+    );
+    const again = await c.recheckExportPages(first.id);
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.passed).toBe(1);
+    expect(asked.every((u) => u.startsWith(previewUrl))).toBe(true);
+    expect(asked.map((u) => new URL(u).pathname)).toEqual(first.unchecked.slice(0, 3).map((p) => `/harbour${p.route}`));
+    expect(again.check).toEqual({ ...first, unchecked: slow.map((route) => ({ ...first.unchecked.find((p) => p.route === route)!, detail: expect.stringMatching(/ran out of time|stopped/) })), failed: [{ ...first.unchecked[1], detail: 'it shows “Error 500” in place of its content. The browser reported: Error: broken' }], next: expect.any(Number) });
+    // The same export, where it was in the list, with its preview still serving.
+    const listed = c.snapshot()!.recentExports;
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ previewUrl, browserCheck: again.check });
+    expect((await fetch(previewUrl)).ok).toBe(true);
+  });
+
+  it('clears the list once every page opens', async () => {
+    const { c, r, answer } = await partlyChecked();
+    answer(async () => ({ status: 'working' }));
+    const again = await c.recheckExportPages(r.browserCheck!.id);
+    expect(again).toEqual({ ok: true, passed: r.browserCheck!.unchecked.length, check: { ...r.browserCheck!, unchecked: [], failed: [], next: 0 } });
+  });
+
+  it('checks one export at a time, and is called off when its project closes', async () => {
+    const { c, r, answer } = await partlyChecked();
+    let started!: () => void;
+    const opening = new Promise<void>((resolve) => (started = resolve));
+    answer((_path, signal) => (started(), new Promise<PageCheck>((resolve) => signal.addEventListener('abort', () => resolve({ status: 'unchecked', detail: 'The check was stopped.' }), { once: true }))));
+    const running = c.recheckExportPages(r.browserCheck!.id);
+    await opening;
+    expect(await c.recheckExportPages(r.browserCheck!.id)).toEqual({ ok: false, message: 'Pages are already being checked. Try again once that check finishes.' });
+    await c.close();
+    expect(await running).toMatchObject({ ok: false });
+  });
+
+  it('is called off when another export replaces it in the same folder', async () => {
+    const { c, r, dest, answer } = await partlyChecked();
+    let started!: () => void;
+    const opening = new Promise<void>((resolve) => (started = resolve));
+    let held = true;
+    answer((_path, signal) => (held ? (started(), new Promise<PageCheck>((resolve) => signal.addEventListener('abort', () => resolve({ status: 'unchecked', detail: 'The check was stopped.' }), { once: true }))) : Promise.resolve({ status: 'working' })));
+    const running = c.recheckExportPages(r.browserCheck!.id);
+    await opening;
+    held = false;
+    rmSync(dest, { recursive: true, force: true });
+    const second = await c.buildStaticTo(dest);
+    expect(second.ok).toBe(true);
+    expect(await running).toMatchObject({ ok: false });
+    expect(c.snapshot()!.recentExports).toHaveLength(1);
+    expect(c.snapshot()!.recentExports[0].browserCheck).toBeUndefined();
+  });
+
+  it('begins the next check where the last ran out of time, so pages that never finish keep no other from its turn', async () => {
+    const { c, r, asked, answer } = await partlyChecked();
+    const routes = r.browserCheck!.unchecked.map((p) => p.route);
+    expect(routes.length).toBeGreaterThan(3);
+    c.pageChecksMs = 150;
+    answer((_path, signal) => new Promise<PageCheck>((resolve) => signal.addEventListener('abort', () => resolve({ status: 'unchecked', detail: 'The check was stopped.' }), { once: true })));
+    asked.length = 0;
+    const first = await c.recheckExportPages(r.browserCheck!.id);
+    expect(asked.map((u) => new URL(u).pathname)).toEqual(routes.slice(0, 3));
+    // Still listed in the website's order.
+    expect(first.ok && first.check.unchecked.map((p) => p.route)).toEqual(routes);
+    asked.length = 0;
+    await c.recheckExportPages(r.browserCheck!.id);
+    expect(new URL(asked[0]).pathname).toBe(routes[3]);
+  });
+
+  it('leaves the pages to check by hand once the delivered folder is moved, putting its preview away', async () => {
+    const { c, r, dest, asked } = await partlyChecked();
+    const previewUrl = c.snapshot()!.recentExports[0].previewUrl!;
+    renameSync(dest, `${dest}-moved`);
+    asked.length = 0;
+    expect(await c.recheckExportPages(r.browserCheck!.id)).toEqual({ ok: false, message: 'The exported folder was moved or deleted, so its preview can’t open these pages. Check them by hand where the folder is now.' });
+    expect(asked).toEqual([]);
+    expect(c.snapshot()!.recentExports[0]).toMatchObject({ browserCheck: r.browserCheck });
+    expect(c.snapshot()!.recentExports[0].previewUrl).toBeUndefined();
+    await expect(fetch(previewUrl)).rejects.toThrow();
+  });
+
+  it('keeps the preview of a folder that is still there, even when its home page is missing', async () => {
+    const { c, r, dest, answer } = await partlyChecked();
+    const previewUrl = c.snapshot()!.recentExports[0].previewUrl!;
+    rmSync(join(dest, 'index.html'));
+    answer(async () => ({ status: 'working' }));
+    expect(await c.recheckExportPages(r.browserCheck!.id)).toMatchObject({ ok: true, passed: r.browserCheck!.unchecked.length });
+    expect(c.snapshot()!.recentExports[0].previewUrl).toBe(previewUrl);
+  });
+
+  it('offers no check from here for a ZIP file, which has no preview, or an export no longer listed', async () => {
+    const { c } = await siteWithLoop(async (url) => (new URL(url).pathname === '/' ? { status: 'unchecked', detail: 'The page did not finish starting in time.' } : { status: 'working' }));
+    const r = await c.buildStaticTo(join(temp('out'), 'site.zip'), 'zip');
+    expect(r.browserCheck?.unchecked).toHaveLength(1);
+    expect(c.snapshot()!.recentExports[0].browserCheck).toEqual(r.browserCheck);
+    expect(await c.recheckExportPages(r.browserCheck!.id)).toEqual({ ok: false, message: 'Only a website exported as a folder, while its preview runs, can be checked from here.' });
+    expect(await c.recheckExportPages('gone')).toMatchObject({ ok: false });
   });
 });
 
@@ -353,10 +493,13 @@ describe('what the export says of a page that fails in a browser', () => {
     expect(brokenPagesStop(live, [{ page: { route: '/contact/', title: 'Contact' }, check: failure(null) }]).layout).toBeUndefined();
   });
 
-  it('sums up the pages that could not be checked', () => {
-    expect(uncheckedPagesWarning([])).toBeNull();
-    expect(uncheckedPagesWarning([{ page: { route: '/', title: '' }, detail: 'The window to check the page in did not open.' }, { page: { route: '/about/', title: 'About' }, detail: 'x' }])).toBe(
-      '2 pages could not be opened in a browser to check that they still show their content once they start, such as /: the window to check the page in did not open.'
-    );
+  it('lists a page that could not be checked with why, in the result’s words', () => {
+    expect(checkedPage({ route: '/about/', title: 'About' }, ' The window to check the page in did not open. ')).toEqual({ route: '/about/', title: 'About', detail: 'the window to check the page in did not open' });
+    expect(checkedPage({ route: '/', title: 'Home' }, 'The page could not be opened (net::ERR_CONNECTION_REFUSED).').detail).toBe('the page could not be opened (net::ERR_CONNECTION_REFUSED)');
+  });
+
+  it('names an error page found later by the first line of what the browser said, never its whole stack', () => {
+    expect(errorPageDetail({ status: 'error-page', heading: 'Error 500', cause: '\nError: broken\n    at a (app.js:1:1)\n    at b (app.js:2:2)', logged: [] })).toBe('it shows “Error 500” in place of its content. The browser reported: Error: broken');
+    expect(errorPageDetail({ status: 'error-page', heading: 'Error 500', cause: null, logged: [] })).toBe('it shows “Error 500” in place of its content');
   });
 });

@@ -8,8 +8,9 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
+import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
@@ -39,7 +40,7 @@ import { reviewSheet, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
-import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, heldDraftAssetsNote, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, uncheckedPagesWarning, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, heldDraftAssetsNote, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
@@ -59,7 +60,7 @@ import { keptSyncResult, readSourceSyncStatus, SOURCE_SYNC_FILE, withSyncResult,
 import { createAgentSources } from './sources/agent';
 import { sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
-import type { AuthorSave } from '@agent/orchestrator';
+import type { AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import { checkPlan, knownPosts, planOperations, planPostImport, selectPlan, type PostImportPlan } from './posts-import/plan';
 import { postImportPreview } from './posts-import/preview';
 import { dropPlan, loadPlan, storePlan, sweepPlans, type StoredPlan } from './posts-import/review-store';
@@ -120,7 +121,7 @@ import { newId } from '@shared/ids';
 import { packageFileName, type ComponentPackage } from '@shared/component-package';
 import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, type ImportPlacement } from '@engine/component-package';
 import { definitionRole } from '@engine/insert-role';
-import { findSaved, listSaved, removeSaved, saveToLibrary, savedPackagePath } from './saved-components';
+import { findSaved, listSaved, removeSaved, SaveCanceled, saveToLibrary, savedPackagePath } from './saved-components';
 import { buildComponentPackage, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
 import { perf, perfNow, serializedSize, timed } from './perf';
 import { trace, traced } from './trace';
@@ -146,6 +147,8 @@ const EXPORTED_SOURCE = 'Exported source project';
 /** How long a website export spends opening its built pages in a browser (openBuiltPages), at most, and how many at once. */
 const PAGE_CHECKS_MS = 30_000;
 const PAGE_CHECKS_AT_ONCE = 3;
+/** How long checking a delivered website's pages again waits for its preview to say whether its folder is still there. */
+const PREVIEW_PROBE_MS = 5_000;
 /**
  * The share of the page checks' time in which pages are also measured (#1488), given on top of it: pages checked after
  * it are checked unmeasured, and the checks keep all their own time, so measuring never takes the time a check of a
@@ -676,6 +679,15 @@ function remoteFailed(e: unknown, secrets: readonly string[] = []): RemoteFailur
   if (e instanceof RemoteCredentialError || e instanceof RemoteStateError) return { ok: false, code: 'failed', message: e.message };
   return { ok: false, code: 'failed', message: 'The publication could not be pushed.' };
 }
+
+/** The AI request a package lands for (#1970): its run, and its signal, aborted when it is stopped. */
+interface LandingRun {
+  id: string;
+  signal: AbortSignal;
+}
+
+/** Why a run's insert landed nothing, for the assistant to act on (#1970): the list or the project moved on, or the place was wrong. */
+type LandingFailure = { stale?: boolean; rejected?: boolean };
 
 export class Controller {
   session: ProjectSession | null = null;
@@ -3777,7 +3789,7 @@ export class Controller {
    */
   forgetConversation(id: string, key: string): () => void {
     if (!this.session || !key || this.workspaceKey !== key) return () => undefined;
-    const { chatDrafts, chatImages, chatConversation, chatSiteGrants } = this.localState;
+    const { chatDrafts, chatImages, chatTextFiles, chatConversation, chatSiteGrants } = this.localState;
     const patch: LocalWorkspaceState = {};
     const back: LocalWorkspaceState = {};
     if (chatDrafts && Object.hasOwn(chatDrafts, id)) {
@@ -3787,6 +3799,10 @@ export class Controller {
     if (chatImages && Object.hasOwn(chatImages, id)) {
       patch.chatImages = Object.fromEntries(Object.entries(chatImages).filter(([k]) => k !== id));
       back.chatImages = { [id]: chatImages[id] };
+    }
+    if (chatTextFiles && Object.hasOwn(chatTextFiles, id)) {
+      patch.chatTextFiles = Object.fromEntries(Object.entries(chatTextFiles).filter(([k]) => k !== id));
+      back.chatTextFiles = { [id]: chatTextFiles[id] };
     }
     if (chatSiteGrants && Object.hasOwn(chatSiteGrants, id)) {
       patch.chatSiteGrants = Object.fromEntries(Object.entries(chatSiteGrants).filter(([k]) => k !== id)) as Record<string, true>;
@@ -3803,6 +3819,7 @@ export class Controller {
         {
           ...(back.chatDrafts ? { chatDrafts: { ...now.chatDrafts, ...back.chatDrafts } } : {}),
           ...(back.chatImages ? { chatImages: { ...now.chatImages, ...back.chatImages } } : {}),
+          ...(back.chatTextFiles ? { chatTextFiles: { ...now.chatTextFiles, ...back.chatTextFiles } } : {}),
           ...(back.chatSiteGrants ? { chatSiteGrants: { ...now.chatSiteGrants, ...back.chatSiteGrants } } : {}),
           // Only while no other conversation has been opened since.
           ...(back.chatConversation && now.chatConversation === undefined ? { chatConversation: back.chatConversation } : {})
@@ -4404,17 +4421,22 @@ export class Controller {
   private async landPackage(
     s: ProjectSession,
     pkg: ComponentPackage,
-    opts: { ask: boolean; closed: ComponentImportResult; opening?: string; place?: Omit<ImportPlacement, 'nodeId'>; revision?: number; label?: string }
-  ): Promise<ComponentImportResult & { nodeId?: string }> {
-    const { closed } = opts;
+    opts: { ask: boolean; closed: ComponentImportResult; opening?: string; place?: Omit<ImportPlacement, 'nodeId'>; revision?: number; label?: string; run?: LandingRun }
+  ): Promise<ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> {
+    const { closed, run } = opts;
     const current = () => this.session === s && !this.closing && (opts.opening === undefined || this.workspaceKey === opts.opening);
+    // The editor's own import waits for the assistant; an AI run's insert (#1970) is that run's, while it still holds the project.
+    const held = () => (run ? (run.signal.aborted || this.aiRunId() !== run.id ? { ok: false, message: 'Canceled' } : null) : this.aiBusy() ? { ok: false, message: 'The AI is making changes. Stop it before importing a component.' } : null);
     const name = pkg.definitions.find((d) => d.id === pkg.rootId)?.name ?? 'the component';
     const verb = opts.place ? 'inserted' : 'imported';
-    const stale = { ok: false, message: opts.place ? STALE_INSERT : `The project changed while “${name}” was being imported. Import it again.` };
+    const stale = { ok: false, stale: true, message: opts.place ? STALE_INSERT : `The project changed while “${name}” was being imported. Import it again.` };
     // The code it brings, worked out for the project as the place to put it was: the revision named must be this one.
     if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
     const code = importedCode(s.state, { id: '', pkg, images: {} });
     if (code.length && opts.ask) {
+      // A run stopped while the package was read asks nothing.
+      const before = held();
+      if (run && before) return before;
       if (!(await loadSettings()).settings.developerMode) return { ok: false, message: `“${name}” includes code components, which need Developer mode. Turn on Developer mode in Settings to import it.` };
       const names = code.map((d) => `“${d.name}”`).join(', ');
       const r = await dialog.showMessageBox(this.getWindow()!, {
@@ -4422,17 +4444,21 @@ export class Controller {
         buttons: ['Cancel', 'Import code'],
         defaultId: 0,
         cancelId: 0,
+        // Stopping the AI request that asked closes the question, as Cancel.
+        ...(run ? { signal: run.signal } : {}),
         message: `“${name}” includes code`,
         detail: `This package brings code components (${names}). Their code runs on this computer whenever the site is previewed or built, and the checks it passes can't make code from someone else safe. Import it only from someone you trust.`
       });
-      if (r.response !== 1) return { ok: false };
+      if (run?.signal.aborted) return { ok: false, message: 'Canceled' };
+      if (r.response !== 1) return run ? { ok: false, message: `The author chose not to let the code of “${name}” in, so nothing was inserted.` } : { ok: false };
       if (!current()) return closed;
     }
     // Its images are written before their records exist, so the session holds off sweeping meanwhile.
     return this.serialImport(() =>
       s.withImport(async () => {
         if (!current()) return closed;
-        if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before importing a component.' };
+        const busy = held();
+        if (busy) return busy;
         if (s.readOnly) return { ok: false, message: s.readOnly.reason };
         // Waiting its turn behind another import, the project may have moved on from the place it was to go.
         if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
@@ -4444,7 +4470,8 @@ export class Controller {
         }
         // Asked again now the images are in: Developer mode or the assistant may have changed meanwhile.
         if (!current()) return closed;
-        if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before importing a component.' };
+        const busyNow = held();
+        if (busyNow) return busyNow;
         const nodeId = opts.place ? newId('n') : undefined;
         if (opts.place) prepared.input.place = { ...opts.place, nodeId: nodeId! };
         const codeAllowed = (await loadSettings()).settings.developerMode;
@@ -4452,14 +4479,23 @@ export class Controller {
         // waited, so code the author wasn't asked about stops it, and the change lands on the project as checked here.
         const asked = new Set(code.map((d) => d.id));
         if (opts.ask && importedCode(s.state, prepared.input).some((d) => !asked.has(d.id))) return stale;
+        const operations: EditOperation[] = [...prepared.assets, { type: 'component.import', importId: prepared.input.id }];
+        // An AI run's batch is one of its own changes, which the run's one History step takes back; it lands only while
+        // that run still holds the project, asked again as the batch gets its turn.
+        const asRun = run ? { source: 'ai' as const, runId: run.id, history: false, guard: () => (run.signal.aborted || this.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) } : { source: 'user' as const };
         const r = await s.apply(
           // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
-          { operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }], expectedRevision: opts.revision ?? s.revision },
-          { label: opts.label ?? `Import ${name}`, source: 'user', codeAllowed, componentImport: prepared.input }
+          { operations, expectedRevision: opts.revision ?? s.revision },
+          { label: opts.label ?? `Import ${name}`, ...asRun, codeAllowed, componentImport: prepared.input }
         );
         if (!r.ok) {
           if (r.error?.code === 'STALE_REVISION') return stale;
-          return { ok: false, message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+          if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
+          // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.
+          if (run && formRoutingReview(r.error)) return { ok: false, message: `“${name}” would change where a contact form sends its messages, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.` };
+          // Refused for what it is or where it goes; a conflict with the files on disk is no fault of the place.
+          const rejected = r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT';
+          return { ok: false, ...(rejected ? { rejected: true } : {}), message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
         }
         const last = r.results?.at(-1);
         const definitionId = last?.definitionId;
@@ -4476,7 +4512,9 @@ export class Controller {
           entryId: r.entryId,
           revision: r.revision,
           ...(notes.length ? { notes } : {}),
-          ...(nodeId && last?.nodeId === nodeId ? { nodeId } : {})
+          ...(nodeId && last?.nodeId === nodeId ? { nodeId } : {}),
+          // What a run landed, for its report of the change.
+          ...(run ? { ops: operations, results: r.results ?? [] } : {})
         };
       })
     );
@@ -4493,8 +4531,11 @@ export class Controller {
    */
   async savedComponents(opening: string): Promise<SavedComponent[]> {
     const s = this.openedAs(opening);
-    if (!s) return [];
-    const state = s.state;
+    return s ? this.savedFor(s.state) : [];
+  }
+
+  /** The personal library as `state` would take each saved component: whether it brings code is worked out for it. */
+  private async savedFor(state: ProjectState): Promise<SavedComponent[]> {
     return (await listSaved(this.libraryRoot())).map((c) => ({
       id: c.id,
       digest: c.digest,
@@ -4511,7 +4552,7 @@ export class Controller {
    * Save a project component to the personal library (#372), as the package Export writes, so any project can insert
    * it. Saving it again replaces the earlier copy. `notes` says what the saved copy leaves out.
    */
-  async saveComponentToLibrary(definitionId: string, opening: string): Promise<SaveToLibraryResult> {
+  async saveComponentToLibrary(definitionId: string, opening: string, stillWanted?: () => boolean): Promise<SaveToLibraryResult> {
     const s = this.openedAs(opening);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     const state = s.state;
@@ -4522,6 +4563,9 @@ export class Controller {
       // Only a package this app can bring up to date and import is kept (a project from a newer app, opened read-only,
       // could make one it can't), so a saved copy never replaces a working one with one that won't insert.
       migratePackage(pkg);
+      // An AI request stopped while the package was made or the save waited its turn, or its project closed, saves
+      // nothing: the copy saved before stays.
+      const wanted = stillWanted ? () => stillWanted() && !!this.openedAs(opening) : undefined;
       const { card, replaced } = await saveToLibrary(this.libraryRoot(), {
         text,
         name: def.name,
@@ -4530,9 +4574,10 @@ export class Controller {
         definitions: packagedDefinitions(pkg.definitions),
         from: projectDisplayName(state),
         origin: { projectId: state.manifest.projectId, definitionId }
-      });
+      }, wanted);
       return { ok: true, id: card.id, name: card.name, replaced, notes };
     } catch (e) {
+      if (e instanceof SaveCanceled) return { ok: false, message: 'Canceled' };
       return { ok: false, message: `“${def.name}” was not saved to your library: ${(e as Error).message}` };
     }
   }
@@ -4548,12 +4593,12 @@ export class Controller {
    * both back. A saved file may have been changed by anything on this computer since it was saved, so code it would
    * bring always needs Developer mode and the author's say-so, as a file chosen to import does.
    */
-  async insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number): Promise<SavedInsertResult> {
+  async insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number, run?: LandingRun): Promise<SavedInsertResult & LandingFailure & { ops?: EditOperation[]; results?: unknown[] }> {
     const s = this.openedAs(opening);
     const closed = { ok: false, message: 'The project was closed before the component could be inserted.' };
     if (!s) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before inserting a component.' };
+    if (run ? run.signal.aborted || this.aiRunId() !== run.id : this.aiBusy()) return { ok: false, message: run ? 'Canceled' : 'The AI is making changes. Stop it before inserting a component.' };
     const root = this.libraryRoot();
     const gone = { ok: false, gone: true, message: 'That component is no longer in your library.' };
     const card = await findSaved(root, id);
@@ -4570,7 +4615,28 @@ export class Controller {
     }
     if (!this.openedAs(opening)) return closed;
     const name = pkg.definitions.find((d) => d.id === pkg.rootId)?.name ?? card.name;
-    return this.landPackage(s, pkg, { ask: true, closed, opening, revision, place: { ...place, role: card.role }, label: `Insert ${name}` });
+    return this.landPackage(s, pkg, { ask: true, closed, opening, revision, place: { ...place, role: card.role }, label: `Insert ${name}`, ...(run ? { run } : {}) });
+  }
+
+  /**
+   * The personal library as an AI request on the project open now reaches it (#1970): listed for the project as the
+   * request reads it, a project component saved to it, and a saved component inserted as one of the run's own changes,
+   * which the run's History step takes back. Code a saved component brings asks the author first, as Insert does.
+   * Null with no project open.
+   */
+  agentLibrary(): AgentLibrary | null {
+    const opening = this.workspaceKey;
+    if (!opening || !this.openedAs(opening)) return null;
+    return {
+      list: (state) => (this.openedAs(opening) ? this.savedFor(state) : Promise.resolve([])),
+      save: async (definitionId, stillWanted) => {
+        const r = await this.saveComponentToLibrary(definitionId, opening, stillWanted);
+        // An Insert panel already open lists the copy saved.
+        if (r.ok) this.send('library:changed');
+        return r;
+      },
+      insert: (runId, id, digest, place, revision, signal) => this.insertSavedComponent(id, digest, place, opening, revision, { id: runId, signal })
+    };
   }
 
   /**
@@ -4817,9 +4883,11 @@ export class Controller {
           return { ok: false, message: `The posts were not imported: ${(r.error?.message ?? 'they could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
         }
         // Whether the blog's link joined the header menu, when one was asked for.
-        const joined = r.results?.[operations.findIndex((o) => o.type === 'collection.create')]?.addedToNavigation;
+        const made = r.results?.[operations.findIndex((o) => o.type === 'collection.create')];
+        const joined = made?.addedToNavigation;
+        const footer = made?.addedToFooter;
         const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
-        return { ok: true, imported: n, updated, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(notes.length ? { notes } : {}) };
+        return { ok: true, imported: n, updated, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
       })
     );
   }
@@ -6025,6 +6093,8 @@ export class Controller {
   private pageChecks = new Set<AbortController>();
   /** How long a website export spends opening its pages, at most (tests shorten it). */
   pageChecksMs = PAGE_CHECKS_MS;
+  /** The delivered website whose pages are being checked again (recheckExportPages), and how to call that off. */
+  private recheck: { id: string; job: AbortController } | null = null;
   /** The review edition being captured, called off when its project closes, and the ID it was asked with (#1413). */
   private reviewCapture: AbortController | null = null;
   private reviewCaptureId = '';
@@ -6929,13 +6999,16 @@ export class Controller {
     // is built), when SvelteKit puts the site's error page in place of all of it: each page is opened as a visitor's
     // browser opens it, before anything is delivered (#1534). A review build is pictured, and shows it there.
     // What a first visit to each page downloads is measured as it is opened (#1488), and read before the website moves.
+    // Pages it could not open are not a note about the website: the result says the check is incomplete apart from what
+    // was delivered, and lists every one of them, to check again or by hand (#1890).
     let measured: PerformanceReport | null = null;
+    let browserCheck: ExportBrowserCheck | undefined;
     if (!opts.review) {
       const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job))();
       // Called off while its pages were being opened: what was opened says nothing, and nothing goes on to be saved.
       if ((off = calledOff())) return off;
       if (opened.stop) return { ok: false, ...opened.stop };
-      if (opened.unchecked) warn(opened.unchecked);
+      if (opened.unchecked?.length) browserCheck = { id: randomUUID(), total: reviewPages(live).length, basePath: basePath(state), ...(node ? { nodeServer: true } : {}), unchecked: opened.unchecked, failed: [] };
       if (opened.checks) measured = await this.measuredPerformance(out, live, revision, opened.checks);
     }
     job?.stage({ phase: 'package' });
@@ -6972,13 +7045,13 @@ export class Controller {
     if (format === 'zip' || node) {
       // A Node.js server is started where it is published: the export has no preview of its own to open.
       const later = this.laterEdits(s, state);
-      this.recordExport(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...later });
-      return { ok: true, path: dest, message: `Exported ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`, warnings: warnings(), notes, revision, hosting, ...later };
+      this.recordExport(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(browserCheck ? { browserCheck } : {}), ...later });
+      return { ok: true, path: dest, message: `Exported ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`, warnings: warnings(), notes, revision, hosting, ...(browserCheck ? { browserCheck } : {}), ...later };
     }
     // The export is done either way; a preview that cannot start only loses the preview button.
     // Netlify Forms only receive on the published site: the preview's row says its forms can't be sent from it (#1875).
-    const { previewUrl, later } = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}) }, basePath(state), state);
-    return { ok: true, path: dest, message: `Exported ${exported}.`, warnings: warnings(), notes, revision, previewUrl, hosting, ...later };
+    const { previewUrl, later } = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}), ...(browserCheck ? { browserCheck } : {}) }, basePath(state), state);
+    return { ok: true, path: dest, message: `Exported ${exported}.`, warnings: warnings(), notes, revision, previewUrl, hosting, ...(browserCheck ? { browserCheck } : {}), ...later };
   }
 
   /**
@@ -6994,11 +7067,11 @@ export class Controller {
   /**
    * Open each page of the website built in `out` in a browser (pageCheck), a few at a time and for pageChecksMs at
    * most, served as the exported website's preview serves it: a stop naming the first that shows the site's error
-   * page once started, or a warning for those that could not be opened. Once a page has failed, or the time is up,
-   * the checks under way are called off and no more are begun. Nothing when there is no browser to open them in, or
-   * the project closes meanwhile (the export then stops as it is put in place).
+   * page once started, or every page that could not be opened, each with why (#1890). Once a page has failed, or the
+   * time is up, the checks under way are called off and no more are begun. Nothing when there is no browser to open
+   * them in, or the project closes meanwhile (the export then stops as it is put in place).
    */
-  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false, parent?: SiteExportJob): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: string; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
+  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false, parent?: SiteExportJob): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: ExportCheckedPage[]; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
     const check = this.pageCheck;
     const pages = reviewPages(live);
     if (!check || !pages.length || this.session !== s || parent?.signal.aborted) return {};
@@ -7012,8 +7085,6 @@ export class Controller {
     const rest = new AbortController();
     const endRest = () => rest.abort();
     job.signal.addEventListener('abort', endRest, { once: true });
-    let timeUp = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let served: ServedBuild | undefined;
     try {
       try {
@@ -7022,26 +7093,61 @@ export class Controller {
         if (gone()) return {};
         // A Node.js server that cannot start would not start where it is published either: the export stops on it.
         if (node) return { stop: { message: 'The website’s Node.js server could not be started to check its pages.', warnings: [e instanceof Error ? e.message : String(e)], details: '' } };
-        return { unchecked: uncheckedPagesWarning(pages.map((page) => ({ page, detail: 'the built website could not be served to open it' }))) ?? undefined };
+        return { unchecked: pages.map((page) => checkedPage(page, 'the built website could not be served to open it')) };
       }
       if (gone()) return {};
-      const at = served.url;
       // How many have been opened so far, said as each finishes; one left unopened (out of time, or another failed) is not.
       let done = 0;
       parent?.stage({ phase: 'browser', done, total: pages.length });
-      const measuring = this.pageChecksMs * MEASURE_SHARE;
-      timer = setTimeout(() => {
-        timeUp = true;
-        rest.abort();
-      }, this.pageChecksMs + measuring);
-      const measureUntil = Date.now() + measuring;
-      let failed = false;
-      const outOfTime = (page: ReviewPage) => ({ page, check: { status: 'unchecked' as const, detail: 'the export ran out of time to open it' } });
-      const checks = await inBatches(
+      const checks = await this.checkPagesAt(pages, served.url, check, rest, gone, {
+        measuring: this.pageChecksMs * MEASURE_SHARE,
+        stopOnError: true,
+        outOfTime: 'the export ran out of time to open it',
+        onDone: () => parent?.stage({ phase: 'browser', done: ++done, total: pages.length })
+      });
+      if (gone()) return {};
+      const broken = checks.flatMap((c) => (c?.check.status === 'error-page' ? [{ page: c.page, check: c.check }] : []));
+      if (broken.length) return { stop: brokenPagesStop(live, broken) };
+      const unchecked = checks.flatMap((c) => (c?.check.status === 'unchecked' ? [checkedPage(c.page, c.check.detail)] : []));
+      return { unchecked, checks: checks.filter((c) => c !== null) };
+    } finally {
+      job.signal.removeEventListener('abort', endRest);
+      parent?.signal.removeEventListener('abort', endJob);
+      rest.abort();
+      this.pageChecks.delete(job);
+      await served?.stop();
+    }
+  }
+
+  /**
+   * Open `pages` of the website served at `at` in a browser, PAGE_CHECKS_AT_ONCE at a time, for pageChecksMs at most
+   * (and `measuring` more, in which pages are also measured, #1488). Once the time is up the checks under way are
+   * called off, and they and the pages not yet begun are left unchecked, said `outOfTime`. With `stopOnError`, a page
+   * that shows the site's error page calls off the rest, which are then left out (null); so is every page once `gone`.
+   */
+  private async checkPagesAt(
+    pages: ReviewPage[],
+    at: string,
+    check: NonNullable<Controller['pageCheck']>,
+    rest: AbortController,
+    gone: () => boolean,
+    opts: { measuring: number; stopOnError: boolean; outOfTime: string; onBegin?: (page: ReviewPage) => void; onDone?: (page: ReviewPage) => void }
+  ): Promise<Array<{ page: ReviewPage; check: PageCheck } | null>> {
+    let timeUp = false;
+    let failed = false;
+    const timer = setTimeout(() => {
+      timeUp = true;
+      rest.abort();
+    }, this.pageChecksMs + opts.measuring);
+    const measureUntil = opts.measuring ? Date.now() + opts.measuring : undefined;
+    const outOfTime = (page: ReviewPage) => ({ page, check: { status: 'unchecked' as const, detail: opts.outOfTime } });
+    try {
+      return await inBatches(
         pages,
         async (page): Promise<{ page: ReviewPage; check: PageCheck } | null> => {
           if (failed || gone()) return null;
           if (timeUp) return outOfTime(page);
+          opts.onBegin?.(page);
           // A check that does not end when called off is not waited for.
           let onEnd: (() => void) | undefined;
           const ended = new Promise<PageCheck>((resolve) => {
@@ -7053,29 +7159,100 @@ export class Controller {
             ended
           ]).finally(() => rest.signal.removeEventListener('abort', onEnd!));
           if (r.status === 'error-page') {
-            failed = true;
-            rest.abort();
+            if (opts.stopOnError) {
+              failed = true;
+              rest.abort();
+            }
             return { page, check: r };
           }
           // Called off: the export stops for another page or its project, or ran out of time for this one.
           if (rest.signal.aborted) return failed || gone() ? null : outOfTime(page);
-          parent?.stage({ phase: 'browser', done: ++done, total: pages.length });
+          opts.onDone?.(page);
           return { page, check: r };
         },
         PAGE_CHECKS_AT_ONCE
       );
-      if (gone()) return {};
-      const broken = checks.flatMap((c) => (c?.check.status === 'error-page' ? [{ page: c.page, check: c.check }] : []));
-      if (broken.length) return { stop: brokenPagesStop(live, broken) };
-      const unchecked = checks.flatMap((c) => (c?.check.status === 'unchecked' ? [{ page: c.page, detail: c.check.detail }] : []));
-      return { unchecked: uncheckedPagesWarning(unchecked) ?? undefined, checks: checks.filter((c) => c !== null) };
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Open the pages a delivered website folder's browser check left unchecked again (#1890), from the preview that
+   * serves that very folder, and keep what is left with its export, which stays where it is in the list. A page that
+   * shows the site's error page now is listed as failed; the website is delivered already, so the others are still
+   * checked. One check at a time; replacing the export, or closing its project, calls it off.
+   */
+  async recheckExportPages(id: string): Promise<RecheckExportResult> {
+    const s = this.session;
+    const check = this.pageCheck;
+    const listed = () => this.recentExports.find((e) => e.browserCheck?.id === id);
+    const record = listed();
+    if (!s || !record?.browserCheck) return { ok: false, message: 'That export is no longer listed. Export the website again to check its pages.' };
+    if (!record.previewUrl) return { ok: false, message: 'Only a website exported as a folder, while its preview runs, can be checked from here.' };
+    if (!check) return { ok: false, message: 'Pages can’t be opened in a browser right now.' };
+    if (this.recheck) return { ok: false, message: 'Pages are already being checked. Try again once that check finishes.' };
+    const before = record.browserCheck;
+    if (!before.unchecked.length) return { ok: true, check: before, passed: 0 };
+    const job = new AbortController();
+    this.recheck = { id, job };
+    this.pageChecks.add(job);
+    const gone = () => job.signal.aborted || this.session !== s || !listed();
+    const rest = new AbortController();
+    const endRest = () => rest.abort();
+    job.signal.addEventListener('abort', endRest, { once: true });
+    try {
+      // A folder moved or deleted since is no longer this export: its preview answers that it is gone, and is put away,
+      // so the pages are left to check by hand rather than opened, every one, to find the same.
+      const at = record.previewUrl;
+      // Only the preview's own answer that its folder is gone (410) retires it; asked for a few seconds at most.
+      const status = await fetch(at, { method: 'HEAD', signal: AbortSignal.any([job.signal, AbortSignal.timeout(PREVIEW_PROBE_MS)]) }).then((r) => r.status, () => 0);
+      if (gone()) return { ok: false, message: 'The export was replaced, or its project closed, before its pages were checked.' };
+      if (!status) return { ok: false, message: 'The export’s preview isn’t answering, so its pages can’t be opened from it. Try again in a moment.' };
+      if (status === 410) {
+        this.previews.stop(at);
+        this.recentExports = this.recentExports.map((e) => (e.browserCheck?.id === id ? { ...e, previewUrl: undefined } : e));
+        this.broadcast();
+        return { ok: false, message: 'The exported folder was moved or deleted, so its preview can’t open these pages. Check them by hand where the folder is now.' };
+      }
+      // Begun where the last check stopped, and round to the start, so pages that keep running out of time never keep the rest from their turn.
+      const start = (before.next ?? 0) % before.unchecked.length;
+      const order = [...before.unchecked.slice(start), ...before.unchecked.slice(0, start)];
+      const begun = new Set<string>();
+      const checks = await this.checkPagesAt(
+        order.map(({ route, title }) => ({ route, title })),
+        at,
+        check,
+        rest,
+        gone,
+        { measuring: 0, stopOnError: false, outOfTime: 'the check ran out of time to open it', onBegin: (p) => begun.add(p.route) }
+      );
+      const now = listed();
+      if (gone() || !now?.browserCheck) return { ok: false, message: 'The export was replaced, or its project closed, before its pages were checked.' };
+      const outcome = new Map(order.map((p, i) => [p.route, checks[i]]));
+      const unchecked: ExportCheckedPage[] = [];
+      const failed = [...now.browserCheck.failed];
+      let passed = 0;
+      // Listed in the website's order, as before.
+      for (const p of before.unchecked) {
+        const c = outcome.get(p.route);
+        if (!c) unchecked.push(p);
+        else if (c.check.status === 'working') passed++;
+        else if (c.check.status === 'error-page') failed.push(checkedPage(c.page, errorPageDetail(c.check)));
+        else unchecked.push(checkedPage(c.page, c.check.detail));
+      }
+      // The next check begins at the first page this one had no time to begin.
+      const notBegun = order.find((p) => !begun.has(p.route) && unchecked.some((u) => u.route === p.route));
+      const next = notBegun ? unchecked.findIndex((u) => u.route === notBegun.route) : 0;
+      const browserCheck: ExportBrowserCheck = { ...now.browserCheck, unchecked, failed, next };
+      this.recentExports = this.recentExports.map((e) => (e === now ? { ...e, browserCheck } : e));
+      this.broadcast();
+      return { ok: true, check: browserCheck, passed };
+    } finally {
       job.signal.removeEventListener('abort', endRest);
-      parent?.signal.removeEventListener('abort', endJob);
       rest.abort();
       this.pageChecks.delete(job);
-      await served?.stop();
+      if (this.recheck?.job === job) this.recheck = null;
     }
   }
 
@@ -7182,7 +7359,12 @@ export class Controller {
       if (record.previewUrl) this.previews.stop(record.previewUrl);
       return false;
     }
-    for (const old of this.recentExports) if (old.path === record.path && old.previewUrl) this.previews.stop(old.previewUrl);
+    for (const old of this.recentExports) {
+      if (old.path !== record.path) continue;
+      if (old.previewUrl) this.previews.stop(old.previewUrl);
+      // Its pages are no longer the ones there to check.
+      if (old.browserCheck && this.recheck?.id === old.browserCheck.id) this.recheck.job.abort();
+    }
     this.recentExports = [record, ...this.recentExports.filter((old) => old.path !== record.path)];
     this.broadcast();
     return true;

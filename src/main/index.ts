@@ -57,6 +57,7 @@ import { desktopForLaunch, headlessSwitches, launchMode } from './headless-deskt
 import { setEditorHandOff } from './external-editor';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
+import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
 import { installSourceTestHosts } from './sources/test-hosts';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
@@ -579,6 +580,7 @@ const orchestrator = new Orchestrator({
     if (!busy) controller.aiEnded();
   },
   codeEnabled: async () => (await loadSettings()).settings.developerMode,
+  library: () => controller.agentLibrary(),
   perf
 });
 // Only a request that may change the site holds it: a read-only question leaves the author editing, exporting
@@ -1026,6 +1028,8 @@ function registerIpc() {
   );
   // The author calls a website export off from its dialog (#1891): only the one asked for with that ID.
   handle('project:stopExport', (id: unknown) => controller.stopExport(id));
+  // Checking a delivered website's pages again only reads the folder it was delivered to.
+  handle('project:recheckExportPages', (id?: unknown) => (typeof id === 'string' ? controller.recheckExportPages(id) : { ok: false, message: 'No export was named.' }));
   // Client review (#1133, #1134): capturing an edition builds the site as an export does, so it needs the writer lock;
   // saving one as its offline sheet only reads the project.
   handle('project:reviewEditions', () => controller.reviewEditions());
@@ -1206,6 +1210,11 @@ function registerIpc() {
     return readOnlyReason() ? (await orchestrator.loadConversations()).active : orchestrator.clearHistory();
   });
   // A question may be asked of a project another app is editing; the orchestrator decides (it writes nothing).
+  // Text files to attach to a message (#1925): only those the chooser returned are read.
+  handle('ai:chooseTextFiles', async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Attach text files', properties: ['openFile', 'multiSelections'], filters: TEXT_FILE_FILTERS });
+    return r.canceled || !r.filePaths.length ? null : readChosenTextFiles(r.filePaths);
+  });
   handle('ai:send', (text: string, ctx, conversationId?: string, recipient?: unknown) => sendAi(text, ctx, typeof conversationId === 'string' ? conversationId : undefined, recipient));
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
   handle('ai:stop', (runId?: unknown) => (typeof runId === 'string' ? orchestrator.stopRun(runId) : orchestrator.stop()));

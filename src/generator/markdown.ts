@@ -20,6 +20,7 @@ import { isBinding } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import { asParagraphList, isImageBlock, isListBlock, isTableBlock, toRichText, type RichBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
 import { findEntry } from '@shared/collections';
+import { cellSpans, columnAlign } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
 import { hiddenLayers } from './search';
 import { resolveLink, sortedBrokenCards } from './index';
@@ -217,15 +218,21 @@ export function richTextMarkdown(ctx: MarkdownContext, blocks: RichText, shift =
     .join('\n\n');
 }
 
-/** A table as Markdown: its column names, then each row's cells in the columns' order. */
-export function tableMarkdown(value: unknown): string {
+/**
+ * A table as Markdown: its column names, each column's alignment, then each row's cells in the columns' order, with
+ * their marks and the links agents are told of.
+ */
+export function tableMarkdown(ctx: MarkdownContext, value: unknown): string {
   const table = value as Partial<TableValue> | null;
   const columns = Array.isArray(table?.columns) ? table.columns.filter((c) => c && typeof c === 'object' && typeof c.id === 'string') : [];
   if (!columns.length) return '';
-  const cell = (v: unknown) => (typeof v === 'string' ? inline(v).replace(/\|/g, '\\|') : '');
+  const pipes = (s: string) => s.replace(/\|/g, '\\|');
+  const label = (v: unknown) => (typeof v === 'string' ? pipes(inline(v)) : '');
+  const cell = (v: unknown) => pipes(spansMarkdown(ctx, cellSpans(v)).join(' '));
   const row = (cells: string[]) => `| ${cells.map((c) => c || ' ').join(' | ')} |`;
+  const rule = (c: unknown) => ({ start: '---', center: ':---:', end: '---:' })[columnAlign(c)];
   const rows = (Array.isArray(table?.rows) ? table.rows : []).filter((r) => r && typeof r === 'object' && r.cells && typeof r.cells === 'object');
-  return [row(columns.map((c) => cell(c.label))), row(columns.map(() => '---')), ...rows.map((r) => row(columns.map((c) => cell(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : ''))))].join('\n');
+  return [row(columns.map((c) => label(c.label))), row(columns.map(rule)), ...rows.map((r) => row(columns.map((c) => cell(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []))))].join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -476,7 +483,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
     if (which !== 'data.table') return;
     const caption = typeof props.caption === 'string' ? inline(props.caption) : '';
     if (caption) add(`**${caption}**`);
-    const table = tableMarkdown(props.table);
+    const table = tableMarkdown(ctx, props.table);
     if (table) add(table);
   };
 
