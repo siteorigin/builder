@@ -2547,14 +2547,17 @@
 					"tour",
 					"demo",
 					"watch",
-					"clip"
+					"clip",
+					"mp4"
 				],
-				"description": "One YouTube or Vimeo video under a heading. The url is the author's own video: leave it empty and ask them for the address of a single video. Never make one up or reuse one from elsewhere",
+				"description": "One video under a heading. The url is the author's own video: leave it empty and ask them for a video from Assets or the address of a single YouTube or Vimeo video or MP4 or WebM file. Never make one up or reuse one from elsewhere",
 				"props": {
 					"heading": "Take a tour of the studio",
 					"lead": "Two minutes inside the workshop, from the bench to the kiln.",
 					"title": "Tour of our studio",
-					"url": ""
+					"url": {
+						"url": ""
+					}
 				}
 			},
 			{
@@ -11407,7 +11410,7 @@
 			"componentId": "media.video",
 			"contractVersion": 1,
 			"name": "Video",
-			"description": "One YouTube or Vimeo video in a widescreen frame that fits every screen, under an optional heading. Paste the address of a single video. Visitors see a Play button naming the video and its host; the host’s player loads from YouTube or Vimeo only when they press it. Use for a studio tour, a product demo or a talk.",
+			"description": "One video in a widescreen frame that fits every screen, under an optional heading: a YouTube or Vimeo video, whose player loads only when a visitor presses Play, or an MP4 or WebM file from Assets or the web. Use for a studio tour, a product demo or a talk.",
 			"category": "media",
 			"tags": [
 				"video",
@@ -11422,7 +11425,9 @@
 				"tour",
 				"studio tour",
 				"demo",
-				"media"
+				"media",
+				"mp4",
+				"webm"
 			],
 			"icon": "video",
 			"properties": {
@@ -11482,11 +11487,38 @@
 					"description": "What the video is, such as “Tour of our studio”. Screen readers announce it, and the Play button shows it."
 				},
 				"url": {
-					"type": "string",
-					"label": "Video address",
-					"default": "",
-					"maxLength": 2048,
-					"description": "The address of one YouTube or Vimeo video, such as https://www.youtube.com/watch?v=… or https://vimeo.com/…. Visitors’ browsers load the player from that site when they press Play."
+					"type": "video",
+					"label": "Video",
+					"default": {
+						"url": ""
+					},
+					"description": "A video from Assets (an MP4 or WebM file), or the address of one YouTube or Vimeo video or of an MP4 or WebM file on the web, such as https://www.youtube.com/watch?v=… or https://media.example.com/tour.mp4. A YouTube or Vimeo player loads from that site only when a visitor presses Play."
+				},
+				"poster": {
+					"type": "image",
+					"label": "Poster",
+					"default": {
+						"assetId": null,
+						"alt": "",
+						"decorative": true
+					},
+					"description": "An optional picture shown before the video plays: behind the Play button of a YouTube or Vimeo video, and in a video file’s frame until it starts. The video’s title names it for screen readers, so the poster needs no description of its own."
+				},
+				"playback": {
+					"type": "enum",
+					"label": "File playback",
+					"default": "controls",
+					"options": [
+						{
+							"value": "controls",
+							"label": "With controls"
+						},
+						{
+							"value": "loop",
+							"label": "Muted loop"
+						}
+					],
+					"description": "How a video file plays. With controls, visitors start it and use the browser’s own controls. A muted loop plays silently on repeat by itself, for a short product or interface clip, with a button to pause it; it waits to be played for visitors who ask their device for reduced motion. A YouTube or Vimeo video always plays in its host’s player."
 				}
 			},
 			"parts": {
@@ -11522,7 +11554,7 @@
 			"id": "foundation.media.video",
 			"kind": "code",
 			"owner": "theme",
-			"source": "<script>\n\t/**\n\t * Video: one YouTube or Vimeo video under an optional heading.\n\t *\n\t * The player (../runtime/VideoPlayer.svelte) shows a Play button that names the video and its host, and loads the\n\t * host's player only when a visitor presses it. An empty or unsupported address shows no player.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport VideoPlayer from '../runtime/VideoPlayer.svelte';\n\n\tlet {\n\t\teyebrow = '',\n\t\theading = 'Take a look around',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\ttitle = '',\n\t\turl = '',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['video', 'so-section', `video--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"video__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"video__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"video__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t<!-- The heading's level is the placement's choice; a literal tag for each, as the assistant's code check requires. -->\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t{#if headingLevel === 'h1'}<h1 data-so-text={so_text?.('heading')} class=\"video__heading\">{heading}</h1>\n\t\t\t\t\t{:else if headingLevel === 'h3'}<h3 data-so-text={so_text?.('heading')} class=\"video__heading\">{heading}</h3>\n\t\t\t\t\t{:else if headingLevel === 'h4'}<h4 data-so-text={so_text?.('heading')} class=\"video__heading\">{heading}</h4>\n\t\t\t\t\t{:else if headingLevel === 'h5'}<h5 data-so-text={so_text?.('heading')} class=\"video__heading\">{heading}</h5>\n\t\t\t\t\t{:else if headingLevel === 'h6'}<h6 data-so-text={so_text?.('heading')} class=\"video__heading\">{heading}</h6>\n\t\t\t\t\t{:else}<h2 data-so-text={so_text?.('heading')} class=\"video__heading\">{heading}</h2>\n\t\t\t\t\t{/if}\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"video__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t<VideoPlayer {url} {title} />\n\t</div>\n</section>\n\n<style>\n\t.video {\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.video:where(.video--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.video:where(.video--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.video__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\tmin-width: 0;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.video__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-md);\n\t\tmax-width: 760px;\n\t}\n\t.video__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.video--tone-inverse) .video__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.video__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t}\n\t.video__lead {\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.video--tone-inverse) .video__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n</style>\n",
+			"source": "<script>\n\t/**\n\t * Video: one video under an optional heading, a YouTube or Vimeo video or an MP4 or WebM video file.\n\t *\n\t * The player (../runtime/VideoPlayer.svelte) shows a hosted video's Play button, naming the video and its host over\n\t * the poster, and loads the host's player only when a visitor presses it; a video file plays in the browser's own\n\t * player, with controls or as a muted loop (playback). An empty or unsupported video shows no player.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport VideoPlayer from '../runtime/VideoPlayer.svelte';\n\n\tlet {\n\t\teyebrow = '',\n\t\theading = 'Take a look around',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\ttitle = '',\n\t\turl = '',\n\t\tposter = null,\n\t\tplayback = 'controls',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['video', 'so-section', `video--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"video__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"video__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"video__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t<!-- The heading's level is the placement's choice; a literal tag for each, as the assistant's code check requires. -->\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t{#if headingLevel === 'h1'}<h1 data-so-text={so_text?.('heading')} class=\"video__heading\">{heading}</h1>\n\t\t\t\t\t{:else if headingLevel === 'h3'}<h3 data-so-text={so_text?.('heading')} class=\"video__heading\">{heading}</h3>\n\t\t\t\t\t{:else if headingLevel === 'h4'}<h4 data-so-text={so_text?.('heading')} class=\"video__heading\">{heading}</h4>\n\t\t\t\t\t{:else if headingLevel === 'h5'}<h5 data-so-text={so_text?.('heading')} class=\"video__heading\">{heading}</h5>\n\t\t\t\t\t{:else if headingLevel === 'h6'}<h6 data-so-text={so_text?.('heading')} class=\"video__heading\">{heading}</h6>\n\t\t\t\t\t{:else}<h2 data-so-text={so_text?.('heading')} class=\"video__heading\">{heading}</h2>\n\t\t\t\t\t{/if}\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"video__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t<VideoPlayer {url} {title} {poster} {playback} />\n\t</div>\n</section>\n\n<style>\n\t.video {\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.video:where(.video--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.video:where(.video--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.video__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\tmin-width: 0;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.video__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-md);\n\t\tmax-width: 760px;\n\t}\n\t.video__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.video--tone-inverse) .video__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.video__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t}\n\t.video__lead {\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.video--tone-inverse) .video__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n</style>\n",
 			"provenance": {
 				"pack": "foundation",
 				"packVersion": "0.1.0",
@@ -14649,7 +14681,7 @@
 			"componentId": "block.video",
 			"contractVersion": 1,
 			"name": "Compact video",
-			"description": "One YouTube or Vimeo video that fills the width it is given, with an optional caption. Paste the address of a single video; the host’s player loads only when a visitor presses Play. A block: it goes inside a column, a grid cell or a component’s slot.",
+			"description": "One video that fills the width it is given, with an optional caption: a YouTube or Vimeo video, whose player loads only when a visitor presses Play, or an MP4 or WebM file. A block: it goes inside a column, a grid cell or a component’s slot.",
 			"category": "media",
 			"tags": [
 				"video",
@@ -14660,7 +14692,9 @@
 				"player",
 				"compact",
 				"block",
-				"column"
+				"column",
+				"mp4",
+				"webm"
 			],
 			"icon": "square-play",
 			"insertAs": "element",
@@ -14673,11 +14707,38 @@
 					"description": "What the video is, such as “Tour of our studio”. Screen readers announce it, and the Play button shows it."
 				},
 				"url": {
-					"type": "string",
-					"label": "Video address",
-					"default": "",
-					"maxLength": 2048,
-					"description": "The address of one YouTube or Vimeo video, such as https://www.youtube.com/watch?v=… or https://vimeo.com/…. Visitors’ browsers load the player from that site when they press Play."
+					"type": "video",
+					"label": "Video",
+					"default": {
+						"url": ""
+					},
+					"description": "A video from Assets (an MP4 or WebM file), or the address of one YouTube or Vimeo video or of an MP4 or WebM file on the web, such as https://www.youtube.com/watch?v=… or https://media.example.com/tour.mp4. A YouTube or Vimeo player loads from that site only when a visitor presses Play."
+				},
+				"poster": {
+					"type": "image",
+					"label": "Poster",
+					"default": {
+						"assetId": null,
+						"alt": "",
+						"decorative": true
+					},
+					"description": "An optional picture shown before the video plays: behind the Play button of a YouTube or Vimeo video, and in a video file’s frame until it starts. The video’s title names it for screen readers, so the poster needs no description of its own."
+				},
+				"playback": {
+					"type": "enum",
+					"label": "File playback",
+					"default": "controls",
+					"options": [
+						{
+							"value": "controls",
+							"label": "With controls"
+						},
+						{
+							"value": "loop",
+							"label": "Muted loop"
+						}
+					],
+					"description": "How a video file plays. With controls, visitors start it and use the browser’s own controls. A muted loop plays silently on repeat by itself, for a short product or interface clip, with a button to pause it; it waits to be played for visitors who ask their device for reduced motion. A YouTube or Vimeo video always plays in its host’s player."
 				},
 				"caption": {
 					"type": "string",
@@ -14721,7 +14782,7 @@
 			"id": "foundation.block.video",
 			"kind": "code",
 			"owner": "theme",
-			"source": "<script>\n\t/**\n\t * Compact video: one YouTube or Vimeo video with an optional caption, sized to its column. Foundation theme code\n\t * component (a block).\n\t *\n\t * The player (../runtime/VideoPlayer.svelte) shows a Play button that names the video and its host, and loads\n\t * the host's player only when a visitor presses it. An empty or unsupported address shows no player.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport VideoPlayer from '../runtime/VideoPlayer.svelte';\n\n\tlet {\n\t\ttitle = '',\n\t\turl = '',\n\t\tcaption = '',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n</script>\n\n<figure class={['so-video-block', `so-video-block--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<VideoPlayer {url} {title} />\n\t{#if has(caption)}<figcaption data-so-text={so_text?.('caption')} class=\"so-video-block__caption\">{caption}</figcaption>{/if}\n</figure>\n\n<style>\n\t/* Plain has no background of its own: its caption takes the colour of the text around it, so it reads on a dark\n\t   section as on a light one, and the root's Color sets it. Card and Dark paint their own and set their text. */\n\t.so-video-block {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t\twidth: 100%;\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tmargin: 0;\n\t}\n\t.so-video-block:where(.so-video-block--tone-card) {\n\t\tpadding: var(--so-space-md);\n\t\tborder: var(--so-border-default);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-surface);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.so-video-block:where(.so-video-block--tone-inverse) {\n\t\tpadding: var(--so-space-md);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.so-video-block__caption {\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tcolor: inherit;\n\t\topacity: 0.78;\n\t}\n</style>\n",
+			"source": "<script>\n\t/**\n\t * Compact video: one video with an optional caption, sized to its column, a YouTube or Vimeo video or an MP4 or\n\t * WebM video file. Foundation theme code component (a block).\n\t *\n\t * The player (../runtime/VideoPlayer.svelte) shows a hosted video's Play button, naming the video and its host over\n\t * the poster, and loads the host's player only when a visitor presses it; a video file plays in the browser's own\n\t * player, with controls or as a muted loop (playback). An empty or unsupported video shows no player.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport VideoPlayer from '../runtime/VideoPlayer.svelte';\n\n\tlet {\n\t\ttitle = '',\n\t\turl = '',\n\t\tposter = null,\n\t\tplayback = 'controls',\n\t\tcaption = '',\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n</script>\n\n<figure class={['so-video-block', `so-video-block--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<VideoPlayer {url} {title} {poster} {playback} />\n\t{#if has(caption)}<figcaption data-so-text={so_text?.('caption')} class=\"so-video-block__caption\">{caption}</figcaption>{/if}\n</figure>\n\n<style>\n\t/* Plain has no background of its own: its caption takes the colour of the text around it, so it reads on a dark\n\t   section as on a light one, and the root's Color sets it. Card and Dark paint their own and set their text. */\n\t.so-video-block {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t\twidth: 100%;\n\t\tmin-width: 0;\n\t\tmax-width: 100%;\n\t\tmargin: 0;\n\t}\n\t.so-video-block:where(.so-video-block--tone-card) {\n\t\tpadding: var(--so-space-md);\n\t\tborder: var(--so-border-default);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-surface);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.so-video-block:where(.so-video-block--tone-inverse) {\n\t\tpadding: var(--so-space-md);\n\t\tborder-radius: var(--so-radius-lg);\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.so-video-block__caption {\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tcolor: inherit;\n\t\topacity: 0.78;\n\t}\n</style>\n",
 			"provenance": {
 				"pack": "foundation",
 				"packVersion": "0.1.0",

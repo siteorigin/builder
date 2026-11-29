@@ -73,6 +73,8 @@ import { axesOf, findVariant, variantOptions } from '@shared/variants';
 import { teaserFields } from '@shared/page-teasers';
 import { dropFontFamily, familyUses, fontAssetUsages, isValidFontAsset, projectFontFamilies, renameFontFamily, sameFontFamily, siteChoosesFamily, stackLeadsWith, withoutFamily } from '@shared/fonts';
 import { documentFormat, isDocumentMime } from '@shared/document-files';
+import { isVideoMime, videoFormat } from '@shared/video-files';
+import { videoAssetId } from '@shared/video';
 import { getTheme, listThemes, themeLockEntry } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
 import { unknownIconMessage } from '@shared/icon-suggest';
@@ -155,6 +157,8 @@ export interface Clipboard {
   assets: Record<string, string>;
   /** Library documents its links go to, by name. */
   documents?: Record<string, string>;
+  /** The library videos it plays (#1899), by ID, each with its name when copied. */
+  videos?: Record<string, string>;
   /** Collections whose index its links go to, by name. */
   collections?: Record<string, string>;
 }
@@ -510,7 +514,9 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return themeRefresh(state, op);
     case 'asset.add': {
       if (state.assets.assets[op.asset.id]) fail(`Asset "${op.asset.id}" already exists.`);
-      if (op.asset.kind === 'document' ? !isDocumentFile(op.asset.file, op.asset.mime) : isDocumentMime(op.asset.mime) || !!documentFormat(op.asset.file)) fail(`"${op.asset.name}" is not ${op.asset.kind === 'document' ? 'a document the library takes' : `an ${op.asset.kind}`}.`);
+      // A document or a video is a file of its own formats, its name and MIME type agreeing; nothing else may be one.
+      const fits = op.asset.kind === 'document' ? isDocumentFile(op.asset.file, op.asset.mime) : op.asset.kind === 'video' ? isVideoFile(op.asset.file, op.asset.mime) && !op.asset.width && !op.asset.height && !op.asset.variants?.length : !isDocumentMime(op.asset.mime) && !documentFormat(op.asset.file) && !isVideoMime(op.asset.mime) && !videoFormat(op.asset.file);
+      if (!fits) fail(`"${op.asset.name}" is not ${op.asset.kind === 'document' ? 'a document the library takes' : op.asset.kind === 'video' ? 'an MP4 or WebM video' : `an ${op.asset.kind}`}.`);
       // Only a picture's copies are made after it lands, and never beside copies it already has.
       if (op.asset.copiesPending && (op.asset.kind !== 'image' || op.asset.variants?.length)) fail(`"${op.asset.name}" has no copies to wait for.`);
       state.assets.assets[op.asset.id] = clone(op.asset);
@@ -579,6 +585,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       const uses = batchAssetUsages(state, ctx)[op.assetId] ?? 0;
       const times = `${uses} time${uses === 1 ? '' : 's'}`;
       if (uses && removing!.kind === 'document') fail(`This document is linked ${times}. Point those links somewhere else first, or give the document a new file instead.`);
+      if (uses && removing!.kind === 'video') fail(`This video is used ${times}. Choose another video for those places first, or give the video a new file instead.`);
       if (uses) fail(`This ${removing!.kind === 'font' ? 'font' : 'image'} is used ${times}. Replace or remove those uses first.`);
       delete state.assets.assets[op.assetId];
       // Fonts are counted by family, from the records themselves: count again once one has gone.
@@ -594,6 +601,15 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         // Every link to the document goes to the other one instead.
         walkValues(state, (v) => {
           if (isDocumentLink(v) && v.target === op.assetId) v.target = op.withAssetId;
+        });
+        return {};
+      }
+      if (kind === 'video') {
+        if (state.assets.assets[op.withAssetId].kind !== 'video') fail('Only a video can replace a video.');
+        if (op.uses) fail('A video is replaced in every place it plays.');
+        // Every place that plays the video plays the other one instead.
+        walkValues(state, (v) => {
+          if (videoAssetId(v) === op.assetId) (v as { assetId: string }).assetId = op.withAssetId;
         });
         return {};
       }
@@ -675,6 +691,9 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       if (a.kind === 'document') {
         // A document's new file is any document the library takes; it has no picture details.
         if (!isDocumentFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length) fail(`The new file for "${a.name}" is not a document the library takes.`);
+      } else if (a.kind === 'video') {
+        // A video's new file is any video the library takes, MP4 or WebM; it has no picture details.
+        if (!isVideoFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length) fail(`The new file for "${a.name}" is not an MP4 or WebM video.`);
       } else if (a.kind !== 'image' || !op.mime.startsWith('image/') || documentFormat(op.file)) fail(`"${a.name}" is not an image.`);
       a.file = op.file;
       a.mime = op.mime;
@@ -962,6 +981,9 @@ function editAsset(state: ProjectState, op: Op<'asset.edit'>): Record<string, ne
 
 /** Whether a file is one of the document formats, its name and MIME type agreeing. */
 const isDocumentFile = (file: string, mime: string) => isDocumentMime(mime) && documentFormat(file)?.mime === mime;
+
+/** Whether a file is an MP4 or WebM video, its name and MIME type agreeing. */
+const isVideoFile = (file: string, mime: string) => isVideoMime(mime) && videoFormat(file)?.mime === mime;
 
 /**
  * How many places use each library asset. With `parts` (a session's validation keeper), each document's own count is
@@ -2675,7 +2697,8 @@ export function captureClipboard(state: ProjectState, pageId: string, nodeIds: s
     if (!v || typeof v !== 'object') return;
     const o = v as Record<string, unknown>;
     if (o.type === 'page' && typeof o.target === 'string') clip.pages[o.target] = own(state.pages, o.target)?.title ?? o.target;
-    if (typeof o.assetId === 'string') clip.assets[o.assetId] = own(state.assets.assets, o.assetId)?.name ?? o.assetId;
+    if (videoAssetId(o) !== undefined) (clip.videos ??= {})[o.assetId as string] = own(state.assets.assets, o.assetId as string)?.name ?? (o.assetId as string);
+    else if (typeof o.assetId === 'string') clip.assets[o.assetId] = own(state.assets.assets, o.assetId)?.name ?? o.assetId;
     if (isDocumentLink(o)) (clip.documents ??= {})[o.target] = own(state.assets.assets, o.target)?.name ?? o.target;
     if (o.type === 'collection' && typeof o.target === 'string') (clip.collections ??= {})[o.target] = own(state.collections ?? {}, o.target)?.settings.name ?? o.target;
     Object.values(o).forEach(walk);
@@ -2702,6 +2725,7 @@ function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipboard | 
   for (const [id, title] of Object.entries(clip.pages)) if (!own(state.pages, id)) gone(`links to the "${title}" page`);
   for (const [id, name] of Object.entries(clip.assets)) if (!own(state.assets.assets, id)) gone(`shows the image "${name}"`);
   for (const [id, name] of Object.entries(clip.documents ?? {})) if (own(state.assets.assets, id)?.kind !== 'document') gone(`links to the document "${name}"`);
+  for (const [id, name] of Object.entries(clip.videos ?? {})) if (own(state.assets.assets, id)?.kind !== 'video') gone(`plays the video "${name}"`);
   // An index turned off since would show the pasted link as words alone, which the next edit of them on the page drops.
   const indexes = clip.collections ? collectionIndexRoutes(state) : {};
   for (const [id, name] of Object.entries(clip.collections ?? {})) if (!Object.hasOwn(indexes, id)) gone(`links to the ${name} index`);

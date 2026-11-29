@@ -1,9 +1,12 @@
 /**
- * Video addresses a page can show. Only a documented set of hosts is supported: YouTube and Vimeo. A video is
- * always played by its host's own player, which a visitor's browser loads from that host only when the visitor
- * presses Play. The editor reads addresses here; the exported site runs its own copy of this reader
- * (VIDEO_JS in src/generator/video.ts), which tests keep in step with this one.
+ * Videos a page can show. Two hosts are supported, YouTube and Vimeo, whose videos always play in the host's own
+ * player, which a visitor's browser loads from that host only when the visitor presses Play. A video file (#1899),
+ * an MP4 or WebM clip from Assets or on the web at an https:// address, plays in the browser's own player instead.
+ * The editor reads addresses here; the exported site runs its own copy of this reader (VIDEO_JS in
+ * src/generator/video.ts), which tests keep in step with this one.
  */
+import type { AssetRecord, VideoValue } from './types';
+import { videoFormat, type VideoFormat } from './video-files';
 
 export type VideoProviderId = 'youtube' | 'vimeo';
 
@@ -38,8 +41,8 @@ export const VIDEO_PROVIDER_NAMES = Object.values(VIDEO_PROVIDERS)
   .map((p) => p.name)
   .join(' or ');
 
-/** A supported video, as its address names it. */
-export interface VideoSource {
+/** A YouTube or Vimeo video, as its address names it. */
+export interface HostedVideo {
   provider: VideoProviderId;
   /** The host's ID for the video: 11 characters on YouTube, digits on Vimeo. */
   id: string;
@@ -49,13 +52,31 @@ export interface VideoSource {
   start?: number;
 }
 
-/** What an author's video address amounts to. */
+/**
+ * A video file the browser plays itself: an https:// address whose path ends in .mp4 or .webm, kept exactly as the
+ * author gave it (a signed address's query included), or a file in the site (a library video, which the generator
+ * gives as /assets/…).
+ */
+export interface VideoFile {
+  provider: 'file';
+  src: string;
+  type: VideoFormat['mime'];
+}
+
+/** A supported video. */
+export type VideoSource = HostedVideo | VideoFile;
+
+/** What an author's video amounts to. */
 export type VideoCheck =
   | { status: 'empty' }
   | { status: 'unsupported'; message: string }
-  | { status: 'ok'; source: VideoSource };
+  | { status: 'ok'; source: VideoSource; asset?: AssetRecord };
 
 const MAX_URL = 2048;
+/** A video file's address may be longer, as a signed address for a private bucket is. */
+export const MAX_FILE_URL = 8192;
+/** A file in the site: a root-relative path, as the generator writes a library video's. */
+const SITE_FILE = /^\/(?!\/)[^\\?#]*\.(mp4|webm)$/i;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 const VIMEO_ID = /^\d{1,12}$/;
@@ -95,7 +116,7 @@ function toUrl(raw: string): URL | null {
   }
 }
 
-function youtube(u: URL, host: string): VideoSource | null {
+function youtube(u: URL, host: string): HostedVideo | null {
   const parts = u.pathname.split('/').filter(Boolean);
   let id: string | undefined;
   if (host === 'youtu.be') id = parts[0];
@@ -106,7 +127,7 @@ function youtube(u: URL, host: string): VideoSource | null {
   return { provider: 'youtube', id, ...(start ? { start } : {}) };
 }
 
-function vimeo(u: URL, host: string): VideoSource | null {
+function vimeo(u: URL, host: string): HostedVideo | null {
   const parts = u.pathname.split('/').filter(Boolean);
   let id: string | undefined;
   let hash: string | undefined;
@@ -130,9 +151,27 @@ function vimeo(u: URL, host: string): VideoSource | null {
   return { provider: 'vimeo', id, ...(hash ? { hash: hash.toLowerCase() } : {}), ...(start ? { start } : {}) };
 }
 
-/** The supported video an address names, or null for anything else (another host, a channel page, a hostile address). */
-export function parseVideoUrl(raw: unknown): VideoSource | null {
-  if (typeof raw !== 'string' || !raw.trim() || raw.length > MAX_URL || CONTROL.test(raw.trim())) return null;
+/**
+ * A video file at an https:// address, written out in full: its path ends in .mp4 or .webm (a query or fragment, as a
+ * signed address has, may follow). Anything else, a plain-http or relative address among them, is no file.
+ */
+function videoFile(raw: string): VideoFile | null {
+  const s = raw.trim();
+  if (s.length > MAX_FILE_URL || !/^https:\/\//i.test(s) || s.includes('\\')) return null;
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || !u.hostname || u.username || u.password) return null;
+  const format = videoFormat(u.pathname);
+  return format ? { provider: 'file', src: s, type: format.mime } : null;
+}
+
+/** A hosted video's address, read as YouTube or Vimeo write it, or null. */
+function hostedVideo(raw: string): HostedVideo | null {
+  if (raw.length > MAX_URL) return null;
   const u = toUrl(raw);
   if (!u) return null;
   const host = u.hostname.toLowerCase().replace(/^www\./, '');
@@ -141,19 +180,85 @@ export function parseVideoUrl(raw: unknown): VideoSource | null {
   return null;
 }
 
+/**
+ * The supported video an author's address names: one YouTube or Vimeo video, or a video file at an https:// address.
+ * Null for anything else (another host, a channel page, a page that is not a file, a hostile address).
+ */
+export function parseVideoUrl(raw: unknown): VideoSource | null {
+  if (typeof raw !== 'string' || !raw.trim() || CONTROL.test(raw.trim())) return null;
+  return hostedVideo(raw) ?? videoFile(raw);
+}
+
+/**
+ * The video the site's player plays for the address it is given: what parseVideoUrl reads, and also a video file in
+ * the site itself (a root-relative path, which is what the generator gives a library video as). This is the reader
+ * the site's copy (VIDEO_JS) mirrors.
+ */
+export function parsePlayerUrl(raw: unknown): VideoSource | null {
+  if (typeof raw === 'string' && SITE_FILE.test(raw) && !CONTROL.test(raw) && raw.length <= MAX_FILE_URL) return { provider: 'file', src: raw, type: videoFormat(raw)!.mime };
+  return parseVideoUrl(raw);
+}
+
 /** Whether an address is empty, a supported video, or something the page cannot show, with a message that says why. */
 export function checkVideoUrl(raw: unknown): VideoCheck {
   if (typeof raw !== 'string' || !raw.trim()) return { status: 'empty' };
   const source = parseVideoUrl(raw);
   if (source) return { status: 'ok', source };
-  return { status: 'unsupported', message: `This address isn’t a ${VIDEO_PROVIDER_NAMES} video. Paste the address of a single video from ${VIDEO_PROVIDER_NAMES}.` };
+  const s = raw.trim();
+  // An address that names a video file, but not one the site can play from where it is.
+  if (videoFormat(s.replace(/[?#].*$/, ''))) {
+    if (/^http:\/\//i.test(s)) return { status: 'unsupported', message: 'A video file must be on a secure address, one that starts with https://. Paste its https:// address.' };
+    if (s.length > MAX_FILE_URL) return { status: 'unsupported', message: `This address is longer than ${MAX_FILE_URL.toLocaleString('en-US')} characters. Paste a shorter address for the video file.` };
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) return { status: 'unsupported', message: 'Paste the whole address of the video file, starting with https://. To play a file from your computer, add it to Assets and choose it here.' };
+  }
+  return {
+    status: 'unsupported',
+    message: `This address isn’t a ${VIDEO_PROVIDER_NAMES} video or an MP4 or WebM file. Paste the address of a single video from ${VIDEO_PROVIDER_NAMES}, or of a video file that ends in .mp4 or .webm.`
+  };
+}
+
+/** Whether a value is a video property's value: a library video by ID, or an address (see VideoValue). */
+export function isVideoValue(v: unknown): v is VideoValue {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const keys = Object.keys(v);
+  if (keys.length !== 1) return false;
+  return (keys[0] === 'assetId' && typeof (v as { assetId: unknown }).assetId === 'string') || (keys[0] === 'url' && typeof (v as { url: unknown }).url === 'string');
+}
+
+/** The library video a value chooses, by ID, or undefined for an address. */
+export const videoAssetId = (v: unknown): string | undefined => (isVideoValue(v) && 'assetId' in v ? v.assetId : undefined);
+
+/** The address a value holds, or '' for a library video or no video. */
+export const videoAddress = (v: unknown): string => (isVideoValue(v) && 'url' in v ? v.url : '');
+
+/** No video: what a video property is cleared to. */
+export const NO_VIDEO: VideoValue = Object.freeze({ url: '' }) as VideoValue;
+
+/** Where a library video is in the site, root-relative ("/assets/tour-1a2b3c4d.mp4"), or null when it is not one. */
+export function videoAssetPath(asset: AssetRecord | undefined): string | null {
+  if (asset?.kind !== 'video' || typeof asset.file !== 'string' || !asset.file.startsWith('static/assets/')) return null;
+  const path = '/' + asset.file.slice('static/'.length);
+  return SITE_FILE.test(path) ? path : null;
+}
+
+/**
+ * Whether a video property's value is no video, one the page plays, or one it cannot, with a message that says why.
+ * A library video plays while it is in Assets as a video.
+ */
+export function checkVideoValue(value: unknown, assets: Record<string, AssetRecord>): VideoCheck {
+  if (!isVideoValue(value)) return { status: 'empty' };
+  if ('url' in value) return checkVideoUrl(value.url);
+  const asset = Object.hasOwn(assets, value.assetId) ? assets[value.assetId] : undefined;
+  const src = videoAssetPath(asset);
+  if (!asset || !src) return { status: 'unsupported', message: asset ? `“${asset.name}” is not a video. Choose a video from Assets.` : 'The video chosen from Assets is no longer there. Choose another video, or paste an address.' };
+  return { status: 'ok', source: { provider: 'file', src, type: videoFormat(src)!.mime }, asset };
 }
 
 /**
  * The player's address. Every parameter is built here from parsed parts, never copied from the author's address.
  * `autoplay` is for a player loaded by the visitor's own click, so one click starts the video.
  */
-export function videoEmbedUrl(source: VideoSource, opts: { autoplay?: boolean } = {}): string {
+export function videoEmbedUrl(source: HostedVideo, opts: { autoplay?: boolean } = {}): string {
   const params = new URLSearchParams();
   if (source.provider === 'youtube') {
     if (opts.autoplay) params.set('autoplay', '1');
@@ -169,7 +274,7 @@ export function videoEmbedUrl(source: VideoSource, opts: { autoplay?: boolean } 
 }
 
 /** The video's own page on its host, for a visitor who would rather watch it there. */
-export function videoWatchUrl(source: VideoSource): string {
+export function videoWatchUrl(source: HostedVideo): string {
   if (source.provider === 'youtube') return `https://www.youtube.com/watch?v=${source.id}${source.start ? `&t=${source.start}s` : ''}`;
   return `https://vimeo.com/${source.id}${source.hash ? `/${source.hash}` : ''}${source.start ? `#t=${source.start}s` : ''}`;
 }
@@ -181,7 +286,7 @@ export function videoWatchUrl(source: VideoSource): string {
 export function isVideoPlayerUrl(raw: unknown): boolean {
   if (typeof raw !== 'string' || !Object.values(VIDEO_PROVIDERS).some((p) => raw.startsWith(p.playerOrigin + '/'))) return false;
   const source = parseVideoUrl(raw);
-  return !!source && (videoEmbedUrl(source) === raw || videoEmbedUrl(source, { autoplay: true }) === raw);
+  return !!source && source.provider !== 'file' && (videoEmbedUrl(source) === raw || videoEmbedUrl(source, { autoplay: true }) === raw);
 }
 
 /** Where a visitor's browser loads the player from, as a person reads it. */
@@ -191,20 +296,41 @@ const playerHost = (p: VideoProviderId) => new URL(VIDEO_PROVIDERS[p].playerOrig
 export interface VideoFieldNotes {
   url?: { hint?: string; error?: string };
   title?: { error?: string };
+  playback?: { hint?: string; error?: string };
 }
 
+/** Where an address's file is served from, as a person reads it ("cdn.example.com"). */
+const fileHost = (src: string): string => {
+  try {
+    return new URL(src).host;
+  } catch {
+    return '';
+  }
+};
+
 /**
- * The inspector's word on a video's title and address: whether the address is a video visitors can play, where
- * their browser loads it from when they press Play, and that a video needs a title for screen readers.
+ * The inspector's word on a video's title, address and playback: whether the video is one visitors can play, where
+ * their browser loads it from, that a video needs a title for screen readers, and that only a file takes a playback.
  */
-export function videoFieldNotes(props: Record<string, unknown>): VideoFieldNotes {
-  const check = checkVideoUrl(props.url);
+export function videoFieldNotes(props: Record<string, unknown>, assets: Record<string, AssetRecord>): VideoFieldNotes {
+  const check = checkVideoValue(props.url, assets);
   if (check.status === 'empty') return {};
   if (check.status === 'unsupported') return { url: { error: `${check.message} Visitors see no video until then.` } };
+  const untitled = typeof props.title !== 'string' || !props.title.trim();
+  if (check.source.provider === 'file') {
+    const host = check.asset ? '' : fileHost(check.source.src);
+    const notes: VideoFieldNotes = {
+      url: { hint: check.asset ? `“${check.asset.name}” from Assets, played in the site’s own player.` : `A video file, played in the site’s own player. Visitors’ browsers load it from ${host}.` }
+    };
+    if (untitled) notes.title = { error: 'Add a title that says what the video is. Screen readers announce it as the video’s name.' };
+    return notes;
+  }
   const name = VIDEO_PROVIDERS[check.source.provider].name;
-  const notes: VideoFieldNotes = { url: { hint: `A ${name} video. Visitors’ browsers load ${name}’s player from ${playerHost(check.source.provider)} only when they press Play.` } };
-  if (typeof props.title !== 'string' || !props.title.trim())
-    notes.title = { error: `Add a title that says what the video is. Without one, screen readers announce only “Video from ${name}”.` };
+  const notes: VideoFieldNotes = {
+    url: { hint: `A ${name} video. Visitors’ browsers load ${name}’s player from ${playerHost(check.source.provider)} only when they press Play.` },
+    playback: { hint: `A ${name} video plays in ${name}’s own player, with its controls, whatever this says. It applies to video files.` }
+  };
+  if (untitled) notes.title = { error: `Add a title that says what the video is. Without one, screen readers announce only “Video from ${name}”.` };
   return notes;
 }
 

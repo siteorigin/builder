@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Braces, ChevronDown, CircleAlert, CircleDot, Hash, Image, Info, Link2, List, ListChecks, Pilcrow, Plus, Shapes, SlidersHorizontal, SwatchBook, Table, ToggleRight, Trash2, TriangleAlert, Type, Undo2 } from 'lucide-react';
+import { Braces, ChevronDown, CircleAlert, CircleDot, Clapperboard, Hash, Image, Info, Link2, List, ListChecks, Pilcrow, Plus, Shapes, SlidersHorizontal, SwatchBook, Table, ToggleRight, Trash2, TriangleAlert, Type, Undo2 } from 'lucide-react';
 import { checkPropName } from '@engine/schema';
 import { declaredTokens } from '@engine/tokens';
 import { tokenVar } from '@shared/styles';
@@ -66,6 +66,7 @@ const TYPE_ICONS: Record<string, ReactNode> = {
   choices: <ListChecks />,
   link: <Link2 />,
   image: <Image />,
+  video: <Clapperboard />,
   icon: <Shapes />,
   list: <List />,
   table: <Table />,
@@ -329,7 +330,7 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
   const summary: SummaryPart[] = !firstSettingProblem ? settingsSummary(s, tokens, row.fields?.length) : !expanded ? [{ value: firstSettingProblem, error: true }] : openProblems ? [{ value: `${plural(openProblems, 'setting')} to fix`, error: true }] : settingsSummary(s, tokens, row.fields?.length);
   const summaryAlert = settingsError && (!expanded || openProblems > 0);
   const note = list ? itemFieldNote(row) : renameNote(row);
-  const placementNote = type === 'link' || type === 'image' ? 'Set on each placement in the inspector.' : type === 'table' ? 'Each placement starts from this table and can change it in the inspector.' : type === 'choices' ? 'Its options are set in the component’s source.' : type === 'token' ? `Set on each placement in the inspector. Your code receives var(${tokenVar(tokenId(s))}).` : null;
+  const placementNote = type === 'link' || type === 'image' ? 'Set on each placement in the inspector.' : type === 'video' ? 'Set on each placement in the inspector. Your code receives the address to pass to <VideoPlayer url={…} />.' : type === 'table' ? 'Each placement starts from this table and can change it in the inspector.' : type === 'choices' ? 'Its options are set in the component’s source.' : type === 'token' ? `Set on each placement in the inspector. Your code receives var(${tokenVar(tokenId(s))}).` : null;
   const messageId = problem ? `${uid}-name-error` : note ? `${uid}-name-note` : undefined;
   return (
     <fieldset className={`schema-row${list ? ' schema-field' : ''}${expanded ? ' open' : ''}${problem || settingsError ? ' invalid' : ''}`} disabled={readOnly} data-row-key={row.key}>

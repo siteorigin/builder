@@ -132,6 +132,7 @@ import { ogLocale, twitterHandle, type EffectiveSeo } from '@shared/seo';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from './video';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from './embed';
+import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
 // static-pages imports this module too: only its functions are used here, at generation time, never while loading.
@@ -494,6 +495,20 @@ export function resolveImage(img: ImageValue | null | undefined, ctx: ResolveCon
 }
 
 /**
+ * A video property's value as a code component takes it (#1899): the address its VideoPlayer reads. A library video is
+ * its file in the site, root-relative ("/assets/tour-1a2b3c4d.mp4", which the player puts under the site's base path),
+ * while it is a video in Assets; one that has gone plays nothing. A pasted address reaches the code as written, so the
+ * editor's player can say why one it can't play shows nothing, except a path in the site: only a library video may
+ * name one, so the file it plays is counted as used.
+ */
+export function resolveVideo(value: unknown, ctx: Pick<ResolveContext, 'state'>): string {
+  if (!isVideoValue(value)) return '';
+  if ('assetId' in value) return videoAssetPath(Object.hasOwn(ctx.state.assets.assets, value.assetId) ? ctx.state.assets.assets[value.assetId] : undefined) ?? '';
+  const url = value.url.trim();
+  return parseVideoUrl(url) || !url.startsWith('/') ? url : '';
+}
+
+/**
  * Rich text ready to render: page links become their current routes, and a link that cannot resolve is plain text.
  * A picture in an article becomes the image to show (a placeholder when it is no longer a library image) and its caption.
  */
@@ -561,6 +576,8 @@ export function resolveValue(schema: PropSchema | undefined, value: unknown, ctx
       return resolveLink((value as LinkValue) ?? schema.default, ctx);
     case 'image':
       return resolveImage((value as ImageValue) ?? schema.default, ctx);
+    case 'video':
+      return resolveVideo(value ?? schema.default, ctx);
     case 'richtext':
       return ctx.forCode && !codeTakesBlocks(schema)
         ? richTextToParagraphs(toRichText(value ?? schema.default, schema.plainAs))

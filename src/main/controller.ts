@@ -46,7 +46,7 @@ import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
-import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
+import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
@@ -754,6 +754,9 @@ interface LandingRun {
 /** Why a run's insert landed nothing, for the assistant to act on (#1970): the list or the project moved on, or the place was wrong. */
 type LandingFailure = { stale?: boolean; rejected?: boolean };
 
+
+/** Each kind of library file, as "it is not …" names it. */
+const KIND_NOUN: Record<AssetRecord['kind'], string> = { image: 'an image', font: 'a font', document: 'a document', video: 'a video' };
 export class Controller {
   session: ProjectSession | null = null;
   /** What Assets asks about the library images it shows, read once for both questions and remembered under each file's stat. */
@@ -4163,13 +4166,20 @@ export class Controller {
     return (s && a && (await this.libraryImages.facts(s.dir, a))?.metadata) || null;
   }
 
-  /** The file chooser for importing: images (HEIC photos included), fonts, documents, or all of them. Null when it was closed. */
-  private async chooseImportFiles(only?: 'image' | 'font' | 'document', single = false): Promise<string[] | null> {
-    const groups = { image: { name: 'Images', extensions: IMPORT_IMAGE_EXTENSIONS }, font: { name: 'Fonts', extensions: FONT_EXTENSIONS }, document: { name: 'Documents', extensions: DOCUMENT_EXTENSIONS } };
+  /** The file chooser for importing: images (HEIC photos included), fonts, documents, videos, or all of them. Null when it was closed. */
+  private async chooseImportFiles(only?: AssetRecord['kind'], single = false): Promise<string[] | null> {
+    const groups = {
+      image: { name: 'Images', extensions: IMPORT_IMAGE_EXTENSIONS },
+      font: { name: 'Fonts', extensions: FONT_EXTENSIONS },
+      document: { name: 'Documents', extensions: DOCUMENT_EXTENSIONS },
+      video: { name: 'Videos', extensions: VIDEO_EXTENSIONS }
+    };
     const r = await dialog.showOpenDialog(this.getWindow()!, {
-      title: only === 'font' ? 'Import fonts' : only === 'image' ? 'Import images' : only === 'document' ? 'Import documents' : 'Import images, fonts or documents',
+      title: only ? `Import ${only}s` : 'Import images, fonts, documents or videos',
       properties: single ? ['openFile'] : ['openFile', 'multiSelections'],
-      filters: only ? [groups[only]] : [{ name: 'Images, fonts and documents', extensions: [...IMPORT_IMAGE_EXTENSIONS, ...FONT_EXTENSIONS, ...DOCUMENT_EXTENSIONS] }, groups.image, groups.font, groups.document]
+      filters: only
+        ? [groups[only]]
+        : [{ name: 'Images, fonts, documents and videos', extensions: [...IMPORT_IMAGE_EXTENSIONS, ...FONT_EXTENSIONS, ...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS] }, groups.image, groups.font, groups.document, groups.video]
     });
     return r.canceled ? null : r.filePaths;
   }
@@ -4313,11 +4323,11 @@ export class Controller {
    * Choose files to import (the chooser, unless `paths` are given) and say what each would become, writing nothing:
    * which HEIC photos are converted, which large photos could be added as web-sized copies, which can't be added.
    */
-  async reviewImport(paths?: string[], only?: 'image' | 'font' | 'document', single = false): Promise<ImportReview | null> {
+  async reviewImport(paths?: string[], only?: AssetRecord['kind'], single = false): Promise<ImportReview | null> {
     return timed('controller.reviewImport', () => this.reviewImportNow(paths, only, single), (r) => ({ rows: r?.rows.length ?? 0 }))();
   }
 
-  private async reviewImportNow(paths?: string[], only?: 'image' | 'font' | 'document', single = false): Promise<ImportReview | null> {
+  private async reviewImportNow(paths?: string[], only?: AssetRecord['kind'], single = false): Promise<ImportReview | null> {
     const s = this.session;
     if (!s) return null;
     // A read-only project imports nothing: the import that follows says why.
@@ -4328,9 +4338,16 @@ export class Controller {
     for (const f of files) {
       const name = basename(f);
       if ((!only || only === 'image') && isAssetOfKind(f, 'image')) rows.push(await reviewImportFile(f, { converter: !!this.photoDecoder, opaque: isOpaquePicture }));
-      else if (only ? isAssetOfKind(f, only) : isAssetOfKind(f, 'font') || isAssetOfKind(f, 'document')) rows.push({ path: f, name, bytes: 0, action: 'import' });
+      else if (only ? isAssetOfKind(f, only) : isAssetOfKind(f, 'font') || isAssetOfKind(f, 'document') || isAssetOfKind(f, 'video')) rows.push({ path: f, name, bytes: 0, action: 'import' });
       // What the import would skip or refuse, the review names, so it is never counted among the files added.
-      else rows.push({ path: f, name, bytes: 0, action: 'refuse', reason: only ? `it is not ${only === 'font' ? 'a font' : only === 'document' ? 'a document' : 'an image'}.` : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, and PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents can be added.' });
+      else
+        rows.push({
+          path: f,
+          name,
+          bytes: 0,
+          action: 'refuse',
+          reason: only ? `it is not ${KIND_NOUN[only]}.` : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, and MP4 or WebM videos can be added.'
+        });
     }
     return { paths: files, rows };
   }
@@ -4339,7 +4356,7 @@ export class Controller {
    * Import files. `only` limits a picker that can only use one kind, before anything is written to the project.
    * `choices` is what the author confirmed in a review (see reviewImport): it holds for the opening it was made in.
    */
-  async importAssets(paths?: string[], only?: 'image' | 'font' | 'document', choices?: ImportChoices): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }> {
+  async importAssets(paths?: string[], only?: AssetRecord['kind'], choices?: ImportChoices): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }> {
     const s = this.session;
     if (!s) return { ok: false, assetIds: [] };
     if (s.readOnly) return { ok: false, assetIds: [], message: s.readOnly.reason };
@@ -4373,7 +4390,7 @@ export class Controller {
     picked: string[],
     refused: number,
     reviewed: Map<string, ImportChoices['files'][number]>,
-    only: 'image' | 'font' | 'document' | undefined,
+    only: AssetRecord['kind'] | undefined,
     askingRun: string | null
   ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }> {
     // Files are written before their asset records exist, so the session holds off sweeping assets meanwhile. The editor
@@ -4386,7 +4403,7 @@ export class Controller {
           const ids: string[] = [];
           // Fonts already in the library whose missing file this import put back (#1425).
           const restored: string[] = [];
-          const errors: string[] = refused ? [`${refused} file${refused === 1 ? ' was' : 's were'} skipped because ${refused === 1 ? 'it is' : 'they are'} not ${only === 'font' ? 'a font' : only === 'document' ? 'a document' : 'an image'}.`] : [];
+          const errors: string[] = refused ? [`${refused} file${refused === 1 ? ' was' : 's were'} skipped because ${refused === 1 ? 'it is' : 'they are'} not ${KIND_NOUN[only ?? 'image']}.`] : [];
           const notes: string[] = [];
           const ops: Array<{ type: 'asset.add'; asset: AssetRecord }> = [];
           const backfills = [];
@@ -4447,7 +4464,7 @@ export class Controller {
           const claimed = this.copyingIn(s);
           for (const a of waiting) claimed.add(a.id);
           if (ops.length) {
-            const kinds = ['font', 'image', 'document'] as const;
+            const kinds = ['font', 'image', 'document', 'video'] as const;
             const one = kinds.find((k) => ops.every((o) => o.asset.kind === k));
             const noun = one ? [one, `${one}s`] : ['file', 'files'];
             const r = await s.apply({ operations: ops }, { label: ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`, source: 'user', ...(askingRun ? { asking: { runId: askingRun, imports: true as const } } : {}) });
@@ -5759,19 +5776,21 @@ export class Controller {
     if (!s) return { ok: false };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     const before = s.state.assets.assets[assetId];
-    // A document's file can be swapped for a new version whenever the author likes: its links follow.
-    const document = before?.kind === 'document';
+    // A document's or a video's file can be swapped for a new version whenever the author likes: its uses follow.
+    const document = before?.kind === 'document' || before?.kind === 'video';
     const font = before?.kind === 'font';
-    const what = document ? 'document' : font ? 'font' : 'image';
+    const what = before?.kind === 'video' ? 'video' : document ? 'document' : font ? 'font' : 'image';
     const gone = { ok: false, message: `That ${what} is no longer in the library.` };
     if (before?.kind !== 'image' && !document && !font) return gone;
     let file = path;
     if (!file) {
       const r = await dialog.showOpenDialog(this.getWindow()!, {
-        title: document ? `Choose a file for ${before.name || 'the document'}` : `Locate ${before.name || `the ${what}`}`,
+        title: document ? `Choose a file for ${before.name || `the ${what}`}` : `Locate ${before.name || `the ${what}`}`,
         buttonLabel: 'Use this file',
         properties: ['openFile'],
-        filters: [document ? { name: 'Documents', extensions: DOCUMENT_EXTENSIONS } : font ? { name: 'Fonts', extensions: FONT_EXTENSIONS } : { name: 'Images', extensions: IMAGE_EXTENSIONS }]
+        filters: [
+          what === 'video' ? { name: 'Videos', extensions: VIDEO_EXTENSIONS } : document ? { name: 'Documents', extensions: DOCUMENT_EXTENSIONS } : font ? { name: 'Fonts', extensions: FONT_EXTENSIONS } : { name: 'Images', extensions: IMAGE_EXTENSIONS }
+        ]
       });
       if (r.canceled || !r.filePaths[0]) return { ok: false };
       file = r.filePaths[0];
@@ -5805,6 +5824,7 @@ export class Controller {
         if (r.error?.code === 'STALE_REVISION' && still?.file === record.file && still.hash === record.hash) r = await relink(s.revision);
         if (r.error?.code === 'STALE_REVISION') return { ok: false, message: `The project changed while ${basename(file)} was being stored, so ${name} was left as it is. Locate the file again.` };
         if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be given the new file.` };
+        if (what === 'video') return { ok: true, message: `${basename(file)} now plays wherever ${name} is used.` };
         if (document) return { ok: true, message: `Every link to ${name} now downloads ${basename(file)}.` };
         // Every use now shows the new picture with the alt text it had: those are listed for the author to check.
         const altReview = (r.results?.[0]?.altReview ?? []) as AltReview[];

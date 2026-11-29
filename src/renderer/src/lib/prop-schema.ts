@@ -50,6 +50,7 @@ export const TYPES: Array<[PropType, string]> = [
   ['enum', 'Choice'],
   ['link', 'Link'],
   ['image', 'Image'],
+  ['video', 'Video'],
   ['icon', 'Icon'],
   ['list', 'List'],
   ['table', 'Table']

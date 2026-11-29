@@ -9,6 +9,7 @@ import { MAX_CHOICES } from '@engine/values';
 import { TABLE_LIMITS } from '@engine/table';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { requiredHint } from '@shared/required';
+import { MAX_FILE_URL } from '@shared/video';
 
 export type JsonSchema = Record<string, unknown>;
 
@@ -23,6 +24,22 @@ export const IMAGE_SCHEMA: JsonSchema = {
   required: ['assetId', 'alt'],
   additionalProperties: false
 };
+
+/**
+ * A video (#1899): a library video by its ID, or an address, never both. Every key may be sent, the one not chosen
+ * empty, so the shape suits a schema that requires every key.
+ */
+export const VIDEO_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    assetId: { type: ['string', 'null'], description: 'The ID of a video from search_assets (kind "video"), or null for an address.' },
+    url: { type: ['string', 'null'], maxLength: MAX_FILE_URL, description: 'The address of one YouTube or Vimeo video, or of an MP4 or WebM file at an https:// address; null or "" with an assetId.' }
+  },
+  additionalProperties: false
+};
+
+/** The video shape with types only, for a schema that lists every component. */
+const COMPACT_VIDEO_SCHEMA: JsonSchema = { type: 'object', properties: { assetId: { type: ['string', 'null'] }, url: { type: ['string', 'null'] } }, additionalProperties: false };
 
 /** A set of choices: `{ label }` adds one, and a saved `{ id, label, value }` keeps it (renamed or not). */
 function choicesSchema(description?: string): JsonSchema {
@@ -90,6 +107,8 @@ function compactScalarType(s: ScalarPropSchema): JsonSchema {
       return { type: 'string', enum: s.options.map((o) => o.value) };
     case 'image':
       return { $ref: '#/$defs/image' };
+    case 'video':
+      return COMPACT_VIDEO_SCHEMA;
     default:
       // Text, links and icons are written as strings, and so is a token: its ID.
       return { type: 'string' };
@@ -118,6 +137,8 @@ function scalarType(s: ScalarPropSchema): JsonSchema {
       return { type: 'string', description: `${description}. ${LINK_HELP}` };
     case 'image':
       return { ...IMAGE_SCHEMA, description };
+    case 'video':
+      return { ...VIDEO_SCHEMA, description: `${description}. A library video's ID from search_assets, or the address of a YouTube or Vimeo video or an MP4 or WebM file. Never make up an address.` };
     case 'icon':
       return { type: 'string', maxLength: 40, description: `${description}. An icon name such as sparkles, compass, leaf, phone or mail.` };
     case 'choices':

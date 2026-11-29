@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Check, ChevronRight, Component, Crop, FileDown, FilePlus, FileSearch, FileText, FileUp, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, MapPin, Newspaper, PanelTop, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Type, Upload } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Component, Crop, FileDown, FilePlus, FileSearch, FileText, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, MapPin, Newspaper, PanelTop, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Type, Upload } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
 import { isDocumentLink } from '@engine/apply';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
@@ -22,6 +22,7 @@ import { FreeSpaceDialog, StorageSummary, useProjectStorage } from './AssetStora
 import { assetArrived, reviewImport } from '../lib/import-review';
 import { perfMark } from '../lib/perf';
 import { documentFacts, documentFileName, documentLabels, documentName, libraryDocuments } from '../lib/documents';
+import { libraryVideos, videoFacts, videoLabels, videoName } from '../lib/videos';
 import { altNotes } from '../lib/alt-review';
 import { imageUseRows, type ImageUseRow, type PlaceLabel, type UseField } from '../lib/asset-uses';
 import { defaultEditorNode } from '../lib/design-content';
@@ -47,8 +48,8 @@ const nameOf = (a: AssetRecord) => a.name.trim() || 'Untitled image';
 /** How far a pressed image tile moves before it is dragged onto the canvas rather than clicked (as Insert's tiles). */
 const DRAG_START = 5;
 
-/** The library's three kinds, each shown on its own: a long image grid never buries fonts or documents. */
-type Section = 'images' | 'fonts' | 'documents';
+/** The library's four kinds, each shown on its own: a long image grid never buries videos, fonts or documents. */
+type Section = 'images' | 'videos' | 'fonts' | 'documents';
 /** Smaller thumbnails, for scanning a long library by eye. Kept while the app runs, whichever project is open. */
 let compactPref = false;
 
@@ -167,13 +168,75 @@ const AssetTile = memo(function AssetTile({ a, reason, hurt, copies, broken, thu
 /** Fonts sort by family, weight and style, and then file: two files of one face (say, two alphabets) sit together. */
 const fontLabel = (a: AssetRecord) => `${a.font?.family ?? a.name} ${a.font?.weight ?? ''} ${a.font?.style ?? ''} ${a.file}`;
 
+/** "Not linked" from "not linked". */
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** What the list of library files says, for documents (linked to) and videos (played, #1899). */
+const FILE_WORDS = {
+  document: {
+    list: 'Documents',
+    noun: 'document',
+    add: 'Add documents',
+    formats: 'PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP',
+    intro: 'Files visitors download from your site, such as a price list or a menu. To offer one, choose Document as a button’s link.',
+    used: 'linked',
+    unused: 'not linked',
+    file: 'Downloads as',
+    places: 'Linked from',
+    nowhere: 'Nothing on the site links to it yet.',
+    times: (n: number) => `${n} links`,
+    restore: (used: number) => (used === 1 ? 'restore its link' : 'restore its links'),
+    replaced: (used: number) => (used === 1 ? 'Its link downloads the new file.' : `All ${used} links download the new file.`),
+    moveTo: (used: number) => (used === 1 ? 'Move its link to' : `Move all ${used} links to`),
+    move: 'Move',
+    moveStep: (name: string) => `Move links from ${name}`,
+    moved: (n: number, from: string, to: string) => `${n === 1 ? 'The link' : `All ${n} links`} to ${from} now go${n === 1 ? 'es' : ''} to ${to}.`,
+    noMove: (name: string) => `${name} has a missing file, so links can’t move to it.`,
+    keep: (used: number, others: boolean, editable: boolean) => {
+      const them = used === 1 ? 'its link' : 'its links';
+      if (others) return `To remove this document, move ${them} to another one${editable ? `, or change ${used === 1 ? 'it' : 'them'} above` : ' first'}.`;
+      return editable ? `To remove this document, change ${used === 1 ? 'the link' : 'the links'} above first.` : `To remove this document, add another and move ${them} to it first.`;
+    }
+  },
+  video: {
+    list: 'Videos',
+    noun: 'video',
+    add: 'Add videos',
+    formats: 'MP4 or WebM, up to 25 MB',
+    intro: 'Clips your site plays in its own player, such as a product demo or a looping showcase. To show one, choose it as a Video section’s video.',
+    used: 'used',
+    unused: 'not used',
+    file: 'Added from',
+    places: 'Plays in',
+    nowhere: 'Nothing on the site plays it yet.',
+    times: (n: number) => `${n} times`,
+    restore: () => 'play it again',
+    replaced: (used: number) => (used === 1 ? 'It plays the new file where it is used.' : `All ${used} places play the new file.`),
+    moveTo: (used: number) => (used === 1 ? 'Play another video there instead' : `Play another video in all ${used} places`),
+    move: 'Replace',
+    moveStep: (name: string) => `Replace ${name}`,
+    moved: (n: number, from: string, to: string) => `${to} now plays ${n === 1 ? 'where' : `in all ${n} places`} ${from} played.`,
+    noMove: (name: string) => `${name} has a missing file, so it can’t play there instead.`,
+    keep: (used: number, others: boolean, editable: boolean) => {
+      const places = used === 1 ? 'the place that plays it' : 'the places that play it';
+      if (others) return `To remove this video, play another one there instead${editable ? `, or change ${places} above` : ' first'}.`;
+      return editable ? `To remove this video, change ${places} above first.` : `To remove this video, add another and play it there instead first.`;
+    }
+  }
+} as const;
+
 /**
- * Downloadable documents: each one's name, the file visitors download, where the site links to it, and what can be
- * done with it. A new version of the file goes in with Replace file, and every link follows; links can also move to
- * another document. A document stays while anything links to it, so no link is ever left going nowhere.
+ * Library files shown as a list (#1899): downloadable documents, and videos. Each one's name, its file, where the site
+ * links to it (a document) or plays it (a video), and what can be done with it. A new version of the file goes in with
+ * Replace file, and every use follows; the uses can also move to another file of the same kind. A file stays while
+ * anything uses it, so no link is ever left going nowhere and no video is left playing nothing.
  */
-function DocumentList({ state, docs, usage, missingOf, reveal, onRevealed, onAdd, adding }: { state: ProjectState; docs: AssetRecord[]; usage: Record<string, number>; missingOf: Map<string, MissingAssetFiles>; reveal: string | null; onRevealed: () => void; onAdd: () => void; adding: boolean }) {
-  const labels = documentLabels(docs);
+function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onAdd, adding }: { kind: 'document' | 'video'; state: ProjectState; docs: AssetRecord[]; usage: Record<string, number>; missingOf: Map<string, MissingAssetFiles>; reveal: string | null; onRevealed: () => void; onAdd: () => void; adding: boolean }) {
+  const words = FILE_WORDS[kind];
+  const video = kind === 'video';
+  const labels = video ? videoLabels(docs) : documentLabels(docs);
+  const nameOf = video ? videoName : documentName;
+  const facts = video ? videoFacts : documentFacts;
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Where each document's links would move to, chosen before Move links.
@@ -227,27 +290,27 @@ function DocumentList({ state, docs, usage, missingOf, reveal, onRevealed, onAdd
   };
   const moveLinks = async (a: AssetRecord, to: string) => {
     const target = state.assets.assets[to];
-    if (missingOf.get(to)?.original) return toast(`${target ? documentName(target) : 'That document'} has a missing file, so links can’t move to it.`, 'error');
+    if (missingOf.get(to)?.original) return toast(words.noMove(target ? nameOf(target) : `That ${words.noun}`), 'error');
     const n = usage[a.id] ?? 0;
-    const r = await commitOps([{ type: 'asset.replace', assetId: a.id, withAssetId: to }], `Move links from ${documentName(a)}`);
+    const r = await commitOps([{ type: 'asset.replace', assetId: a.id, withAssetId: to }], words.moveStep(nameOf(a)));
     if (r) {
       setMoveTo(({ [a.id]: _, ...rest }) => rest);
-      toast(`${n === 1 ? 'The link' : `All ${n} links`} to ${documentName(a)} now go${n === 1 ? 'es' : ''} to ${target ? documentName(target) : 'the other document'}.`, 'info', undoAction(r));
+      toast(words.moved(n, nameOf(a), target ? nameOf(target) : `the other ${words.noun}`), 'info', undoAction(r));
       // The move group goes with the links: focus returns to the document's row, which now reads Not linked.
       requestAnimationFrame(() => toggles.current.get(a.id)?.focus());
     }
   };
   const remove = async (a: AssetRecord) => {
     const next = docs[docs.indexOf(a) + 1] ?? docs[docs.indexOf(a) - 1];
-    const r = await commitOps([{ type: 'asset.remove', assetId: a.id }], `Remove ${documentName(a)}`);
+    const r = await commitOps([{ type: 'asset.remove', assetId: a.id }], `Remove ${nameOf(a)}`);
     if (r) {
-      toast(`Removed ${documentName(a)}.`, 'info', undoAction(r));
+      toast(`Removed ${nameOf(a)}.`, 'info', undoAction(r));
       // Focus moves to the next document (the one before, for the last), else to the empty tab's Add documents.
       requestAnimationFrame(() => ((next && toggles.current.get(next.id)) || document.querySelector<HTMLElement>('.doc-empty .asset-drop, .asset-add'))?.focus());
     }
   };
   return (
-    <section className="doc-list" aria-label="Documents">
+    <section className="doc-list" aria-label={words.list}>
       {docs.length === 0 ? (
         // As the empty Images tab: the way in is the tab's own, and the panel header has no Add until there is a list.
         <div className="asset-empty doc-empty">
@@ -255,11 +318,11 @@ function DocumentList({ state, docs, usage, missingOf, reveal, onRevealed, onAdd
             <span className="asset-drop-icon">
               <FilePlus aria-hidden="true" />
             </span>
-            <b>Add documents</b>
+            <b>{words.add}</b>
             <span>Drop files here, or click to choose</span>
-            <small>PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP</small>
+            <small>{words.formats}</small>
           </button>
-          <p>Files visitors download from your site, such as a price list or a menu. To offer one, choose Document as a button’s link.</p>
+          <p>{words.intro}</p>
         </div>
       ) : (
         <ul>
@@ -283,22 +346,22 @@ function DocumentList({ state, docs, usage, missingOf, reveal, onRevealed, onAdd
                   onClick={() => setOpen(expanded ? null : a.id)}
                 >
                   <DisclosureMark />
-                  <FileDown aria-hidden="true" />
+                  {video ? <FileVideo aria-hidden="true" /> : <FileDown aria-hidden="true" />}
                   <span className="doc-title">
                     <b>{labels.get(a.id)}</b>
-                    <span className="doc-meta">{documentFacts(a)}</span>
+                    <span className="doc-meta">{facts(a)}</span>
                     {/* Every row ends on whether the site links to it; a missing file leads that line, in words and the alert glyph. */}
                     <span className={`doc-state${gone ? ' gone' : used ? '' : ' unlinked'}`}>
                       {gone ? (
                         <>
                           <TriangleAlert aria-hidden="true" />
                           {/* A comma, not a dot: a narrow row breaks after it, and no line starts or ends on a separator. */}
-                          <span className="doc-state-alert">File missing</span>, {used ? `linked ${plural(used, 'time', 'times')}` : 'not linked'}
+                          <span className="doc-state-alert">File missing</span>, {used ? `${words.used} ${plural(used, 'time', 'times')}` : words.unused}
                         </>
                       ) : used ? (
-                        `Linked ${plural(used, 'time', 'times')}`
+                        `${capitalize(words.used)} ${plural(used, 'time', 'times')}`
                       ) : (
-                        'Not linked'
+                        capitalize(words.unused)
                       )}
                     </span>
                   </span>
@@ -310,7 +373,7 @@ function DocumentList({ state, docs, usage, missingOf, reveal, onRevealed, onAdd
                         <TriangleAlert aria-hidden="true" />
                         <div>
                           <span>
-                            <b>File missing.</b> Choose the original file or a replacement to {used ? (used === 1 ? 'restore its link' : 'restore its links') : 'make it available again'}.
+                            <b>File missing.</b> Choose the original file or a replacement to {used ? words.restore(used) : 'make it available again'}.
                           </span>
                           <div className="asset-missing-actions">
                             <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => void replaceFile(a)}>
@@ -320,19 +383,19 @@ function DocumentList({ state, docs, usage, missingOf, reveal, onRevealed, onAdd
                         </div>
                       </div>
                     )}
-                    <Field label="Name" hint={<>Downloads as <span className="doc-file">{documentFileName(a)}</span></>}>
+                    <Field label="Name" hint={<>{words.file} <span className="doc-file">{documentFileName(a)}</span></>}>
                       <DraftInput
                         className="input sm"
                         value={typeof a.name === 'string' ? a.name : ''}
-                        ariaLabel={`Name of ${documentName(a)}`}
+                        ariaLabel={`Name of ${nameOf(a)}`}
                         onCommit={(v) => {
                           const name = v.trim().slice(0, 120);
                           if (!name) return false;
-                          if (name !== a.name) void applyOps([{ type: 'asset.update', assetId: a.id, name }], 'Rename document');
+                          if (name !== a.name) void applyOps([{ type: 'asset.update', assetId: a.id, name }], `Rename ${words.noun}`);
                         }}
                       />
                     </Field>
-                    <DocumentPlaces state={state} assetId={a.id} headingId={`doc-places-${a.id}`} />
+                    <DocumentPlaces state={state} assetId={a.id} headingId={`doc-places-${a.id}`} words={words} />
                     <div className="doc-actions">
                       {/* A missing file is located from its note; a present one gets a new version here, and every link follows. */}
                       {!gone && (
@@ -342,7 +405,7 @@ function DocumentList({ state, docs, usage, missingOf, reveal, onRevealed, onAdd
                           </button>
                           {used > 0 && (
                             <p className="asset-why" id={`doc-replace-${a.id}`}>
-                              {used === 1 ? 'Its link downloads the new file.' : `All ${used} links download the new file.`}
+                              {words.replaced(used)}
                             </p>
                           )}
                         </div>
@@ -350,12 +413,12 @@ function DocumentList({ state, docs, usage, missingOf, reveal, onRevealed, onAdd
                       {used > 0 && others.length > 0 && (
                         <div className="doc-move" role="group" aria-labelledby={`doc-move-label-${a.id}`}>
                           <label className="field-label" id={`doc-move-label-${a.id}`} htmlFor={`doc-move-${a.id}`}>
-                            {used === 1 ? 'Move its link to' : `Move all ${used} links to`}
+                            {words.moveTo(used)}
                           </label>
                           <div className="doc-move-row">
                             <select id={`doc-move-${a.id}`} className="select sm" value={others.some((d) => d.id === moveTo[a.id]) ? moveTo[a.id] : ''} onChange={(e) => setMoveTo((m) => ({ ...m, [a.id]: e.target.value }))}>
                               <option value="" disabled id={`doc-move-choose-${a.id}`}>
-                                Choose a document…
+                                Choose a {words.noun}…
                               </option>
                               {others.map((d) => (
                                 <option key={d.id} value={d.id}>
@@ -364,7 +427,7 @@ function DocumentList({ state, docs, usage, missingOf, reveal, onRevealed, onAdd
                               ))}
                             </select>
                             <button className="btn btn-sm" disabled={!others.some((d) => d.id === moveTo[a.id])} aria-describedby={others.some((d) => d.id === moveTo[a.id]) ? undefined : `doc-move-choose-${a.id}`} onClick={() => void moveLinks(a, moveTo[a.id])}>
-                              Move
+                              {words.move}
                             </button>
                           </div>
                         </div>
@@ -372,17 +435,13 @@ function DocumentList({ state, docs, usage, missingOf, reveal, onRevealed, onAdd
                       {/* A linked document is never removed, so no link is left going nowhere: no dead button, just the way to free it. */}
                       {used ? (
                         <p className="asset-why">
-                          {(() => {
-                            const them = used === 1 ? 'its link' : 'its links';
-                            if (others.length) return `To remove this document, move ${them} to another one${editable ? `, or change ${used === 1 ? 'it' : 'them'} above` : ' first'}.`;
-                            return editable ? `To remove this document, change ${used === 1 ? 'the link' : 'the links'} above first.` : `To remove this document, add another and move ${them} to it first.`;
-                          })()}
+                          {words.keep(used, others.length > 0, editable)}
                         </p>
                       ) : (
                         // Apart from the rest, past its own divider: the one action that takes the document away.
                         <div className="doc-remove">
                           <button className="btn btn-sm btn-danger" onClick={() => void remove(a)}>
-                            <Trash2 /> Remove document
+                            <Trash2 /> Remove {words.noun}
                           </button>
                         </div>
                       )}
@@ -398,12 +457,15 @@ function DocumentList({ state, docs, usage, missingOf, reveal, onRevealed, onAdd
   );
 }
 
-/** Where the site links to a document, under a heading: each place a row that goes there, as the image details list theirs. */
-function DocumentPlaces({ state, assetId, headingId }: { state: ProjectState; assetId: string; headingId: string }) {
+/**
+ * Where the site links to a document or plays a video, under a heading: each place a row that goes there, as the image
+ * details list theirs.
+ */
+function DocumentPlaces({ state, assetId, headingId, words }: { state: ProjectState; assetId: string; headingId: string; words: (typeof FILE_WORDS)[keyof typeof FILE_WORDS] }) {
   const places = placesOf(state, assetId);
   return (
     <section className="doc-places" aria-labelledby={headingId}>
-      <h5 id={headingId}>Linked from</h5>
+      <h5 id={headingId}>{words.places}</h5>
       {places.length ? (
         <ul>
           {places.map((p) => {
@@ -416,7 +478,7 @@ function DocumentPlaces({ state, assetId, headingId }: { state: ProjectState; as
                   <span className="where">{p.where}</span>
                   {p.what && <> <span className="what">{p.what}</span></>}
                 </span>
-                {p.count > 1 && <span className="times">{p.count} links</span>}
+                {p.count > 1 && <span className="times">{words.times(p.count)}</span>}
                 {p.go && <ChevronRight className="go" aria-hidden="true" />}
               </>
             );
@@ -424,7 +486,7 @@ function DocumentPlaces({ state, assetId, headingId }: { state: ProjectState; as
           })}
         </ul>
       ) : (
-        <p className="asset-why">Nothing on the site links to it yet.</p>
+        <p className="asset-why">{words.nowhere}</p>
       )}
     </section>
   );
@@ -527,9 +589,9 @@ function changeHint(state: ProjectState, u: ImageUseRow): string | undefined {
 /** What a use's button says it does: shows the element, or opens the component its starting image belongs to. */
 const showLabel = (state: ProjectState, u: Pick<PlaceLabel, 'at' | 'definitionId' | 'what' | 'where'>) => (!u.at && u.definitionId ? `Open ${state.components[u.definitionId]?.name ?? u.where} in Component Studio` : `Show ${u.what} on ${u.where}`);
 
-/** Every place a document is linked from, by the same rules as the engine's usage count. */
+/** Every place a document is linked from, or a video plays, by the same rules as the engine's usage count. */
 function placesOf(state: ProjectState, assetId: string): Place[] {
-  const document = state.assets.assets[assetId]?.kind === 'document';
+  const kind = state.assets.assets[assetId]?.kind;
   const count = (v: unknown): number => {
     if (Array.isArray(v)) return v.reduce<number>((n, x) => n + count(x), 0);
     if (!v || typeof v !== 'object') return 0;
@@ -558,7 +620,7 @@ function placesOf(state: ProjectState, assetId: string): Place[] {
     const one = props.length === 1 ? d.properties[props[0]] : undefined;
     const parts = one?.type === 'object' ? Object.keys(one.fields).filter((f) => count(one.default?.[f]) + count(one.fields[f])) : [];
     const go = openComponentDefaults(d.id, one ? props[0] : undefined, 'link', parts.length === 1 ? parts[0] : undefined);
-    if (c) out.push({ key: `default/${d.id}`, icon: 'component', where: `${d.name} default`, what: document ? 'Starting link for new copies' : 'Starting image for new copies', count: c, ...(editable(state, d.id) ? { go } : {}) });
+    if (c) out.push({ key: `default/${d.id}`, icon: 'component', where: `${d.name} default`, what: `Starting ${kind === 'document' ? 'link' : kind === 'video' ? 'video' : 'image'} for new copies`, count: c, ...(editable(state, d.id) ? { go } : {}) });
   }
   for (const p of Object.values(state.pages)) {
     const c = count(p.seo) + (p.seo.socialImage === assetId ? 1 : 0);
@@ -726,6 +788,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // The document "Open in Assets" asked for, until the list has opened it.
   const [shownDocument, setShownDocument] = useState<string | null>(null);
   const revealed = useCallback(() => setShownDocument(null), []);
+  const videos = useMemo(() => (snap ? libraryVideos(snap.state) : []), [snap]);
+  // The video "Open in Assets" asked for, until the list has opened it.
+  const [shownVideo, setShownVideo] = useState<string | null>(null);
+  const videoRevealed = useCallback(() => setShownVideo(null), []);
   // The font "Open in Assets" asked for (a missing file in Project health or an export), until its family has opened.
   const [shownFont, setShownFont] = useState<string | null>(null);
   const fontRevealed = useCallback(() => setShownFont(null), []);
@@ -774,11 +840,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         setReplacing(false);
         setSelected(null);
         setShownDocument(null);
+        setShownVideo(null);
         setShownFont(null);
         return;
       }
       const kind = Object.hasOwn(s.state.assets.assets, assetId) ? s.state.assets.assets[assetId]?.kind : undefined;
-      if (kind !== 'image' && kind !== 'document' && kind !== 'font') return;
+      if (kind !== 'image' && kind !== 'document' && kind !== 'video' && kind !== 'font') return;
       replaceSession.current++;
       setReplacing(false);
       if (kind === 'font') {
@@ -791,6 +858,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         setSelected(null);
         setSection('documents');
         setShownDocument(assetId);
+        return;
+      }
+      if (kind === 'video') {
+        setSelected(null);
+        setSection('videos');
+        setShownVideo(assetId);
         return;
       }
       setSection('images');
@@ -832,6 +905,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const mode = replacing ? 'all' : filter === 'unused' && unused.length ? 'unused' : filter === 'missing' && damaged.length ? 'missing' : 'all';
   const shown = mode === 'unused' ? foundUnused : mode === 'missing' ? foundDamaged : found;
   const missingDocs = documents.filter((d) => missingOf.get(d.id)?.original).length;
+  const missingVideos = videos.filter((d) => missingOf.get(d.id)?.original).length;
   const removable = shown.filter((a) => !usage[a.id]);
 
   /** Focus moves to the tile (when it is still shown), else search, else the empty state's Add images. */
@@ -900,7 +974,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
    * Import through the app's picker (no paths) or dropped files, and say exactly what arrived. HEIC photos, large
    * photos and files that can't be added are shown in the import review first (see reviewImport).
    */
-  const importFiles = async (paths?: string[], only?: 'image' | 'font' | 'document') => {
+  const importFiles = async (paths?: string[], only?: AssetRecord['kind']) => {
     const before = new Set(Object.keys(getState().snapshot?.state.assets.assets ?? {}));
     setImporting(true);
     try {
@@ -919,11 +993,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       const restoredName = restored.length === 1 ? doc[restored[0]]?.name?.trim() : '';
       const addedFonts = added.filter((id) => doc[id]?.kind === 'font').length;
       const addedDocuments = added.filter((id) => doc[id]?.kind === 'document').length;
-      const addedImages = added.length - addedFonts - addedDocuments;
+      const addedVideos = added.filter((id) => doc[id]?.kind === 'video').length;
+      const addedImages = added.length - addedFonts - addedDocuments - addedVideos;
       const parts = [
         addedImages ? `Added ${plural(addedImages, 'image', 'images')}.` : '',
         addedFonts ? `Added ${plural(addedFonts, 'font', 'fonts')}. Use ${addedFonts === 1 ? 'it' : 'them'} in Site styles.` : '',
         addedDocuments ? `Added ${plural(addedDocuments, 'document', 'documents')}. Link a button to ${addedDocuments === 1 ? 'it' : 'them'}: choose Document as the link’s destination.` : '',
+        addedVideos ? `Added ${plural(addedVideos, 'video', 'videos')}. Choose ${addedVideos === 1 ? 'it' : 'one'} as a Video section’s video to show ${addedVideos === 1 ? 'it' : 'it on a page'}.` : '',
         restored.length ? (restoredName ? `Put back the missing file of ${restoredName}.` : `Put back the missing files of ${plural(restored.length, 'font', 'fonts')}.`) : '',
         already ? `${plural(already, 'file was', 'files were')} already here.` : '',
         r.note ?? '',
@@ -1053,6 +1129,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const addDocuments = async () => {
     if (importing) return;
     await importFiles(undefined, 'document');
+  };
+  const addVideos = async () => {
+    if (importing) return;
+    await importFiles(undefined, 'video');
   };
   const addFonts = async () => {
     if (importing) return;
@@ -2041,7 +2121,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       {foot}
     </>
   );
-  const add = section === 'fonts' ? { label: 'Add fonts', icon: <Type />, run: () => void addFonts(), title: 'Choose WOFF2, WOFF, TTF or OTF font files' } : section === 'documents' ? { label: 'Add documents', icon: <FilePlus />, run: () => void addDocuments(), title: 'Choose PDFs or other files for visitors to download' } : { label: 'Add images', icon: <ImagePlus />, run: () => void addImages(), title: 'Choose images to add, or drop files anywhere on this panel' };
+  const add =
+    section === 'fonts'
+      ? { label: 'Add fonts', icon: <Type />, run: () => void addFonts(), title: 'Choose WOFF2, WOFF, TTF or OTF font files' }
+      : section === 'documents'
+        ? { label: 'Add documents', icon: <FilePlus />, run: () => void addDocuments(), title: 'Choose PDFs or other files for visitors to download' }
+        : section === 'videos'
+          ? { label: 'Add videos', icon: <FilePlus />, run: () => void addVideos(), title: 'Choose MP4 or WebM videos for the site to play' }
+          : { label: 'Add images', icon: <ImagePlus />, run: () => void addImages(), title: 'Choose images to add, or drop files anywhere on this panel' };
   // An empty kind needs no count: its tab says so when opened, and the row stays inside a narrow sidebar.
   const tabCount = (n: number) => !narrow && n > 0 && <span className="asset-count">{n}</span>;
 
@@ -2049,7 +2136,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     <>
       <div className="panel-head">
         <h3>Assets</h3>
-        {browsing && (section === 'fonts' || (section === 'images' ? assets.length : documents.length) > 0) && (
+        {browsing && (section === 'fonts' || (section === 'images' ? assets.length : section === 'videos' ? videos.length : documents.length) > 0) && (
           <button className="btn btn-sm asset-add" onClick={add.run} disabled={importing} title={add.title}>
             {add.icon} {add.label}
           </button>
@@ -2078,6 +2165,17 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 panel: () => imagesView
               },
               {
+                value: 'videos',
+                label: <>Videos {tabCount(videos.length)}</>,
+                // A video whose file has gone is flagged on its tab, so it is found without opening the tab.
+                icon: missingVideos ? <TriangleAlert className="asset-tab-warn" role="img" aria-label={`${plural(missingVideos, 'video has', 'videos have')} a missing file:`} /> : undefined,
+                panel: () => (
+                  <div className="panel-body">
+                    <FileList kind="video" state={snap.state} docs={videos} usage={usage} missingOf={missingOf} reveal={shownVideo} onRevealed={videoRevealed} onAdd={() => void addVideos()} adding={importing} />
+                  </div>
+                )
+              },
+              {
                 value: 'fonts',
                 label: <>Fonts {tabCount(fonts.length)}</>,
                 icon: lostFonts ? <TriangleAlert className="asset-tab-warn" role="img" aria-label={`${plural(lostFonts, 'font is', 'fonts are')} missing ${lostFonts === 1 ? 'its file' : 'their files'}:`} /> : undefined,
@@ -2104,7 +2202,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 icon: missingDocs ? <TriangleAlert className="asset-tab-warn" role="img" aria-label={`${plural(missingDocs, 'document has', 'documents have')} a missing file:`} /> : undefined,
                 panel: () => (
                   <div className="panel-body">
-                    <DocumentList state={snap.state} docs={documents} usage={usage} missingOf={missingOf} reveal={shownDocument} onRevealed={revealed} onAdd={() => void addDocuments()} adding={importing} />
+                    <FileList kind="document" state={snap.state} docs={documents} usage={usage} missingOf={missingOf} reveal={shownDocument} onRevealed={revealed} onAdd={() => void addDocuments()} adding={importing} />
                   </div>
                 )
               }

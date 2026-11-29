@@ -51,6 +51,11 @@ export function isEmptyPropValue(schema: PropSchema, v: unknown): boolean {
     }
     case 'image':
       return typeof v !== 'object' || blank((v as { assetId?: unknown }).assetId);
+    case 'video': {
+      // A library video, or an address (one the page cannot play still counts: the checks say why it shows nothing).
+      const o = (v && typeof v === 'object' ? v : {}) as { assetId?: unknown; url?: unknown };
+      return blank(o.assetId) && blank(o.url);
+    }
     case 'choices':
       return !Array.isArray(v) || !v.length;
     case 'token':
@@ -77,6 +82,8 @@ export function requiredHint(schema: PropSchema): string {
       return 'it needs a destination';
     case 'image':
       return 'it needs a picture from the library';
+    case 'video':
+      return 'it needs a video from the library or the address of one';
     case 'icon':
       return 'it needs an icon';
     case 'enum':

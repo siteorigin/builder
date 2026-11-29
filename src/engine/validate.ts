@@ -6,6 +6,7 @@ import { collectionDiagnostics } from './collections';
 import { sourceDiagnostics } from './sources';
 import { isPictureAsset } from '@shared/background-image';
 import { overPixelLimit } from '@shared/picture-formats';
+import { isVideoValue } from '@shared/video';
 import type { BackgroundImageValue, ComponentDefinition, GraphNode, ImageValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, StyleTokenRef, StyleValue } from '@shared/types';
 import { STYLE_PROP_MAP, containerStyleError, isStateStyleProp, isStylePropRef, linkShapeError, stateStyleError, styleBindingProblem, validateStyleValue } from '@shared/styles';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
@@ -585,8 +586,12 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     if (o.type === 'entry' && typeof o.target === 'string')
       out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link goes to ${findEntry(state, o.target) ? 'a collection entry, which only another entry can link to for now' : 'a collection entry that no longer exists'}. Choose another destination for it.`, owner, nodeId });
     const asset = typeof o.assetId === 'string' && Object.hasOwn(state.assets.assets, o.assetId) ? state.assets.assets[o.assetId] : undefined;
-    if (typeof o.assetId === 'string' && !asset) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${label}: an image references a missing asset.`, owner, nodeId });
-    else if (asset && asset.kind !== 'image' && shown)
+    // A video property's library video (#1899) is a video, not a picture: it needs no description of its own.
+    const video = isVideoValue(v);
+    if (typeof o.assetId === 'string' && !asset) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${label}: ${video ? 'a video plays' : 'an image references'} a missing asset.`, owner, nodeId });
+    else if (asset && video && asset.kind !== 'video' && shown)
+      out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${label}: a video plays “${asset.name}”, which is a ${asset.kind}, not a video. Choose a video instead.`, owner, nodeId, site: `${nodeId}|${asset.id}` });
+    else if (asset && !video && asset.kind !== 'image' && shown)
       out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${label}: an image shows “${asset.name}”, which is a ${asset.kind}, not a picture. Choose an image instead.`, owner, nodeId, site: `${nodeId}|${asset.id}` });
     if (o.type === 'document' && typeof o.target === 'string' && (Object.hasOwn(state.assets.assets, o.target) ? state.assets.assets[o.target] : undefined)?.kind !== 'document')
       out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link goes to a document that is no longer in Assets. Choose another destination for it.`, owner, nodeId });
@@ -594,7 +599,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     // in a page's): it shows, but the text's own editors cannot keep it.
     if ((o.type === 'h2' && Array.isArray(o.spans)) || (o.type === 'image' && typeof o.assetId === 'string' && !('label' in o)))
       out.push({ severity: 'warning', code: 'ARTICLE_BLOCK', message: `${label}: text holds a ${o.type === 'h2' ? 'section heading' : 'picture'} that only a post's text can hold. Editing that text drops it; change it in the inspector.`, owner, nodeId, site: `${nodeId}|article` });
-    if ('assetId' in o && o.assetId && !o.decorative && typeof o.alt !== 'object' && !String(o.alt ?? '').trim() && owner.kind !== 'component')
+    if ('assetId' in o && o.assetId && !video && !o.decorative && typeof o.alt !== 'object' && !String(o.alt ?? '').trim() && owner.kind !== 'component')
       out.push({ severity: 'warning', code: 'ALT_MISSING', message: `${label}: an image has no alternative text.`, owner, nodeId });
     Object.values(o).forEach((x) => walk(x, nodeId, shown));
   };
@@ -695,14 +700,20 @@ function defaultDiagnostics(state: ProjectState): Diagnostic[] {
 export const pixelLimitMessage = (a: { name: string; width?: number; height?: number }) =>
   `${a.name} is ${(a.width ?? 0).toLocaleString('en-US')} × ${(a.height ?? 0).toLocaleString('en-US')} pixels, too large to make smaller web copies of, so a page showing it sends all of it. Replace it everywhere in Assets with a copy under 100 megapixels, then remove it.`;
 
+/** A library video larger than this is worth exporting smaller (#1899). */
+const VIDEO_LARGE_BYTES = 10_000_000;
+
 /** Library images too large for fast pages: what coreValidation reports last. */
 function assetSizeDiagnostics(state: ProjectState): Diagnostic[] {
   const out: Diagnostic[] = [];
   for (const a of Object.values(state.assets.assets)) {
     // A picture too large to make copies of is sent whole to every visitor, however small its file (#1444).
     if (a.kind === 'image' && overPixelLimit(a.mime, a.width, a.height)) out.push({ severity: 'warning', code: 'ASSET_PIXEL_LIMIT', message: pixelLimitMessage(a), owner: { kind: 'asset', id: a.id } });
+    // A video loads only as far as a visitor plays it, but a long or full-quality clip still costs every visitor who does.
+    else if (a.kind === 'video' && a.bytes > VIDEO_LARGE_BYTES)
+      out.push({ severity: 'warning', code: 'ASSET_LARGE', message: `${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.` });
     // A download is the size it is; only what pages load and show is worth making smaller.
-    else if (a.kind !== 'document' && a.bytes > 1_500_000) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: `${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB. Consider a smaller image for faster pages.` });
+    else if (a.kind !== 'document' && a.kind !== 'video' && a.bytes > 1_500_000) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: `${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB. Consider a smaller image for faster pages.` });
   }
   return out;
 }

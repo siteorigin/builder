@@ -9,6 +9,7 @@ import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdi
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import type { AssetRecord, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
+import { videoFormat } from '@shared/video-files';
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { checkPublicUrl } from '@shared/public-url';
 import { STARTER_ASSETS } from '@catalogue/starters';
@@ -93,7 +94,7 @@ import { withoutCodeMarkers } from './codecheck';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
 import { layoutForRoute, pageTitle, readBuildFailure, type BuildFailureContext, type BuildReport, type ExplainedBuild } from './build-failure';
 import { addCredits, cleanPhoto, hasCredits, photoMetadata, sniffImageType, type PhotoCredits } from './project/photo-metadata';
-import { fileTrouble, findMissingAssetFiles, IMPORTED_DOCUMENT_FILE, IMPORTED_MEDIA_FILE, libraryName } from './project/asset-files';
+import { fileTrouble, findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryName } from './project/asset-files';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
 import { isPageModule, ownRouteFiles } from './project/page-module';
@@ -434,7 +435,7 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
     if (!e.isFile() || listed.has(rel.toLowerCase())) continue;
     if (IMPORTED_MEDIA_FILE.test(e.name)) {
       if (!shared.has(importedToken(e.name))) media.set(rel, importedToken(e.name));
-    } else if (IMPORTED_DOCUMENT_FILE.test(e.name)) {
+    } else if (IMPORTED_WHOLE_FILE.test(e.name)) {
       const read = await hashFileAt(join(copy, rel), () => undefined);
       if (typeof read === 'object' && read.hash.startsWith(importedToken(e.name))) documents.add(rel);
     }
@@ -684,8 +685,11 @@ export async function unusedComponents(project: string, state: ProjectState): Pr
     .sort();
 }
 
-/** Whether `named` found the project file `rel`: a document by its whole name, so `offer-1a2b3c4d.doc` is not named by `offer-1a2b3c4d.docx`. */
-const namesAsset = (named: NameMatcher, rel: string) => (documentFormat(rel) ? named.whole : named.file)(basename(rel));
+/**
+ * Whether `named` found the project file `rel`: a document or a video by its whole name, so `offer-1a2b3c4d.doc` is
+ * not named by `offer-1a2b3c4d.docx`.
+ */
+const namesAsset = (named: NameMatcher, rel: string) => (documentFormat(rel) || videoFormat(rel) ? named.whole : named.file)(basename(rel));
 
 export async function pruneWebsiteAssets(project: string, state: ProjectState): Promise<AssetRecord[]> {
   const site = await websiteFiles(project, state);
@@ -911,7 +915,7 @@ const them = (m: MissingAssetFiles) => ((m.original ? 1 : 0) + m.variants.length
 
 /** What several library files are, together: "images", "fonts", "images and documents", "images, documents and fonts". */
 function kindsOf(assets: AssetRecord[]): string {
-  const kinds = (['image', 'document', 'font'] as const).filter((k) => assets.some((a) => (a.kind === 'document' || a.kind === 'font' ? a.kind : 'image') === k)).map((k) => `${k}s`);
+  const kinds = (['image', 'document', 'video', 'font'] as const).filter((k) => assets.some((a) => (a.kind === 'document' || a.kind === 'video' || a.kind === 'font' ? a.kind : 'image') === k)).map((k) => `${k}s`);
   return kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds[kinds.length - 1]}` : kinds[0];
 }
 
