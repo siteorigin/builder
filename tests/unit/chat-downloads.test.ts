@@ -226,6 +226,9 @@ describe('a file made by a run (#1926)', () => {
     symlinkSync(moved, chat);
     expect(existsSync(join(chat, second.conversationId, 'files', `${second.result.files![0].id}.csv`))).toBe(true);
     expect(await env.orch.generatedFile(second.conversationId, second.result.files![0].id)).toBeNull();
+    // Deleting the conversation never removes whatever the link leads to.
+    await env.orch.deleteConversation(second.conversationId);
+    expect(existsSync(join(moved, second.conversationId, 'files', `${second.result.files![0].id}.csv`))).toBe(true);
   });
 
   it('writes no file through a link to the site', async () => {

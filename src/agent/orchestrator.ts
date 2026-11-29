@@ -1001,8 +1001,7 @@ function batchChecks(state: ProjectState, ops: EditOperation[], steps: Array<str
  * private folder (`local`, its `.siteorigin`) through plain folders only, never through a link anywhere from that
  * folder down that would lead into the site's files or elsewhere.
  */
-async function privateFolder(local: string, id: string): Promise<boolean> {
-  const parts = ['sessions', 'chat', ...generatedFilesDir(id)];
+async function privateFolder(local: string, id: string, parts = ['sessions', 'chat', ...generatedFilesDir(id)]): Promise<boolean> {
   try {
     const root = await fs.realpath(local);
     if (root !== join(await fs.realpath(dirname(local)), basename(local))) return false;
@@ -1369,8 +1368,13 @@ export class Orchestrator {
         if (session.readOnly) throw new Error(session.readOnly.reason);
         if (this.deps.session() !== session) throw new Error('The project changed, so the conversation was not deleted.');
         // Its generated files go first (#1926): a delete that can't remove them fails with the conversation still
-        // listed, so it can be asked for again, and never leaves them behind a conversation that is gone.
-        await fs.rm(join(dir, id), { recursive: true, force: true });
+        // listed, so it can be asked for again, and never leaves them behind a conversation that is gone. Only a folder
+        // reached through plain folders is removed: never whatever a link leads to.
+        const files = join(dir, id);
+        const there = await fs.lstat(files).catch(() => null);
+        // A link in its place goes itself; a folder reached through a link further up is left where it is.
+        if (there?.isSymbolicLink()) await fs.rm(files, { force: true });
+        else if (there && (await privateFolder(session.local(), id, ['sessions', 'chat', id]))) await fs.rm(files, { recursive: true, force: true });
         await fs.rm(join(dir, `${id}.json`), { force: true });
         deleted.add(id);
       });
@@ -1992,8 +1996,14 @@ export class Orchestrator {
             for (const d of made) {
               if (!still()) throw new Error('the project or the conversation changed while it was saved.');
               const path = join(target, generatedFileStoredName(d.file));
-              await fs.writeFile(path, d.content, { flag: 'wx' });
+              // Created, it is this run's: a write that fails after that is taken back with the rest.
+              const handle = await fs.open(path, 'wx');
               created.push(path);
+              try {
+                await handle.writeFile(d.content);
+              } finally {
+                await handle.close();
+              }
             }
           } catch (e) {
             await Promise.all(created.map((path) => fs.rm(path, { force: true }).catch(() => undefined)));
