@@ -865,7 +865,7 @@ describe('the not-found page in each language section (issue #1910)', () => {
         await page.waitForFunction(`!!document.querySelector('.so-not-found__heading')`);
         if (then !== undefined) {
           await page.evaluate(`window.go(${JSON.stringify(then)})`);
-          return page.evaluate(`({ lang: document.documentElement.lang, dir: document.documentElement.dir, notFound: !!document.querySelector('.so-not-found'), brand: document.querySelector('a.so-header__brand')?.getAttribute('href') })`);
+          return await page.evaluate(`({ lang: document.documentElement.lang, dir: document.documentElement.dir, notFound: !!document.querySelector('.so-not-found'), brand: document.querySelector('a.so-header__brand')?.getAttribute('href') })`);
         }
         return {
           status: response?.status(),
