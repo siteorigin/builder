@@ -14,18 +14,43 @@ export interface RichSpan {
   text: string;
   strong?: boolean;
   em?: boolean;
+  /** Code within a line (`<code>`): kept only in collection entries' text. */
+  code?: boolean;
   link?: LinkValue;
 }
-/** `h2` is kept only in collection entries' text, an article's own sections under its title (see normalizeRichText). */
-export type RichTextBlockType = 'p' | 'h2' | 'h3' | 'h4' | 'blockquote';
+/**
+ * `h2` is kept only in collection entries' text, an article's own sections under its title (see normalizeRichText), as
+ * is `pre`: a block of code, whose one unmarked span keeps its text exactly as written, every space and line of it.
+ */
+export type RichTextBlockType = 'p' | 'h2' | 'h3' | 'h4' | 'blockquote' | 'pre';
 export type RichListType = 'ul' | 'ol' | 'check';
 export interface RichTextBlock {
   type: RichTextBlockType;
   spans: RichSpan[];
 }
+/**
+ * A list. In an article, a list inside a list item is a block of its own with a `depth` (1 and deeper, absent at the
+ * top): it belongs to the last item of the nearest list before it one level up, and keeps its own kind. The list's
+ * items after it go on in a block of their own, so `ul[a] ol₁[x] ul[b]` is one bulleted list whose item `a` holds a
+ * numbered one. An item with no words of its own is kept only where a deeper list follows it: that list is all it holds.
+ */
 export interface RichListBlock {
   type: RichListType;
   items: RichSpan[][];
+  depth?: number;
+}
+/**
+ * A table between the paragraphs of an article: rows of cells, every row as wide as the widest, `head` when the first row
+ * is a row of column headings. An empty cell is an empty run. Kept only in collection entries' text.
+ */
+export interface RichTableBlock {
+  type: 'table';
+  rows: RichSpan[][][];
+  head?: true;
+}
+/** A thematic break (`<hr>`) between the sections of an article. Kept only in collection entries' text. */
+export interface RichRuleBlock {
+  type: 'hr';
 }
 /**
  * A library picture between the paragraphs of an article, with its own description and an optional caption shown
@@ -39,25 +64,59 @@ export interface RichImageBlock {
   caption?: string;
   decorative?: true;
 }
-export type RichBlock = RichTextBlock | RichListBlock | RichImageBlock;
+export type RichBlock = RichTextBlock | RichListBlock | RichImageBlock | RichTableBlock | RichRuleBlock;
 export type RichText = RichBlock[];
 
-const TEXT_BLOCKS: readonly string[] = ['p', 'h2', 'h3', 'h4', 'blockquote'];
+const TEXT_BLOCKS: readonly string[] = ['p', 'h2', 'h3', 'h4', 'blockquote', 'pre'];
 const LIST_BLOCKS: readonly string[] = ['ul', 'ol', 'check'];
+/** How deep lists inside list items go: the depth of the deepest. */
+export const MAX_LIST_DEPTH = 7;
+/** The most columns a table has, and the most cells. */
+export const MAX_TABLE_COLUMNS = 30;
+export const MAX_TABLE_CELLS = 5000;
 
 export const isListBlock = (b: RichBlock): b is RichListBlock => LIST_BLOCKS.includes(b.type);
 export const isImageBlock = (b: RichBlock): b is RichImageBlock => b.type === 'image';
+export const isTableBlock = (b: RichBlock): b is RichTableBlock => b.type === 'table';
+export const isRuleBlock = (b: RichBlock): b is RichRuleBlock => b.type === 'hr';
+/** A block of text of its own: a paragraph, a heading, a quote or a block of code. */
+export const isTextBlock = (b: RichBlock): b is RichTextBlock => TEXT_BLOCKS.includes(b.type);
 
-/** The runs of text a block holds: one per list item, the block's own, or none for a picture. */
-export const spanRuns = (b: RichBlock): RichSpan[][] => (isListBlock(b) ? b.items : isImageBlock(b) ? [] : [b.spans]);
+/** The runs of text a block holds, in reading order: one per list item or table cell, the block's own, or none. */
+export const spanRuns = (b: RichBlock): RichSpan[][] => (isListBlock(b) ? b.items : isTableBlock(b) ? b.rows.flat() : isTextBlock(b) ? [b.spans] : []);
+
+/** The same block with every run of its text given to `fn`, its shape kept (a link rewritten, say). */
+export function mapRuns(b: RichBlock, fn: (run: RichSpan[]) => RichSpan[]): RichBlock {
+  if (isListBlock(b)) return { ...b, items: b.items.map(fn) };
+  if (isTableBlock(b)) return { ...b, rows: b.rows.map((r) => r.map(fn)) };
+  if (isTextBlock(b)) return { ...b, spans: fn(b.spans) };
+  return b;
+}
+
+const isRun = (v: unknown) => Array.isArray(v) && v.every((s) => !!s && typeof s === 'object');
 
 export function isRichBlock(v: unknown): v is RichBlock {
   if (!v || typeof v !== 'object') return false;
-  const b = v as { type?: unknown; spans?: unknown; items?: unknown; assetId?: unknown; alt?: unknown; caption?: unknown; decorative?: unknown };
+  const b = v as { type?: unknown; spans?: unknown; items?: unknown; rows?: unknown; depth?: unknown; head?: unknown; assetId?: unknown; alt?: unknown; caption?: unknown; decorative?: unknown };
   if (typeof b.type !== 'string') return false;
   // A picture's fields are each what they claim to be: text damaged by a hand edit is no picture, and is reported.
   if (b.type === 'image') return typeof b.assetId === 'string' && (b.alt === undefined || typeof b.alt === 'string') && (b.caption === undefined || typeof b.caption === 'string') && (b.decorative === undefined || typeof b.decorative === 'boolean');
-  return TEXT_BLOCKS.includes(b.type) ? Array.isArray(b.spans) : LIST_BLOCKS.includes(b.type) && Array.isArray(b.items);
+  if (b.type === 'hr') return true;
+  if (b.type === 'table') return Array.isArray(b.rows) && b.rows.every((r) => Array.isArray(r) && r.every(isRun)) && (b.head === undefined || typeof b.head === 'boolean');
+  if (LIST_BLOCKS.includes(b.type)) return Array.isArray(b.items) && (b.depth === undefined || (Number.isInteger(b.depth) && (b.depth as number) >= 0));
+  return TEXT_BLOCKS.includes(b.type) && Array.isArray(b.spans);
+}
+
+/** Whether rich text holds anything only an article keeps: a section heading, a picture, code, a table, a rule or a list inside a list. */
+export function articleOnly(b: RichBlock): string | null {
+  if (b.type === 'h2') return 'section headings (h2)';
+  if (b.type === 'image') return 'pictures';
+  if (b.type === 'pre') return 'blocks of code';
+  if (b.type === 'table') return 'tables';
+  if (b.type === 'hr') return 'horizontal rules';
+  if (isListBlock(b) && b.depth) return 'lists inside list items';
+  // Damaged text (a hand edit) holds runs that are not lists of spans: none of them is code.
+  return spanRuns(b).some((run) => Array.isArray(run) && run.some((s) => !!s && typeof s === 'object' && s.code)) ? 'code' : null;
 }
 
 /** Text of a picture's description or caption as a page shows it: one line, spaces collapsed. */
@@ -66,16 +125,40 @@ const oneLine = (v: unknown) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+/**
+ * Rich text as text outside an article keeps it (a custom field's): a section heading a heading of the next level, a
+ * picture and a rule left out, code its words, a block of code a paragraph of its lines, a table a paragraph a row (its
+ * cells parted by " · "), and lists inside lists their outer list's items.
+ */
+export function withoutArticleForms(blocks: RichText): RichText {
+  const plain = (run: RichSpan[]) => run.map(({ code: _code, ...s }) => s);
+  const out: RichBlock[] = [];
+  /** The kind of the list at the top that lists inside its items join. */
+  let top: RichListType | null = null;
+  for (const b of blocks) {
+    if (!isListBlock(b)) top = null;
+    if (isImageBlock(b) || isRuleBlock(b)) continue;
+    if (isTableBlock(b)) out.push(...tableAsParagraphs(b, plain));
+    else if (isListBlock(b)) {
+      if (!b.depth || !top) top = b.type;
+      out.push({ type: top, items: b.items.map(plain) });
+    } else if (isTextBlock(b)) out.push({ type: b.type === 'h2' ? 'h3' : b.type === 'pre' ? 'p' : b.type, spans: plain(b.spans) });
+  }
+  return mergeLists(cleanBlocks(out));
+}
+
 // ---------------------------------------------------------------------------
+// Canonical spans// ---------------------------------------------------------------------------
 // Canonical spans
 // ---------------------------------------------------------------------------
 
-const sameMarks = (a: RichSpan, b: RichSpan) => !!a.strong === !!b.strong && !!a.em === !!b.em && JSON.stringify(a.link ?? null) === JSON.stringify(b.link ?? null);
+const sameMarks = (a: RichSpan, b: RichSpan) => !!a.strong === !!b.strong && !!a.em === !!b.em && !!a.code === !!b.code && JSON.stringify(a.link ?? null) === JSON.stringify(b.link ?? null);
 
 function span(text: string, from: Partial<RichSpan> = {}): RichSpan {
   const out: RichSpan = { text };
   if (from.strong) out.strong = true;
   if (from.em) out.em = true;
+  if (from.code) out.code = true;
   if (from.link) out.link = from.link;
   return out;
 }
@@ -98,15 +181,15 @@ export function cleanSpans(spans: RichSpan[]): RichSpan[] {
   const runs: RichSpan[] = [];
   for (const s of spans) {
     if (!s || typeof s !== 'object') continue;
-    // Only what HTML itself collapses: a non-breaking space ("10 kg") is deliberate.
+    // Only what HTML itself collapses: a non-breaking space ("10 kg") is deliberate. Code within a line is one line.
     const text = String(s.text ?? '')
       .replace(/\r\n/g, '\n')
-      .replace(/[ \t\r\f]+/g, ' ');
+      .replace(s.code ? /[ \t\r\f\n]+/g : /[ \t\r\f]+/g, ' ');
     if (text) mergeInto(runs, { ...s, text });
   }
   const merged: RichSpan[] = [];
   for (const r of runs) {
-    if (!r.strong && !r.em && !r.link) {
+    if (!r.strong && !r.em && !r.code && !r.link) {
       mergeInto(merged, r);
       continue;
     }
@@ -133,11 +216,65 @@ export function cleanSpans(spans: RichSpan[]): RichSpan[] {
   return merged.filter((s) => s.text);
 }
 
-/** Canonical blocks: empty blocks and list items are gone. */
+/**
+ * A block of code's text as it keeps it: its lines as written, with the blank lines and spaces around them gone.
+ * Empty when it holds nothing but spaces.
+ */
+export function codeText(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .replace(/^(?:[ \t\f]*\n)+/, '')
+    .replace(/\s+$/, '');
+}
+
+/** Whether a table is within what a table holds (MAX_TABLE_COLUMNS wide, MAX_TABLE_CELLS once every row is as wide as the widest). */
+export function tableFits(rows: unknown[][]): boolean {
+  const width = Math.max(0, ...rows.map((r) => (Array.isArray(r) ? r.length : 0)));
+  return width <= MAX_TABLE_COLUMNS && rows.length * width <= MAX_TABLE_CELLS;
+}
+
+/** A table as paragraphs, one a row, its cells parted by " · ": for text that cannot keep the table itself. */
+export function tableAsParagraphs(b: RichTableBlock, keep: (run: RichSpan[]) => RichSpan[] = (r) => r): RichTextBlock[] {
+  return b.rows.map((r) => ({ type: 'p' as const, spans: r.filter((c) => Array.isArray(c) && c.length).flatMap((c, i) => [...(i ? [{ text: ' · ' }] : []), ...keep(c)]) }));
+}
+
+/** Far past what a table holds: a damaged one is cut here rather than padded out without end (normalizeRichText refuses one too big). */
+const TABLE_SAFETY_CELLS = 200_000;
+
+/** A table's rows as it keeps them: every cell's run canonical, and every row as wide as the widest. Null when it holds no words. */
+function cleanTable(b: RichTableBlock): RichTableBlock | null {
+  const all = (Array.isArray(b.rows) ? b.rows : []).map((r) => (Array.isArray(r) ? r : []).slice(0, TABLE_SAFETY_CELLS).map((c) => (Array.isArray(c) ? cleanSpans(c) : [])));
+  // Empty rows at the end of a table show nothing; one between rows is a row.
+  while (all.length && !all[all.length - 1].some((c) => c.length)) all.pop();
+  // Columns past what a table holds that are empty in every row are no columns of it.
+  const used = Math.max(0, ...all.map((r) => r.reduce((n, c, i) => (c.length ? i + 1 : n), 0)));
+  const rows = all.map((r) => r.slice(0, Math.max(used, MAX_TABLE_COLUMNS)));
+  const width = Math.max(0, ...rows.map((r) => r.length));
+  if (!width || !rows.some((r) => r.some((c) => c.length))) return null;
+  const kept = rows.slice(0, Math.max(1, Math.floor(TABLE_SAFETY_CELLS / width)));
+  for (const r of kept) while (r.length < width) r.push([]);
+  return { type: 'table', rows: kept, ...(b.head ? { head: true as const } : {}) };
+}
+
+/**
+ * Canonical blocks: empty blocks and list items are gone (an item with no words is kept only where a deeper list
+ * follows it, as all it holds), and every list inside a list sits at most one level below the list before it.
+ */
 export function cleanBlocks(blocks: RichBlock[]): RichText {
   const out: RichText = [];
-  for (const b of blocks) {
-    if (isImageBlock(b)) {
+  const listDepth = (b: RichBlock | undefined) => (b && isListBlock(b) ? (b.depth ?? 0) : -1);
+  for (let k = 0; k < blocks.length; k++) {
+    const b = blocks[k];
+    if (!b || typeof b !== 'object') continue;
+    if (isRuleBlock(b)) {
+      out.push({ type: 'hr' });
+    } else if (isTableBlock(b)) {
+      const t = cleanTable(b);
+      if (t) out.push(t);
+    } else if (b.type === 'pre') {
+      const text = codeText((Array.isArray(b.spans) ? b.spans : []).map((s) => String(s?.text ?? '')).join(''));
+      if (text) out.push({ type: 'pre', spans: [{ text }] });
+    } else if (isImageBlock(b)) {
       if (typeof b.assetId !== 'string' || !b.assetId) continue;
       const img: RichImageBlock = { type: 'image', assetId: b.assetId, alt: oneLine(b.alt) };
       const caption = oneLine(b.caption);
@@ -145,8 +282,14 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
       if (b.decorative) img.decorative = true;
       out.push(img);
     } else if (isListBlock(b)) {
-      const items = b.items.map((it) => (Array.isArray(it) ? cleanSpans(it) : [])).filter((it) => it.length);
-      if (items.length) out.push({ type: b.type, items });
+      // At most one level below the list before it, and at the top after anything that is not a list.
+      const depth = Math.min(Math.max(0, Math.floor(Number(b.depth) || 0)), listDepth(out[out.length - 1]) + 1, MAX_LIST_DEPTH);
+      const cleaned = b.items.map((it) => (Array.isArray(it) ? cleanSpans(it) : []));
+      // The last item holds the list that follows one level down, words or not.
+      const next = blocks.slice(k + 1).find((n) => !!n && typeof n === 'object' && !(isListBlock(n) && !n.items.some((it) => Array.isArray(it) && cleanSpans(it).length)));
+      const holds = !!next && isListBlock(next) && Math.floor(Number(next.depth) || 0) > depth;
+      const items = cleaned.filter((it, i) => it.length || (holds && i === cleaned.length - 1));
+      if (items.length) out.push({ type: b.type, items, ...(depth ? { depth } : {}) });
     } else {
       const spans = cleanSpans(b.spans);
       if (spans.length) out.push({ type: b.type, spans });
@@ -274,11 +417,17 @@ export interface ParseOptions {
   link?: (target: string, newTab: boolean, rel: LinkRel[]) => LinkValue | null;
   /** Lines without a block marker become items of this kind of list. */
   plainAs?: RichListType;
-  /** Read "## " as a section heading (h2), as a collection entry's text has them. */
+  /**
+   * Read an article's own forms, as a collection entry's text has them: "## " a section heading (h2), `code` within a
+   * line, a fenced block of code, a table of `|` cells, `---` a horizontal rule, and list items indented two spaces a
+   * level as lists inside list items.
+   */
   articles?: boolean;
+  /** Reading one cell of a table: `\|` is a pipe it holds. */
+  cell?: boolean;
 }
 
-const ESCAPABLE = '\\*[]#>+-.)';
+const ESCAPABLE = '\\*[]#>+-.)`';
 /** `\|` reads as nothing: it separates two marked runs that touch, and at a line's start means "a plain paragraph". */
 const SEPARATOR = '\\|';
 const MAX_MARK_DEPTH = 4;
@@ -290,12 +439,31 @@ const LINK_RE = new RegExp(`\\[((?:\\\\.|[^[\\]\\\\])+)\\]\\(\\s*(?:<([^<>\\n]+)
 /** The options written after a link's destination: whether it opens a new tab, and its relationships. */
 const linkOptions = (m: RegExpExecArray): { newTab: boolean; rel: LinkRel[] } => ({ newTab: !!m[4], rel: canonicalRels((m[5] ?? m[6] ?? '').split(',')) });
 
+/** Where the run of exactly `n` backticks that closes code within a line starts, or -1. */
+function codeClose(text: string, from: number, n: number): number {
+  for (let i = text.indexOf('`', from); i >= 0; i = text.indexOf('`', i)) {
+    let end = i;
+    while (text[end] === '`') end++;
+    if (end - i === n) return i;
+    i = end;
+  }
+  return -1;
+}
+
 /** Where the closing run for an opening run of `n` asterisks starts, or -1. */
-function findClose(text: string, from: number, n: number, escapes: boolean): number {
+function findClose(text: string, from: number, n: number, escapes: boolean, code = false): number {
   let stars = 0;
   for (let i = from; i < text.length; ) {
     if (escapes && text[i] === '\\') {
       i += 2;
+      continue;
+    }
+    // Code within a line holds its asterisks as written: none of them closes a mark.
+    if (code && text[i] === '`') {
+      let end = i;
+      while (text[end] === '`') end++;
+      const close = codeClose(text, end, end - i);
+      i = close < 0 ? end : close + (end - i);
       continue;
     }
     if (text[i] !== '*') {
@@ -332,8 +500,44 @@ function parseInline(text: string, marks: Partial<RichSpan>, opts: ParseOptions,
   };
   for (let i = 0; i < text.length; ) {
     const c = text[i];
-    if (escapes && c === '\\' && text[i + 1] === '|') {
+    if (escapes && !opts.cell && c === '\\' && text[i + 1] === '|') {
       i += 2;
+      continue;
+    }
+    // In a table's cell, `\|` is a pipe the cell holds, and `<br>` a line break.
+    if (opts.cell && c === '\\' && text[i + 1] === '|') {
+      buf += '|';
+      i += 2;
+      continue;
+    }
+    // `\<` is a "<" the cell holds (its text "<br>" written so).
+    if (opts.cell && c === '\\' && text[i + 1] === '<') {
+      buf += '<';
+      i += 2;
+      continue;
+    }
+    if (opts.cell && c === '<' && text.startsWith('<br>', i)) {
+      buf += '\n';
+      i += 4;
+      continue;
+    }
+    // Code within a line, in an article: a run of backticks up to the next run as long, its text as written.
+    if (c === '`' && opts.articles && opts.markdown) {
+      let end = i;
+      while (text[end] === '`') end++;
+      const run = end - i;
+      const close = codeClose(text, end, run);
+      if (close < 0) {
+        buf += text.slice(i, end);
+        i = end;
+        continue;
+      }
+      flush();
+      let code = opts.cell ? text.slice(end, close).replace(/\\\|/g, '|') : text.slice(end, close);
+      // One space each side pads code that starts or ends with a backtick.
+      if (code.length > 2 && code.startsWith(' ') && code.endsWith(' ') && code.trim()) code = code.slice(1, -1);
+      out.push(span(code, { ...marks, code: true }));
+      i = close + run;
       continue;
     }
     if (escapes && c === '\\' && i + 1 < text.length && ESCAPABLE.includes(text[i + 1])) {
@@ -346,7 +550,7 @@ function parseInline(text: string, marks: Partial<RichSpan>, opts: ParseOptions,
       while (text[end] === '*') end++;
       const run = end - i;
       const canOpen = depth < MAX_MARK_DEPTH && run <= 3 && end < text.length && !/\s/.test(text[end]) && !unclosed.has(run);
-      const close = canOpen ? findClose(text, end, run, escapes) : -1;
+      const close = canOpen ? findClose(text, end, run, escapes, !!opts.articles && escapes) : -1;
       if (close < 0) {
         if (canOpen) unclosed.add(run);
         buf += text.slice(i, end);
@@ -460,23 +664,167 @@ export function linkTokens(line: string, resolve: (target: string, newTab: boole
   return out;
 }
 
+/** A line that opens (and closes) a fenced block of code: three or more backticks, then a language name or nothing. */
+const FENCE_RE = /^ {0,3}(`{3,})[^`]*$/;
+const RULE_RE = /^ {0,3}-{3,}\s*$/;
+const TABLE_LINE_RE = /^ {0,3}\|/;
+/** A table's line of dashes: `| --- | :-: |`. */
+const DELIMITER_RE = /^ {0,3}\|(?:\s*:?-+:?\s*\|)+\s*$/;
+
+/** Whether text starts with a table's line of dashes: a table without headings, as the text form writes one. */
+export const startsHeadlessTable = (text: string): boolean => DELIMITER_RE.test(text.split(/\r?\n/, 1)[0]);
+
+/**
+ * Where the article text form stands at the end of some lines, kept as lines are added so a long text is read once: the
+ * fence of a block of code still open, how many table lines end it, and whether its last line ends in a break.
+ */
+export interface ArticleLinesState {
+  fence: string | null;
+  tableLines: number;
+  lastIsDelimiter: boolean;
+  breaks: boolean;
+}
+
+/** The state after `text`'s lines, read on from `from`. */
+export function articleLines(text: string, from: ArticleLinesState = { fence: null, tableLines: 0, lastIsDelimiter: false, breaks: false }): ArticleLinesState {
+  const out = { ...from };
+  for (const line of text.split(/\r?\n/)) {
+    if (out.fence) {
+      if (new RegExp(`^ {0,3}\`{${out.fence.length},}\\s*$`).test(line)) out.fence = null;
+      out.tableLines = 0;
+    } else if (out.breaks && !out.tableLines) {
+      // A line going on from a break starts neither a block of code nor a table, as articlePieces reads it.
+      out.tableLines = 0;
+    } else {
+      out.fence = FENCE_RE.exec(line)?.[1] ?? null;
+      out.tableLines = !out.fence && TABLE_LINE_RE.test(line) ? out.tableLines + 1 : 0;
+    }
+    out.lastIsDelimiter = DELIMITER_RE.test(line);
+    out.breaks = endsWithBreak(line);
+  }
+  return out;
+}
+
+/**
+ * Whether the next string of an article's lines starts afresh, as it would on its own, rather than going on from these:
+ * after a line ending in a break (outside a table), or with a table's line of dashes that heads no row before it. Never
+ * inside a block of code.
+ */
+export const startsAfresh = (at: ArticleLinesState, next: string): boolean =>
+  !at.fence && ((at.breaks && !at.tableLines) || (startsHeadlessTable(next) && !(at.tableLines === 1 && !at.lastIsDelimiter)));
+
+/** One line of a table split into its cells' text, at each `|` not escaped. */
+function tableCells(line: string): string[] {
+  const t = line.trim().replace(/^\|/, '');
+  const cells: string[] = [];
+  let cell = '';
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === '\\' && i + 1 < t.length) {
+      cell += t[i] + t[i + 1];
+      i++;
+    } else if (t[i] === '|') {
+      cells.push(cell);
+      cell = '';
+    } else cell += t[i];
+  }
+  // A row's closing pipe ends its last cell; words after the last pipe are a cell of their own.
+  if (cell.trim()) cells.push(cell);
+  return cells.map((c) => c.trim());
+}
+
+/** A piece of an article's text form: lines read one block each, or a block read from several lines. */
+type ArticlePiece = { lines: string } | { block: RichBlock } | { depth: number; line: string };
+
+/**
+ * An article's text form split into what is read line by line and the blocks that take several lines: fenced code,
+ * tables and rules, with list items indented under one another keeping their depth.
+ */
+function articlePieces(input: string, opts: ParseOptions): ArticlePiece[] {
+  const lines = input.split(/\r?\n/);
+  const out: ArticlePiece[] = [];
+  let plain: string[] = [];
+  const endPlain = () => {
+    if (plain.length) out.push({ lines: plain.join('\n') });
+    plain = [];
+  };
+  for (let i = 0; i < lines.length; ) {
+    const line = lines[i];
+    // Inside a line that goes on from a break, nothing starts a block.
+    const continued = plain.length > 0 && endsWithBreak(plain[plain.length - 1]);
+    const fence = continued ? null : FENCE_RE.exec(line);
+    if (fence) {
+      // Its text is everything up to a line of as many backticks or more; with none, it runs to the end.
+      const body: string[] = [];
+      let j = i + 1;
+      while (j < lines.length && !new RegExp(`^ {0,3}\`{${fence[1].length},}\\s*$`).test(lines[j])) body.push(lines[j++]);
+      endPlain();
+      out.push({ block: { type: 'pre', spans: [{ text: body.join('\n') }] } });
+      i = j + 1;
+      continue;
+    }
+    if (!continued && RULE_RE.test(line)) {
+      endPlain();
+      out.push({ block: { type: 'hr' } });
+      i++;
+      continue;
+    }
+    if (!continued && TABLE_LINE_RE.test(line)) {
+      const rowLines: string[] = [];
+      while (i < lines.length && TABLE_LINE_RE.test(lines[i])) rowLines.push(lines[i++]);
+      // A line of dashes second says the first row heads the columns; first, that no row does.
+      const head = rowLines.length > 1 && DELIMITER_RE.test(rowLines[1]);
+      const rows = rowLines.filter((l, k) => !((k === 1 && head) || (k === 0 && DELIMITER_RE.test(l))));
+      endPlain();
+      out.push({ block: { type: 'table', rows: rows.map((r) => tableCells(r).map((c) => parseInline(c, {}, { ...opts, cell: true }))), ...(head ? { head: true as const } : {}) } });
+      continue;
+    }
+    // A list item indented under another: two spaces a level.
+    const indent = continued ? null : /^( {2,})(?=[-*+]\s|\d+[.)]\s)/.exec(line);
+    if (indent) {
+      endPlain();
+      // With the lines it goes on in after a break.
+      const item = [line.trimStart()];
+      i++;
+      while (i < lines.length && endsWithBreak(item[item.length - 1])) item.push(lines[i++]);
+      out.push({ depth: Math.floor(indent[1].length / 2), line: item.join('\n') });
+      continue;
+    }
+    plain.push(line);
+    i++;
+  }
+  endPlain();
+  return out;
+}
+
 /** Text as blocks. One line is one block; neighbouring items of the same kind of list join one list. */
 export function parseRichText(input: string | string[], opts: ParseOptions = {}): RichText {
-  const lines = (Array.isArray(input) ? input : [input]).flatMap((s) => textLines(String(s), !!opts.markdown)).filter(Boolean);
+  const strings = (Array.isArray(input) ? input : [input]).map(String);
   const blocks: RichBlock[] = [];
-  const addItem = (type: RichListType, spans: RichSpan[]) => {
+  const addItem = (type: RichListType, spans: RichSpan[], depth: number) => {
     const last = blocks[blocks.length - 1];
-    if (last && last.type === type) (last as RichListBlock).items.push(spans);
-    else blocks.push({ type, items: [spans] });
+    if (last && last.type === type && ((last as RichListBlock).depth ?? 0) === depth) (last as RichListBlock).items.push(spans);
+    else blocks.push({ type, items: [spans], ...(depth ? { depth } : {}) });
   };
-  for (const line of lines) {
+  const readLine = (line: string, depth: number) => {
     const plain = !!opts.markdown && line.startsWith(SEPARATOR);
     const marker = opts.markdown && !plain ? (opts.articles && H2_MARKER.re.test(line) ? H2_MARKER : LINE_MARKERS.find((m) => m.re.test(line))) : undefined;
     const body = plain ? line.slice(SEPARATOR.length) : marker ? line.replace(marker.re, '') : line;
     const spans = parseInline(body, {}, opts);
     const type = marker?.type ?? (plain ? 'p' : (opts.plainAs ?? 'p'));
-    if (LIST_BLOCKS.includes(type)) addItem(type as RichListType, spans);
+    if (LIST_BLOCKS.includes(type)) addItem(type as RichListType, spans, depth);
     else blocks.push({ type: type as RichTextBlockType, spans });
+  };
+  const readLines = (s: string) => textLines(s, !!opts.markdown).filter(Boolean).forEach((line) => readLine(line, 0));
+  for (const s of strings) {
+    if (!(opts.articles && opts.markdown)) {
+      readLines(s);
+      continue;
+    }
+    for (const piece of articlePieces(s, opts)) {
+      if ('block' in piece) blocks.push(piece.block);
+      else if ('depth' in piece) textLines(piece.line, true).filter(Boolean).forEach((line) => readLine(line, piece.depth));
+      else readLines(piece.lines);
+    }
   }
   return cleanBlocks(blocks);
 }
@@ -502,6 +850,8 @@ export function toRichText(v: unknown, plainAs?: RichListType): RichText {
  */
 export function asParagraphList(blocks: RichText, kind: RichListType): RichText {
   const items: RichSpan[][] = [];
+  // Lists inside list items (an article's) show as written: one list of items would lose who holds them.
+  if (blocks.some((b) => isListBlock(b) && b.depth)) return blocks;
   for (const b of blocks) {
     if (b.type === 'p') items.push(b.spans);
     else if (b.type === kind && isListBlock(b)) items.push(...b.items);
@@ -510,12 +860,12 @@ export function asParagraphList(blocks: RichText, kind: RichListType): RichText 
   return items.length ? [{ type: kind, items }] : blocks;
 }
 
-/** Neighbouring lists of the same kind are one list. */
+/** Neighbouring lists of the same kind, at the same depth, are one list. */
 export function mergeLists(blocks: RichText): RichText {
   const out: RichText = [];
   for (const b of blocks) {
     const last = out[out.length - 1];
-    if (last && isListBlock(b) && last.type === b.type) (last as RichListBlock).items.push(...b.items);
+    if (last && isListBlock(b) && isListBlock(last) && last.type === b.type && (last.depth ?? 0) === (b.depth ?? 0)) out[out.length - 1] = { ...last, items: [...last.items, ...b.items] };
     else out.push(b);
   }
   return out;
@@ -530,34 +880,53 @@ export const spansText = (spans: RichSpan[]) => spans.map((s) => s.text).join(''
 /** What a picture says in words: its caption, or else its description (none when it is decorative). */
 const imageWords = (b: RichImageBlock) => b.caption || (b.decorative ? '' : b.alt);
 
-/** The words alone, for places that only hold plain text. */
-export function richTextToPlain(blocks: RichText): string {
-  return blocks
-    .map((b) => (isListBlock(b) ? b.items.map(spansText).join('\n') : isImageBlock(b) ? imageWords(b) : spansText(b.spans)))
-    .filter(Boolean)
-    .join('\n\n');
+/** The words of one block alone: a table's cells apart, a row a line. */
+function blockPlain(b: RichBlock): string {
+  if (isListBlock(b)) return b.items.map(spansText).join('\n');
+  if (isImageBlock(b)) return imageWords(b);
+  if (isTableBlock(b)) return b.rows.map((r) => r.map(spansText).join(' ')).join('\n');
+  return isTextBlock(b) ? spansText(b.spans) : '';
 }
 
-/** A line break inside a block ends its line with a backslash, and the block goes on in the next line. */
-function escapeInline(text: string): string {
-  return text.replace(/[\\*[\]]/g, '\\$&').replace(/\n/g, '\\\n');
+/** The words alone, for places that only hold plain text. */
+export function richTextToPlain(blocks: RichText): string {
+  return blocks.map(blockPlain).filter(Boolean).join('\n\n');
+}
+
+/** A line break inside a block ends its line with a backslash, and the block goes on in the next line. In a table's cell it is `<br>`, and a pipe is escaped. */
+function escapeInline(text: string, cell = false): string {
+  const marks = text.replace(/[\\*[\]`]/g, '\\$&');
+  return cell ? marks.replace(/\|/g, '\\|').replace(/<br>/g, '\\<br>').replace(/\n/g, '<br>') : marks.replace(/\n/g, '\\\n');
 }
 
 /** A line that would read as a block marker keeps its first character literal. */
 export function escapeLineStart(line: string): string {
-  return line.replace(/^(#{2,4}\s|>|[-+]\s)/, '\\$1').replace(/^(\d+)([.)]\s)/, '$1\\$2');
+  // A pipe starts a table: the separator before it says the line is a paragraph.
+  if (line.startsWith('|')) return SEPARATOR + line;
+  return line
+    .replace(/^(#{2,4}\s|>|[-+]\s|-{3,}$)/, '\\$1')
+    .replace(/^(\d+)([.)]\s)/, '$1\\$2');
+}
+
+/** Code within a line as the text form writes it: between runs of backticks longer than any it holds. */
+function codeToMarkdown(text: string, cell: boolean): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((r) => r.length));
+  const fence = '`'.repeat(longest + 1);
+  const pad = text.startsWith('`') || text.endsWith('`') || (text.startsWith(' ') && text.endsWith(' ') && text.trim()) ? ' ' : '';
+  return `${fence}${pad}${cell ? text.replace(/\|/g, '\\|') : text}${pad}${fence}`;
 }
 
 /** A link's destination as the text form writes it: in angle brackets when it holds a bracket or a space. */
 export const targetToMarkdown = (target: string) => (/[()\s]/.test(target) ? `<${target}>` : target);
 
-function spansToMarkdown(spans: RichSpan[], pages: RichPages): string {
+function spansToMarkdown(spans: RichSpan[], pages: RichPages, cell = false): string {
   const marked = (s: RichSpan | undefined) => !!s && !s.link && !!(s.strong || s.em);
   return spans
     .map((s, i) => {
       const mark = s.strong && s.em ? '***' : s.strong ? '**' : s.em ? '*' : '';
-      const body = `${mark}${escapeInline(s.text)}${mark}`;
-      const gap = marked(s) && marked(spans[i - 1]) ? SEPARATOR : '';
+      const body = `${mark}${s.code ? codeToMarkdown(s.text, cell) : escapeInline(s.text, cell)}${mark}`;
+      // In a table's cell `\|` is a pipe, so marked runs that touch there are written with nothing between them.
+      const gap = !cell && marked(s) && marked(spans[i - 1]) ? SEPARATOR : '';
       if (!s.link) return gap + body;
       const target = linkToTarget(s.link, pages);
       return `[${body}](${targetToMarkdown(target)}${linkTitle(s.link.newTab, linkRels(s.link))})`;
@@ -580,7 +949,25 @@ export const spansToText = (spans: RichSpan[], pages: RichPages): string => span
 /** One string per paragraph or list item with ** and * marks: the form older code components were written for. */
 export function richTextToParagraphs(blocks: RichText): string[] {
   const line = (spans: RichSpan[]) => spans.map((s) => (s.strong ? `**${s.text}**` : s.em ? `*${s.text}*` : s.text)).join('');
-  return blocks.flatMap((b) => (isListBlock(b) ? b.items.map(line) : isImageBlock(b) ? [] : [line(b.spans)]));
+  return blocks.flatMap((b) => (isListBlock(b) ? b.items.map(line) : isTableBlock(b) ? b.rows.map((r) => r.map(line).join(' ')) : isTextBlock(b) ? [line(b.spans)] : []));
+}
+
+/** A fenced block of code as the text form writes it: between lines of backticks longer than any line of them it holds. */
+function fenceToMarkdown(text: string): string {
+  const longest = Math.max(2, ...(text.match(/^ {0,3}`+/gm) ?? []).map((r) => r.trim().length));
+  const fence = '`'.repeat(longest + 1);
+  return `${fence}\n${text}\n${fence}`;
+}
+
+/** A table as the text form writes it: a row a line, `|` between cells, a line of dashes under a row of headings or, with none, first. */
+function tableToMarkdown(b: RichTableBlock, pages: RichPages): string {
+  const width = b.rows[0]?.length ?? 0;
+  // A cell of dashes alone keeps its first one literal, so no row of words reads as the line of dashes.
+  const cell = (c: RichSpan[]) => spansToMarkdown(c, pages, true).replace(/^(:?)-/, '$1\\-');
+  const row = (r: RichSpan[][]) => `| ${r.map(cell).join(' | ')} |`;
+  const dashes = `|${' --- |'.repeat(width)}`;
+  const rows = b.rows.map(row);
+  return (b.head ? [rows[0], dashes, ...rows.slice(1)] : [dashes, ...rows]).join('\n');
 }
 
 /** The small text form the inspector edits and the AI reads; parseRichText with `markdown` reads it back. */
@@ -588,13 +975,23 @@ export function richTextToMarkdown(blocks: RichText, pages: RichPages, plainAs?:
   const line = (spans: RichSpan[]) => escapeLineStart(spansToMarkdown(spans, pages));
   return blocks
     .map((b) => {
+      // A list inside a list item is indented under it, two spaces a level. An item with no words of its own (it holds
+      // the list after it) is the separator alone.
+      const indent = isListBlock(b) ? '  '.repeat(b.depth ?? 0) : '';
+      const item = (it: RichSpan[]) => (it.length ? spansToMarkdown(it, pages) : SEPARATOR);
       switch (b.type) {
         case 'ul':
-          return b.items.map((it) => `- ${spansToMarkdown(it, pages)}`).join('\n');
+          return b.items.map((it) => `${indent}- ${item(it)}`).join('\n');
         case 'check':
-          return b.items.map((it) => `- [x] ${spansToMarkdown(it, pages)}`).join('\n');
+          return b.items.map((it) => `${indent}- [x] ${item(it)}`).join('\n');
         case 'ol':
-          return b.items.map((it, i) => `${i + 1}. ${spansToMarkdown(it, pages)}`).join('\n');
+          return b.items.map((it, i) => `${indent}${i + 1}. ${item(it)}`).join('\n');
+        case 'pre':
+          return fenceToMarkdown(spansText(b.spans));
+        case 'table':
+          return tableToMarkdown(b, pages);
+        case 'hr':
+          return '---';
         case 'h2':
           return `## ${spansToMarkdown(b.spans, pages)}`;
         case 'h3':
@@ -628,8 +1025,10 @@ export function articleProblem(body: unknown): string | null {
     Array.isArray(body) &&
     body.every((b) => {
       if (!isRichBlock(b)) return false;
-      if (isImageBlock(b)) return true;
-      return isListBlock(b) ? b.items.every(spans) : spans(b.spans);
+      if (isImageBlock(b) || isRuleBlock(b)) return true;
+      // A block of code is its text alone.
+      if (b.type === 'pre') return spans(b.spans) && b.spans.every((s) => !s.link);
+      return spanRuns(b).every(spans);
     });
   return ok ? null : 'This post’s text holds something the writer cannot show (a hand edit, or a newer version of SiteOrigin Builder), so it is not edited here. Project health says what.';
 }

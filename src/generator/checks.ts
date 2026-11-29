@@ -5,7 +5,7 @@ import { hasBackgroundImage } from '@shared/background-image';
 import type { Binding, Collection, ComponentDefinition, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { repeatProp, CONTAINER_SCOPES, TEXT_TAGS, conditionHolds, conditionRef, isBinding, isComparison, isEntryBinding, isStateRef, slotChildren, slotFallback, stateInitial, type Condition } from '@shared/types';
-import { isImageBlock, isListBlock, isRichBlock, richTextToPlain, spanRuns, toRichText, type RichSpan } from '@shared/richtext';
+import { isImageBlock, isListBlock, isRichBlock, isTextBlock, richTextToPlain, spanRuns, toRichText, type RichSpan } from '@shared/richtext';
 import { cellSpans } from '@shared/table-cells';
 import type { EditOperation } from '@shared/ops';
 import { slugify } from '@shared/routes';
@@ -3919,7 +3919,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
           const v = evaluate(n.text, scope);
           for (const block of Array.isArray(v) || typeof v === 'string' ? toRichText(v) : []) {
             const level = levelOf(block.type);
-            if (level && !isListBlock(block) && !isImageBlock(block)) add({ level, text: block.spans.map((s) => s.text).join('').replace(/\s+/g, ' ').trim(), ...where, rich: true }, scope);
+            if (level && isTextBlock(block)) add({ level, text: block.spans.map((s) => s.text).join('').replace(/\s+/g, ' ').trim(), ...where, rich: true }, scope);
           }
           return;
         }

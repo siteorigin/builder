@@ -48,6 +48,8 @@ import type { PreviewControlResult, PreviewControlSettings } from '@shared/previ
 import type { LayoutOwner } from '@shared/collection-grant';
 import { LAYOUT_TARGET, MAX_LAYOUT_TARGETS, resolveLayoutTargets, targetRef } from './layout-targets';
 import { answered, applyFailure, MAX_RESULT_CHARS, stamp, toolError, type ResultOutcome, type ToolOutcome } from './result';
+import { MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewEditionManifest, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
+import { publishedState } from '@generator/index';
 import { runUpdateThemeComponent, themeUpdateNote, UPDATE_THEME_COMPONENT_ARGS, UPDATE_THEME_COMPONENT_BRIEF, UPDATE_THEME_COMPONENT_DESCRIPTION, updateThemeComponentTool, wholeSelection, type UpdateReach } from './theme-update';
 
 const owner = z.object({ kind: z.enum(['page', 'shell', 'component', 'template', 'archive']), id: z.string() });
@@ -172,6 +174,16 @@ export const TOOL_ARGS = {
     query: z.string().min(1).max(200).optional().describe('For find_replace, optional: the words to look for, exactly as the author wrote them, when they named any.')
   }),
   save_version: z.object({ name: z.string().min(1).max(200).describe('The name the author gave the version, as they wrote it.') }),
+  list_review_editions: z.object({}),
+  capture_review_edition: z.object({
+    routes: z.array(z.string().min(1).max(600)).min(1).max(50).describe('The address of each page to capture, such as / or /about/, in the order the client should see them.'),
+    widths: z
+      .array(z.object({ label: z.string().min(1).max(64).describe('Its name, such as "Desktop" or "Phone".'), width: z.number().int().min(MIN_REVIEW_WIDTH).max(MAX_REVIEW_WIDTH).describe('In CSS pixels.') }))
+      .min(1)
+      .max(8)
+      .optional()
+      .describe('The viewport widths to picture each page at. Leave it out for Desktop (1440) and Phone (390).')
+  }),
   upsert_page_with_sections: UPSERT_ARGS,
   update_site_brand: BRAND_ARGS,
   update_page_seo: PAGE_SEO_ARGS,
@@ -267,6 +279,10 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'Open something in the editor for the author, as its own control does, when they ask to go to, open, show or select it: an entry of a collection in Content (view "entry", target its ID, address or title, collection to narrow it), a section on a page, selected and scrolled into view (view "section", target its node ID or name, page when they name another page), a page\'s outline of headings (view "outline", page when they name one; never layers for it), Find and replace (view "find_replace", query the words to look for when they named any), one of the project\'s own components in Component Studio (view "component_studio", target its ID or name), a collection\'s layout on the canvas (view "entry_layout" for the layout its entries\' pages show, "archive_layout" for its index layout, collection its ID or name), a page\'s own settings in the Inspector (view "page_settings", page) or its Search & sharing settings (view "page_seo", page; the SEO view is "seo"), or a view: site_styles, seo (the SEO view), content, pages, layers, insert (the Insert panel), assets, settings, project_health, history, versions, project_brief, export (the Export dialog), client_review (Client review pages, in Export), share (the Share menu), redirects (Redirects, in Site styles) or code_workspace (the code workspace, with Developer mode on). It changes nothing in the site. Export, Client review pages and Share only open: the author chooses the folder, publishes, captures or starts sharing there. Find and replace only opens: it replaces nothing. When nothing is found, or several things fit, nothing opens: say so, or ask which one. Say it was opened only after this succeeds.',
   save_version:
     'Save the site as it is now as a named version (History, Versions), when the author asks to save a version or snapshot. name is the name they gave; ask for one if they gave none. It changes nothing in the site and adds no Undo step. Call it before any change this request makes: once the request has changed the site it is refused. Say it was saved only after this succeeds.',
+  list_review_editions:
+    "List the project's client review editions, newest first: each one's ID, when it was captured, its pages and widths, and how many of its pictures were taken. Use it when the author asks which review editions there are. It changes nothing.",
+  capture_review_edition:
+    'Capture a new client review edition (#1984): pictures of the pages at routes, at each of widths, kept in the project for a client to approve, which the author can save as one HTML review sheet. Use it only when the author asks for a review edition, client review or sign-off snapshots. It is captured after your reply, once every change this request makes is kept, and the card then offers "Save HTML review sheet…". One edition per request. Call it once with every page and width, and never say it was captured: say it will be once your changes are kept.',
   upsert_page_with_sections: UPSERT_DESCRIPTION,
   update_site_brand: BRAND_DESCRIPTION,
   update_page_seo: PAGE_SEO_DESCRIPTION,
@@ -317,6 +333,8 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   open_page: 'Show a page in the editor (canvas and Pages), only when the author asks to go to one; changes nothing. page: ID, route or title. Not found: say so. Several match: ask which.',
   open_in_editor: 'Open an entry (view "entry", target, collection), a section (view "section", target, page), a page outline (view "outline", page), Find and replace (view "find_replace", query), a component (view "component_studio", target), a collection layout (view "entry_layout" or "archive_layout", collection), a page\'s settings (view "page_settings" or "page_seo", page) or an editor view (site_styles, seo, content, pages, layers, insert, assets, settings, project_health, history, versions, project_brief, export, client_review, share, redirects, code_workspace) when the author asks; changes nothing. Not found or several fit: say so or ask.',
   save_version: 'Save a named version of the site, when the author asks; before any change, and never an Undo step. name: theirs.',
+  list_review_editions: "The project's client review editions, newest first: ID, date, pages, widths, pictures taken. Changes nothing.",
+  capture_review_edition: 'Capture a client review edition of routes at widths (default Desktop 1440, Phone 390), when the author asks. Captured after your reply, once your changes are kept; never say it was captured. Once per request.',
   upsert_page_with_sections: UPSERT_BRIEF,
   update_site_brand: BRAND_BRIEF,
   update_page_seo: PAGE_SEO_BRIEF,
@@ -580,7 +598,7 @@ const SOURCE_TOOLS: ToolName[] = ['inspect_source_sample', 'write_source_convert
 /** Offered by task mode (see toolsForRun), never as part of the general set. */
 /** The editor's own controls (#1405): offered by toolsForRun when the app can run them, never as part of the general set. */
 const EDITOR_TOOLS: ToolName[] = ['set_preview', 'step_history'];
-const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief']);
+const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_review_editions', 'capture_review_edition', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
  * health diagnostics and a build of its components in memory (validate_project), measurements of its pages in the
@@ -770,8 +788,8 @@ function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
  * narrowing and paging through long lists would cost a window that small more than they give it (a 12,288-token one
  * has no room left for them).
  */
-export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean }): RunTools {
-  const all = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
+export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean; reviewRequest?: boolean; captureRequest?: boolean }): RunTools {
+  const all = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
   // The export's measurements are the author's: never a collaborator's to read. A small window keeps its room for the
   // edit itself unless the request is about speed (as Project health's Improve with AI is).
   const dropped = opts.delegated || (all.focused && all.mode !== 'ask' && !opts.performanceRequest);
@@ -975,19 +993,23 @@ function runTools(opts: {
  * The editor's navigation beside a run's own tools, each only when the request asks for it, in every mode a request
  * can be typed in, as the editor's own controls can be clicked from any of them: open_page when it asks to go to a page
  * (asksToOpenPage, #1357), open_in_editor when it asks to open an entry, a section or a view (asksToOpenInEditor), and
- * save_version, from a request that may change the site, when it asks to save a version (asksToSaveVersion, #1406).
+ * save_version, from a request that may change the site, when it asks to save a version (asksToSaveVersion, #1406), and
+ * list_review_editions, from the author's own request that may change the site, when it asks about client review
+ * editions (asksForReviewEdition, #1984), and capture_review_edition when it asks to capture one (asksToCaptureReviewEdition).
  * None changes the site, so none widens a run; a request that never asks for them is never offered them, so no edit
  * moves the editor. Create component keeps its own set. Ambiguity is asked about in the same run, which a set without
  * the question tool could not do.
  */
-function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; version: boolean }): RunTools {
+function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; version: boolean; review: boolean; capture: boolean }): RunTools {
   if (run.task) return run;
   const has = (name: ToolName) => run.tools.some((t) => t.name === name);
   const extra = (
     [
       ['open_page', asked.page],
       ['open_in_editor', asked.open],
-      ['save_version', asked.version]
+      ['save_version', asked.version],
+      ['list_review_editions', asked.review],
+      ['capture_review_edition', asked.capture]
     ] as const
   )
     .filter(([name, wanted]) => wanted && !has(name))
@@ -1232,6 +1254,13 @@ export interface ToolHost {
   stepHistory?(direction: 'undo' | 'redo', steps: number): Promise<{ ok: boolean; revision: number; label?: string; error?: ToolError }>;
   /** Save a named version of the site for this run (save_version, #1406); without it the tool says it cannot run. */
   saveVersion?(name: string): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>;
+  /** The project's client review editions, newest first (list_review_editions, #1984); without it the tool says it cannot run. */
+  reviewEditions?(): Promise<ReviewEditionManifest[]>;
+  /**
+   * Queue the client review edition this request asks for (capture_review_edition, #1984), captured once the run's
+   * changes are kept: the pages and widths it will capture, or why it cannot. Without it the tool says it cannot run.
+   */
+  queueReviewEdition?(pages: ReviewPage[], widths: ReviewWidth[]): { ok: true; pages: ReviewPage[]; widths: ReviewWidth[] } | { ok: false; message: string };
   /** The page the editor showed when the request was sent, for a section open_in_editor looks for (#1406). */
   shownPageId?(): string;
   /** Whether the request asks for a section on that page alone ("on this page"), never one elsewhere. */
@@ -1957,6 +1986,43 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       return {
         ok: true,
         content: { revision: host.revision(), saved: { name: r.name ?? a.name, id: r.id }, note: `Saved the version "${r.name ?? a.name}". It is listed in History, Versions; nothing in the site changed, and there is nothing to undo.${missing}` }
+      };
+    }
+    case 'list_review_editions': {
+      if (!host.reviewEditions) return toolError('SCOPE_MISMATCH', 'Review editions cannot be listed from this request. The author can see them in Client review.', { recoverable: false });
+      const editions = await host.reviewEditions();
+      return {
+        ok: true,
+        content: {
+          editions: editions.slice(0, 50).map((m) => ({
+            editionId: m.editionId,
+            createdAt: m.createdAt,
+            pages: m.routes.map((p) => `${p.title || p.route} (${p.route})`),
+            widths: m.widths.map((w) => `${w.label} ${w.width}px`),
+            pictures: `${m.captures.filter((c) => c.status === 'captured').length} of ${m.captures.length} taken`
+          })),
+          ...(editions.length > 50 ? { more: editions.length - 50 } : {}),
+          note: editions.length ? 'Newest first. The author saves one as an HTML review sheet in Client review.' : 'The project has no review editions yet.'
+        }
+      };
+    }
+    case 'capture_review_edition': {
+      const a = args as z.infer<(typeof TOOL_ARGS)['capture_review_edition']>;
+      if (!host.queueReviewEdition) return toolError('SCOPE_MISMATCH', 'A review edition cannot be captured from this request. The author can capture one in Client review.', { recoverable: false });
+      const routes = reviewRoutes(a.routes.map((r) => normalizeRoute(r)));
+      if ('error' in routes) return toolError('INVALID_ARGUMENT', routes.error);
+      const widths = reviewWidths(a.widths);
+      if ('error' in widths) return toolError('INVALID_ARGUMENT', widths.error);
+      const pages = pickReviewPages(reviewPages(publishedState(state)), routes);
+      if ('error' in pages) return toolError('INVALID_ARGUMENT', `${pages.error} Use the routes read_project lists for published pages, entries and archives.`);
+      const r = host.queueReviewEdition(pages, widths);
+      if (!r.ok) return toolError('CONFLICT', r.message, { recoverable: false });
+      return {
+        ok: true,
+        content: {
+          queued: { pages: r.pages.map((p) => `${p.title || p.route} (${p.route})`), widths: r.widths.map((w) => `${w.label} ${w.width}px`) },
+          note: 'Queued: it is captured after your reply, once every change this request makes is kept, and the card then offers "Save HTML review sheet…". It is not captured yet: never say it was.'
+        }
       };
     }
     case 'request_clarification': {

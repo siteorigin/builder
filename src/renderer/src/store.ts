@@ -442,6 +442,8 @@ export interface State {
    * question the AI asked, not the app's own about where forms send.
    */
   runSaveable: boolean;
+  /** The request running is capturing the client review edition it asked for, its changes kept (#1984): Stop undoes nothing. */
+  runCapturing: boolean;
   /** Unsent messages per conversation of the open project (see lib/chatDrafts). */
   chatDrafts: ChatDrafts;
   /** Library images attached to those unsent messages, by asset ID (see lib/chatDrafts). */
@@ -632,6 +634,7 @@ const live = create<State>((set) => ({
   runMode: null,
   runConversationId: null,
   runSaveable: false,
+  runCapturing: false,
   chatDrafts: {},
   chatImages: {},
   chatAnswer: { key: '', text: '' },
@@ -2066,8 +2069,8 @@ export function applyAiEvent(e: AiEvent) {
     const ended = terminal && !ask && s.heldEdits.some((h) => h.waitsForEnd) ? { heldEdits: s.heldEdits.map((h) => (h.waitsForEnd ? { ...h, waitsForEnd: undefined, note: undefined } : h)) } : {};
     setState(
       terminal
-        ? { runStatus: null, activeRunId: null, runMode: null, runConversationId: null, runSaveable: false, ...ended, ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
-        : { runStatus: e.status!, activeRunId: e.runId, runMode: ask ? 'ask' : 'edit', runConversationId: detached ? '' : e.conversationId, runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable }
+        ? { runStatus: null, activeRunId: null, runMode: null, runConversationId: null, runSaveable: false, runCapturing: false, ...ended, ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
+        : { runStatus: e.status!, activeRunId: e.runId, runMode: ask ? 'ask' : 'edit', runConversationId: detached ? '' : e.conversationId, runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable, runCapturing: !ask && !!e.capturing }
     );
     // What the request learned about a local server (it answered, or it is down) is what Chat shows next.
     if (terminal && getState().settings?.ai.provider === 'local') void refreshProviders();
@@ -2168,7 +2171,7 @@ export async function showConversation(fallback: Conversation, opening: string, 
   // and where it is answered and stopped (#1125).
   const run = read?.conversation.id === id ? read.run : null;
   // A status that arrived while it was read is newer than the one read (the run may have ended meanwhile).
-  const status = run && statusSeen === seen ? { runStatus: run.status, activeRunId: run.runId, runMode: run.mode, runConversationId: run.conversationId, runSaveable: run.mode !== 'ask' && run.status === 'awaiting-input' && !!run.saveable } : {};
+  const status = run && statusSeen === seen ? { runStatus: run.status, activeRunId: run.runId, runMode: run.mode, runConversationId: run.conversationId, runSaveable: run.mode !== 'ask' && run.status === 'awaiting-input' && !!run.saveable, runCapturing: run.mode !== 'ask' && !!run.capturing } : {};
   if (run && statusSeen === seen && run.mode !== 'ask') aiEpoch++;
   setState({ conversation: read?.conversation.id === id ? read.conversation : fallback, ...extra(), ...status });
   if (mine.missed) catchUpConversation(id, opening);

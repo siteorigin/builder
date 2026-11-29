@@ -22,6 +22,7 @@ import { projectSummary } from '../../src/agent/context';
 import { run, seoSite } from './fixtures/seo-site';
 import { createStarterState } from '@catalogue/starters';
 import { markdownDesigns } from './fixtures/llms-designs';
+import { richTextMarkdown } from '@generator/markdown';
 
 const SECRET = 'PRIVATE-SENTINEL-7f3a';
 
@@ -725,5 +726,38 @@ describe('a Markdown copy edited outside the app', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('an article\'s code, tables, rules and lists inside lists in its Markdown copy (#1880)', () => {
+  const state = createStarterState('business', 'Riverside Pottery', false);
+  const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
+  const md = (blocks: RichText) => richTextMarkdown({ state, route: '/posts/x/', listedPage: () => true, listedEntry: () => true, href: (p) => p }, blocks);
+
+  it('writes code, fenced blocks of code, tables, rules and nested lists as Markdown reads them', () => {
+    const text = md([
+      { type: 'p', spans: [{ text: 'Run ' }, { text: 'a `b` c', code: true }, { text: ' then *this*.' }] },
+      { type: 'pre', spans: [{ text: '```\n<b>raw</b> *not em*' }] },
+      { type: 'hr' },
+      { type: 'table', head: true, rows: [[[{ text: 'Plan' }], [{ text: 'Price | tax' }]], [[{ text: 'Basic', strong: true }], [{ text: 'See', link: { type: 'page', target: about.id } }]], [[], [{ text: 'two\nlines' }]]] },
+      { type: 'table', rows: [[[{ text: 'x' }], [{ text: 'y' }]]] },
+      { type: 'ul', items: [[{ text: 'One' }]] },
+      { type: 'ol', depth: 1, items: [[{ text: 'Step' }], []] },
+      { type: 'check', depth: 2, items: [[{ text: 'Deep' }]] },
+      { type: 'ul', items: [[{ text: 'Two' }]] }
+    ]);
+    expect(text).toBe(
+      [
+        'Run ``a `b` c`` then \\*this\\*.',
+        '````\n```\n<b>raw</b> *not em*\n````',
+        '---',
+        '| Plan | Price \\| tax |\n| --- | --- |\n| **Basic** | [See](/about/) |\n|   | two<br>lines |',
+        '|   |   |\n| --- | --- |\n| x | y |',
+        '- One',
+        '  1. Step\n  2. ',
+        '     - [x] Deep',
+        '- Two'
+      ].join('\n\n')
+    );
   });
 });

@@ -163,7 +163,7 @@ function entryNeeds(e: EntryDoc, fields: Record<string, { type?: unknown }>): { 
     for (const b of blocks as Array<Record<string, unknown>>) {
       if (!b || typeof b !== 'object') continue;
       if (b.type === 'image' && typeof b.assetId === 'string') out.assets.add(b.assetId);
-      const runs: unknown[] = Array.isArray(b.items) ? (b.items as unknown[]).flat() : Array.isArray(b.spans) ? b.spans : [];
+      const runs: unknown[] = Array.isArray(b.items) ? (b.items as unknown[]).flat() : Array.isArray(b.rows) ? (b.rows as unknown[]).flat(2) : Array.isArray(b.spans) ? b.spans : [];
       for (const span of runs as Array<{ link?: unknown }>) link(span?.link);
     }
   };

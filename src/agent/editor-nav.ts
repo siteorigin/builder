@@ -110,6 +110,8 @@ function clauseAsks(clause: string): boolean {
  */
 export function asksToSaveVersion(text: string): boolean {
   if (HOW_TO.test(text)) return false;
+  // A client's sign-off snapshot is a review edition (#1984), never a version of the site.
+  text = text.replace(new RegExp(REVIEW_EDITION.source, 'giu'), ' ');
   // A snapshot is always the site's; a version is when it is saved or kept ("save a version"), or named as the site's
   // ("create a version of the website"). Making a version of something else ("a mobile version") is an edit.
   // "Of" something other than the site is a copy of that part ("a backup of the hero"), never a saved version.
@@ -120,6 +122,45 @@ export function asksToSaveVersion(text: string): boolean {
     // Made, a version is the site's when nothing describes it ("create a version called Launch", never "a mobile version").
     new RegExp(String.raw`\b(?:create|make|add)\s+(?:(?:a|an|another|one)\s+)?(?:(?:new|named|saved|fresh|quick)\s+){0,2}versions?\b` + site, 'iu').test(text)
   );
+}
+
+/**
+ * A client review edition named (#1984): "a review edition", "the client review snapshots", "sign-off screenshots",
+ * "screenshots for the client". Pictures of pages for a client to approve, kept in the project. The words naming it sit
+ * together, so a client named elsewhere in the sentence ("update the client logo, then save a snapshot") names none.
+ */
+const GAP_WORD = String.raw`\s+(?!(?:a|an|the|and|then|save|keep|take|make|capture|create|prepare)\b)[\p{L}\p{N}'’-]+`;
+const REVIEW_EDITION = new RegExp(
+  String.raw`\breview\s+(?:editions?|sheets?|snapshots?|screenshots?)\b|\b(?:client|sign[\s-]?off|approval)(?:${GAP_WORD}){0,2}?\s+(?:review\s+)?(?:editions?|snapshots?|screenshots?|captures?)\b|\b(?:snapshots?|screenshots?)(?:[\s,]+[\p{L}\p{N}'’-]+){0,8}?[\s,]+(?:for|to)\s+(?:the\s+|my\s+|our\s+|a\s+)?client\b`,
+  'iu'
+);
+/** A request to make one, before the edition it names: capture, take, prepare or save it. */
+const MAKE_EDITION = /\b(?:capture|take|make|create|prepare|produce|generate|shoot|snap|photograph|save|keep)\b/iu;
+/** Words that ask for it not to be made ("don't capture a new one"). */
+const NOT_MADE = /\b(?:don['’]?t|do\s+not|never|no\s+need|without)\b/iu;
+
+/**
+ * Whether a request asks about the project's client review editions (#1984): to list those it has ("which review
+ * editions do I have?") or to capture one (asksToCaptureReviewEdition). Asking how to make one is a question, answered
+ * in words.
+ */
+export function asksForReviewEdition(text: string): boolean {
+  return !HOW_TO.test(text) && REVIEW_EDITION.test(text);
+}
+
+/**
+ * Whether a request asks to capture a client review edition (#1984): "capture a client review edition of Home at
+ * desktop and mobile", "prepare client sign-off snapshots". Only such a request may make one; asking which there are
+ * lists them.
+ */
+export function asksToCaptureReviewEdition(text: string): boolean {
+  if (!asksForReviewEdition(text)) return false;
+  // Clause by clause, the making word before the edition it names: "list the editions, then take me to About" makes none.
+  return text.split(/[.?!\n;]+|\bthen\b/iu).some((clause) => {
+    const named = clause.search(REVIEW_EDITION);
+    const made = clause.search(MAKE_EDITION);
+    return named >= 0 && made >= 0 && made < named + 40 && !NOT_MADE.test(clause.slice(0, Math.max(named, made)));
+  });
 }
 
 /** "On this page", "here": a section the author asks for is on the page they are on, and only there (#1406). */

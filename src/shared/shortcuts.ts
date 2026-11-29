@@ -143,6 +143,7 @@ const EDITOR: Record<string, string> = {
   'Mod+Shift+E': 'Export',
   'Mod+B': 'Bold',
   'Mod+I': 'Italic',
+  'Mod+Shift+C': 'Code',
   'Mod+U': 'Underline',
   'Mod+O': 'Open Project',
   'Mod+Shift+N': 'New Project',
