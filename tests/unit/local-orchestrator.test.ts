@@ -547,7 +547,8 @@ describe('the loaded context window', () => {
   });
 
   it('uses a larger window the server reports, capped by the size set in Settings', async () => {
-    const reported = await setup({ toolMode: 'native' }, { context: { windowTokens: 80_000, server: 'lm-studio' }, profile: { ...DEFAULT_LOCAL_PROFILE, contextWindow: 8192 } });
+    // Roomy enough for the full tool set and the whole reply.
+    const reported = await setup({ toolMode: 'native' }, { context: { windowTokens: 131_072, server: 'lm-studio' }, profile: { ...DEFAULT_LOCAL_PROFILE, contextWindow: 8192 } });
     server.script(textReply('Hello.'));
     await reported.run('Hi');
     expect(chatPosts()[0].body.max_tokens).toBe(DEFAULT_LOCAL_PROFILE.maxOutput);
