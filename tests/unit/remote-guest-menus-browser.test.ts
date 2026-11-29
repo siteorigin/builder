@@ -136,7 +136,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     expect(await listed(COMMANDS)).toEqual(commands);
     expect(await listed(PANELS)).toEqual(panels);
     // A copy editor inserts nothing; the others are offered what Insert offers, a collaborator to place it.
-    const inserts = (await menuRows('Heading')).filter((row) => row.includes('Heading') && !row.startsWith('Go to'));
+    const inserts = (await menuRows('Heading')).filter((row) => row.includes('Heading') && !row.startsWith('Go to') && !/^(Edit with AI|Ask AI):/.test(row.trim()));
     expect(inserts.length > 0).toBe(role === 'collaborator');
   });
 

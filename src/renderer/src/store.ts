@@ -473,6 +473,8 @@ export interface State {
    * focus there once it shows (a provider that is still loading can swap the box in late), then lets the request go.
    */
   chatFocus: ChatFocusRequest | null;
+  /** A Command Menu request for the chat to start a new conversation or open Find, rename or delete, taken once Chat shows (see Chat). */
+  chatCommand: { kind: 'new' | 'manage'; workspaceKey: string; at: number } | null;
   /** Sample contact details the author chose to publish as they are, so the export stops reviewing them. */
   keptSamples: string[];
   /** Sample content Project health named that the author chose to keep as it is (LocalWorkspaceState.keptSampleContent). */
@@ -647,6 +649,7 @@ const live = create<State>((set) => ({
   chatSiteGrants: {},
   chatMode: 'edit',
   chatFocus: null,
+  chatCommand: null,
   keptSamples: [],
   keptSampleContent: [],
   altReviews: [],
