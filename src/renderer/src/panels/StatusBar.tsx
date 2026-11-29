@@ -9,9 +9,11 @@ import { diagnosticKey } from '@engine/validate';
 import { isSampleFinding, keptSampleKey } from '@engine/sample-content';
 import { api, applyOps, confirmDialog, getState, keepSampleContent, keepSamples, setState, toast, undoSampleKeep, useStore } from '../store';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
+import type { GuestRole } from '@shared/live/limits';
 import { breadcrumb, inDefinition, type Crumb } from '../lib/model';
 import { saveFailureNotice } from '../lib/savestate';
 import { isRemoteOpening } from '../lib/remote-snapshot';
+import { aiHandoffOffered, guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { goToShellPart, groupCount, liveGroup, openAsset, openOutline, pageOutOfSight, selectPage } from '../lib/actions';
 import { destinationForDiagnostic, destinationLabel } from '../lib/destinations';
@@ -406,6 +408,19 @@ function diagnosticTarget(state: ProjectState, d: Diagnostic): ElementRef | null
   return { owner: d.owner as ElementRef['owner'], instancePath: [], nodeId: d.nodeId };
 }
 
+/**
+ * A guest in another computer's live session (#1853) is offered a way to a fix only where its role reaches it there:
+ * the destination, or null. This computer's own project offers every one.
+ */
+function reachable<D extends EditorDestination>(dest: D | null | undefined, role: GuestRole | null, state: ProjectState): D | null {
+  return dest && (!role || guestReaches(dest, role, state)) ? dest : null;
+}
+
+/** The element to show on the page, unless a guest cannot be taken there (a part only a post's page shows). */
+function reachableTarget(target: ElementRef | null, role: GuestRole | null, state: ProjectState): ElementRef | null {
+  return target && (!role || guestReachesOwner(state, target.owner)) ? target : null;
+}
+
 function showPage(pageId: string) {
   selectPage(pageId, null);
   // With the Inspector, which holds the page's own settings.
@@ -458,25 +473,30 @@ function showHeadings(pageId: string, d: Diagnostic) {
  * project remembers and the Export dialog respects.
  */
 function SampleActions({ kind, state, readOnly, onKept }: { kind: SampleContactKind; state: ProjectState; readOnly: boolean; onKept: (value: string) => void }) {
+  // Keeping a sample on purpose is the host's to decide: a guest's keep would hide it from the guest alone.
+  const role = useStore(shellRole);
   const g = sampleGroups(state).find((x) => x.kind === kind);
   if (!g) return null;
-  const identity = { kind: 'site', field: 'identity' } as const;
+  const identity = reachable({ kind: 'site', field: 'identity' } as const, role, state);
   return (
     <>
       {g.matches.length > 0 && (
         <button className="btn btn-sm" onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.kind } })}>
-          {g.identity ? 'Replace on pages…' : 'Replace everywhere…'}
+          {/* A guest that cannot edit now finds it on the pages: Find and replace replaces nothing for it. */}
+          {role && readOnly ? 'Find on pages…' : g.identity ? 'Replace on pages…' : 'Replace everywhere…'}
         </button>
       )}
-      {g.identity && (
+      {g.identity && identity && (
         <button className="btn btn-sm" onClick={() => openEditorDestination(identity)}>
           {destinationLabel(identity)}
         </button>
       )}
       {/* A read-only project keeps nothing. */}
-      <button className="btn btn-sm btn-ghost" disabled={readOnly} onClick={() => (keepSamples([g.value], true), onKept(g.value))}>
-        Keep it
-      </button>
+      {!role && (
+        <button className="btn btn-sm btn-ghost" disabled={readOnly} onClick={() => (keepSamples([g.value], true), onKept(g.value))}>
+          Keep it
+        </button>
+      )}
     </>
   );
 }
@@ -714,8 +734,11 @@ function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditResult; st
 
 /** One finding: what it is, why it matters, the way to where it is fixed when one place fixes it, and Fix with AI when the AI can. */
 function SeoRow({ finding: f, state }: { finding: SeoFinding; state: ProjectState }) {
-  const dest = f.destination;
-  const fix = findingHandoff(state, f);
+  // A guest (#1853) is taken only where its role reaches, and offered Fix with AI only as AiHandoffButton offers it (#1854).
+  const role = useStore(shellRole);
+  const offersAi = useStore(aiHandoffOffered);
+  const dest = reachable(f.destination, role, state);
+  const fix = offersAi ? findingHandoff(state, f) : null;
   return (
     <HealthRow
       tone={f.severity === 'error' ? 'danger' : f.severity === 'warning' ? 'warn' : 'quiet'}
@@ -783,6 +806,8 @@ function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: Proj
   const first = findings[0];
   const names = shared.map((v) => v!.name);
   const listed = names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join(' and ');
+  const role = useStore(shellRole);
+  const offersAi = useStore(aiHandoffOffered);
   return (
     <HealthRow
       tone={first.severity === 'error' ? 'danger' : first.severity === 'warning' ? 'warn' : 'quiet'}
@@ -791,8 +816,8 @@ function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: Proj
         <>
           <ul className="seo-shared-pages">
             {findings.map((f, k) => {
-              const dest = f.destination;
-              const fix = findingHandoff(state, f);
+              const dest = reachable(f.destination, role, state);
+              const fix = offersAi ? findingHandoff(state, f) : null;
               return (
                 <li key={diagnosticKey(f)}>
                   <span id={`${textId}-${k}`} className="seo-shared-name">
@@ -984,6 +1009,11 @@ const quote = (words: string) => `“${words.length > 40 ? `${words.slice(0, 40)
 function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samples: Diagnostic[]; state: ProjectState; readOnly: boolean; focusOnOpen: boolean; /** Set here: lands on where the author left off, if anywhere; false when there is nowhere. */ resume: { current: (() => boolean) | null } }) {
   const headId = useId();
   const baseId = useId();
+  // A guest (#1853) replaces what its role reaches; keeping any as it is stays the host's to decide.
+  const role = useStore(shellRole);
+  const keeps = !readOnly && !role;
+  // A copy editor (#1318) replaces words and pictures while the host has not paused it.
+  const copyEditing = useStore((s) => !!s.snapshot?.readOnly?.copyOnly && !s.snapshot.readOnly.copyOnly.paused);
   const areas = useMemo(() => sampleInventory(state, samples), [state, samples]);
   const total = areas.reduce((n, a) => n + a.count, 0);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey ?? '');
@@ -1052,8 +1082,8 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
   };
   const row = (item: SampleItem, area: string, index: number) => {
     const d = item.d;
-    const dest = destinationForDiagnostic(state, d);
-    const target = dest ? null : diagnosticTarget(state, d);
+    const dest = reachable(destinationForDiagnostic(state, d), role, state);
+    const target = dest ? null : reachableTarget(diagnosticTarget(state, d), role, state);
     return (
       <HealthRow
         // By its own place and value: one kept never hands the next its row (and its focused Keep as is) by order.
@@ -1073,7 +1103,7 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
                 Show on page
               </button>
             ) : null}
-            {!readOnly && (
+            {keeps && (
               <button className="btn btn-sm btn-ghost sample-keep" onClick={() => keepOne(item, area, index)}>
                 Keep as is
               </button>
@@ -1097,7 +1127,7 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
         <h3 id={headId} tabIndex={-1} data-autofocus={focusOnOpen || undefined}>
           Sample content <span className="health-count">{total}</span>
         </h3>
-        {!readOnly && total > 1 && (
+        {keeps && total > 1 && (
           <button className="btn btn-sm btn-ghost" aria-label={`Keep all ${plural(total, 'sample item')} as they are`} onClick={keepAll}>
             Keep all
           </button>
@@ -1107,7 +1137,13 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
         <SquarePen aria-hidden="true" />
         <span>
           Words and photos the website still shows from the starter or a section’s design.{' '}
-          {readOnly ? 'You can replace or keep them once the project is editable.' : 'Replace them with your own, or keep the ones you mean to publish.'}
+          {!role
+            ? readOnly
+              ? 'You can replace or keep them once the project is editable.'
+              : 'Replace them with your own, or keep the ones you mean to publish.'
+            : role === 'viewer'
+              ? 'The host replaces or keeps them.'
+              : `${!readOnly || copyEditing ? 'Replace them with your own.' : 'You can replace them once the host lets you edit again.'} Keeping one as it is is the host’s choice.`}
         </span>
       </p>
       <ul className="health-list" ref={listRef}>
@@ -1126,7 +1162,7 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
                     <span className="health-count">{a.count}</span>
                   </button>
                 </h4>
-                {!readOnly && areas.length > 1 && (
+                {keeps && areas.length > 1 && (
                   // Named by its own words first, then what it keeps.
                   <button className="btn btn-sm btn-ghost" aria-label={a.count === 1 ? `Keep it, the sample item ${AREA_PHRASE[a.kind](a.name)}` : `Keep these ${plural(a.count, 'sample item')} ${AREA_PHRASE[a.kind](a.name)}`} onClick={() => keepArea(a)}>
                     {a.count === 1 ? 'Keep it' : 'Keep these'}
@@ -1154,6 +1190,9 @@ export function HealthModal() {
   // Converting a design's edited file makes code, which needs Developer mode as all code does.
   const codeEnabled = useStore((s) => !!s.settings?.developerMode);
   const runtime = useStore((s) => s.runtime);
+  // A guest in another computer's live session (#1853): the host's findings, with only the ways to a fix its role
+  // reaches; the website tools, and keeping a sample on purpose, are the host's.
+  const role = useStore(shellRole);
   const pageIssue = useStore((s) => s.previewIssue);
   const frameReady = useStore((s) => s.frameReady);
   // Opened at Search & AI readiness (from the export dialog's preflight): its heading takes focus, not the summary.
@@ -1225,6 +1264,8 @@ export function HealthModal() {
   if (!snap) return null;
   const st = snap.state;
   const readOnly = !!snap.readOnly;
+  // Whether this computer looks after the project's website tools: never the host's project, shown to a guest.
+  const maintains = !readOnly && !role;
   // The tools line describes the website tools only; a page problem is listed separately.
   const { label } = runtimeInfo(runtime, null, true);
   // Until the page itself has loaded (a restart after a failure, say), nothing is settled yet.
@@ -1399,8 +1440,8 @@ export function HealthModal() {
   const elementOf = (d: Diagnostic): ElementRef | null => {
     if (d.code === 'ASSET_FILE_MISSING' && d.owner?.kind === 'asset') return null;
     if (d.code.startsWith('HEADING_') && d.owner?.kind === 'page') return null;
-    if (destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d))) return null;
-    return diagnosticTarget(st, d);
+    if (reachable(destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)), role, st)) return null;
+    return reachableTarget(diagnosticTarget(st, d), role, st);
   };
   const diagnosticRow = (d: Diagnostic, i: number, rest?: string) => {
     // An image whose files are missing keeps its uses: say how many, and open it where it can be fixed. One too large
@@ -1415,15 +1456,18 @@ export function HealthModal() {
     // A sample contact detail from the starter: replaced everywhere at once, changed in Site settings, or kept.
     const sample = sampleKindOf(d);
     // A form's settings or a site setting: opened where it is fixed, as an export's notes do.
-    const dest = asset || outlinePage ? null : (destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)) ?? null);
-    const target = asset || outlinePage || dest ? null : diagnosticTarget(st, d);
+    const dest = asset || outlinePage ? null : reachable(destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)), role, st);
+    const target = asset || outlinePage || dest ? null : reachableTarget(diagnosticTarget(st, d), role, st);
     const lead = rest === undefined ? assetLead(st, d) : null;
     const open = sample ? (
       <SampleActions kind={sample} state={st} readOnly={readOnly} onKept={(value) => setStatus(`${value} is kept as you chose.`)} />
     ) : asset ? (
-            <button className="btn btn-sm" onClick={() => openAsset(asset)}>
-              Open in Assets
-            </button>
+            // Assets is the host's in a live session.
+            role ? undefined : (
+              <button className="btn btn-sm" onClick={() => openAsset(asset)}>
+                Open in Assets
+              </button>
+            )
           ) : outlinePage ? (
             <button className="btn btn-sm" onClick={() => showHeadings(outlinePage, d)}>
               Show headings
@@ -1652,20 +1696,20 @@ export function HealthModal() {
               <HealthRow
                 tone="danger"
                 icon={<CircleAlert />}
-                actions={!readOnly ? reinstall('Reinstall website tools', 'primary') : undefined}
+                actions={maintains ? reinstall('Reinstall website tools', 'primary') : undefined}
                 details={
                   <>
                     {runtime.detail || runtime.message ? <ErrorDetails text={runtime.detail || runtime.message} /> : null}
-                    {!readOnly && repairFailed}
+                    {maintains && repairFailed}
                   </>
                 }
               >
-                <strong>The preview couldn’t start.</strong> {readOnly ? 'The error details show what went wrong.' : 'Reinstalling the website tools may help. If it doesn’t, the error details show what went wrong.'}
+                <strong>The preview couldn’t start.</strong> {!maintains ? 'The error details show what went wrong.' : 'Reinstalling the website tools may help. If it doesn’t, the error details show what went wrong.'}
               </HealthRow>
             )}
             {pageFailed && (
               <HealthRow tone="danger" icon={<CircleAlert />} details={<ErrorDetails text={pageIssue!} />}>
-                <strong>This page couldn’t be previewed.</strong> Something on it failed to show. {readOnly ? 'The error details show what went wrong.' : 'Undo your last change, or choose Try again on the preview.'}
+                <strong>This page couldn’t be previewed.</strong> Something on it failed to show. {readOnly || role ? 'The error details show what went wrong.' : 'Undo your last change, or choose Try again on the preview.'}
               </HealthRow>
             )}
             {diagnosticRows(errors, 'e')}
@@ -1762,11 +1806,11 @@ export function HealthModal() {
             <HealthRow
               tone="quiet"
               icon={toolsBusy ? <Spinner decorative /> : <Wrench />}
-              actions={!readOnly && runtime.state !== 'unavailable' && !toolsBusy ? reinstall('Reinstall', 'quiet') : undefined}
-              details={!readOnly && repair && repair !== 'asking' ? repairFailed : undefined}
+              actions={maintains && runtime.state !== 'unavailable' && !toolsBusy ? reinstall('Reinstall', 'quiet') : undefined}
+              details={maintains && repair && repair !== 'asking' ? repairFailed : undefined}
             >
               <strong>{runtime.state === 'ready' ? 'Ready' : label}.</strong>{' '}
-              {toolsBusy ? 'This can take a minute.' : runtime.state === 'unavailable' ? runtime.message : readOnly ? 'The website tools are set up inside this project folder.' : 'The website tools are set up inside this project folder. Reinstall them if the preview won’t start.'}
+              {toolsBusy ? 'This can take a minute.' : runtime.state === 'unavailable' ? runtime.message : role ? 'The website tools run on the host’s computer.' : readOnly ? 'The website tools are set up inside this project folder.' : 'The website tools are set up inside this project folder. Reinstall them if the preview won’t start.'}
             </HealthRow>
           </HealthGroup>
         )}
