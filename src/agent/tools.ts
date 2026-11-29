@@ -407,7 +407,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
  * the name and signature say it all. A tool missing here keeps its description.
  */
 const BRIEFS: Partial<Record<ToolName, string>> = {
-  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, redirects alone (each old address, where it leads now, and the redirect host; offset goes on from nextOffset), siteCode alone (the site\'s head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one).',
+  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants), icons (icon names), installed components, redirects alone (each old address, where it leads now, and the redirect host; offset goes on from nextOffset), siteCode alone (the site\'s head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one).',
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
