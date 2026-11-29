@@ -184,6 +184,7 @@ const CASES = {
   update_site_brand: { where: 'site', ok: () => ({ siteName: 'Riverside Studio' }), fail: () => ({ headingFont: 'Comic Sans' }), code: 'VALIDATION_FAILED' },
   update_page_seo: { where: 'site', ok: (s) => ({ pageId: s.site.homePageId, description: 'Handmade pots from the river.' }), fail: (s) => ({ pageId: s.site.homePageId, socialImage: 'a_missing0' }), code: 'VALIDATION_FAILED' },
   update_site_seo: { where: 'site', ok: () => ({ language: 'en-NZ' }), fail: () => ({ socialImage: 'a_missing0' }), code: 'VALIDATION_FAILED' },
+  update_archive_seo: { where: 'site', ok: () => ({ collectionId: 'posts', description: 'Notes from the studio.' }), fail: () => ({ collectionId: 'nothing', description: 'Notes.' }), code: 'VALIDATION_FAILED' },
   upsert_managed_component: {
     where: 'site',
     ok: () => ({ name: 'Card', nodes: [{ kind: 'element', id: 'root', tag: 'div' }] }),
