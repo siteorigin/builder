@@ -13,7 +13,7 @@ import type { CollectionFieldSchema, CollectionKind } from '@shared/types';
 import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
-import { FIELD_TYPE_LABELS, draftFeedChoice, draftInFeed, draftKindFeeds, entryNoun, newFieldSchema, retypeField, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CollectionFieldType, type FieldRow, type SchemaDraft } from '../lib/content';
+import { FIELD_TYPE_LABELS, draftFeedChoice, draftInFeed, draftKindFeeds, entryNoun, entryNounLower, newFieldSchema, retypeField, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CollectionFieldType, type FieldRow, type SchemaDraft } from '../lib/content';
 import { isImeComposing } from '../lib/ime';
 import './CollectionSchemaDialog.css';
 
@@ -189,7 +189,7 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
             <Field label="Name" controlId={`${uid}-name`}>
               <input id={`${uid}-name`} className="input" maxLength={80} value={draft.name} onChange={(e) => set({ name: e.target.value })} />
             </Field>
-            <Field label="One entry is called" controlId={`${uid}-singular`} hint={`Shown as “New ${entryNoun({ settings: { ...collection.settings, singularName: draft.singularName } }).toLowerCase()}”.`}>
+            <Field label="One entry is called" controlId={`${uid}-singular`} hint={`Shown as “New ${entryNounLower({ settings: { ...collection.settings, singularName: draft.singularName } })}”.`}>
               <input id={`${uid}-singular`} className="input" maxLength={80} placeholder={entryNoun({ settings: { ...collection.settings, singularName: '' } })} value={draft.singularName} onChange={(e) => set({ singularName: e.target.value })} />
             </Field>
           </div>

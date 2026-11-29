@@ -17,6 +17,7 @@ import { PropField, ScalarField, type ListOp } from './PropEditors';
 import { galleryListProp, galleryRows } from '@shared/gallery-field';
 import { editGallery, nextBase, type GalleryEdit, type GallerySending } from '../lib/gallery-value';
 import { getState, type PendingEdit } from '../store';
+import { inSentence } from '../lib/content';
 
 /** The value an entry shows for a field: its own, else the field's default. */
 export function entryValue(entry: EntryDoc, name: string, schema: CollectionFieldSchema): unknown {
@@ -281,7 +282,7 @@ function ReferenceValue({ state, schema, value, self, disabled, onSet }: { state
   );
   const noMatch = many && needle && !shown.length && (
     <li className="post-terms-none" aria-hidden="true">
-      No {noun.toLowerCase()} match “{find.trim()}”.
+      No {inSentence(noun)} match “{find.trim()}”.
     </li>
   );
 

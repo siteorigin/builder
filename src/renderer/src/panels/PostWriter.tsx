@@ -39,7 +39,7 @@ import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from '.
 import { Hideable, useShownValue } from '../lib/hideable';
 import { PostSearchFields } from './PostSearchFields';
 import { EntryValueFields } from './EntryValueFields';
-import { entryNoun, entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
+import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
 
 const MAX_EXCERPT = 320;
 /** How long before an action a field's refusal still stops it: the blur its button press caused. */
@@ -1014,7 +1014,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const op = { type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, draft: draftOn } as never;
     const r = await track(applyOps([op], draftOn ? `Move ${noun} to drafts` : `Publish ${noun}`, undefined, revision));
     // A record without a page of its own is on the website wherever a list of its collection shows it.
-    const where = hasDetailPages(collection.settings) ? 'it is on the website from the next export.' : `lists of ${collection.settings.name} show it from the next export.`;
+    const where = hasDetailPages(collection.settings) ? 'it is on the website from the next export.' : `lists of ${inSentence(collection.settings.name)} show it from the next export.`;
     if (r) toast(draftOn ? 'Moved to drafts: it comes off the website at the next export.' : `Published: ${where}`, 'success');
   };
   const saveDraft = async () => {
@@ -1105,7 +1105,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const noun = entryNoun(collection);
   const nounLower = entryNounLower(collection);
   // The collection's own name in a sentence ("lists of case studies"), an acronym ("FAQs") kept as it is.
-  const pluralLower = /^[A-Z][a-z]/.test(collection.settings.name) ? collection.settings.name[0].toLowerCase() + collection.settings.name.slice(1) : collection.settings.name;
+  const pluralLower = inSentence(collection.settings.name);
   // One field's value; a link to a section without an anchor comes with the change that gives it one, sent together.
   // An "On this page" link is the entry's own page, which the picker does not know: a section it gives an anchor is the
   // canvas's page, so only the link is kept.
