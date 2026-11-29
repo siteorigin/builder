@@ -7,19 +7,25 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, ElementRef, ProjectState } from '@shared/types';
 import type { SeoFinding } from '@shared/seo';
 import { createStarterState } from '@catalogue/starters';
-import { assetUsages } from '@engine/apply';
 import { runSeoAudit } from '@engine/seo-audit';
-import { workspaceStarters, type WorkspaceScope, type WorkspaceStarterInput } from '../../src/renderer/src/lib/chatSuggestions';
+import { countChatStarters, workspaceStarters, type WorkspaceScope, type WorkspaceStarterInput } from '../../src/renderer/src/lib/chatSuggestions';
+
+const AUDIT = 'Audit the site’s SEO and AI readiness and fix what you can';
+const SITE_TEXTS = 'Improve the search titles and meta descriptions of the site’s pages';
+const MISSING_ASK = 'Which pages are missing a search title or meta description?';
 
 const biz = () => createStarterState('business', 'Studio', false);
 const none: WorkspaceScope = { component: null, selection: null, selectionLabel: null };
 
 const run = (state: ProjectState, scope: Partial<WorkspaceScope>, over: Partial<WorkspaceStarterInput> = {}) =>
-  workspaceStarters({ state, assetUsage: assetUsages(state), scope: { ...none, ...scope }, ask: false, toSelection: false, developerMode: false, ...over });
+  workspaceStarters({ state, scope: { ...none, ...scope }, ask: false, toSelection: false, developerMode: false, ...over });
 const texts = (list: ReturnType<typeof run>) => (list ?? []).map((s) => s.text);
 
-/** The words of every page of the site, so a starter can be checked for naming none of them. */
-const pageTitles = (state: ProjectState) => Object.values(state.pages).map((p) => `“${p.title}”`);
+/** Only a collection's settings are read: its own, from a source (synced), or with no body (fields alone). */
+function withCollection(state: ProjectState, id: string, settings: Record<string, unknown>): ProjectState {
+  state.collections = { ...state.collections, [id]: { settings: { id, name: id, ...settings }, entries: {} } as unknown as ProjectState['collections'][string] };
+  return state;
+}
 
 function expectWorkspace(state: ProjectState, list: ReturnType<typeof run>, ask: boolean) {
   expect(list).not.toBeNull();
@@ -28,14 +34,18 @@ function expectWorkspace(state: ProjectState, list: ReturnType<typeof run>, ask:
   expect(new Set(texts(list)).size).toBe(list!.length);
   for (const s of list!) {
     expect(s.kind).toBe(ask ? 'ask' : 'workspace');
-    for (const title of pageTitles(state)) expect(s.text).not.toContain(title);
+    // Nothing names a page of the site, the one out of sight under the workspace among them.
+    for (const p of Object.values(state.pages)) expect(s.text).not.toContain(`“${p.title}”`);
   }
 }
 
 describe('workspace starters', () => {
-  it('leave a plain canvas page to the page’s own starters', () => {
-    expect(run(biz(), {})).toBeNull();
-    expect(run(biz(), {}, { ask: true })).toBeNull();
+  it('leave a plain canvas page, selected or not, to the page’s own starters', () => {
+    const state = biz();
+    const ref: ElementRef = { owner: { kind: 'page', id: state.site.homePageId }, instancePath: [], nodeId: state.pages[state.site.homePageId].rootIds[0] };
+    expect(run(state, {})).toBeNull();
+    expect(run(state, {}, { ask: true })).toBeNull();
+    expect(run(state, { selection: ref, selectionLabel: 'Hero' }, { toSelection: true })).toBeNull();
   });
 
   it('offer none in the writer with no post open', () => {
@@ -43,53 +53,77 @@ describe('workspace starters', () => {
     expect(run(biz(), { empty: true }, { ask: true })).toEqual([]);
   });
 
+  it('are counted for the editor’s timing marks when a workspace is in front, and not otherwise', () => {
+    let worked = 0;
+    countChatStarters(() => worked++);
+    try {
+      run(biz(), {});
+      run(biz(), { empty: true });
+      expect(worked).toBe(0);
+      run(biz(), { empty: true, seo: { view: 'overview' } });
+      run(biz(), { post: { collectionId: 'posts', entryId: 'e', title: 'A' } });
+      expect(worked).toBe(2);
+    } finally {
+      countChatStarters(null);
+    }
+  });
+
   describe('the SEO view’s Overview', () => {
     const seo = { view: 'overview' as const };
 
-    it('starts from the audit’s findings in Edit, and offers site-wide search and AI questions in Ask', () => {
+    it('starts from the audit’s findings in Edit, and asks about them in Ask', () => {
       const state = biz();
       const findings = runSeoAudit(state);
       const edit = run(state, { empty: true, seo }, { seoFindings: findings });
       expectWorkspace(state, edit, false);
-      expect(texts(edit)).toContain('Audit the site’s SEO and AI readiness and fix what you can');
+      // The audit's own first: a starter it found, ahead of the general ones.
+      expect(texts(edit)[0]).not.toBe(AUDIT);
+      expect(texts(edit)).toContain(AUDIT);
       const ask = run(state, { empty: true, seo }, { ask: true, seoFindings: findings });
       expectWorkspace(state, ask, true);
       expect(texts(ask)[0]).toBe('Which SEO findings should I fix first, and why?');
+      expect(texts(ask)).toContain('How well can AI agents read and cite this site?');
     });
 
     it('leads with the site’s pages’ missing descriptions when the audit finds them', () => {
       const state = biz();
       const home = state.site.homePageId;
       const missing: SeoFinding = { code: 'SEO_DESCRIPTION_MISSING', severity: 'warning', message: '', pillar: 'content', explanation: '', aiFixable: true, owner: { kind: 'page', id: home }, destination: { kind: 'pageSeo', pageId: home, field: 'description' } };
-      expect(texts(run(state, { empty: true, seo }, { seoFindings: [missing] }))[0]).toBe('Write the missing meta descriptions for the site’s pages');
-      expect(texts(run(state, { empty: true, seo }, { ask: true, seoFindings: [missing] }))).toContain('Which pages are missing a search title or meta description?');
+      expect(texts(run(state, { empty: true, seo }, { seoFindings: [missing] }))).toEqual(['Write the missing meta descriptions for the site’s pages', AUDIT, SITE_TEXTS]);
+      expect(texts(run(state, { empty: true, seo }, { ask: true, seoFindings: [missing] }))).toContain(MISSING_ASK);
     });
 
-    it('still offers starters with no findings at all', () => {
-      expectWorkspace(biz(), run(biz(), { empty: true, seo }, { seoFindings: [] }), false);
-      expectWorkspace(biz(), run(biz(), { empty: true, seo }, { ask: true }), true);
+    it('offers the general starters with no findings, and asks nothing about missing descriptions', () => {
+      expect(texts(run(biz(), { empty: true, seo }, { seoFindings: [] }))).toEqual([AUDIT, SITE_TEXTS]);
+      const ask = run(biz(), { empty: true, seo }, { ask: true, seoFindings: [] });
+      expectWorkspace(biz(), ask, true);
+      expect(texts(ask)).not.toContain(MISSING_ASK);
     });
   });
 
   describe('an SEO archive', () => {
     it('names a collection’s index by its heading', () => {
       const state = biz();
-      const seo = { view: 'archive' as const, collectionId: 'posts', title: 'Journal' };
-      const edit = run(state, { empty: true, seo });
+      const edit = run(state, { empty: true, seo: { view: 'archive', collectionId: 'posts', title: 'Field notes' } });
       expectWorkspace(state, edit, false);
-      expect(texts(edit)[0]).toBe('Write a better search description for the “Journal” index');
-      const ask = run(state, { empty: true, seo }, { ask: true });
+      expect(texts(edit)[0]).toBe('Write a better search description for the “Field notes” index');
+      const ask = run(state, { empty: true, seo: { view: 'archive', collectionId: 'posts', title: 'Journal' } }, { ask: true });
       expectWorkspace(state, ask, true);
-      expect(texts(ask)[0]).toBe('What do search results show for the “Journal” index?');
+      expect(texts(ask)[0]).toBe('What title and description does the site give the “Journal” index in search results?');
     });
 
-    it('names a category’s archive, and offers a tag’s no description of its own to change', () => {
+    it('offers a category’s archive its description, and a tag’s, which has none of its own, only its name', () => {
       const state = biz();
-      const category = run(state, { empty: true, seo: { view: 'archive', collectionId: 'posts', term: { taxonomy: 'categories', id: 'news' }, title: 'News' } });
-      expect(texts(category)[0]).toBe('Write a better search description for the “News” archive');
-      const tag = run(state, { empty: true, seo: { view: 'archive', collectionId: 'posts', term: { taxonomy: 'tags', id: 'kilns' }, title: 'Kilns' } });
+      const term = (taxonomy: string) => ({ view: 'archive' as const, collectionId: 'posts', term: { taxonomy, id: 'kilns' }, title: 'Kilns' });
+      expect(texts(run(state, { empty: true, seo: term('categories') }))[0]).toBe('Write a better search description for the “Kilns” archive');
+      const tag = run(state, { empty: true, seo: term('tags') });
       expectWorkspace(state, tag, false);
-      expect(texts(tag).some((t) => /description/.test(t))).toBe(false);
+      expect(texts(tag)).toEqual(['Suggest a clearer name for the “Kilns” archive in search results, and ask me before renaming it', AUDIT]);
+    });
+
+    it('offers a synced collection’s index, which changes at its source, only the rest of the site', () => {
+      const state = withCollection(biz(), 'feed', { sourceId: 'src_feed' });
+      expect(texts(run(state, { empty: true, seo: { view: 'archive', collectionId: 'feed', title: 'Feed' } }))).toEqual([AUDIT, SITE_TEXTS]);
     });
   });
 
@@ -100,73 +134,77 @@ describe('workspace starters', () => {
       const state = biz();
       const edit = run(state, { post }, { entryNoun: 'essay' });
       expectWorkspace(state, edit, false);
-      expect(texts(edit)[0]).toBe('Proofread the essay “Glazing at home” and fix spelling and grammar');
+      expect(texts(edit)).toEqual(['Proofread the essay “Glazing at home” and fix spelling and grammar', 'Tighten the opening paragraph of the essay “Glazing at home”']);
+      expect(texts(run(state, { post: { ...post, title: 'Kiln care' } }, { entryNoun: 'post' }))[0]).toBe('Proofread the post “Kiln care” and fix spelling and grammar');
       const ask = run(state, { post }, { ask: true, entryNoun: 'essay' });
       expectWorkspace(state, ask, true);
-      expect(texts(ask)[0]).toBe('Summarize the essay “Glazing at home” in a few sentences');
+      expect(texts(ask)).toEqual(['Summarize the essay “Glazing at home” in a few sentences', 'What would make the opening of the essay “Glazing at home” clearer?']);
+    });
+
+    it('asks nothing of the opening of an entry with no body', () => {
+      const state = withCollection(biz(), 'team', { hasBody: false });
+      const scope = { post: { collectionId: 'team', entryId: 'e1', title: 'Ana' } };
+      expect(texts(run(state, scope, { entryNoun: 'person' }))[1]).toBe('Fill in any missing details of the person “Ana”');
+      expect(texts(run(state, scope, { ask: true, entryNoun: 'person' }))[1]).toBe('Which details of the person “Ana” are missing or unclear?');
     });
 
     it('offers no changes to an entry of a synced collection, which changes at its source, but still answers questions', () => {
-      const state = biz();
-      // Only its settings are read: a collection whose entries come from a source.
-      state.collections = { ...state.collections, feed: { settings: { id: 'feed', name: 'Feed', sourceId: 'src_feed' }, entries: {} } as unknown as ProjectState['collections'][string] };
+      const state = withCollection(biz(), 'feed', { sourceId: 'src_feed' });
       const synced = { ...post, collectionId: 'feed' };
-      expectWorkspace(state, run(state, { post }), false);
       expect(run(state, { post: synced })).toEqual([]);
       expectWorkspace(state, run(state, { post: synced }, { ask: true }), true);
     });
   });
 
   describe('a collection layout', () => {
-    it('names an entry layout and an index layout apart', () => {
+    it('names an entry layout and an index layout apart, in Edit and in Ask', () => {
       const state = biz();
       const entry = run(state, { template: { collectionId: 'posts', name: 'Team' } });
       expectWorkspace(state, entry, false);
       expect(texts(entry)[0]).toBe('Make the title stand out more in the “Team” entry layout');
-      const index = run(state, { template: { collectionId: 'posts', archive: true, name: 'Team' } });
+      const index = run(state, { template: { collectionId: 'posts', archive: true, name: 'Journal' } });
       expectWorkspace(state, index, false);
-      expect(texts(index)[0]).toBe('Add more space between the entries in the “Team” index layout');
-      const ask = run(state, { template: { collectionId: 'posts', archive: true, name: 'Team' } }, { ask: true });
-      expectWorkspace(state, ask, true);
-      expect(texts(ask)[0]).toBe('Which fields does the “Team” index layout show?');
+      expect(texts(index)[0]).toBe('Add more space between the entries in the “Journal” index layout');
+      expect(texts(run(state, { template: { collectionId: 'posts', archive: true, name: 'Journal' } }, { ask: true }))[0]).toBe('Which fields does the “Journal” index layout show?');
+      const askEntry = run(state, { template: { collectionId: 'posts', name: 'Team' } }, { ask: true });
+      expectWorkspace(state, askEntry, true);
+      expect(texts(askEntry)[0]).toBe('Which fields does the “Team” entry layout show?');
     });
   });
 
   describe('a component edited everywhere', () => {
     // Only a code component is told apart, by its kind; any other id stands for a managed design.
-    const managed = (_state: ProjectState) => ({ id: 'design_split_hero' });
+    const component = { id: 'design_split_hero', name: 'Split hero' };
+    const heading: ElementRef = { owner: { kind: 'component', id: component.id }, instancePath: [], nodeId: 'n_heading' } as unknown as ElementRef;
 
     it('names the component in Edit and in Ask', () => {
       const state = biz();
-      const def = managed(state);
-      const component = { id: def.id, name: 'Split hero' };
       const edit = run(state, { component });
       expectWorkspace(state, edit, false);
-      expect(texts(edit)[0]).toBe('Make the spacing in “Split hero” work better on phones');
+      expect(texts(edit)).toEqual(['Make the spacing in “Split hero” work better on phones', 'Improve the contrast and readability of the text in “Split hero”']);
+      expect(texts(run(state, { component: { ...component, name: 'Price row' } }))[0]).toBe('Make the spacing in “Price row” work better on phones');
       const ask = run(state, { component }, { ask: true });
       expectWorkspace(state, ask, true);
       expect(texts(ask)[0]).toBe('Which properties can I change on “Split hero”, and where?');
     });
 
-    it('keeps to a selected element inside it', () => {
+    it('keeps to a selected element inside it, and to the whole component when the message does not', () => {
       const state = biz();
-      const def = managed(state);
-      const selection = { owner: { kind: 'definition', id: def.id }, instancePath: [], nodeId: 'gone' } as unknown as ElementRef;
-      const scope = { component: { id: def.id, name: 'Split hero' }, selection, selectionLabel: 'Heading' };
+      const scope = { component, selection: heading, selectionLabel: 'Heading' };
       const edit = run(state, scope, { toSelection: true });
       expectWorkspace(state, edit, false);
-      expect(texts(edit).join('\n')).not.toContain('“Split hero”');
-      expect(texts(run(state, scope, { ask: true, toSelection: true }))[0]).toBe('Where do I change the heading in the Inspector?');
+      expect(texts(edit)).toEqual(['Make the heading stand out more', 'Improve the spacing around the heading on phones']);
+      expect(texts(run(state, scope, { ask: true, toSelection: true }))[0]).toBe('What does the heading in “Split hero” show, and where does it come from?');
+      expect(texts(run(state, scope))[0]).toBe('Make the spacing in “Split hero” work better on phones');
     });
 
     it('offers a code component’s source changes only with Developer mode on', () => {
       const state = biz();
-      const code = { id: 'code_price', name: 'Price card', kind: 'code', owner: 'project' } as unknown as ComponentDefinition;
-      state.components.code_price = code;
-      const component = { id: 'code_price', name: 'Price card' };
-      expect(run(state, { component })).toEqual([]);
-      expectWorkspace(state, run(state, { component }, { developerMode: true }), false);
-      expectWorkspace(state, run(state, { component }, { ask: true }), true);
+      state.components.code_price = { id: 'code_price', name: 'Price card', kind: 'code', owner: 'project' } as unknown as ComponentDefinition;
+      const code = { id: 'code_price', name: 'Price card' };
+      expect(run(state, { component: code })).toEqual([]);
+      expect(texts(run(state, { component: code }, { developerMode: true }))).toEqual(['Make the layout of “Price card” work better on phones', 'Fix any accessibility issues in the markup of “Price card”']);
+      expect(texts(run(state, { component: code }, { ask: true }))).toEqual(['Which properties can I change on “Price card”, and where?', 'What defaults and variants does “Price card” define?']);
     });
   });
 });

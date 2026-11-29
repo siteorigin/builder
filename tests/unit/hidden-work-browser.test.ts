@@ -61,6 +61,8 @@ const ENTRY = [
   // Shows a panel, and reads what it shows in that same commit, before any effect or later render.
   '  showing: (patch, read) => { flushSync(() => useStore.setState(patch)); return read.map((sel) => window.so.read(sel)); },',
   "  starters: () => [...document.querySelectorAll('#chat .suggestion')].map((el) => el.textContent.trim()),",
+  // Presses a starter, and says what the composer then holds and how far its next message reaches.
+  "  pressStarter: (i) => { const before = useStore.getState().chatContextEnabled.scope; flushSync(() => document.querySelectorAll('#chat .suggestion')[i].click()); return { draft: document.querySelector('#chat textarea').value, before, scope: useStore.getState().chatContextEnabled.scope }; },",
   // The writer's bar buttons, read as it is shown in the same turn, before React draws it again (as a script that shows
   // the writer and presses one of them in one go reads them).
   "  barAsShown: (patch) => { useStore.setState(patch); return [...document.querySelectorAll('#writer .post-bar button')].map((b) => b.textContent.trim()); }",
@@ -190,8 +192,17 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
     const onPost = await so<string[]>('starters');
     expect(onPost.length).toBeGreaterThanOrEqual(2);
     expect(onPost.every((t) => t.includes(`“${title}”`))).toBe(true);
+    // Pressed, it fills the box and leaves the message about the post, never widened to the whole site.
+    const pressed = await so<{ draft: string; before: string; scope: string }>('pressStarter', 0);
+    expect(pressed.draft).toBe(onPost[0]);
+    expect(pressed.scope).toBe(pressed.before);
+    expect(pressed.scope).not.toBe('site');
+    await so('set', { chatDrafts: {} });
     await so('set', { chatMode: 'ask' });
-    expect((await so<string[]>('starters')).every((t) => t.includes(`“${title}”`))).toBe(true);
+    const askedPost = await so<string[]>('starters');
+    expect(askedPost.length).toBeGreaterThanOrEqual(2);
+    expect(askedPost[0]).toBe(`Summarize the post “${title}” in a few sentences`);
+    expect(askedPost.every((t) => t.includes(`“${title}”`))).toBe(true);
     // The Overview, with the Home page open behind it: search and AI readiness starters, and nothing about a page.
     await so('set', { chatMode: 'edit', seoSubject: null });
     const overview = await so<string[]>('starters');
@@ -202,6 +213,11 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
     const asked = await so<string[]>('starters');
     expect(asked[0]).toBe('Which SEO findings should I fix first, and why?');
     expect(asked.join('\n')).not.toMatch(/“Home”|“Services”/);
+    // The posts' index: starters about it, by its heading.
+    await so('set', { chatMode: 'edit', seoSubject: { kind: 'archive', collectionId: 'posts' } });
+    const index = await so<string[]>('starters');
+    expect(index[0]).toMatch(/^Write a better search description for the “.+” index$/);
+    expect(index.join('\n')).not.toMatch(/“Home”|“Services”/);
   });
 
   it('leave the writer’s bar and toolbar as they were while hidden, and up to date at once when shown', async () => {

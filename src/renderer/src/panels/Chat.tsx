@@ -889,7 +889,7 @@ export function Chat() {
     ? shownStarters.current
     : (shownStarters.current = !fresh
     ? []
-    : (workspaceStarters({ state: st, assetUsage: snap.assetUsage, scope, ask: askMode, toSelection, developerMode: !!settings?.developerMode, seoFindings: scope.seo ? seoFindingsOf(st) : undefined, entryNoun: scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : undefined }) ??
+    : (workspaceStarters({ state: st, scope, ask: askMode, toSelection, developerMode: !!settings?.developerMode, seoFindings: scope.seo ? seoFindingsOf(st) : undefined, entryNoun: scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : undefined }) ??
       (askMode
       ? // A question's strongest use is finding where something is edited, so its starters ask that about what is here.
         page
