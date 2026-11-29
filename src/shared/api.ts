@@ -942,6 +942,23 @@ export interface ChatImageRef {
   format?: string;
 }
 
+/**
+ * A file the assistant made for the author to save (#1926), as its turn names it: its stored copy is kept with the
+ * conversation by `id`, and offered under `name`.
+ */
+export interface ChatGeneratedFile {
+  /** `gf_` and a short random ID. */
+  id: string;
+  /** The name it is offered under, with its format's extension. */
+  name: string;
+  format: 'md' | 'csv' | 'json' | 'txt';
+  /** Its size in bytes. */
+  bytes: number;
+}
+
+/** What came of saving a generated file: where it went, or why it was not saved (nothing to say when the chooser was closed). */
+export type GeneratedFileSaveResult = { ok: true; path: string; message: string } | { ok: false; message?: string };
+
 /** A text file attached to a message as source copy (#1925): its name and its text as read when it was attached. */
 export interface ChatTextFile {
   /** `tf_` and a short random ID: two files with the same name are told apart by it. */
@@ -1057,6 +1074,11 @@ export interface ChatMessage {
      * HTML review sheet…", which saves that edition by its ID. Kept however the turn's changes end, as the edition is.
      */
     reviewEdition?: ChatReviewEdition;
+    /**
+     * Files the turn made for the author to save (#1926): Markdown, CSV, JSON or plain text, kept privately with the
+     * conversation. Offered on the turn with "Save…" however it reads, as an answer or a card.
+     */
+    files?: ChatGeneratedFile[];
     error?: string;
     /** The run's tokens in all, and each answered model turn's in order: null where the provider did not report them. */
     usage?: TokenUsage & { turns?: Array<TokenUsage | null> };
@@ -2237,6 +2259,12 @@ export interface BuilderApi {
      * other one can't be. Null when nothing was chosen.
      */
     chooseTextFiles(): Promise<{ files: Array<{ name: string; text: string }>; refused: string[] } | null>;
+    /**
+     * Save a copy of file `fileId`, which a turn of conversation `conversationId` made (#1926), where the author
+     * chooses: the chooser offers its name in Documents. `workspaceKey` is the opening of the project it was made in;
+     * main refuses any other.
+     */
+    saveGeneratedFile(conversationId: string, fileId: string, workspaceKey: string): Promise<GeneratedFileSaveResult>;
     /** Stop the AI. Given the request's ID, resolves once that request has ended and its changes are
      *  rolled back; `stopped` is false when it had already ended (or another request is running). */
     stop(): Promise<void>;

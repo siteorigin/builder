@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
-import type { BaseWindow, KeyboardEvent, MenuItem } from 'electron';
+import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions } from 'electron';
 import { join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, release } from 'node:os';
@@ -13,7 +13,7 @@ import type { PreviewControlRequest, PreviewControlResult, PreviewControlSetting
 import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
 import { parseImageEdit } from '@shared/image-edit';
-import { Controller, resourcesDir, suggestedProjectsFolder } from './controller';
+import { Controller, isInside, resourcesDir, suggestedProjectsFolder } from './controller';
 import { installedCatalogue, loadInstalledPacks, packPreview, packRoots } from './packs/installed';
 import { createPacksGate } from './packs/gate';
 import { createCloudProviders } from './cloud-providers';
@@ -59,6 +59,8 @@ import { setEditorHandOff } from './external-editor';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
 import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
+import { saveGeneratedFile } from './chat-downloads';
+import { atomicWrite } from './project/fsutil';
 import { installSourceTestHosts } from './sources/test-hosts';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
@@ -1242,6 +1244,24 @@ function registerIpc() {
   handle('ai:chooseTextFiles', async () => {
     const r = await dialog.showOpenDialog(win!, { title: 'Attach text files', properties: ['openFile', 'multiSelections'], filters: TEXT_FILE_FILTERS });
     return r.canceled || !r.filePaths.length ? null : readChosenTextFiles(r.filePaths);
+  });
+  // A copy of a file a turn made (#1926), found by its conversation and ID, saved where the author chooses; only in the
+  // opening it was asked from. Saving reads the project, so a read-only view can save one too.
+  handle('ai:saveGeneratedFile', async (conversationId: unknown, fileId: unknown, key?: unknown) => {
+    const session = controller.session;
+    if (typeof key !== 'string' || key !== controller.openingKey || !session) return { ok: false, message: 'The project changed, so the file was not saved.' };
+    return saveGeneratedFile({
+      find: () => orchestrator.generatedFile(conversationId, fileId),
+      choose: async (options) => {
+        const r = await dialog.showSaveDialog(win!, options as SaveDialogOptions);
+        return r.canceled || !r.filePath ? null : r.filePath;
+      },
+      documents: app.getPath('documents'),
+      projectDir: session.dir,
+      isInside,
+      stillOpen: () => controller.openingKey === key && controller.session === session,
+      write: (path, data) => atomicWrite(path, data)
+    });
   });
   handle('ai:send', (text: string, ctx, conversationId?: string, recipient?: unknown) => sendAi(text, ctx, typeof conversationId === 'string' ? conversationId : undefined, recipient));
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.

@@ -4,7 +4,7 @@ import { projectFontFamilies } from '@shared/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatChange, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
+import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatChange, type ChatCheck, type ChatContext, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
@@ -18,6 +18,8 @@ import { autoTitle, byRecentActivity, cleanTitle, NEW_CONVERSATION, storedTitle,
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
 import { newId } from '@shared/ids';
+import { GENERATED_FILE_ID, generatedFilesDir, generatedFileStoredName, MAX_DOWNLOAD_TURN_BYTES, MAX_DOWNLOADS, storedGeneratedFiles, type DownloadFormat } from '@shared/chat-downloads';
+import { asksForDownload } from './downloads';
 import { canCarryOn, summaryNow, turnState, type TurnHistory } from '@shared/turns';
 import { getTheme } from '@catalogue/index';
 import { diagnosticKey, stopsExportOnly, type Diagnostic } from '@engine/validate';
@@ -1226,6 +1228,23 @@ export class Orchestrator {
     return this.liveConversation(id) ?? { conversation: c, run: this.runGoing() };
   }
 
+  /**
+   * File `fileId` a turn of conversation `conversationId` made (#1926), as the turn names it, and where its stored
+   * copy is: null when the conversation has no such file. Found by its IDs alone, never a path the editor names.
+   */
+  async generatedFile(conversationId: unknown, fileId: unknown): Promise<{ file: ChatGeneratedFile; source: string } | null> {
+    const dir = this.chatDir();
+    if (!dir || typeof conversationId !== 'string' || typeof fileId !== 'string' || !GENERATED_FILE_ID.test(fileId)) return null;
+    const read = await this.readConversation(conversationId).catch(() => null);
+    if (!read) return null;
+    for (const m of read.conversation.messages) {
+      if (m?.role !== 'assistant') continue;
+      const file = storedGeneratedFiles(m.result?.files).find((f) => f.id === fileId);
+      if (file) return { file, source: join(dir, ...generatedFilesDir(read.conversation.id), generatedFileStoredName(file)) };
+    }
+    return null;
+  }
+
   /** Conversation `id` as this opening holds it in memory, copied: a request's thread, or the open one. */
   private liveConversation(id: string): ConversationState | null {
     const conv = this.runThread(id) ?? (this.conversation?.id === id ? this.conversation : null);
@@ -1331,6 +1350,8 @@ export class Orchestrator {
         if (this.deps.session() !== session) throw new Error('The project changed, so the conversation was not deleted.');
         await fs.rm(join(dir, `${id}.json`), { force: true });
         deleted.add(id);
+        // Its generated files go with it (#1926). Gone from the list already, a folder that stays costs only space.
+        await fs.rm(join(dir, id), { recursive: true, force: true }).catch(() => undefined);
       });
     } finally {
       removing.delete(id);
@@ -1910,6 +1931,47 @@ export class Orchestrator {
     let reviewQueued: { pages: ReviewPage[]; widths: ReviewWidth[] } | null = null;
     /** The last change the run tried was refused and none landed after it: an edition now would show the site without it. */
     let editRefused = false;
+    /**
+     * Files the run made for the author to save (#1926), held until it ends: written with the conversation then, when
+     * it is kept, and let go when it is stopped or fails.
+     */
+    const downloads: Array<{ file: ChatGeneratedFile; content: string }> = [];
+    const keepDownload = (f: { name: string; format: DownloadFormat; content: string; bytes: number }): { ok: true; file: ChatGeneratedFile } | { ok: false; message: string } => {
+      // Asked for again under the same name, the newer content stands, in its place.
+      const same = downloads.findIndex((d) => d.file.name === f.name);
+      const others = downloads.filter((_, i) => i !== same);
+      if (others.length >= MAX_DOWNLOADS) return { ok: false, message: `A reply can carry up to ${MAX_DOWNLOADS} files, and this one has them. Put the rest in one of those, or say what is left in your reply.` };
+      if (others.reduce((n, d) => n + d.file.bytes, 0) + f.bytes > MAX_DOWNLOAD_TURN_BYTES) return { ok: false, message: `The files would come to more than the ${Math.round(MAX_DOWNLOAD_TURN_BYTES / 1024)} KB a reply can carry. Make this one shorter.` };
+      const made = { file: { id: newId('gf', 12), name: f.name, format: f.format, bytes: f.bytes }, content: f.content };
+      if (same >= 0) downloads[same] = made;
+      else downloads.push(made);
+      return { ok: true, file: { ...made.file } };
+    };
+    /**
+     * The run's files written beside its conversation, when it is kept (#1926): its result names those written. Run in
+     * turn with the conversation's other file changes, never into a conversation deleted, a project taken over or
+     * closed meanwhile; a file that can't be written is said as a check, and the turn's outcome stays as it was.
+     */
+    const publishDownloads = async (status: RunStatus): Promise<{ files: ChatGeneratedFile[]; checks: ChatCheck[] }> => {
+      const made = downloads.splice(0);
+      if (!made.length || (status !== 'completed' && status !== 'partial' && status !== 'no-changes')) return { files: [], checks: [] };
+      const { opening, session: owner, dir, conv, deleted } = run.transcript;
+      const notSaved = (why: string): { files: ChatGeneratedFile[]; checks: ChatCheck[] } => ({ files: [], checks: made.map((d): ChatCheck => ({ status: 'issue', text: `The file “${d.file.name}” could not be kept: ${why}` })) });
+      const target = join(dir, ...generatedFilesDir(conv.id));
+      try {
+        const wrote = await this.queueFileChange(async () => {
+          if (opening !== this.opening || owner.readOnly || deleted.has(conv.id)) return false;
+          await fs.mkdir(target, { recursive: true });
+          for (const d of made) await fs.writeFile(join(target, generatedFileStoredName(d.file)), d.content, { flag: 'wx' });
+          return true;
+        });
+        if (!wrote) return notSaved('the project or the conversation changed while it was made.');
+      } catch (e) {
+        await Promise.all(made.map((d) => fs.rm(join(target, generatedFileStoredName(d.file)), { force: true }).catch(() => undefined)));
+        return notSaved(`${e instanceof Error ? e.message : String(e)} Ask for it again.`);
+      }
+      return { files: made.map((d) => d.file), checks: [] };
+    };
     const finish = async (status: RunStatus, summary: string, extra: Partial<NonNullable<ChatMessage['result']>> = {}) => {
       // A question whose label check is cut off or fails still has the answer it gave before the check; one stopped
       // stays stopped (a live session's host withholds it when it takes the AI away) and says that answer. A failure
@@ -1932,7 +1994,8 @@ export class Orchestrator {
       // A review edition queued by a request that never reached its capture (failed, stopped, out of steps) says so (#1984).
       const reviewLeft: ChatCheck[] = reviewQueued ? [{ status: 'issue', text: 'The client review edition was not captured, because this request did not finish. Ask for it again.' }] : [];
       reviewQueued = null;
-      const checks = [...(extra.checks ?? []), ...reviewLeft, ...drafts.lost.map((text): ChatCheck => ({ status: 'issue', text })), ...versionsSaved.map((n): ChatCheck => ({ status: 'pass', text: `Saved the version "${n}" (History, Versions).` }))];
+      const kept = await publishDownloads(status);
+      const checks = [...(extra.checks ?? []), ...reviewLeft, ...kept.checks, ...drafts.lost.map((text): ChatCheck => ({ status: 'issue', text })), ...versionsSaved.map((n): ChatCheck => ({ status: 'pass', text: `Saved the version "${n}" (History, Versions).` }))];
       // A turn its model never answered (stopped before a reply, refused, never delivered) still says which model it
       // was for, and that it went unanswered: that model may not have its messages, so the next one still warns.
       if (!run.reached && msg.model) msg.model.unanswered = true;
@@ -1954,7 +2017,8 @@ export class Orchestrator {
         ...(extra.repair ? { repair: extra.repair } : {}),
         ...(extra.needs ? { needs: extra.needs } : {}),
         ...(sourceDrafts.length ? { sourceDrafts } : {}),
-        ...(extra.reviewEdition ? { reviewEdition: extra.reviewEdition } : {})
+        ...(extra.reviewEdition ? { reviewEdition: extra.reviewEdition } : {}),
+        ...(kept.files.length ? { files: kept.files } : {})
       };
       for (const a of activities) if (a.status === 'running') a.status = status === 'completed' || status === 'partial' || status === 'no-changes' ? 'done' : 'error';
       this.setStatus(status);
@@ -2097,6 +2161,12 @@ export class Orchestrator {
     const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(maskMentions(userMsg.text));
     /** And to capture one: asking which there are lists them, and captures nothing. */
     const captureAsked = reviewAsked && asksToCaptureReviewEdition(maskMentions(userMsg.text));
+    /**
+     * The author asks for a file to save (#1926): a question's request too, as making one changes nothing on the site.
+     * Never a guest's, whose turn has nowhere to offer it, nor one in a project open read-only, whose conversations are
+     * never written.
+     */
+    const downloadAsked = !run.delegation && !session.readOnly && (asksForDownload(maskMentions(userMsg.text)) || (CONTINUE.test(userMsg.text) && !!request && asksForDownload(maskMentions(request))));
     /** The author asks to save a component to their personal library, or to use one from it (#1970): only then may the run write to it, or insert from it. */
     const libraryAsked = (asks: (text: string) => boolean) => !run.delegation && (asks(maskMentions(userMsg.text)) || (CONTINUE.test(userMsg.text) && !!request && asks(maskMentions(request))));
     const libraryWanted = { save: libraryAsked(asksToSaveToLibrary), use: libraryAsked(asksToUseLibrary) };
@@ -2242,6 +2312,7 @@ export class Orchestrator {
         ...(versionAsked && !!session.saveVersionForRun ? { versionRequest: true } : {}),
         ...(reviewAsked ? { reviewRequest: true } : {}),
         ...(captureAsked ? { captureRequest: true } : {}),
+        ...(downloadAsked ? { downloadRequest: true } : {}),
         attachedImages: !!userMsg.images?.length,
         attachedFiles: attachedFiles.size > 0,
         ask,
@@ -2915,6 +2986,7 @@ export class Orchestrator {
       // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
       ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal) } : {}),
       attachedFile: (id) => attachedFiles.get(id) ?? null,
+      ...(downloadAsked ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
       ask: (question, choices, widenScope, images) => askUser(question, choices, widenScope, images),
       authorEdits: () => {
         const saves = run.authorEdits.splice(0);
