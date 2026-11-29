@@ -2612,7 +2612,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Connect an AI provider with my API key',
     start: 'A project open, Settings closed',
-    routes: ['toolbar:Settings', 'command:settings', 'item:Toolbar:Settings…', 'item:Chat:Manage providers and keys…', 'dialog:Settings › AI assistant › API key'],
+    routes: ['toolbar:Settings', 'command:settings', 'command:settings-ai', 'item:Toolbar:Settings…', 'item:Chat:Manage providers and keys…', 'dialog:Settings › AI assistant › API key'],
     outcome: 'The key is stored in a user-only local file and never in the OS keychain; once typed, it never comes back in an observation, a screenshot or a run record; in a zoomed-in interface Settings… is in the More menu',
     scenario: 'Business starter · none',
     proof: [
@@ -2695,13 +2695,26 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Send visitors from old addresses to the pages that replaced them',
     start: 'Business site, Site styles › Redirects',
-    routes: ['command:redirects', 'panel:Site styles › Redirects'],
+    routes: ['command:View:*', 'panel:Site styles › Redirects'],
     outcome: 'Redirects opens Site styles with its Redirects section expanded and Add redirect focused; a redirect is added, edited and removed there, and its problems are named on the row',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/redirect-form-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/redirects.test.ts', kind: 'unit' }
+    ]
+  },
+  {
+    id: 'settings.site-sections',
+    area: 'settings',
+    intent: 'Jump straight to one of the site settings from the Command Menu',
+    start: 'Business site, Command Menu open',
+    routes: ['key:k', 'command:View:*'],
+    outcome: 'Searching for a setting (languages, analytics, head HTML, search, llms.txt, robots.txt, visitor text, 404, redirects) offers its section, and picking it opens Site styles with that section expanded',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/remote-shell-editor.test.ts', kind: 'unit' }
     ]
   },
   {
