@@ -701,6 +701,32 @@ describe('the release’s own sections (#1341)', () => {
     expect(findContent(quote.s, 'QZ')).toEqual([]);
   });
 
+  it('finds and replaces the words a section keeps in an object property, as it does a list item’s (#1776)', () => {
+    const bento = insert(fresh(), 'features.bento');
+    const featured = (bento.s.components[bento.node.definitionId].properties.featured as { default: Record<string, unknown> }).default;
+    const items = structuredClone((bento.node.props.items ?? (bento.s.components[bento.node.definitionId].properties.items as { default: ListItem[] }).default) as ListItem[]);
+    items[0].title = 'ORIONBENTO Standard Card';
+    bento.node.props.items = items;
+    bento.node.props.featured = { ...featured, title: 'ORIONBENTO Featured', description: 'ORIONBENTO copy' };
+    expect(labels(bento.s, 'ORIONBENTO')).toEqual([
+      ['Featured card title', undefined],
+      ['Featured card description', undefined],
+      [expect.stringMatching(/ › ORIONBENTO Standard Card › Title$/), undefined]
+    ]);
+    const { after } = apply(bento.s, findContent(bento.s, 'ORIONBENTO Featured'), 'Studio');
+    // One field of the object changes; its other fields stay as they are.
+    expect(instanceOf(after, 'features.bento', home(after).id).props.featured).toEqual({ ...featured, title: 'Studio', description: 'ORIONBENTO copy' });
+
+    const compare = insert(fresh(), 'pricing.compare');
+    const plan = (compare.s.components[compare.node.definitionId].properties.planOne as { default: Record<string, unknown> }).default;
+    compare.node.props.planOne = { ...plan, name: 'ORIONPLAN Studio' };
+    expect(labels(compare.s, 'ORIONPLAN')).toEqual([['First plan name', undefined]]);
+    // The third plan shows only while it has a name, and its words with it.
+    const third = (compare.s.components[compare.node.definitionId].properties.planThree as { default: Record<string, unknown> }).default;
+    compare.node.props.planThree = { ...third, name: '', price: 'ORIONPRICE' };
+    expect(findContent(compare.s, 'ORIONPRICE')).toEqual([]);
+  });
+
   it('reads the frame a design chooses for a screenshot hero it places from what that design is given', () => {
     const { s } = insert(fresh(), 'hero.screenshot');
     const hero = Object.values(s.components).find((d) => d.owner === 'theme' && d.componentId === 'hero.screenshot')!;
