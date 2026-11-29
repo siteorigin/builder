@@ -289,6 +289,9 @@ export function SettingsModal() {
       return;
     }
     setKeyBusy(true);
+    // A test still running was started with the key this save replaces: its answer must not switch Chat to the new one.
+    testRun.current += 1;
+    setTesting(null);
     try {
       setProviders(await api.ai.setKey(provider, submitted));
     } catch (e) {
