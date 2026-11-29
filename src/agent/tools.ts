@@ -1061,9 +1061,14 @@ export function toolsForRun(
  * nothing to a run limited to less (it asks to widen first). Only with Developer mode and a host for them, never for a
  * live-session guest; a small model only when the request asks about endpoints.
  */
-function withEndpointTools(run: RunTools, opts: { endpoints?: boolean; endpointRequest?: boolean; codeEnabled: boolean; delegated?: boolean; task?: 'component' }): RunTools {
+function withEndpointTools(
+  run: RunTools,
+  opts: { endpoints?: boolean; endpointRequest?: boolean; codeEnabled: boolean; delegated?: boolean; selection?: unknown; entry?: unknown; layout?: unknown; definitionTarget?: unknown }
+): RunTools {
   if (!opts.endpoints || !opts.codeEnabled || opts.delegated || run.task || (run.focused && !opts.endpointRequest)) return run;
-  const names = run.mode === 'site' ? ENDPOINT_TOOLS : run.mode === 'ask' ? ENDPOINT_READS : [];
+  // A question about a selection, a component, a post or a layout reads that, never the site's server code.
+  const scoped = !!(opts.selection || opts.entry || opts.layout || opts.definitionTarget);
+  const names = run.mode === 'site' ? ENDPOINT_TOOLS : run.mode === 'ask' && !scoped ? ENDPOINT_READS : [];
   const extra = names.filter((n) => !run.tools.some((t) => t.name === n)).map(plainTool);
   return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;
 }
@@ -1589,10 +1594,11 @@ export interface ToolHost {
   /** `images`: library images offered as choices, already checked to be in the project. */
   ask(question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[]): Promise<string>;
   /**
-   * Ask the author the app's own question (#1964), worded by a tool and never by the model, and wait for the answer:
-   * the choice they picked, or what they typed. Their held edits are not saved while it waits.
+   * Ask the author the app's own question (#1964, #1974), worded by a tool and never by the model, and wait for the
+   * answer: the choice they picked, or what they typed. `detail` (what an endpoint save or test would write or send) is
+   * shown whole beneath it. Their held edits are not saved while it waits. Without it an endpoint tool asks with `ask`.
    */
-  confirm?(question: string, choices: string[]): Promise<string>;
+  confirm?(question: string, choices: string[], detail?: string): Promise<string>;
   /**
    * What the author saved of their own while the question just answered waited (#1281), in their words, each once:
    * taken by the answer that tells the model.

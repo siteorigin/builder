@@ -1,8 +1,8 @@
 /**
  * An AI run's endpoint files (#1974): the site's API endpoints and variable declarations a run writes besides its
- * documents are its History step's, with its documents. Undo takes them back and Redo puts them back; a rollback and a
- * crash recovery take them back; and a file the author changed meanwhile (in the Endpoints panel, say) is never
- * overwritten: it is left as it is and named.
+ * documents are its History step's, with its documents. Undo takes them back and Redo puts them back, in the same
+ * journaled change as the documents and the undo position; a rollback and a crash recovery take them back; and a file
+ * the author changed meanwhile (in the Endpoints panel, say) is never overwritten: it is left as it is and named.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,11 +10,27 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
-import { ProjectSession } from '../../src/main/project/session';
+
+/** A hook run as each run file is about to be put in place: a crash or another editor's save, at that moment. */
+const fault = vi.hoisted(() => ({ beforePut: null as null | ((path: string) => void) }));
+vi.mock('../../src/main/project/run-files', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../src/main/project/run-files')>();
+  return {
+    ...mod,
+    putRunFile: async (dir: string, path: string, expected: string | null, next: string | null) => {
+      fault.beforePut?.(path);
+      return mod.putRunFile(dir, path, expected, next);
+    }
+  };
+});
+
+const { ProjectSession } = await import('../../src/main/project/session');
+type Session = InstanceType<typeof ProjectSession>;
 
 const dirs: string[] = [];
-const open: ProjectSession[] = [];
+const open: Session[] = [];
 afterEach(async () => {
+  fault.beforePut = null;
   vi.restoreAllMocks();
   for (const s of open.splice(0)) await s.close().catch(() => undefined);
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
@@ -43,8 +59,9 @@ const put = (dir: string, rel: string, t: string) => {
   writeFileSync(at(dir, rel), t);
 };
 /** History as the session holds it, with each step's files. */
-const historyOf = (s: ProjectSession) => (s as unknown as { history: { cursor: number; entries: Array<{ runId?: string; docs: Record<string, unknown>; files?: Record<string, { before: string | null; after: string | null }> }> } }).history;
-const rename = (s: ProjectSession, runId: string, name: string) => s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'AI', source: 'ai', runId, history: false });
+const historyOf = (s: Session) => (s as unknown as { history: { cursor: number; entries: Array<{ id: string; runId?: string; docs: Record<string, unknown>; files?: Record<string, { before: string | null; after: string | null }> }> } }).history;
+const markerFiles = (dir: string) => Object.keys((JSON.parse(readFileSync(at(dir, '.siteorigin/sessions/active-run.json'), 'utf8')) as { files?: Record<string, unknown> }).files ?? {});
+const rename = (s: Session, runId: string, name: string) => s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'AI', source: 'ai', runId, history: false });
 
 describe('an AI run’s endpoint files', () => {
   it('are one History step with its documents: Undo takes them all back, Redo puts them back', async () => {
@@ -77,21 +94,53 @@ describe('an AI run’s endpoint files', () => {
     expect(s.state.site.name).toBe('Solar leads');
     expect(text(dir, LEAD)).toContain('POST');
     expect(text(dir, ENV_NAMES_FILE)).toBe('["CRM_URL"]\n');
+    expect(text(dir, ENV_DECLARATIONS_FILE)).toBe(ENV_DECLARATIONS);
   });
 
-  it('make a History step of their own when the run changed no document, and an existing endpoint goes back as it was', async () => {
+  it('make a History step of their own when the run changed no document, and none when they end as they began', async () => {
     const { dir, s } = await make();
-    put(dir, QUOTE, 'export const GET = () => new Response("v1");\n');
+    put(dir, QUOTE, 'v1');
     await s.beginRun('run_quote');
     expect(s.runChanged()).toBe(false);
-    expect(await s.writeRunFiles('run_quote', [{ path: QUOTE, expected: 'export const GET = () => new Response("v1");\n', next: 'export const GET = () => new Response("v2");\n' }])).toEqual({ ok: true });
+    expect(await s.writeRunFiles('run_quote', [{ path: QUOTE, expected: 'v1', next: 'v2' }])).toEqual({ ok: true });
     expect(s.runChanged()).toBe(true);
     expect(await s.completeRun('AI: quote v2')).toBe(true);
     expect(historyOf(s).entries.at(-1)?.docs).toEqual({});
     expect((await s.undoGroup('run_quote')).ok).toBe(true);
-    expect(text(dir, QUOTE)).toContain('v1');
+    expect(text(dir, QUOTE)).toBe('v1');
     expect((await s.redo()).ok).toBe(true);
-    expect(text(dir, QUOTE)).toContain('v2');
+    expect(text(dir, QUOTE)).toBe('v2');
+
+    // Changed and changed back: nothing to record.
+    const steps = historyOf(s).entries.length;
+    await s.beginRun('run_back');
+    await s.writeRunFiles('run_back', [{ path: QUOTE, expected: 'v2', next: 'v3' }]);
+    await s.writeRunFiles('run_back', [{ path: QUOTE, expected: 'v3', next: 'v2' }]);
+    expect(s.runChanged()).toBe(false);
+    expect(await s.completeRun('AI: nothing')).toBe(false);
+    expect(historyOf(s).entries.length).toBe(steps);
+  });
+
+  it('let a run go on from its own last version, and take every version back to the first', async () => {
+    const { dir, s } = await make();
+    put(dir, QUOTE, 'v1');
+    await s.beginRun('run_more');
+    await s.writeRunFiles('run_more', [{ path: QUOTE, expected: 'v1', next: 'ai one' }]);
+    expect(await s.writeRunFiles('run_more', [{ path: QUOTE, expected: 'ai one', next: 'ai two' }])).toEqual({ ok: true });
+    await s.completeRun('AI: quote twice');
+    expect(historyOf(s).entries.at(-1)?.files?.[QUOTE]).toBeDefined();
+    expect((await s.undo()).ok).toBe(true);
+    expect(text(dir, QUOTE)).toBe('v1');
+    expect((await s.redo()).ok).toBe(true);
+    expect(text(dir, QUOTE)).toBe('ai two');
+
+    // Stopped while the file still holds an earlier version the run wrote: that is the run's too.
+    await s.beginRun('run_earlier');
+    await s.writeRunFiles('run_earlier', [{ path: QUOTE, expected: 'ai two', next: 'ai three' }]);
+    await s.writeRunFiles('run_earlier', [{ path: QUOTE, expected: 'ai three', next: 'ai four' }]);
+    writeFileSync(at(dir, QUOTE), 'ai three');
+    expect(await s.abortRun()).toEqual({ restored: true });
+    expect(text(dir, QUOTE)).toBe('ai two');
   });
 
   it('are rolled back with the documents, leaving one the author changed meanwhile as they left it', async () => {
@@ -110,6 +159,20 @@ describe('an AI run’s endpoint files', () => {
     expect(text(dir, LEAD)).toBe('author lead');
   });
 
+  it('keep the declarations that read names the author added since', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_env');
+    await s.writeRunFiles('run_env', [
+      { path: ENV_NAMES_FILE, expected: null, next: '["CRM_URL"]\n' },
+      { path: ENV_DECLARATIONS_FILE, expected: null, next: ENV_DECLARATIONS }
+    ]);
+    // The author declares a second name in the panel, which writes the names alone.
+    writeFileSync(at(dir, ENV_NAMES_FILE), '["CRM_URL","CRM_KEY"]\n');
+    expect(await s.abortRun()).toEqual({ restored: false, kept: [ENV_NAMES_FILE] });
+    expect(text(dir, ENV_NAMES_FILE)).toBe('["CRM_URL","CRM_KEY"]\n');
+    expect(text(dir, ENV_DECLARATIONS_FILE)).toBe(ENV_DECLARATIONS);
+  });
+
   it('refuse a later write to a file the author changed after the run wrote it, whatever the run read since', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_again');
@@ -123,20 +186,48 @@ describe('an AI run’s endpoint files', () => {
     expect(text(dir, LEAD)).toBe('author');
   });
 
-  it('are only files an AI request may change, for the run that holds the project', async () => {
+  it('keep only the files of a batch that were written, when another editor saves one as it lands', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_batch');
+    fault.beforePut = (path) => {
+      if (path === ENV_DECLARATIONS_FILE) put(dir, ENV_DECLARATIONS_FILE, '// the developer’s own\n');
+    };
+    const r = await s.writeRunFiles('run_batch', [
+      { path: ENV_NAMES_FILE, expected: null, next: '["CRM_URL"]\n' },
+      { path: ENV_DECLARATIONS_FILE, expected: null, next: ENV_DECLARATIONS }
+    ]);
+    fault.beforePut = null;
+    expect(r).toMatchObject({ ok: false, conflict: ENV_DECLARATIONS_FILE });
+    expect(text(dir, ENV_NAMES_FILE)).toBe('["CRM_URL"]\n');
+    expect(text(dir, ENV_DECLARATIONS_FILE)).toBe('// the developer’s own\n');
+    // The marker names only what was written, so a rollback never takes the developer's file for the run's.
+    expect(markerFiles(dir)).toEqual([ENV_NAMES_FILE]);
+    expect(await s.abortRun()).toEqual({ restored: true });
+    expect(has(dir, ENV_NAMES_FILE)).toBe(false);
+    expect(text(dir, ENV_DECLARATIONS_FILE)).toBe('// the developer’s own\n');
+  });
+
+  it('are only files an AI request may change, for the run that holds the project, while it may', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_paths');
     for (const path of ['src/routes/+server.ts', 'src/routes/about/+page.svelte', 'src/routes/(shop)/api/cart/+server.ts', 'src/routes/api/.hidden/+server.ts', '.env', 'siteorigin/site.json', 'src/routes/api/../+server.ts'])
       expect((await s.writeRunFiles('run_paths', [{ path, expected: null, next: 'x' }])).ok, path).toBe(false);
     expect(await s.writeRunFiles('run_other', [{ path: LEAD, expected: null, next: 'x' }])).toMatchObject({ ok: false });
+    // Named twice in one batch, nothing is written.
+    expect(await s.writeRunFiles('run_paths', [{ path: LEAD, expected: null, next: 'x' }, { path: LEAD, expected: null, next: 'y' }])).toMatchObject({ ok: false });
+    // Developer mode turned off as the write was about to land.
+    expect(await s.writeRunFiles('run_paths', [{ path: LEAD, expected: null, next: 'x' }], () => false)).toMatchObject({ ok: false });
+    // Too large for its own Undo to read back.
+    expect(await s.writeRunFiles('run_paths', [{ path: LEAD, expected: null, next: '多'.repeat(200_000) }])).toMatchObject({ ok: false });
     // A file that is there already is not one the run reads as missing.
     put(dir, QUOTE, 'there');
     expect(await s.writeRunFiles('run_paths', [{ path: QUOTE, expected: null, next: 'x' }])).toMatchObject({ ok: false, conflict: QUOTE });
     expect(text(dir, QUOTE)).toBe('there');
     expect(has(dir, LEAD)).toBe(false);
+    expect(s.runChanged()).toBe(false);
   });
 
-  it('keep Undo from moving anything when an endpoint changed since, and let Undo finish a step a crash left with its files moved', async () => {
+  it('keep Undo from moving anything when an endpoint changed since, or when another endpoint now answers at its route', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_u');
     await rename(s, 'run_u', 'AI name');
@@ -150,12 +241,43 @@ describe('an AI run’s endpoint files', () => {
     expect(historyOf(s).cursor).toBe(cursor);
     expect(s.state.site.name).toBe('AI name');
     expect(text(dir, LEAD)).toBe('author lead');
-    // Put back as the run left it, then taken away as an Undo stopped after its files would leave it.
-    writeFileSync(at(dir, LEAD), 'ai lead');
+    // Gone, as if taken back by hand: not the run's version either, so nothing moves.
     rmSync(at(dir, LEAD));
+    expect((await s.undo()).ok).toBe(false);
+    expect(s.state.site.name).toBe('AI name');
+    // As the run left it, it goes back.
+    put(dir, LEAD, 'ai lead');
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.site.name).toBe('Lead site');
     expect(has(dir, LEAD)).toBe(false);
+    // The author makes the same route in the other language: Redo would give it two endpoints.
+    put(dir, 'src/routes/api/lead/+server.js', 'export const GET = () => {};');
+    const twice = await s.redo();
+    expect(twice).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+    expect(twice.error?.message).toContain('src/routes/api/lead/+server.js');
+    expect(has(dir, LEAD)).toBe(false);
+    expect(s.state.site.name).toBe('Lead site');
+  });
+
+  it('finish an Undo a crash stopped after its documents landed, endpoint and all, when the project opens again', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_c');
+    await rename(s, 'run_c', 'AI name');
+    await s.writeRunFiles('run_c', [{ path: LEAD, expected: null, next: 'ai lead' }]);
+    await s.completeRun('AI: lead');
+    fault.beforePut = () => {
+      throw new Error('power cut');
+    };
+    await expect(s.undo()).rejects.toThrow('power cut');
+    fault.beforePut = null;
+    expect(text(dir, LEAD)).toBe('ai lead');
+    await s.releaseLock();
+    const again = await reopen(dir);
+    expect(again.state.site.name).toBe('Lead site');
+    expect(has(dir, LEAD)).toBe(false);
+    expect(historyOf(again).cursor).toBe(historyOf(again).entries.length - 1);
+    expect((await again.redo()).ok).toBe(true);
+    expect(text(dir, LEAD)).toBe('ai lead');
   });
 
   it('are taken back when a crash stops the run, leaving one the author changed since', async () => {
@@ -189,5 +311,17 @@ describe('an AI run’s endpoint files', () => {
     expect(again.recoveryNotes.join(' ')).not.toMatch(/could not be finished/);
     expect((await again.undoGroup('run_decided')).ok).toBe(true);
     expect(has(dir, LEAD)).toBe(false);
+  });
+
+  it('are never taken back on their own from the turn review, which would leave the endpoint behind', async () => {
+    const { s } = await make();
+    await s.beginRun('run_review');
+    await rename(s, 'run_review', 'AI name');
+    await s.writeRunFiles('run_review', [{ path: LEAD, expected: null, next: 'ai lead' }]);
+    await s.completeRun('AI: lead');
+    const id = historyOf(s).entries.at(-1)!.id;
+    expect(await s.reviewAiEntry(id)).toMatchObject({ ok: false, message: expect.stringContaining('API endpoints') });
+    expect(await s.revertAiEntry(id)).toMatchObject({ ok: false });
+    expect(s.state.site.name).toBe('AI name');
   });
 });

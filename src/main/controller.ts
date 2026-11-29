@@ -5385,6 +5385,7 @@ export class Controller {
         const p = current() ? loopbackPreview(this.dev?.url) : null;
         return p ? `http://127.0.0.1:${p.port}` : null;
       },
+      stillAllowed: () => current() && !signal.aborted,
       restartPreview: () => this.restartForEnvironment(s)
     });
   }

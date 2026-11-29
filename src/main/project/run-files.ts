@@ -5,11 +5,12 @@
  * what a run did to each beside its documents, so its History step, a rollback and a crash recovery take them back with
  * the documents. Nothing is followed through a link. Nothing here depends on Electron, so it is unit tested directly.
  */
+import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isApiEndpointFile, MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
-import { atomicWrite, removeEmptyDirs, sha } from './fsutil';
+import { atomicWrite, ensureDir, removeDurable, removeEmptyDirs, sha, syncDir } from './fsutil';
 import { lookPlain } from './endpoints';
 
 /** Whether an AI run may write `path` besides its documents. */
@@ -19,20 +20,68 @@ export const isRunFile = (path: unknown): path is string => typeof path === 'str
 const MAX_RUN_FILE = MAX_ENDPOINT_BYTES;
 
 /**
+ * The code of a read refused for what is at the path (a link or folder, a file too large, bytes that are not UTF-8
+ * text): someone else's file, which no run wrote, as opposed to one that could not be read just now.
+ */
+export const RUN_FILE_REFUSED = 'RUN_FILE_REFUSED';
+const refused = (message: string) => Object.assign(new Error(message), { code: RUN_FILE_REFUSED });
+
+/**
  * A run file's text in the project at `dir`, or null when nothing is there. Throws for anything but a plain file
- * reached through plain folders (a link, a folder), or one too large.
+ * reached through plain folders (a link, a folder), one too large, or one whose bytes are not UTF-8 text, which
+ * reading as text would change (all with RUN_FILE_REFUSED).
  */
 export async function readRunFile(dir: string, path: string): Promise<string | null> {
   const { abs, kind } = lookPlain(dir, path);
   if (kind === 'missing') return null;
-  if (kind === 'other') throw new Error(`${path} is not a plain file in the project (it is a folder, or reached through a link), so it is left as it is.`);
+  if (kind === 'other') throw refused(`${path} is not a plain file in the project (it is a folder, or reached through a link), so it is left as it is.`);
   const st = await fs.stat(abs);
-  if (st.size > MAX_RUN_FILE) throw new Error(`${path} is too large to change here.`);
-  return fs.readFile(abs, 'utf8');
+  if (st.size > MAX_RUN_FILE) throw refused(`${path} is too large to change here.`);
+  const bytes = await fs.readFile(abs);
+  const text = bytes.toString('utf8');
+  if (!Buffer.from(text, 'utf8').equals(bytes)) throw refused(`${path} is not UTF-8 text, so it is left as it is.`);
+  return text;
 }
 
 /** The hash a run file's text is recorded by: null for none. */
 export const runFileHash = (text: string | null): string | null => (text === null ? null : sha(text));
+
+/** Put `text` at `abs` only where nothing is: a file that turned up meanwhile is never replaced. */
+async function createOnly(abs: string, text: string): Promise<boolean> {
+  const dir = dirname(abs);
+  await ensureDir(dir);
+  const tmp = join(dir, `.${randomBytes(6).toString('hex')}.tmp`);
+  try {
+    const handle = await fs.open(tmp, 'wx');
+    try {
+      await handle.writeFile(text);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    try {
+      // Whole before it appears, and never over another.
+      await fs.link(tmp, abs);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === 'EEXIST') return false;
+      // A volume without links: made in place, still never over another.
+      if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'EXDEV' && code !== 'ENOSYS') throw e;
+      const handle = await fs.open(abs, 'wx').catch((err: NodeJS.ErrnoException) => (err.code === 'EEXIST' ? null : Promise.reject(err)));
+      if (!handle) return false;
+      try {
+        await handle.writeFile(text);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+    }
+    await syncDir(dir);
+    return true;
+  } finally {
+    await fs.rm(tmp, { force: true }).catch(() => undefined);
+  }
+}
 
 /**
  * Put `next` in run file `path` (null removes it), only while it still holds the text whose hash is `expected` (null:
@@ -51,9 +100,10 @@ export async function putRunFile(dir: string, path: string, expected: string | n
   };
   if (!(await unchanged())) return false;
   if (next === null) {
-    await fs.rm(abs, { force: true });
+    await removeDurable(abs);
     if (isApiEndpointFile(path)) await removeEmptyDirs(dirname(abs), join(dir, 'src', 'routes', 'api'));
     return true;
   }
+  if (expected === null) return createOnly(abs, next);
   return atomicWrite(abs, next, { beforeReplace: unchanged, retryCheck: unchanged });
 }

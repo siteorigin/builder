@@ -61,7 +61,10 @@ import { RSS_PATH } from '@generator/rss';
 import { HOST_REDIRECTS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, eachAtMost, ensureDir, ensureParents, inBatches, readBytesIfExists, readIfExists, readJson, removeDurable, removeEmptyDirs, safeJoin, safeJoinLooking, sha, stageWrites, syncDir, syncStaged, toJson, FolderPass, WRITES_AT_ONCE, type Looked, type StagedWrite } from './fsutil';
 import { designAt, relocateSource, textOfBytes } from './edited-design';
-import { isRunFile, putRunFile, readRunFile, runFileHash } from './run-files';
+import { isRunFile, putRunFile, readRunFile, RUN_FILE_REFUSED, runFileHash } from './run-files';
+import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
+import { listEndpoints } from './endpoints';
+import { endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, newestStoredVersion, ProjectFormatError, readProject, shareUnchanged, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
 import { perf, timed } from '../perf';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
@@ -293,6 +296,10 @@ function restoredName(name: string): string {
 }
 
 /** Every stored version a history entry restores or expects. */
+/** Run files in the order a rollback takes them: the variable names before the declarations that read them. */
+const runFileOrder = (paths: Iterable<string>) => [...paths].sort((a, b) => (a === ENV_NAMES_FILE ? -1 : b === ENV_NAMES_FILE ? 1 : 0));
+/** A run file read that failed because of what is there (a link, a folder, too large, not UTF-8): someone else's, never retried. */
+const isAuthorShaped = (e: unknown) => (e as { code?: unknown } | null)?.code === RUN_FILE_REFUSED;
 const entryBlobs = (e: HistoryEntry) => [...Object.values(e.docs), ...Object.values(e.files ?? {})].flatMap((d) => [d.before, d.after]).filter((x): x is string => !!x);
 
 /**
@@ -509,6 +516,12 @@ interface Journal {
   revision?: number;
   /** The AI run this change completes: its marker goes once the change is done. */
   finishRun?: string;
+  /**
+   * Project files besides documents (#1974, run-files.ts) an Undo or Redo of AI steps moves with them, each from the
+   * version it holds (`from`) to another (`to`), by blob hash, null for none: put in place after the documents, and by a
+   * recovery that comes first, only while each still holds `from`.
+   */
+  runFiles?: Array<{ path: string; from: string | null; to: string | null }>;
   /**
    * The marker of the AI run this change was saved into the checkpoint of (an edit saved while the run waits for an
    * answer, #1281): it replaces the run's marker once the change is done, so stopping the run, or a crash, restores a
@@ -753,6 +766,12 @@ type PersistOptions = CommitOptions & {
    * outside the app, #1540): their absence is what the change expects there. A file back at one of them is still kept.
    */
   absent?: ReadonlySet<string>;
+  /**
+   * Project files besides documents an Undo or Redo moves with them (Journal.runFiles), with the text each is to hold.
+   * Each is checked before the journal takes its place; one changed in the moment after is left, and `moved` says which
+   * took their versions.
+   */
+  runFiles?: Array<{ path: string; from: string | null; to: string | null; text: string | null; moved?: boolean }>;
 };
 
 /** A change its guard refused at the last moment (CommitOptions.guard): nothing of it was written. */
@@ -2407,8 +2426,11 @@ export class ProjectSession extends EventEmitter {
         for (const [path, d] of Object.entries(run.paths)) if (d && d.before !== d.after && (docs![path]?.before !== d.before || docs![path]?.after !== d.after)) whole = false;
       const runFiles = (run as { files?: Record<string, { before?: unknown; after?: unknown }> } | null)?.files;
       const stepFiles = files as Record<string, { before?: unknown; after?: unknown }>;
-      if (whole && runFiles && typeof runFiles === 'object')
+      if (whole && runFiles && typeof runFiles === 'object') {
         for (const [path, d] of Object.entries(runFiles)) if (d && d.before !== d.after && (stepFiles[path]?.before !== d.before || stepFiles[path]?.after !== d.after)) whole = false;
+        // Nor a file the marked run never changed: the step is exactly the run's.
+        for (const [path, d] of Object.entries(stepFiles)) if (!Object.hasOwn(runFiles, path) || runFiles[path]?.before !== d?.before || runFiles[path]?.after !== d?.after) whole = false;
+      } else if (whole && Object.keys(stepFiles).length && markerText !== null) whole = false;
       // A marker that is there must be this run's (one already cleared by an earlier recovery is fine).
       const sameRun = markerText === null || (readable && run?.id === journal.finishRun);
       if (!sameRun || !whole)
@@ -2494,6 +2516,17 @@ export class ProjectSession extends EventEmitter {
     }
     // A file the interrupted save had already replaced or removed may not have reached the disk for good yet.
     await this.syncFoldersOf(allPaths as string[]);
+    // The project files an Undo or Redo moved with its documents (#1974), each only while it holds what it started from.
+    const leftFiles: string[] = [];
+    const hashOrNull = (h: unknown): h is string | null => h === null || (typeof h === 'string' && /^[a-f0-9]{64}$/.test(h));
+    for (const f of Array.isArray(journal.runFiles) ? journal.runFiles : []) {
+      if (!f || !isRunFile(f.path) || !hashOrNull(f.from) || !hashOrNull(f.to)) continue;
+      const now = await readRunFile(this.dir, f.path).then(runFileHash, () => undefined);
+      if (now === f.to) continue;
+      const text = f.to === null ? null : await this.getBlob(f.to).catch(() => undefined);
+      if (now !== f.from || text === undefined || !(await putRunFile(this.dir, f.path, f.from, text))) leftFiles.push(f.path);
+    }
+    if (leftFiles.length) this.recoveryNotes.push(`An interrupted Undo or Redo left ${leftFiles.join(', ')} as ${leftFiles.length === 1 ? 'it is' : 'they are'}: changed outside the app since.`);
     // Held versions are recorded before the journal goes, so a second crash cannot lose them.
     await this.saveConflicts();
     // The undo position and revision the change left, then the run it finished: all before the journal goes. Steps
@@ -2633,12 +2666,13 @@ export class ProjectSession extends EventEmitter {
     }
     // The project files it wrote besides its documents (#1974), each only while it holds a version the run put there.
     const keptFiles: string[] = [];
-    for (const [path, d] of Object.entries(run.files && typeof run.files === 'object' ? run.files : {})) {
+    const runFiles = run.files && typeof run.files === 'object' ? run.files : {};
+    for (const path of runFileOrder(Object.keys(runFiles))) {
+      const d = runFiles[path];
       if (!isRunFile(path) || !d || typeof d !== 'object') continue;
-      let disk: string | null;
-      try {
-        disk = await readRunFile(this.dir, path);
-      } catch {
+      if (path === ENV_DECLARATIONS_FILE && keptFiles.includes(ENV_NAMES_FILE)) continue;
+      const disk = await readRunFile(this.dir, path).catch((e: unknown) => (isAuthorShaped(e) ? undefined : Promise.reject(e)));
+      if (disk === undefined) {
         keptFiles.push(path);
         continue;
       }
@@ -2657,7 +2691,7 @@ export class ProjectSession extends EventEmitter {
       this.recoveryNotes.push('An AI change was interrupted before it finished. The project was restored to how it was before that request.');
     }
     // A file restored by an earlier, interrupted attempt may not have reached the disk for good yet.
-    await this.syncFoldersOf(Object.keys(run.paths ?? {}).filter(isCanonicalPath));
+    await this.syncFoldersOf([...Object.keys(run.paths ?? {}).filter(isCanonicalPath), ...Object.keys(runFiles).filter(isRunFile)]);
     await removeDurable(this.local('sessions', 'active-run.json'));
   }
 
@@ -2810,6 +2844,8 @@ export class ProjectSession extends EventEmitter {
       return true;
     };
     for (const path of Object.keys(changed)) await unchangedOnDisk(path);
+    // The project files an Undo or Redo moves with its documents hold what it starts from, or nothing is written.
+    for (const f of opts.runFiles ?? []) if ((await readRunFile(this.dir, f.path).then(runFileHash, () => undefined)) !== f.from) throw new DiskConflictError(f.path);
     // An AI run's marker names the version it is leaving each file at, which is stored before the marker names it.
     if (this.activeRun) {
       await this.storeBlobs(blobs);
@@ -2834,7 +2870,7 @@ export class ProjectSession extends EventEmitter {
           : opts.amendHistory && Object.keys(changed).length
             ? { history: amendedHistory(this.history, changed), pruned: false, entryId: undefined }
             : null;
-    const journaled = !!(writes.length || deletes.length || planned);
+    const journaled = !!(writes.length || deletes.length || planned || opts.runFiles?.length);
     // A guard (CommitOptions.guard) is asked now, and again as the journal is about to take its place: the last moment
     // the change can be turned away whole, with nothing of it on disk but its blobs.
     const guard = opts.guard;
@@ -2865,7 +2901,15 @@ export class ProjectSession extends EventEmitter {
       }
       if (journaled)
         await this.placeJournal(
-          { writes: writes.map(({ path, blob, before }) => ({ path, blob, before })), deletes, history: planned?.history, revision: this.revision + 1, ...(runMarker ? { runMarker } : {}), ...(blobs.size ? { versions: Object.fromEntries(blobs) } : {}) },
+          {
+            writes: writes.map(({ path, blob, before }) => ({ path, blob, before })),
+            deletes,
+            history: planned?.history,
+            revision: this.revision + 1,
+            ...(runMarker ? { runMarker } : {}),
+            ...(opts.runFiles?.length ? { runFiles: opts.runFiles.map(({ path, from, to }) => ({ path, from, to })) } : {}),
+            ...(blobs.size ? { versions: Object.fromEntries(blobs) } : {})
+          },
           async () => {
             journalPlaced = true;
             return stillAllowed();
@@ -2910,6 +2954,8 @@ export class ProjectSession extends EventEmitter {
           if (opts.checkpointRun && this.activeRun?.id === opts.checkpointRun) this.activeRun = { ...this.runCheckpoint(opts.checkpointRun), stepped: true };
           return this.publishGenerated(false, generated);
         });
+        // The project files it moves with them, once the documents are in place: a crash from here on finishes them.
+        for (const f of opts.runFiles ?? []) f.moved = await putRunFile(this.dir, f.path, f.from, f.text);
         const files = changedFiles;
         const announce = () => {
           // This save reached the disk, so an earlier one that failed no longer describes the project.
@@ -6007,20 +6053,29 @@ export class ProjectSession extends EventEmitter {
         if (!isRunFile(path) || (at && at.to !== f[expect])) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} "${entry.label}" because ${path} has changed since.`, recoverable: false } };
         moves.set(path, { from: at ? at.from : f[expect], to: f[target] });
       }
-    // Each holds where the steps start, or already where they end (one put there by a step a crash stopped before its
-    // documents and undo position moved, which this finishes); anything else was changed since, and nothing moves.
-    const fileWrites: Array<{ path: string; was: string | null; next: string | null }> = [];
+    // Each holds where the steps start, or nothing moves: one changed since is the author's. They move in the same
+    // journaled change as the documents and undo position (Journal.runFiles), so a crash never separates them.
+    const fileMoves: NonNullable<PersistOptions['runFiles']> = [];
     for (const [path, m] of moves) {
+      if (m.from === m.to) continue;
       let disk: string | null;
       try {
         disk = await readRunFile(this.dir, path);
       } catch (e) {
         return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${(e as Error).message}`, recoverable: false } };
       }
-      const h = runFileHash(disk);
-      if (h === m.to) continue;
-      if (h !== m.from) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what} because ${path} has changed since.`, recoverable: false } };
-      fileWrites.push({ path, was: disk, next: m.to === null ? null : await this.getBlob(m.to) });
+      if (runFileHash(disk) !== m.from) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what} because ${path} has changed since.`, recoverable: false } };
+      fileMoves.push({ path, from: m.from, to: m.to, text: m.to === null ? null : await this.getBlob(m.to) });
+    }
+    // An endpoint brought back may not share its route with one made since (in the other language, or a group).
+    const backs = fileMoves.filter((f) => f.from === null && f.to !== null && isApiEndpointFile(f.path));
+    if (backs.length) {
+      const leaving = new Set(fileMoves.filter((f) => f.to === null).map((f) => f.path));
+      const others = (await listEndpoints(this.dir)).filter((e) => !leaving.has(e.file));
+      for (const f of backs) {
+        const same = others.find((e) => e.file !== f.path && e.route === endpointRoute(f.path));
+        if (same) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${same.file} answers at ${endpointRoute(f.path)} now, where ${f.path} would.`, recoverable: false } };
+      }
     }
     // An entry is kept only with its collection: a restore that would leave one without it (its collection deleted
     // outside the app since) cannot be saved.
@@ -6052,32 +6107,16 @@ export class ProjectSession extends EventEmitter {
     const writes = new Set([...this.docs.keys(), ...docs.keys()].filter((p) => this.docs.get(p) !== docs.get(p)));
     const unloaded = await this.unloadedEdit(writes);
     if (unloaded) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what} yet: ${unloaded} changed outside the app. Try again in a moment.`, recoverable: true } };
-    // The files first, each only while it holds what was checked: a crash before the documents and undo position move
-    // leaves them where the steps end, which the same step finds and finishes. One changed meanwhile puts back the rest.
-    const moved: typeof fileWrites = [];
-    const putBack = async () => {
-      for (const w of moved.reverse()) await putRunFile(this.dir, w.path, runFileHash(w.next), w.was).catch(() => false);
-    };
-    for (const w of fileWrites) {
-      if (!(await putRunFile(this.dir, w.path, runFileHash(w.was), w.next))) {
-        await putBack();
-        return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what} because ${w.path} has changed since.`, recoverable: false } };
-      }
-      moved.push(w);
-    }
     let changed: string[];
     try {
-      // The cursor moves in the same journaled change as the documents, so a crash never separates them.
-      changed = (await this.persist(next, { label: `${direction === 'undo' ? 'Undo' : 'Redo'} ${steps.length === 1 ? steps[0].label : what}`, history: false, cursor: to, source: 'user', ...(checkpointRun ? { checkpointRun } : {}) })).changedDocs;
+      // The cursor moves in the same journaled change as the documents and files, so a crash never separates them.
+      changed = (await this.persist(next, { label: `${direction === 'undo' ? 'Undo' : 'Redo'} ${steps.length === 1 ? steps[0].label : what}`, history: false, cursor: to, source: 'user', ...(checkpointRun ? { checkpointRun } : {}), ...(fileMoves.length ? { runFiles: fileMoves } : {}) })).changedDocs;
     } catch (e) {
-      // Stopped before any document was replaced: the files go back too. Otherwise reopening finishes the change.
-      if (e instanceof DiskConflictError) {
-        await putBack();
-        return { ok: false, revision: this.revision, error: this.diskConflict(e) };
-      }
+      if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
       throw e;
     }
-    if (moved.length) this.emit('run-files', moved.map((w) => w.path));
+    const moved = fileMoves.filter((f) => f.moved).map((f) => f.path);
+    if (moved.length) this.emit('run-files', moved);
     this.emit('history');
     // What it changed and the step it took, so the editor can say so when that is not on the page it shows (#903).
     return { ok: true, revision: this.revision, changed, ...(steps.length === 1 ? { label: steps[0].label } : {}) };
@@ -6381,6 +6420,8 @@ export class ProjectSession extends EventEmitter {
     const found = h.entries[at];
     if (!found) return { error: 'That change is no longer in History.' };
     if (found.source !== 'ai' || !found.runId) return { error: 'That change was not made by the AI.' };
+    // A turn that also changed the site's API endpoints (#1974) is taken back whole, with Undo or from History.
+    if (found.files && Object.keys(found.files).length) return { error: 'This AI turn also changed the site’s API endpoints, so it can only be undone whole: use Undo, or undo it in History.' };
     const entry = found as HistoryEntry & { runId: string };
     const versions = await this.stepVersions(entry);
     const applied = at < h.cursor;
@@ -6655,17 +6696,19 @@ export class ProjectSession extends EventEmitter {
    * wrote: one changed since (in the Endpoints panel, say) is the author's, and the run leaves it. The run's marker names
    * every version before any is written, so a rollback or a crash takes them back with its documents, and its History
    * step takes them back and puts them back with them. `conflict` names a file changed meanwhile: nothing more is written.
+   * `allowed` is asked as the writes are about to happen (the run may still use these files: Developer mode still on).
    */
-  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }> {
+  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed: () => boolean = () => true): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }> {
     return this.serialize(async () => {
       const run = this.activeRun;
       if (!run || run.id !== runId) return { ok: false, message: 'That AI request is no longer running.' };
-      if (this.readOnly) return { ok: false, message: this.readOnly.reason };
       if (this.unsettled) return { ok: false, message: UNSETTLED };
       if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
+      if (this.readOnly) return { ok: false, message: this.readOnly.reason };
       if (!changes.length || new Set(changes.map((c) => c.path)).size !== changes.length) return { ok: false, message: 'Name each file to change once.' };
       for (const c of changes) {
         if (!isRunFile(c.path)) return { ok: false, message: `${String(c.path)} is not a file an AI request may change.` };
+        if (c.next !== null && Buffer.byteLength(c.next) > MAX_ENDPOINT_BYTES) return { ok: false, message: `${c.path} can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
         const kept = run.files.get(c.path);
         if (kept && kept.after !== c.expected) return { ok: false, conflict: c.path, message: `${c.path} was changed outside this request since it wrote it, so this request leaves it as it is now.` };
         let disk: string | null;
@@ -6676,8 +6719,18 @@ export class ProjectSession extends EventEmitter {
         }
         if (disk !== c.expected) return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder since it was read. Read it again.` };
       }
-      // Each new version stored and named in the marker as the run's before any file takes it.
-      const was = new Map(changes.map((c) => [c.path, run.files.get(c.path)?.after ?? c.expected]));
+      if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
+      // Each new version stored and named in the marker as the run's before any file takes it. What the run held of each
+      // before is kept, to be put back for any that is then not written.
+      const was = new Map(changes.map((c) => [c.path, run.files.has(c.path) ? { ...run.files.get(c.path)!, written: new Set(run.files.get(c.path)!.written) } : null]));
+      const unwritten = async (left: typeof changes) => {
+        for (const c of left) {
+          const prior = was.get(c.path);
+          if (prior) run.files.set(c.path, prior);
+          else run.files.delete(c.path);
+        }
+        await this.writeRunMarker();
+      };
       for (const c of changes) {
         const f = run.files.get(c.path) ?? { before: c.expected, after: c.expected, written: new Set<string | null>() };
         if (c.next !== null) await this.putBlob(c.next);
@@ -6687,9 +6740,19 @@ export class ProjectSession extends EventEmitter {
       }
       await this.writeRunMarker();
       for (const [i, c] of changes.entries()) {
-        if (await putRunFile(this.dir, c.path, runFileHash(c.expected), c.next)) continue;
-        // Changed in the moment before it was replaced: it keeps what it holds, as do the files after it, never written.
-        for (const left of changes.slice(i)) run.files.get(left.path)!.after = was.get(left.path)!;
+        let put: boolean;
+        try {
+          put = allowed() && (await putRunFile(this.dir, c.path, runFileHash(c.expected), c.next));
+        } catch (e) {
+          // This one may have been written: the marker keeps it. Those after it never were.
+          await unwritten(changes.slice(i + 1));
+          throw e;
+        }
+        if (put) continue;
+        // Changed in the moment before it was replaced (or the run may no longer write): it keeps what it holds, as do
+        // the files after it, never written, and the marker says so.
+        await unwritten(changes.slice(i));
+        if (!allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
         return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder as it was being saved. Read it again.` };
       }
       return { ok: true };
@@ -6855,18 +6918,16 @@ export class ProjectSession extends EventEmitter {
   private async restoreRunFiles(files: ActiveRunInfo['files']): Promise<string[]> {
     const kept: string[] = [];
     const restored: string[] = [];
-    for (const [path, f] of files) {
-      if (f.before === f.after && f.written.size === 0) continue;
-      let disk: string | null;
-      try {
-        disk = await readRunFile(this.dir, path);
-      } catch {
-        kept.push(path);
-        continue;
-      }
+    for (const path of runFileOrder(files.keys())) {
+      const f = files.get(path)!;
+      if (!f.written.size) continue;
+      // Names the author changed since keep the declarations that read them.
+      if (path === ENV_DECLARATIONS_FILE && kept.includes(ENV_NAMES_FILE)) continue;
+      // A file that cannot be read for any other reason stops the rollback: reopening tries it again.
+      const disk = await readRunFile(this.dir, path).catch((e: unknown) => (isAuthorShaped(e) ? undefined : Promise.reject(e)));
       if (disk === f.before) continue;
-      const h = runFileHash(disk);
-      if ((disk === f.after || f.written.has(h)) && (await putRunFile(this.dir, path, h, f.before))) restored.push(path);
+      const h = disk === undefined ? undefined : runFileHash(disk);
+      if (h !== undefined && (disk === f.after || f.written.has(h)) && (await putRunFile(this.dir, path, h, f.before))) restored.push(path);
       else kept.push(path);
     }
     if (restored.length) this.emit('run-files', restored);

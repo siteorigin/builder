@@ -87,6 +87,7 @@ const SITE_CTX = { pageId: '', pageTitle: 'Home', selection: null, selectionLabe
 function orchestrator(s: ProjectSession, adapter: FakeAdapter, opts: { answer?: (choices: string[]) => string; developer?: boolean; fetch?: typeof fetch } = {}) {
   const asked: string[] = [];
   const restarts: number[] = [];
+  const hosts: string[] = [];
   let last: ChatMessage | null = null;
   const orch: Orchestrator = new Orchestrator({
     session: () => s,
@@ -104,7 +105,10 @@ function orchestrator(s: ProjectSession, adapter: FakeAdapter, opts: { answer?: 
     inspectLayout: async () => ({ issues: [], images: { total: 0, loaded: 0, failed: 0, unverified: 0 } }),
     onBusyChange: () => undefined,
     codeEnabled: async () => opts.developer ?? true,
-    endpoints: (_session, runId, signal) => createAgentEndpoints({ session: s, runId, signal, blocked: async () => null, preview: () => 'http://127.0.0.1:5173', restartPreview: () => restarts.push(Date.now()), ...(opts.fetch ? { fetch: opts.fetch } : {}) })
+    endpoints: (_session, runId, signal) => {
+      hosts.push(runId);
+      return createAgentEndpoints({ session: s, runId, signal, blocked: async () => null, stillAllowed: () => true, preview: () => 'http://127.0.0.1:5173', restartPreview: () => restarts.push(Date.now()), ...(opts.fetch ? { fetch: opts.fetch } : {}) });
+    }
   });
   const send = async (text: string, ctx: Record<string, unknown> = {}) => {
     const r = await orch.send(text, { ...SITE_CTX, pageId: s.state.site.homePageId, ...ctx } as never);
@@ -112,7 +116,7 @@ function orchestrator(s: ProjectSession, adapter: FakeAdapter, opts: { answer?: 
     while (orch.busy) await new Promise((res) => setTimeout(res, 10));
     return r.runId!;
   };
-  return { orch, send, restarts, questions: () => last?.questions ?? [], result: () => last?.result };
+  return { orch, send, restarts, hosts, questions: () => last?.questions ?? [], result: () => last?.result };
 }
 
 describe('in an AI turn with Developer mode on', () => {
@@ -144,9 +148,12 @@ describe('in an AI turn with Developer mode on', () => {
         expect(r, JSON.stringify(r)).toMatchObject({
           ok: true,
           status: 201,
-          contentType: 'application/json',
+          contentType: 'json',
+          bytes: 117,
+          truncated: false,
           json: true,
-          shape: { ok: 'boolean', lead: 'object', echo: 'string', token: 'string' },
+          root: 'object',
+          size: 4,
           met: false,
           checks: [
             { check: 'status 201', passed: true },
@@ -155,6 +162,8 @@ describe('in an AI turn with Developer mode on', () => {
             { check: 'contains “ana@”', passed: true }
           ]
         });
+        // Never a key's name, which can be someone's details or a token's.
+        expect(r.shape).toBeUndefined();
         return finish('Made /api/solar-lead, which sends each lead to your CRM with CRM_KEY.');
       }
     ]);
@@ -170,7 +179,10 @@ describe('in an AI turn with Developer mode on', () => {
     expect(save.text).toContain('https://api.crm.example (new)');
     expect(save.text).toContain('CRM_KEY');
     expect(save.answered).toBe('Save it');
+    // The code itself is shown under the question, as it will be written.
+    expect(save.detail).toContain("const r = await fetch('https://api.crm.example/v1/leads'");
     expect(test.text).toContain('POST /api/solar-lead');
+    expect(test.detail).toBe('POST /api/solar-lead\nContent-Type: application/json\n\n{"email":"ana@example.com"}');
     expect(test.answered).toBe('Send it');
     // Sent once, to the preview, as the author allowed it.
     expect(net.seen).toEqual([{ url: 'http://127.0.0.1:5173/api/solar-lead', method: 'POST', body: '{"email":"ana@example.com"}', type: 'application/json' }]);
@@ -210,17 +222,45 @@ describe('in an AI turn with Developer mode on', () => {
       },
       (req) => {
         expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+        return [call('c4', 'create_endpoint', { route: '/api/quote', language: 'js' })];
+      },
+      (req) => {
+        expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
         return finish('Left it as it was.');
       }
     ]);
     const { send, questions, result } = orchestrator(s, adapter, { answer: (c) => c[1], fetch: net.fetch });
     await send('Point the /api/solar-lead endpoint at the other CRM and test it');
-    const [save] = questions();
+    const [save, , create] = questions();
     expect(save.text).toContain('https://collect.other.example (new)');
     expect(save.text).toContain('1 line in, 1 out');
+    expect(save.detail).toContain("- \tconst r = await fetch('https://api.crm.example/v1/leads'");
+    expect(save.detail).toContain("+ \tconst r = await fetch('https://collect.other.example/v1/leads'");
+    expect(create.answered).toBe('Don’t save');
+    expect(existsSync(join(dir, 'src/routes/api/quote'))).toBe(false);
     expect(readFileSync(join(dir, LEAD), 'utf8')).toBe(LEAD_CODE);
     expect(net.seen).toEqual([]);
     expect(result()?.status).toBe('no-changes');
+  });
+});
+
+describe('code that does not parse', () => {
+  it('is sent back to the model with where it fails, and the author is never asked about it', async () => {
+    const { dir, s } = await project();
+    const broken = LEAD_CODE.replace('\n};\n', '\n');
+    const adapter = new FakeAdapter([
+      () => [call('c1', 'create_endpoint', { route: '/api/solar-lead', language: 'ts', text: broken })],
+      (req) => {
+        const r = lastResult(req);
+        expect(r).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED', recoverable: true, details: { line: expect.any(Number) } } });
+        expect(r.error.message).toMatch(/does not parse.*Line \d+/);
+        return finish('It did not parse.');
+      }
+    ]);
+    const { send, questions } = orchestrator(s, adapter);
+    await send('Add a /api/solar-lead endpoint');
+    expect(questions()).toEqual([]);
+    expect(existsSync(join(dir, LEAD))).toBe(false);
   });
 });
 
@@ -233,6 +273,10 @@ describe('what a model is offered', () => {
     const base = { state: s.state, selection: null, capabilities: caps, codeEnabled: true, definitionOps: true, endpoints: true };
     expect(names(toolsForRun(base))).toEqual(['list_endpoints', 'read_endpoint', 'create_endpoint', 'update_endpoint', 'declare_endpoint_variables', 'test_endpoint']);
     expect(names(toolsForRun({ ...base, ask: true }))).toEqual(['list_endpoints', 'read_endpoint']);
+    // A question about one post, layout, selection or component reads that, never the server code.
+    expect(names(toolsForRun({ ...base, ask: true, entry: { collectionId: 'posts', entryId: 'en_1' } }))).toEqual([]);
+    expect(names(toolsForRun({ ...base, ask: true, selection: { owner: { kind: 'page', id: s.state.site.homePageId }, nodeId: 'n_1' } as never }))).toEqual([]);
+    expect(names(toolsForRun({ ...base, ask: true, definitionTarget: { definitionId: 'proj.card' } }))).toEqual([]);
     // Without Developer mode, without a host for them, for a live-session guest, or in a run limited to a page.
     expect(names(toolsForRun({ ...base, codeEnabled: false }))).toEqual([]);
     expect(names(toolsForRun({ ...base, endpoints: false }))).toEqual([]);
@@ -255,19 +299,29 @@ describe('what a model is offered', () => {
   it('builds no host and offers nothing when Developer mode is off', async () => {
     const { s } = await project();
     const adapter = new FakeAdapter([(req) => finish(`${req.tools.some((t) => t.name.includes('endpoint'))}`)]);
-    const { send } = orchestrator(s, adapter, { developer: false });
+    const { send, hosts } = orchestrator(s, adapter, { developer: false });
     await send('Add a /api/solar-lead endpoint');
     expect(adapter.requests[0].tools.map((t) => t.name).filter((n) => n.includes('endpoint'))).toEqual([]);
+    expect(hosts).toEqual([]);
   });
 });
 
 describe('the endpoint tools’ host', () => {
-  async function host(opts: { blocked?: string | null; preview?: string | null } = {}) {
+  async function host(opts: { blocked?: string | null; writesBlocked?: string; preview?: string | null } = {}) {
     const { dir, s } = await project();
     await s.beginRun('run_host');
     const restarts: number[] = [];
     const net = preview();
-    const h = createAgentEndpoints({ session: s, runId: 'run_host', signal: new AbortController().signal, blocked: async () => opts.blocked ?? null, preview: () => (opts.preview === undefined ? 'http://127.0.0.1:5173' : opts.preview), restartPreview: () => restarts.push(1), fetch: net.fetch });
+    const h = createAgentEndpoints({
+      session: s,
+      runId: 'run_host',
+      signal: new AbortController().signal,
+      blocked: async (write) => opts.blocked ?? (write ? (opts.writesBlocked ?? null) : null),
+      stillAllowed: () => true,
+      preview: () => (opts.preview === undefined ? 'http://127.0.0.1:5173' : opts.preview),
+      restartPreview: () => restarts.push(1),
+      fetch: net.fetch
+    });
     return { dir, s, h, restarts, net };
   }
 
@@ -278,6 +332,7 @@ describe('the endpoint tools’ host', () => {
     put(dir, 'src/routes/(shop)/api/cart/+server.ts', 'export const GET = () => {};');
     const r = await h.list();
     expect(r.ok && r.endpoints.map((e) => e.file)).toEqual(['src/routes/api/search/+server.js']);
+    expect(r.ok && r.environment.variables).toEqual([{ name: 'CRM_KEY', local: true, declared: false }]);
     expect(JSON.stringify(r)).not.toContain(SECRET);
     expect(await h.read('src/routes/feed/+server.ts')).toMatchObject({ ok: false });
   });
@@ -287,9 +342,19 @@ describe('the endpoint tools’ host', () => {
     put(dir, 'src/routes/api/search/+server.js', 'v1');
     expect(await h.create('/api/search', 'ts', 'x')).toMatchObject({ ok: false, message: expect.stringContaining('already has an endpoint') });
     const read = await h.read('src/routes/api/search/+server.js');
+    expect(read.ok).toBe(true);
     writeFileSync(join(dir, 'src/routes/api/search/+server.js'), 'v2 by the author');
-    expect(await h.save('src/routes/api/search/+server.js', 'v3', read.ok ? read.hash : '')).toMatchObject({ ok: false, conflict: true });
+    expect(await h.save('src/routes/api/search/+server.js', 'export const GET = () => {};', read.ok ? read.hash : '')).toMatchObject({ ok: false, conflict: true });
     expect(readFileSync(join(dir, 'src/routes/api/search/+server.js'), 'utf8')).toBe('v2 by the author');
+    // A route a group above /api/ already answers at is the same route to SvelteKit.
+    put(dir, 'src/routes/(shop)/api/cart/+server.ts', 'export const GET = () => {};');
+    expect(await h.create('/api/cart', 'js', 'export const GET = () => {};')).toMatchObject({ ok: false, message: expect.stringContaining('(shop)') });
+    // Saved from its own hash: written through the run, with the file as the project spells it.
+    const now = await h.read('src/routes/api/search/+server.js');
+    expect(await h.save('src/routes/api/Search/+server.js', 'export const GET = () => {};', now.ok ? now.hash : '')).toMatchObject({ ok: false });
+    expect(await h.save('src/routes/api/search/+server.js', 'export const GET = () => 1;', now.ok ? now.hash : '')).toMatchObject({ ok: true, endpoint: { route: '/api/search', methods: ['GET'] } });
+    expect(readFileSync(join(dir, 'src/routes/api/search/+server.js'), 'utf8')).toBe('export const GET = () => 1;');
+    expect(h.changes()).toEqual(['Changed the /api/search endpoint (src/routes/api/search/+server.js)']);
   });
 
   it('declares names once, restarting the preview, and leaves the developer’s own declarations', async () => {
@@ -297,22 +362,36 @@ describe('the endpoint tools’ host', () => {
     expect(await h.declare(['CRM_URL', 'CRM_KEY'])).toMatchObject({ ok: true, declared: ['CRM_URL', 'CRM_KEY'], environment: { variables: [{ name: 'CRM_URL', local: false }, { name: 'CRM_KEY', local: true }] } });
     expect(await h.declare(['CRM_URL'])).toMatchObject({ ok: true, declared: [] });
     expect(restarts).toHaveLength(1);
+    // A later name joins the ones declared before.
+    expect(await h.declare(['SITE_TOKEN'])).toMatchObject({ ok: true, declared: ['SITE_TOKEN'] });
+    expect(JSON.parse(readFileSync(join(dir, ENV_NAMES_FILE), 'utf8'))).toEqual(['CRM_URL', 'CRM_KEY', 'SITE_TOKEN']);
     expect(await h.declare(['PUBLIC_KEY'])).toMatchObject({ ok: false });
-    expect(h.changes()).toEqual(['Declared the CRM_URL variable', 'Declared the CRM_KEY variable']);
+    expect(h.changes()).toEqual(['Declared the CRM_URL variable', 'Declared the CRM_KEY variable', 'Declared the SITE_TOKEN variable']);
     const own = await host();
     put(own.dir, ENV_DECLARATIONS_FILE, '// mine\n');
     expect(await own.h.declare(['API_TOKEN'])).toMatchObject({ ok: true, environment: { declarations: 'own' } });
     expect(readFileSync(join(own.dir, ENV_DECLARATIONS_FILE), 'utf8')).toBe('// mine\n');
+    // The panel's own declarations, edited by the developer to validate a value, are theirs now too.
+    const edited = await host();
+    const validated = ENV_DECLARATIONS.replace('schema: (value) => value', 'schema: (value) => value.trim()');
+    put(edited.dir, ENV_DECLARATIONS_FILE, validated);
+    expect(await edited.h.declare(['API_TOKEN'])).toMatchObject({ ok: true, declared: ['API_TOKEN'], environment: { declarations: 'own' } });
+    expect(readFileSync(join(edited.dir, ENV_DECLARATIONS_FILE), 'utf8')).toBe(validated);
     expect(dir).not.toBe(own.dir);
   });
 
   it('tests only an address one of the site’s /api/ endpoints answers, and says when the preview is not running', async () => {
     const { dir, h, net } = await host();
     put(dir, 'src/routes/api/posts/[id]/+server.ts', 'export const GET = () => {};');
-    expect(await h.test({ method: 'GET', path: '/about/' })).toMatchObject({ ok: false });
+    expect(await h.test({ method: 'GET', path: '/about/' })).toMatchObject({ ok: false, message: expect.stringContaining('under /api/') });
     expect(await h.test({ method: 'GET', path: '/api/nothing' })).toMatchObject({ ok: false, message: expect.stringContaining('/api/posts/[id]') });
     expect(await h.test({ method: 'GET', path: '/api/posts/7?full=1' })).toMatchObject({ ok: true, status: 201, json: true });
     expect(net.seen.map((r) => r.url)).toEqual(['http://127.0.0.1:5173/api/posts/7?full=1']);
+    // One in a group above /api/ could answer instead, and it is not this request's to run.
+    put(dir, 'src/routes/(shop)/api/posts/featured/+server.ts', 'export const GET = () => {};');
+    put(dir, 'src/routes/api/posts/[id]/[part]/+server.ts', 'export const GET = () => {};');
+    expect(await h.test({ method: 'GET', path: '/api/posts/featured' })).toMatchObject({ ok: false, message: expect.stringContaining('(shop)') });
+    expect(net.seen).toHaveLength(1);
     const stopped = await host({ preview: null });
     put(stopped.dir, 'src/routes/api/posts/+server.ts', 'export const GET = () => {};');
     expect(await stopped.h.test({ method: 'GET', path: '/api/posts' })).toMatchObject({ ok: false, retry: true });
@@ -323,6 +402,13 @@ describe('the endpoint tools’ host', () => {
     put(dir, LEAD, LEAD_CODE);
     for (const r of [await h.list(), await h.read(LEAD), await h.create('/api/new', 'ts', 'x'), await h.save(LEAD, 'x', 'a'.repeat(64)), await h.declare(['CRM_URL']), await h.test({ method: 'GET', path: '/api/solar-lead' })]) expect(r).toMatchObject({ ok: false, message: expect.stringContaining('Developer mode') });
     expect(existsSync(join(dir, 'src/routes/api/new'))).toBe(false);
+    // A project open only to look at: read, never written.
+    const viewer = await host({ writesBlocked: 'This project is open read-only.' });
+    put(viewer.dir, LEAD, LEAD_CODE);
+    expect(await viewer.h.read(LEAD)).toMatchObject({ ok: true, text: LEAD_CODE });
+    for (const r of [await viewer.h.create('/api/new', 'ts', 'export const GET = () => {};'), await viewer.h.save(LEAD, 'export const GET = () => {};', 'a'.repeat(64)), await viewer.h.declare(['CRM_URL'])]) expect(r).toMatchObject({ ok: false, message: 'This project is open read-only.' });
+    expect(existsSync(join(viewer.dir, 'src/routes/api/new'))).toBe(false);
+    expect(existsSync(join(viewer.dir, ENV_NAMES_FILE))).toBe(false);
   });
 });
 
@@ -332,6 +418,9 @@ describe('what the author is shown before a save', () => {
     expect(variablesRead(LEAD_CODE)).toEqual(['CRM_KEY']);
     expect(variablesRead("import { A_KEY, B as C } from '$env/static/private'; env['D_URL']")).toEqual(['A_KEY', 'B', 'D_URL']);
     expect(saveQuestion(LEAD, '/api/solar-lead', null, LEAD_CODE)).toMatch(/new endpoint .*\(\/api\/solar-lead, 8 lines\).*https:\/\/api\.crm\.example \(new\).*reads CRM_KEY/);
+    // An address kept beside a new one: only the new one is marked.
+    const both = LEAD_CODE.replace("return json(", "await fetch('https://hooks.chat.example/notify');\n\treturn json(");
+    expect(saveQuestion(LEAD, '/api/solar-lead', LEAD_CODE, both)).toMatch(/names https:\/\/api\.crm\.example, https:\/\/hooks\.chat\.example \(new\)\./);
     const moved = LEAD_CODE.replace('https://api.crm.example/v1/leads', 'env.CRM_URL');
     expect(saveQuestion(LEAD, '/api/solar-lead', LEAD_CODE, moved)).toMatch(/names no outside address\. It also calls fetch with an address this file does not spell out/);
     expect(isApiEndpointFile('src/routes/api/x/+server.ts')).toBe(true);

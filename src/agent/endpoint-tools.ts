@@ -10,7 +10,7 @@
  */
 import { z } from 'zod';
 import { TYPED_YES } from '@shared/api';
-import { ENDPOINT_METHODS, endpointOrigins, endpointStarter, MAX_ENDPOINT_BYTES, newEndpointProblem, newEndpointRoute, type EndpointFile, type EndpointLanguage, type EndpointMethod } from '@shared/endpoints';
+import { ENDPOINT_METHODS, endpointLanguage, endpointOrigins, endpointStarter, MAX_ENDPOINT_BYTES, newEndpointProblem, newEndpointRoute, type EndpointFile, type EndpointLanguage, type EndpointMethod } from '@shared/endpoints';
 import { envNameProblem, type EndpointEnvironment } from '@shared/endpoint-env';
 import { runsOnNode } from '@shared/deploy-target';
 import type { ToolHost, ToolOutcome } from './tools';
@@ -36,14 +36,21 @@ export interface EndpointTestCheck {
   found?: string;
 }
 
+/** What kind of answer came back, from a fixed list: never the endpoint's own words for it. */
+export type EndpointMediaType = 'json' | 'html' | 'text' | 'xml' | 'form' | 'event-stream' | 'binary' | 'other';
+
 /**
- * What a test request's answer says, as the model may have it: never its text, headers or status words, which the
- * endpoint's code (or a service it called) chose and could hold a secret. `shape`: the kind of each top-level key of a
- * JSON answer. `retry`: the preview is starting, and the same request can be sent again shortly.
+ * What a test request's answer says, as the model may have it: never its text, headers, status words or a JSON key's
+ * name, which the endpoint's code (or a service it called) chose and could hold a secret or someone's details. `root`
+ * and `size`: a JSON answer's kind, and how many keys or items it has. `retry`: the preview is starting, and the same
+ * request can be sent again shortly.
  */
 export type EndpointTestResult =
-  | { ok: true; status: number; ms: number; contentType: string | null; bytes: number; truncated: boolean; json: boolean; shape?: Record<string, JsonKind>; checks: EndpointTestCheck[] }
+  | { ok: true; status: number; ms: number; contentType: EndpointMediaType | null; bytes: number; truncated: boolean; json: boolean; root?: JsonKind; size?: number; checks: EndpointTestCheck[] }
   | { ok: false; message: string; retry?: boolean };
+
+/** Whether an endpoint's text parses, and where it does not. */
+export type EndpointSyntax = { ok: true } | { ok: false; message: string; line?: number; column?: number };
 
 export type EndpointWriteResult = { ok: true; endpoint: EndpointFile; hash: string } | { ok: false; message: string; conflict?: boolean };
 
@@ -53,6 +60,8 @@ export interface EndpointToolHost {
   list(): Promise<{ ok: true; endpoints: EndpointFile[]; environment: EndpointEnvironment } | { ok: false; message: string }>;
   /** One endpoint's text, with the hash a save of it names. */
   read(file: string): Promise<{ ok: true; text: string; hash: string } | { ok: false; message: string }>;
+  /** Whether `text` parses as a JavaScript or TypeScript module, running nothing. */
+  check(language: EndpointLanguage, text: string): EndpointSyntax;
   /** Make a new endpoint at `route` holding `text`, in the run's History step. */
   create(route: string, language: EndpointLanguage, text: string): Promise<EndpointWriteResult>;
   /** Replace an endpoint's text while it still holds the text whose hash is `expectedHash`, in the run's History step. */
@@ -130,7 +139,7 @@ export const DECLARE_ENDPOINT_VARIABLES_DESCRIPTION =
   'Declare the names of environment variables the endpoints read from $app/env/private (private: never sent to the browser). It never sets or reads a value: a value is the author\'s to type in Site settings > Endpoints, on this computer, and the host\'s to set where the site runs. Tell the author which names still need a local value there. The preview starts again to read them.';
 export const DECLARE_ENDPOINT_VARIABLES_BRIEF = 'Declare variable names the endpoints read (never values; the author types those in Site settings > Endpoints).';
 export const TEST_ENDPOINT_DESCRIPTION =
-  'Send one test request to an API endpoint in the site\'s preview on this computer, after the author allows that exact request: it runs with this computer\'s variable values and can reach the services the endpoint calls (a real email or record). The answer\'s text is never shown to you: you get its status, time, size and type, the kind of each top-level key of a JSON answer, and whether it met expect (its status, JSON keys of each kind, text it contains). Allowed once is one request: send another only when a change needs checking.';
+  'Send one test request to an API endpoint in the site\'s preview on this computer, after the author allows that exact request: it runs with this computer\'s variable values and can reach the services the endpoint calls (a real email or record). The answer\'s text is never shown to you: you get its status, time, size and kind, a JSON answer\'s kind and how many keys or items it has, and whether it met expect (its status, JSON keys of each kind, text it contains). Allowed once is one request: send another only when a change needs checking.';
 export const TEST_ENDPOINT_BRIEF = 'One test request to an /api/ endpoint in the preview, once the author allows it; you get status and whether expect held, never the text.';
 
 /** The most of an endpoint one read gives, in characters: the rest of a result's room is its envelope. */
@@ -171,6 +180,52 @@ const KEEP = 'Don’t save';
 const ALLOW_TEST = 'Send it';
 const SKIP_TEST = 'Don’t send';
 
+/** The most of a change or request the author is shown under the question, in lines and characters. */
+const DETAIL_LINES = 80;
+const DETAIL_CHARS = 8000;
+
+/** `text` cut to what the author is shown, saying how much more there is. */
+function capped(lines: string[]): string {
+  const shown: string[] = [];
+  let size = 0;
+  for (const l of lines) {
+    if (shown.length >= DETAIL_LINES || size + l.length > DETAIL_CHARS) break;
+    shown.push(l);
+    size += l.length + 1;
+  }
+  const more = lines.length - shown.length;
+  return more > 0 ? `${shown.join('\n')}\n… ${more} more line${more === 1 ? '' : 's'}` : shown.join('\n');
+}
+
+/**
+ * What the author is shown of a save, under its question: a new endpoint's code, or the lines a change takes out
+ * (`- `) and puts in (`+ `), with three lines either side.
+ */
+export function saveDetail(before: string | null, after: string): string {
+  if (before === null) return capped(after.replace(/\n$/, '').split('\n'));
+  const a = before.split('\n');
+  const b = after.split('\n');
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  const from = Math.max(0, start - 3);
+  const lines = [
+    ...(from > 0 ? [`… line ${from + 1}`] : []),
+    ...a.slice(from, start).map((l) => `  ${l}`),
+    ...a.slice(start, a.length - end).map((l) => `- ${l}`),
+    ...b.slice(start, b.length - end).map((l) => `+ ${l}`),
+    ...b.slice(b.length - end, Math.min(b.length, b.length - end + 3)).map((l) => `  ${l}`)
+  ];
+  return capped(lines);
+}
+
+/** What the author is shown of a test request, under its question: the request as it will be sent. */
+export function testDetail(req: EndpointTestRequest): string {
+  return capped([`${req.method} ${req.path}`, ...(req.body ? [`Content-Type: ${CONTENT_TYPE_NAMES[req.contentType ?? 'json']}`, '', ...req.body.split('\n')] : [])]);
+}
+const CONTENT_TYPE_NAMES = { json: 'application/json', form: 'application/x-www-form-urlencoded', text: 'text/plain' } as const;
+
 /** The app's question before an endpoint is saved: what it is, where it sends requests, what it reads. */
 export function saveQuestion(path: string, route: string, before: string | null, after: string): string {
   const change = before === null ? `the new endpoint ${path} (${route}, ${lines(after)} lines)` : (() => {
@@ -184,13 +239,13 @@ export function saveQuestion(path: string, route: string, before: string | null,
   const elsewhere = fetchesElsewhere(after) ? ' It also calls fetch with an address this file does not spell out (one from a variable, say).' : '';
   const vars = variablesRead(after);
   const reads = vars.length ? ` It reads ${vars.join(', ')} from this computer's variables.` : '';
-  return `Save the AI's ${change}? ${sends}${elsewhere}${reads} Endpoint code runs on this computer, with its variable values, whenever a request reaches it.`;
+  return `Save the AI's ${change}? ${sends}${elsewhere}${reads} Endpoint code runs on this computer, with its variable values, whenever a request reaches it: read the code below before you allow it.`;
 }
 
 /** The app's question before a test request is sent. */
 export function testQuestion(req: EndpointTestRequest): string {
   const body = req.body ? ` with a ${req.contentType === 'form' ? 'form' : req.contentType === 'text' ? 'text' : 'JSON'} body (${req.body.length} characters)` : '';
-  return `Send the AI's test request ${req.method} ${req.path}${body} to the preview? The endpoint runs with this computer's variable values and can reach the services it calls, so a real email, payment or record may result.`;
+  return `Send the AI's test request ${req.method} ${req.path}${body}, shown below, to the preview? The endpoint runs with this computer's variable values and can reach the services it calls, so a real email, payment or record may result.`;
 }
 
 /** Whether the author's answer to one of these questions allows it. */
@@ -227,11 +282,21 @@ export async function runReadEndpoint(a: z.infer<typeof READ_ENDPOINT_ARGS>, hos
   return { ok: true, content: { file: a.file, hash: r.hash, length: r.text.length, ...(from ? { offset: from } : {}), text: part, ...(next < r.text.length ? { nextOffset: next } : {}) } };
 }
 
-/** Ask the author to allow a save, as the app words it. Null when allowed; otherwise the outcome that says not. */
-async function allowSave(host: ToolHost, question: string): Promise<ToolOutcome | null> {
-  const answer = await host.ask(question, [ALLOW_SAVE, KEEP]);
+/** The app's own question, with what it would do shown beneath it (ToolHost.confirm). */
+const confirm = (host: ToolHost, question: string, choices: string[], detail: string) => (host.confirm ? host.confirm(question, choices, detail) : host.ask(question, choices));
+
+/** Ask the author to allow a save, as the app words it, with the code shown. Null when allowed; otherwise the outcome that says not. */
+async function allowSave(host: ToolHost, question: string, detail: string): Promise<ToolOutcome | null> {
+  const answer = await confirm(host, question, [ALLOW_SAVE, KEEP], detail);
   if (host.signal?.aborted) return toolError('CANCELLED', 'Canceled', { recoverable: false });
   return allows(answer, ALLOW_SAVE) ? null : toolError('SCOPE_MISMATCH', 'The author kept the endpoint as it was: nothing was saved. Do not save it again unless they ask.', { recoverable: false });
+}
+
+/** Why `text` cannot be saved as it is (too large, or code that does not parse), before the author is asked; or null. */
+function fitToSave(ep: EndpointToolHost, language: EndpointLanguage, text: string): ToolOutcome | null {
+  if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES) return toolError('INVALID_ARGUMENT', `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB. Nothing was saved.`);
+  const syntax = ep.check(language, text);
+  return syntax.ok ? null : toolError('VALIDATION_FAILED', `The code does not parse, so nothing was saved and the author was not asked. ${syntax.message} Fix it and send it again.`, { details: { ...(syntax.line ? { line: syntax.line } : {}), ...(syntax.column ? { column: syntax.column } : {}) } });
 }
 
 const written = (r: Extract<EndpointWriteResult, { ok: true }>, extra: Record<string, unknown> = {}): ToolOutcome => ({
@@ -248,7 +313,9 @@ export async function runCreateEndpoint(a: z.infer<typeof CREATE_ENDPOINT_ARGS>,
   if (!route) return toolError('INVALID_ARGUMENT', newEndpointProblem(a.route.trim().replace(/\/+$/, '')) ?? 'Give the endpoint an address under /api/, such as /api/search.');
   const text = a.text ?? endpointStarter(route, a.language);
   const path = `src/routes${route}/+server.${a.language}`;
-  const refused = await allowSave(host, saveQuestion(path, route, null, text));
+  const unfit = fitToSave(ep, a.language, text);
+  if (unfit) return unfit;
+  const refused = await allowSave(host, saveQuestion(path, route, null, text), saveDetail(null, text));
   if (refused) return refused;
   const r = await ep.create(route, a.language, text);
   if (!r.ok) return toolError(r.conflict ? 'CONFLICT' : 'INVALID_ARGUMENT', r.message);
@@ -270,9 +337,10 @@ export async function runUpdateEndpoint(a: z.infer<typeof UPDATE_ENDPOINT_ARGS>,
     next = next.slice(0, at) + e.replace + next.slice(at + e.find.length);
   }
   if (next === r.text) return { ok: true, content: { file: a.file, hash: r.hash, changed: false, note: 'The file already holds this: nothing was saved.' } };
-  if (Buffer.byteLength(next) > MAX_ENDPOINT_BYTES) return toolError('INVALID_ARGUMENT', `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.`);
+  const unfit = fitToSave(ep, endpointLanguage(a.file), next);
+  if (unfit) return unfit;
   const route = (await ep.list().then((l) => (l.ok ? l.endpoints.find((e) => e.file === a.file)?.route : undefined))) ?? a.file;
-  const refused = await allowSave(host, saveQuestion(a.file, route, r.text, next));
+  const refused = await allowSave(host, saveQuestion(a.file, route, r.text, next), saveDetail(r.text, next));
   if (refused) return refused;
   const saved = await ep.save(a.file, next, a.expectedHash);
   if (!saved.ok) return toolError(saved.conflict ? 'STALE_REVISION' : 'INVALID_ARGUMENT', saved.message);
@@ -310,12 +378,12 @@ export async function runTestEndpoint(a: z.infer<typeof TEST_ENDPOINT_ARGS>, hos
   if (!ep) return cannot();
   if (a.body && (a.method === 'GET' || a.method === 'HEAD')) return toolError('INVALID_ARGUMENT', `A ${a.method} request has no body: send it with POST, PUT or PATCH.`);
   const req: EndpointTestRequest = { method: a.method, path: a.path, ...(a.body ? { contentType: a.contentType ?? 'json', body: a.body } : {}), ...(a.expect ? { expect: a.expect } : {}) };
-  const answer = await host.ask(testQuestion(req), [ALLOW_TEST, SKIP_TEST]);
+  const answer = await confirm(host, testQuestion(req), [ALLOW_TEST, SKIP_TEST], testDetail(req));
   if (host.signal?.aborted) return toolError('CANCELLED', 'Canceled', { recoverable: false });
   if (!allows(answer, ALLOW_TEST)) return toolError('SCOPE_MISMATCH', 'The author did not send this test request. Do not send it again unless they ask.', { recoverable: false });
   const r = await ep.test(req);
   if (!r.ok) return toolError(r.retry ? 'BUSY' : 'VALIDATION_FAILED', r.message, { recoverable: !!r.retry });
   const { ok: _ok, ...answerFound } = r;
   const failed = r.checks.filter((c) => !c.passed).length;
-  return { ok: true, content: { ...answerFound, ...(r.checks.length ? { met: failed === 0 } : {}), note: 'The answer\'s text is never shown to you. The author can see it in Site settings > Endpoints.' } };
+  return { ok: true, content: { ...answerFound, ...(r.checks.length ? { met: failed === 0 } : {}), note: 'The answer\'s text is never shown to you: check it with expect. Send the same request again only when a change needs checking.' } };
 }

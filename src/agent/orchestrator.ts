@@ -2839,9 +2839,10 @@ export class Orchestrator {
       });
     /**
      * Ask the user a question and wait for the answer. `resume` is what the run goes back to once it is answered: the
-     * app's own question, asked while the run checks its work, goes back to checking.
+     * app's own question, asked while the run checks its work, goes back to checking. `own`: the app's own question (a
+     * source connection #1964, an endpoint save or test #1974), never saveable, shown with what it would do (`detail`).
      */
-    const askUser = (question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[], resume: RunStatus = 'running', routing?: FormRoutingPrompt, own = false) =>
+    const askUser = (question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[], resume: RunStatus = 'running', routing?: FormRoutingPrompt, own?: { detail?: string }) =>
       new Promise<string>((resolve) => {
         // Stopped before the question could be shown: there is nothing to wait for.
         if (signal.aborted) return resolve(STOPPED_ANSWER);
@@ -2854,7 +2855,7 @@ export class Orchestrator {
         run.pendingQuestion = {
           id,
           // Once the run let go of the project to restore a saved version (#1947), there is no run for a held edit to be saved into;
-          // the app's own question (#1964) holds no edits of the author's to save.
+          // the app's own question (#1964, #1974) holds no edits of the author's to save: it allows exactly what it describes.
           saveable: !routing && !restored && !own,
           saving: new Set(),
           edits: [],
@@ -2874,7 +2875,7 @@ export class Orchestrator {
         };
         // Each question is added to the turn, so earlier questions and their answers stay with it.
         // Only the app's own question about where a form sends (approveRouting) carries its review, for its dialog.
-        (msg.questions ??= []).push({ id, text: question, choices: widen ? [yes, no] : choices, ...(widen ? { widen: true } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}) });
+        (msg.questions ??= []).push({ id, text: question, choices: widen ? [yes, no] : choices, ...(widen ? { widen: true } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
         run.learn?.({ type: 'question', question: msg.questions.at(-1) });
         this.setStatus('awaiting-input');
         this.emitMessage(msg, runId);
@@ -3221,9 +3222,10 @@ export class Orchestrator {
       attachedFile: (id) => attachedFiles.get(id) ?? null,
       ...(downloadAsked ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
       ask: (question, choices, widenScope, images) => askUser(question, choices, widenScope, images),
-      // The app's own question (#1964), worded by the tool from what the main process found: the author's edits wait
-      // while it is asked, so the project stays as it was when the question was worded.
-      confirm: (question, choices) => askUser(question, choices, false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, true),
+      // The app's own question (#1964, #1974), worded by the tool from what the main process found, with what it would
+      // do (`detail`) shown whole: the author's edits wait while it is asked, so the project stays as it was when the
+      // question was worded, and the author allows exactly what it shows.
+      confirm: (question, choices, detail) => askUser(question, choices, false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, { ...(detail ? { detail } : {}) }),
       authorEdits: () => {
         const saves = run.authorEdits.splice(0);
         // What the author saved is in no page the run was refused before: such a page is sent whole again rather than
@@ -3459,7 +3461,7 @@ export class Orchestrator {
         return;
       }
       v.status = 'done';
-      const changes = describeOps(executedOps, startState, session.state, opResults);
+      const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label }))];
       const committed = await completeRun(`AI (partial): ${cutAtWord(plainText(requestText), 60)}`);
       msg.text = '';
       // Connecting links can take the project back to how it was: then nothing is kept, and nothing is partial.

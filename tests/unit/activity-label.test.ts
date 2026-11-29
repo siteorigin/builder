@@ -107,6 +107,8 @@ describe('activity labels', () => {
     expect(label('declare_endpoint_variables', { names: ['CRM_KEY', 'CRM_URL'] }, ctx)).toBe('Declaring 2 variables');
     expect(label('test_endpoint', { method: 'POST', path: '/api/search?q=chairs' }, ctx)).toBe('Testing POST /api/search');
     expect(label('test_endpoint', { method: 'GET', path: '/about/' }, ctx)).toBe('Testing an API endpoint');
+    expect(label('test_endpoint', { method: 'GET', path: '/api/search' }, ctx)).toBe('Testing GET /api/search');
+    expect(label('declare_endpoint_variables', { names: ['bad=name'] }, ctx)).toBe('Declaring variables');
   });
 
   it('never shows the name of a tool the run does not have', () => {

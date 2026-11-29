@@ -308,16 +308,22 @@ const CASES = {
   // The site's own API endpoints (#1974), as a project with one answers them.
   list_endpoints: { where: 'site', ok: () => ({}), fail: () => ({ file: SEARCH_ENDPOINT }), code: 'INVALID_ARGUMENT' },
   read_endpoint: { where: 'site', ok: () => ({ file: SEARCH_ENDPOINT }), fail: () => ({ file: 'src/routes/api/nothing/+server.ts' }), code: 'INVALID_ARGUMENT' },
-  create_endpoint: { where: 'site', ok: () => ({ route: '/api/quote', language: 'ts' }), fail: () => ({ route: '/api/Not A Route', language: 'ts' }), code: 'INVALID_ARGUMENT' },
+  create_endpoint: { where: 'site', seed: siteRenamed, ok: () => ({ route: '/api/quote', language: 'ts' }), fail: () => ({ route: '/api/Not A Route', language: 'ts' }), code: 'INVALID_ARGUMENT' },
   update_endpoint: {
     where: 'site',
+    seed: siteRenamed,
     ok: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE), edits: [{ find: '"[]"', replace: '"[1]"' }] }),
     fail: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE), text: 'export const GET = () => new Response("late");' }),
     code: 'STALE_REVISION'
   },
-  declare_endpoint_variables: { where: 'site', ok: () => ({ names: ['SEARCH_KEY'] }), fail: () => ({ names: ['PUBLIC_KEY'] }), code: 'INVALID_ARGUMENT' },
+  declare_endpoint_variables: { where: 'site', seed: siteRenamed, ok: () => ({ names: ['SEARCH_KEY'] }), fail: () => ({ names: ['PUBLIC_KEY'] }), code: 'INVALID_ARGUMENT' },
   test_endpoint: { where: 'site', ok: () => ({ method: 'GET', path: '/api/search?q=chairs' }), fail: () => ({ method: 'GET', path: '/api/nothing' }), code: 'VALIDATION_FAILED' }
 } satisfies Record<ToolName, Case>;
+
+/** A document change first, so a file write that reports a revision of its own (none moves it) is told apart. */
+function siteRenamed(session: ProjectSession) {
+  return session.apply({ operations: [{ type: 'site.update', name: 'Riverside Studio' }], expectedRevision: session.revision }, { label: 'Rename the site' });
+}
 
 /** Endpoint tools change project files, never a document: the revision stays as it was. */
 const FILE_WRITES = new Set<ToolName>(['create_endpoint', 'update_endpoint', 'declare_endpoint_variables']);
@@ -342,6 +348,32 @@ const SEARCH_ENDPOINT = 'src/routes/api/search/+server.ts';
 const SEARCH_CODE = 'export const GET = () => new Response("[]");\n';
 function hashOf(text: string) {
   return createHash('sha256').update(text).digest('hex');
+}
+
+/** The main process's side of the endpoint tools, as a project with one endpoint answers them (#1974). */
+function endpointsOf(): EndpointToolHost {
+  const files = new Map([[SEARCH_ENDPOINT, SEARCH_CODE]]);
+  const ep = (file: string): EndpointFile => ({ file, route: file.slice('src/routes'.length, file.lastIndexOf('/')), language: 'ts', methods: ['GET'] });
+  const environment = { variables: [{ name: 'SEARCH_KEY', local: false, declared: true }], declarations: 'managed' as const };
+  return {
+    list: async () => ({ ok: true, endpoints: [...files.keys()].map(ep), environment }),
+    read: async (file) => (files.has(file) ? { ok: true, text: files.get(file)!, hash: hashOf(files.get(file)!) } : { ok: false, message: `${file} is not an endpoint of the site.` }),
+    check: () => ({ ok: true }),
+    create: async (route, language, text) => {
+      const file = `src/routes${route}/+server.${language}`;
+      if (files.has(file)) return { ok: false, message: `${route} already has an endpoint.` };
+      files.set(file, text);
+      return { ok: true, hash: hashOf(text), endpoint: ep(file) };
+    },
+    save: async (file, text, expected) => {
+      if (hashOf(files.get(file) ?? '') !== expected) return { ok: false, conflict: true, message: `${file} changed since it was read.` };
+      files.set(file, text);
+      return { ok: true, hash: hashOf(text), endpoint: ep(file) };
+    },
+    declare: async (names) => ({ ok: true, declared: names, environment }),
+    test: async (req) => (req.path.startsWith('/api/search') ? { ok: true, status: 200, ms: 3, contentType: 'application/json', bytes: 2, truncated: false, json: true, checks: [] } : { ok: false, message: `No endpoint of the site answers at ${req.path}.` }),
+    changes: () => []
+  };
 }
 
 /**

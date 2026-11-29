@@ -7,9 +7,10 @@
  * here, nor does a test answer's text: it is checked here against what the request expects. Nothing here depends on
  * Electron, so it is unit tested directly.
  */
-import { endpointAnswers, endpointFileFor, endpointMethods, endpointRoute, isApiEndpointFile, newEndpointProblem, type EndpointFile, type EndpointLanguage } from '@shared/endpoints';
+import { parse } from 'svelte/compiler';
+import { endpointAnswers, endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointLanguage } from '@shared/endpoints';
 import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, MAX_ENV_NAMES, readEnvNames } from '@shared/endpoint-env';
-import type { EndpointTestCheck, EndpointTestRequest, EndpointTestResult, EndpointToolHost, EndpointWriteResult, JsonKind } from '@agent/endpoint-tools';
+import type { EndpointMediaType, EndpointSyntax, EndpointTestCheck, EndpointTestRequest, EndpointTestResult, EndpointToolHost, EndpointWriteResult, JsonKind } from '@agent/endpoint-tools';
 import { endpointHash, endpointRefusal, listEndpoints, readEndpoint } from './endpoints';
 import { declarationsManaged, readEndpointEnvironment } from './endpoint-env';
 import { readRunFile } from './run-files';
@@ -18,7 +19,7 @@ import { sendEndpointRequest } from '../runtime/endpoint-request';
 /** The session the run holds, as the host writes through it. */
 export interface AgentEndpointSession {
   readonly dir: string;
-  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }>;
+  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed?: () => boolean): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }>;
 }
 
 export interface AgentEndpointDeps {
@@ -28,6 +29,8 @@ export interface AgentEndpointDeps {
   signal: AbortSignal;
   /** Why the run may not use the project's endpoints now (another project, closing, Developer mode off; `write`: read-only too), or null. */
   blocked(write: boolean): Promise<string | null>;
+  /** Whether the run may still use them, asked at once as a write is about to land (Developer mode not turned off since). */
+  stillAllowed(): boolean;
   /** The preview server's loopback origin, `http://127.0.0.1:<port>`, or null while it is not running. */
   preview(): string | null;
   /** Start the preview again: its server reads the declarations only as it starts. */
@@ -35,8 +38,41 @@ export interface AgentEndpointDeps {
   fetch?: typeof fetch;
 }
 
-/** The most top-level keys of a JSON answer whose kinds a test result names. */
-const MAX_SHAPE_KEYS = 30;
+/** The opening of the script an endpoint's text is parsed in, for its syntax alone (endpointSyntax). */
+const scriptOpen = (language: EndpointLanguage) => `<script module${language === 'ts' ? ' lang="ts"' : ''}>`;
+
+/**
+ * Whether an endpoint's text parses as a JavaScript or TypeScript module, without running or resolving anything: read
+ * by the Svelte compiler's parser (acorn, with TypeScript), as a component's module script. Text that would close the
+ * script early cannot be read that way, and is let through.
+ */
+export function endpointSyntax(language: EndpointLanguage, text: string): EndpointSyntax {
+  if (/<\/script/i.test(text)) return { ok: true };
+  try {
+    parse(`${scriptOpen(language)}${text}</script>`, { modern: true });
+    return { ok: true };
+  } catch (e) {
+    const start = (e as { start?: { line?: unknown; column?: unknown } }).start;
+    const line = typeof start?.line === 'number' ? start.line : undefined;
+    const column = typeof start?.column === 'number' ? start.column - (line === 1 ? scriptOpen(language).length : 0) : undefined;
+    const why = (e instanceof Error ? e.message : String(e)).split('\n')[0].replace(/^[a-z_]+:\s*/i, '').replace(/\s*https:\/\/svelte\.dev\S*$/, '');
+    return { ok: false, message: `${line !== undefined ? `Line ${line}${column !== undefined ? `, column ${column + 1}` : ''}: ` : ''}${why || 'it does not parse'}.`, ...(line !== undefined ? { line } : {}), ...(column !== undefined ? { column: column + 1 } : {}) };
+  }
+}
+
+/** What kind of answer a media type names, from a fixed list: never the endpoint's own words. */
+function mediaType(header: string | undefined): EndpointMediaType | null {
+  if (header === undefined) return null;
+  const t = header.split(';', 1)[0].trim().toLowerCase();
+  if (t === 'application/json' || /^application\/[a-z0-9.+-]+\+json$/.test(t)) return 'json';
+  if (t === 'text/html') return 'html';
+  if (t === 'text/plain') return 'text';
+  if (t === 'application/xml' || t === 'text/xml' || /\+xml$/.test(t)) return 'xml';
+  if (t === 'application/x-www-form-urlencoded' || t === 'multipart/form-data') return 'form';
+  if (t === 'text/event-stream') return 'event-stream';
+  if (/^(?:image|audio|video|font)\//.test(t) || t === 'application/octet-stream' || t === 'application/pdf') return 'binary';
+  return 'other';
+}
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -98,11 +134,16 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       return readEndpoint(dir, file);
     },
 
+    check: endpointSyntax,
+
     async create(route, language: EndpointLanguage, text) {
       const no = await deps.blocked(true);
       if (no) return { ok: false, message: no };
       const problem = newEndpointProblem(route);
       if (problem) return { ok: false, message: problem };
+      if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES) return { ok: false, message: `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
+      const syntax = endpointSyntax(language, text);
+      if (!syntax.ok) return { ok: false, message: `The code does not parse, so nothing was saved. ${syntax.message}` };
       const file = endpointFileFor(route, language);
       const refused = await endpointRefusal(dir, file);
       if (refused) return { ok: false, message: refused };
@@ -115,7 +156,7 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
         return { ok: false, message: message(e) };
       }
       if (signal.aborted) return canceled;
-      const w = await session.writeRunFiles(runId, [{ path: file, expected: null, next: text }]);
+      const w = await session.writeRunFiles(runId, [{ path: file, expected: null, next: text }], deps.stillAllowed);
       if (!w.ok) return writeFailed(w);
       done.set(file, `Made the ${route} endpoint (${file})`);
       return { ok: true, hash: endpointHash(text), endpoint: { file, route, language, methods: endpointMethods(text) } };
@@ -127,8 +168,13 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       if (!isApiEndpointFile(file)) return { ok: false, message: 'Name an endpoint under src/routes/api/, as list_endpoints gives it.' };
       const refused = await endpointRefusal(dir, file);
       if (refused) return { ok: false, message: refused };
+      if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES) return { ok: false, message: `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
+      const syntax = endpointSyntax(endpointLanguage(file), text);
+      if (!syntax.ok) return { ok: false, message: `The code does not parse, so nothing was saved. ${syntax.message}` };
       let now: string | null;
       try {
+        // Named as the project spells it, as list_endpoints gives it: another spelling of the same file is not it.
+        if (!(await apiEndpoints()).some((e) => e.file === file)) return { ok: false, message: `${file} is not one of the site's endpoints: name it as list_endpoints gives it.` };
         now = await readRunFile(dir, file);
       } catch (e) {
         return { ok: false, message: message(e) };
@@ -136,11 +182,11 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       if (now === null) return { ok: false, conflict: true, message: `${file} is not there any more.` };
       if (endpointHash(now) !== expectedHash) return { ok: false, conflict: true, message: `${file} changed since it was read. Read it again.` };
       if (signal.aborted) return canceled;
-      const w = await session.writeRunFiles(runId, [{ path: file, expected: now, next: text }]);
+      const w = await session.writeRunFiles(runId, [{ path: file, expected: now, next: text }], deps.stillAllowed);
       if (!w.ok) return writeFailed(w);
       const route = endpointRoute(file);
       if (!done.has(file)) done.set(file, `Changed the ${route} endpoint (${file})`);
-      return { ok: true, hash: endpointHash(text), endpoint: { file, route, language: file.endsWith('.ts') ? 'ts' : 'js', methods: endpointMethods(text) } };
+      return { ok: true, hash: endpointHash(text), endpoint: { file, route, language: endpointLanguage(file), methods: endpointMethods(text) } };
     },
 
     async declare(names) {
@@ -159,19 +205,21 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       }
       const current = readEnvNames(namesText);
       const added = [...new Set(names)].filter((n) => !current.includes(n));
+      // The declarations SvelteKit reads are written only while they are none, or exactly the panel's own: any other,
+      // a copy of the panel's the developer has edited included, is theirs, and left as it is.
+      const managed = (declarations === null || declarations === ENV_DECLARATIONS) && (await declarationsManaged(dir, declarations));
       if (added.length) {
         if (current.length + added.length > MAX_ENV_NAMES) return { ok: false, message: `A project can declare at most ${MAX_ENV_NAMES} variables here.` };
-        // The declarations SvelteKit reads are written only while they are the panel's own: the developer's are left.
-        const managed = await declarationsManaged(dir, declarations);
         const changes = [{ path: ENV_NAMES_FILE, expected: namesText, next: envNamesJson([...current, ...added]) }, ...(managed && declarations !== ENV_DECLARATIONS ? [{ path: ENV_DECLARATIONS_FILE, expected: declarations, next: ENV_DECLARATIONS }] : [])];
         if (signal.aborted) return canceled;
-        const w = await session.writeRunFiles(runId, changes);
+        const w = await session.writeRunFiles(runId, changes, deps.stillAllowed);
         if (!w.ok) return { ok: false, message: w.message };
         deps.restartPreview();
         for (const n of added) done.set(`env:${n}`, `Declared the ${n} variable`);
       }
       try {
-        return { ok: true, declared: added, environment: await readEndpointEnvironment(dir) };
+        const environment = await readEndpointEnvironment(dir);
+        return { ok: true, declared: added, environment: managed ? environment : { ...environment, declarations: 'own' } };
       } catch (e) {
         return { ok: false, message: message(e) };
       }
@@ -182,11 +230,15 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       if (no) return { ok: false, message: no };
       const pathname = req.path.split(/[?#]/, 1)[0];
       if (!pathname.startsWith('/api/')) return { ok: false, message: 'Test an address under /api/, where the site\'s endpoints are.' };
-      let answering: EndpointFile | undefined;
       try {
-        const endpoints = await apiEndpoints();
-        answering = endpoints.find((e) => endpointAnswers(e.route, pathname));
-        if (!answering) return { ok: false, message: `No endpoint of the site answers at ${pathname}.${endpoints.length ? ` Its endpoints: ${endpoints.map((e) => e.route).join(', ')}.` : ' It has none yet.'}` };
+        // Every endpoint of the project's that could answer, wherever it is: SvelteKit picks one, which must be among
+        // the site's API endpoints this request may test (a route in a group above /api/ is not).
+        const all = await listEndpoints(dir);
+        const answering = all.filter((e) => endpointAnswers(e.route, pathname));
+        const api = all.filter((e) => isApiEndpointFile(e.file));
+        if (!answering.length) return { ok: false, message: `No endpoint of the site answers at ${pathname}.${api.length ? ` Its endpoints: ${api.map((e) => e.route).join(', ')}.` : ' It has none yet.'}` };
+        const outside = answering.find((e) => !isApiEndpointFile(e.file));
+        if (outside) return { ok: false, message: `${outside.file} could answer at ${pathname}, and it is not one of the endpoints under src/routes/api/ this request may test.` };
       } catch (e) {
         return { ok: false, message: message(e) };
       }
@@ -204,8 +256,8 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
         signal.removeEventListener('abort', stop);
       }
       if (!r.ok) return { ok: false, message: r.message };
-      // Only the media type: whatever else the header holds is the endpoint's own text.
-      const type = r.headers.find(([n]) => n.toLowerCase() === 'content-type')?.[1].match(/^\s*([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)/i)?.[1].toLowerCase() ?? null;
+      // A kind from a fixed list: the header itself is the endpoint's own text.
+      const type = mediaType(r.headers.find(([n]) => n.toLowerCase() === 'content-type')?.[1]);
       let parsed: unknown;
       let json = false;
       if (!r.truncated && r.body.trim()) {
@@ -216,7 +268,10 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
           json = false;
         }
       }
-      const shape = json && kindOf(parsed) === 'object' ? Object.fromEntries(Object.entries(parsed as Record<string, unknown>).slice(0, MAX_SHAPE_KEYS).map(([k, v]) => [k.slice(0, 60), kindOf(v)])) : undefined;
+      // Of a JSON answer, its kind and how many keys or items it has: never a key's name, which can be data too (an
+      // address, a token). The keys the request expects are checked by name, below.
+      const root = json ? kindOf(parsed) : undefined;
+      const size = root === 'object' ? Object.keys(parsed as object).length : root === 'array' ? (parsed as unknown[]).length : undefined;
       const checks: EndpointTestCheck[] = [];
       const want = req.expect;
       if (want?.status !== undefined) checks.push({ check: `status ${want.status}`, passed: r.status === want.status, found: String(r.status) });
@@ -225,7 +280,7 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
         checks.push({ check: `${j.path} is ${j.type}`, passed: v !== undefined && kindOf(v) === j.type, found: !json ? 'not JSON' : v === undefined ? 'missing' : kindOf(v) });
       }
       for (const text of want?.includes ?? []) checks.push({ check: `contains “${text}”`, passed: r.body.includes(text) });
-      return { ok: true, status: r.status, ms: r.ms, contentType: type, bytes: Buffer.byteLength(r.body), truncated: r.truncated, json, ...(shape ? { shape } : {}), checks };
+      return { ok: true, status: r.status, ms: r.ms, contentType: type, bytes: Buffer.byteLength(r.body), truncated: r.truncated, json, ...(root ? { root } : {}), ...(size !== undefined ? { size } : {}), checks };
     },
 
     changes: () => [...done.values()]
