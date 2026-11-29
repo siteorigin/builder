@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { FocusCommits, cascadedStyle, coverCrop, cropAxis, describeFocus, focusFromPoint, formatFocus, parseFocus, parseRatio, type FocusState } from '@shared/focus';
-import { MEDIA_QUERIES, partStyleControls, styleToCss, validateStyleValue } from '@shared/styles';
+import { MEDIA_QUERIES, partStyleControls, placementStyleControls, styleToCss, validateStyleValue } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateComponentsCss, generateSiteCss, overrideClass } from '@generator/index';
@@ -271,14 +271,65 @@ describe('where Image focus is offered', () => {
     }
   });
 
-  // Release gap: partStyleControls (src/shared/styles.ts) offers objectPosition on managed image nodes only, so no release image can be cropped.
-  it.fails('adds it after the aspect ratio of every image part the release lets authors crop', () => {
+  // Issue #1777: release sections are code, with no tree to say a part is an image, and offered no focus at all.
+  it('adds it after the aspect ratio of every image part the release lets authors crop', () => {
     const s = fresh();
     const def = (componentId: string) => Object.values(s.components).find((d) => d.componentId === componentId)!;
+    expect(def('hero.split').kind).toBe('code');
     expect(partStyleControls(def('hero.split'), 'media')).toEqual(['aspectRatio', 'objectPosition', 'radius', 'shadow']);
     expect(partStyleControls(def('content.media'), 'media')).toContain('objectPosition');
     expect(partStyleControls(def('media.gallery'), 'image')).toEqual(['aspectRatio', 'objectPosition', 'radius']);
     expect(partStyleControls(def('team.grid'), 'portrait')).toEqual(['aspectRatio', 'objectPosition', 'radius']);
+    // The inspector offers what the part does.
+    expect(placementStyleControls(def('hero.split'), 'media', true)).toEqual(['aspectRatio', 'objectPosition', 'radius', 'shadow', 'hidden']);
+  });
+
+  it('trusts only the release: every release part with an aspect ratio is a picture', () => {
+    // The derivation above assumes the release crops nothing but pictures to an aspect ratio. Each such part must
+    // pass its override class to an SoImage, which the release always covers with object-fit, so focus moves it.
+    for (const file of ['resources/packs/foundation/pack.json', 'resources/packs-dev/foundation-alt/pack.json']) {
+      const pack = JSON.parse(readFileSync(file, 'utf8')) as { components: Array<{ id: string; source?: string; parts?: Record<string, { styleControls?: string[] }> }> };
+      let seen = 0;
+      for (const c of pack.components) {
+        for (const [part, p] of Object.entries(c.parts ?? {})) {
+          if (!p.styleControls?.includes('aspectRatio')) continue;
+          seen++;
+          const at = `${file} ${c.id}: ${part}`;
+          const cls = new RegExp(`<SoImage\\b[^>]*\\bclass=\\{\\['([\\w-]+)', so_o\\?\\.${part}\\b`, 's').exec(c.source ?? '')?.[1];
+          expect(cls, at).toBeDefined();
+          expect(new RegExp(`:global\\(\\.${cls}\\) \\{[^}]*object-fit: cover;`).test(c.source!), at).toBe(true);
+        }
+      }
+      expect(seen, file).toBeGreaterThan(5);
+    }
+  });
+
+  it('adds nothing to code a project wrote, where no tree says a part is a picture', () => {
+    const s = fresh();
+    const hero = Object.values(s.components).find((d) => d.componentId === 'hero.split')!;
+    expect(partStyleControls({ ...hero, owner: 'project' }, 'media')).toEqual(['aspectRatio', 'radius', 'shadow']);
+  });
+
+  it('still offers a background image on a release photo section whose root also names an aspect ratio', () => {
+    const hero = Object.values(fresh().components).find((d) => d.componentId === 'hero.split')!;
+    const root = { ...hero.parts.root, styleControls: ['aspectRatio', 'background'] };
+    const section = { ...hero, componentId: 'layout.section', parts: { ...hero.parts, root } };
+    expect(partStyleControls(section, 'root')).toEqual(['aspectRatio', 'objectPosition', 'background', 'backgroundImage']);
+  });
+
+  it('keeps it on a copy Make unique takes of a release section, so its picture can still be framed', () => {
+    const s = fresh();
+    const hero = instanceOf(s, 'Home', 'hero.split');
+    const made = applyOperations(s, [{ type: 'component.makeUnique', owner: ownerOf(s, 'Home'), nodeId: hero.id, name: 'Our hero' }]);
+    const copy = Object.values(made.state.components).find((d) => d.provenance?.forkedFrom === hero.definitionId)!;
+    expect(copy.owner).toBe('project');
+    expect(copy.kind).toBe('code');
+    expect(partStyleControls(copy, 'media')).toEqual(['aspectRatio', 'objectPosition', 'radius', 'shadow']);
+    // The other parts keep the lists the release gave them.
+    expect(partStyleControls(copy, 'heading')).toEqual(s.components[hero.definitionId].parts.heading.styleControls);
+    const placed = instanceOf(made.state, 'Home', copy.componentId);
+    const out = applyOperations(made.state, [setStyle(made.state, 'Home', placed, 'media', 'base', 'objectPosition', '20% 30%')]);
+    expect((out.state.pages[pageOf(out.state, 'Home').id].nodes[placed.id] as InstanceNode).overrides?.media?.base?.objectPosition).toBe('20% 30%');
   });
 
   it('leaves other parts as they are', () => {
@@ -317,8 +368,7 @@ describe('where Image focus is offered', () => {
     expect(JSON.stringify(style?.parameters)).toContain('"objectPosition"');
   });
 
-  // Release gap: partStyleControls (src/shared/styles.ts) offers objectPosition on managed image nodes only, so no release image can be cropped.
-  it.fails('lists the control among the image part\'s controls the AI reads for the release hero', () => {
+  it('lists the control among the image part\'s controls the AI reads for the release hero', () => {
     const hero = Object.values(fresh().components).find((d) => d.componentId === 'hero.split')!;
     expect(componentDetail(hero).parts.media.styleControls).toContain('objectPosition');
   });
