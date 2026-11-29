@@ -1,6 +1,6 @@
 /**
  * The Inspector's formatting commands for a rich text field, as changes to its text form (see shared/richtext.ts):
- * links on selected words, bulleted and numbered lists, and adding, removing and moving list items. Each command
+ * links on selected words, subheadings and quotes, bulleted and numbered lists, and adding, removing and moving list items. Each command
  * is one replacement of part of the text, so the field can apply it as one step its own Undo can take back.
  */
 import type { LinkRel, LinkValue } from '@shared/types';
@@ -188,6 +188,12 @@ function toggleListLines(at: TextAt, kind: 'ul' | 'ol'): TextEdit | null {
   const e = replaceLines(at.text, ls, first.index, last.index, next, [0, next.length - 1]);
   const after = ls[last.index + 1];
   if (after && after.text.trim() && (off || after.kind !== kind)) e.insert += '\n';
+  return keepPlace(at, src, next, e);
+}
+
+/** `e`, which writes `next` over the lines `src`, with the selection left on the same words. */
+function keepPlace(at: TextAt, src: Line[], next: string[], e: TextEdit): TextEdit {
+  const first = src[0];
   // Where an offset in the old text is now: the same place in the line's words, after its new marker.
   const starts = next.map((_, k) => e.from + next.slice(0, k).reduce((sum, t) => sum + t.length + 1, 0));
   const place = (x: number) => {
@@ -307,6 +313,74 @@ function moveItemLines(at: TextAt, dir: -1 | 1): TextEdit | null {
   const shift = next[j].length - l.text.length;
   const keep = (x: number) => Math.min(lineStart + next[j].length, Math.max(lineStart, lineStart + (x - l.from) + shift));
   return { ...e, start: keep(at.start), end: keep(Math.min(at.end, l.to)) };
+}
+
+// ---------------------------------------------------------------------------
+// Subheadings and quotes
+// ---------------------------------------------------------------------------
+
+/** The blocks a line can be made into besides a paragraph or a list item. */
+export type BlockKind = 'h3' | 'h4' | 'blockquote';
+const BLOCKS: Record<BlockKind, { marker: string; words: string }> = {
+  h3: { marker: '### ', words: 'New heading' },
+  h4: { marker: '#### ', words: 'New heading' },
+  blockquote: { marker: '> ', words: 'New quote' }
+};
+
+const blockOf = (l: Line): BlockKind | null => {
+  const m = l.marker.trimStart();
+  return m.startsWith('####') ? 'h4' : m.startsWith('###') ? 'h3' : m.startsWith('>') ? 'blockquote' : null;
+};
+
+/** The kind of block every selected line is, if they are all the same one. */
+export function blockState({ text, start, end, plainAs }: TextAt): BlockKind | null {
+  const sel = selectedLines(lines(text, plainAs), start, end).filter((l) => l.text.trim());
+  const kinds = new Set(sel.map(blockOf));
+  return kinds.size === 1 ? blockOf(sel[0]) : null;
+}
+
+/**
+ * The selected lines as subheadings or quotes of `kind`, one block each, or, when they already are, as plain lines
+ * again (paragraphs, or items in a field that shows plain lines as a list). A line keeps its words, marks and links.
+ */
+export function toggleBlock(at: TextAt, kind: BlockKind): TextEdit | null {
+  return numbered(at.text, toggleBlockLines(at, kind), at.plainAs);
+}
+function toggleBlockLines(at: TextAt, kind: BlockKind): TextEdit | null {
+  const ls = lines(at.text, at.plainAs);
+  const sel = selectedLines(ls, at.start, at.end);
+  const filled = sel.filter((l) => l.text.trim());
+  const filledAt = (i: number) => !!ls[i]?.text.trim();
+  const { marker, words } = BLOCKS[kind];
+  if (!filled.length) {
+    // An empty line starts the block with words selected to type over: a marker alone would be saved as text.
+    const l = sel[0];
+    const before = (filledAt(l.index - 1) ? '\n' : '') + marker;
+    const insert = before + words + (filledAt(l.index + 1) ? '\n' : '');
+    const start = l.from + before.length;
+    return { from: l.from, to: l.to, insert, start, end: start + words.length };
+  }
+  const off = filled.every((l) => blockOf(l) === kind);
+  const src = sel.slice(sel.indexOf(filled[0]), sel.indexOf(filled[filled.length - 1]) + 1);
+  const first = src[0];
+  const last = src[src.length - 1];
+  // Taken off, a line is what an unmarked one is here: a list item in a field that shows plain lines as a list.
+  const item = off ? (at.plainAs ?? null) : null;
+  // A line apart from its neighbours has a blank line between them, as the field saves it; two items of one list don't.
+  const apart = (x: Line | undefined) => !!x && !!x.text.trim() && !(item && x.kind === item);
+  const next = src.map((l, k) => {
+    if (!l.text.trim()) return l.text;
+    const kept = content(l);
+    const gap = k === 0 ? apart(ls[l.index - 1]) : !item && !!src[k - 1].text.trim();
+    return (gap ? '\n' : '') + (item ? markerFor(item, 1) + kept : off ? escapeLineStart(kept) : marker + kept);
+  });
+  const e = replaceLines(at.text, ls, first.index, last.index, next, [0, next.length - 1]);
+  if (apart(ls[last.index + 1])) e.insert += '\n';
+  // An item back beside its list joins it, without the blank line that kept the block apart.
+  const joins = (blank: number, beyond: number) => !!item && ls[blank]?.text === '' && ls[beyond]?.kind === item;
+  if (joins(first.index - 1, first.index - 2)) e.from -= 1;
+  if (joins(last.index + 1, last.index + 2)) e.to += 1;
+  return keepPlace(at, src, next, e);
 }
 
 // ---------------------------------------------------------------------------
