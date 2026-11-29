@@ -17,7 +17,7 @@ import { pageShowing, pagesShowing } from '@shared/page-shell';
 import { SAMPLE_CONTACT, SAMPLE_CONTACT_VALUES, SAMPLE_PATTERNS, type SampleContactKind } from '@shared/sample-contact';
 import { dialString } from '@shared/contact-links';
 import { publishedState } from '@generator/index';
-import { collectionHasBody, entryRoute, findEntry, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
+import { collectionHasBody, entryRoute, findEntry, hasArchivePages, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 
@@ -44,7 +44,7 @@ export type ContentOwner = OwnerRef | EntryOwner | SiteOwner;
 export type ContentSetting = { kind: 'site'; field: 'name' | 'description' } | { kind: 'page'; pageId: string; field: 'seoTitle' | 'description' };
 
 /** The fields of an entry Find reads: its title, excerpt and text, and its own search title and description. */
-export type EntryField = 'title' | 'excerpt' | 'body' | 'seoTitle' | 'seoDescription';
+export type EntryField = 'title' | 'excerpt' | 'body' | 'seoTitle' | 'seoDescription' | 'value';
 
 /** One field of the site that shows content: a text, a button's label, a list item's field, or a destination. */
 export interface ContentField {
@@ -81,7 +81,7 @@ export interface ContentField {
    * `problem`: why an entry's text is found but never written back from here (see textProblem); `unreadable` when the
    * writer cannot show it either, so it is read-only in the editor.
    */
-  entry?: { collectionId: string; entryId: string; field: EntryField; draft: boolean; synced: boolean; problem?: string; unreadable?: boolean };
+  entry?: { collectionId: string; entryId: string; field: EntryField; /** For `field: 'value'`: the custom field's name. */ valueName?: string; draft: boolean; synced: boolean; problem?: string; unreadable?: boolean };
   /** A site or page setting, changed with a site or page edit, and where it is changed by hand. */
   setting?: ContentSetting;
   destination?: EditorDestination;
@@ -216,7 +216,7 @@ function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { 
  * by their title, excerpt, text and search settings. The header or footer is left out when no page shows it.
  */
 export function contentFields(state: ProjectState): ContentField[] {
-  return [...siteFields(state), ...pageFields(state, true), ...entryFields(state)];
+  return [...siteFields(state), ...pageFields(state, true, true), ...entryFields(state)];
 }
 
 /** A setting's field: plain text, changed by a site or page edit and opened where it is set by hand. */
@@ -247,7 +247,7 @@ function pageSeoFields(state: ProjectState, id: string): ContentField[] {
 }
 
 /** The fields the pages and the shared header and footer show, in reading order; `seo` adds each page's search settings. */
-function pageFields(state: ProjectState, seo = false): ContentField[] {
+function pageFields(state: ProjectState, seo = false, layouts = false): ContentField[] {
   const pages = state.site.pageOrder.filter((id) => own(state.pages, id));
   const headerPages = pagesShowing(state, 'header').length;
   const footerPages = pagesShowing(state, 'footer').length;
@@ -255,6 +255,14 @@ function pageFields(state: ProjectState, seo = false): ContentField[] {
   if (headerPages) trees.push({ owner: { kind: 'shell', id: 'header' }, tree: state.site.shell.header, where: 'Header', shared: headerPages });
   for (const id of pages) trees.push({ owner: { kind: 'page', id }, tree: state.pages[id], where: state.pages[id].title });
   if (footerPages) trees.push({ owner: { kind: 'shell', id: 'footer' }, tree: state.site.shell.footer, where: 'Footer', shared: footerPages });
+  // Each collection's shared layouts: every entry's page, and the index and category archives the website has for it.
+  // The sample-contact audit leaves them out: it reads what published pages show, and these show only with published entries.
+  for (const id of layouts ? Object.keys(state.collections ?? {}).sort() : []) {
+    const { settings } = state.collections[id];
+    const layout = (tree: unknown): tree is NodeTree => !!tree && typeof tree === 'object' && !!(tree as NodeTree).nodes && typeof (tree as NodeTree).nodes === 'object' && Array.isArray((tree as NodeTree).rootIds);
+    if (hasDetailPages(settings) && layout(settings.template)) trees.push({ owner: { kind: 'template', id }, tree: settings.template, where: `${settings.name} layout` });
+    if (hasArchivePages(settings) && layout(settings.archiveTemplate)) trees.push({ owner: { kind: 'archive', id }, tree: settings.archiveTemplate, where: `${settings.name} archive layout` });
+  }
   const out: ContentField[] = [];
   for (const { owner, tree, where, shared } of trees) {
     const sectionOf = sectionsOf(tree);
@@ -279,7 +287,9 @@ function pageFields(state: ProjectState, seo = false): ContentField[] {
         where,
         ...(shared ? { sharedPages: shared } : {}),
         section: root ? displayName(state, root) : where,
-        label
+        label,
+        // A layout is no page of its own: it opens in the collection's layout, on the element.
+        ...(owner.kind === 'template' || owner.kind === 'archive' ? { destination: { kind: 'element' as const, owner, nodeId: c.nodeId } } : {})
       });
     }
     if (seo && owner.kind === 'page') out.push(...pageSeoFields(state, owner.id));
@@ -287,7 +297,7 @@ function pageFields(state: ProjectState, seo = false): ContentField[] {
   return out;
 }
 
-const ENTRY_LABELS: Record<EntryField, string> = { title: 'Title', excerpt: 'Excerpt', body: 'Text', seoTitle: 'Search title', seoDescription: 'Search description' };
+const ENTRY_LABELS: Record<EntryField, string> = { title: 'Title', excerpt: 'Excerpt', body: 'Text', seoTitle: 'Search title', seoDescription: 'Search description', value: 'Field' };
 
 /**
  * The title, excerpt, text and own search title and description of every collection entry, collection by collection in the order their entries are listed.
@@ -333,6 +343,32 @@ function entryFields(state: ProjectState): ContentField[] {
           section: c.settings.name,
           label: ENTRY_LABELS[field],
           entry: { collectionId: c.settings.id, entryId: e.id, field, draft: e.draft !== false, synced, ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {}) }
+        });
+      }
+      // Its custom fields: the words of a text or rich text field and the destination of a link field, in the order the collection lists them.
+      for (const [name, schema] of Object.entries(c.settings.fields ?? {})) {
+        if (!schema || (schema.type !== 'string' && schema.type !== 'richtext' && schema.type !== 'link')) continue;
+        // A field the entry leaves unset shows its default, which is then what is found (and written back when changed).
+        const stored = own(e.values ?? {}, name);
+        const value: unknown = stored === undefined ? schema.default : stored;
+        const isLinkField = schema.type === 'link';
+        const rich = schema.type === 'richtext';
+        if (isLinkField ? !isLink(value) : rich ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim()) : typeof value !== 'string' || !value.trim()) continue;
+        const held = rich ? textProblem(state, value) : null;
+        out.push({
+          key: JSON.stringify(['entry', c.settings.id, e.id, 'value', name]),
+          owner: { kind: 'entry', id: e.id, collectionId: c.settings.id },
+          nodeId: e.id,
+          kind: isLinkField ? 'link' : 'text',
+          value,
+          rich,
+          richLinks: rich,
+          ...(rich && schema.plainAs ? { plainAs: schema.plainAs } : {}),
+          direct: false,
+          where: e.title.trim() || 'Untitled entry',
+          section: c.settings.name,
+          label: schema.label || name,
+          entry: { collectionId: c.settings.id, entryId: e.id, field: 'value', valueName: name, draft: e.draft !== false, synced, ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {}) }
         });
       }
     }
@@ -558,7 +594,7 @@ function blockedReason(f: ContentField, part: Part, start: number, end: number):
   if (f.setting) return undefined;
   if (f.entry?.synced) return `The ${f.section} collection is synced from an external source, so its entries are read-only here. Change this in the source, or detach the collection from it.`;
   // An entry's text is changed in the post writer, not the inspector.
-  if (f.entry) return f.entry.problem ?? (f.rich ? partBlocked(part, start, end)?.replace('in the inspector', 'in the writer') : undefined);
+  if (f.entry) return f.entry.problem ?? (f.rich || f.kind === 'link' ? partBlocked(part, start, end)?.replace('in the inspector', 'in the writer') : undefined);
   if (f.computed) return 'This is shown from an article’s page settings or a collection entry. Change its title, date, byline or excerpt there.';
   if (!f.source) return 'This is part of a component’s design. Open it to change it everywhere, or to make this placement its own.';
   if (f.custom) return 'This belongs to a custom code component, which may use it as a setting. Change it in the inspector.';
@@ -901,6 +937,7 @@ function treeOf(state: ProjectState, owner: OwnerRef): NodeTree | undefined {
   if (owner.kind === 'page') return own(state.pages, owner.id);
   if (owner.kind === 'shell') return owner.id === 'header' || owner.id === 'footer' ? state.site.shell[owner.id] : undefined;
   if (owner.kind === 'template') return own(state.collections ?? {}, owner.id)?.settings.template;
+  if (owner.kind === 'archive') return own(state.collections ?? {}, owner.id)?.settings.archiveTemplate;
   return own(state.components, owner.id)?.tree;
 }
 
@@ -941,7 +978,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   const planned = new Set<string>();
   // One patch per list item, so its fields (and a kept link) are set together.
   const patches = new Map<string, { owner: OwnerRef; nodeId: string; prop: string; itemId: string; value: Record<string, unknown> }>();
-  const entryEdits = new Map<string, { collectionId: string; entryId: string; value: Partial<Record<Exclude<EntryField, 'body'>, string>> & { body?: RichText } }>();
+  const entryEdits = new Map<string, { collectionId: string; entryId: string; value: Partial<Record<Exclude<EntryField, 'body' | 'value'>, string>> & { body?: RichText }; values?: Record<string, unknown> }>();
   const siteEdit: { name?: string; description?: string } = {};
   const pageEdits = new Map<string, { seoTitle?: string; description?: string }>();
   for (const ms of groups.values()) {
@@ -963,7 +1000,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       const { collectionId, entryId, field } = f.entry!;
       const k = JSON.stringify([collectionId, entryId]);
       const edit = entryEdits.get(k) ?? { collectionId, entryId, value: {} };
-      if (field === 'body') edit.value.body = next.value as RichText;
+      if (field === 'value') edit.values = { ...edit.values, [f.entry!.valueName!]: next.value };
+      else if (field === 'body') edit.value.body = next.value as RichText;
       else edit.value[field] = next.value as string;
       entryEdits.set(k, edit);
     } else if (!s || owner.kind === 'site') continue;
@@ -1023,7 +1061,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     const entry = own(state.collections ?? {}, e.collectionId)?.entries[e.entryId];
     const name = `“${clipped(entry?.title ?? 'the entry')}”`;
     // As the entry edit stores them: trimmed, and an excerpt left empty removed.
-    const edit: { title?: string; excerpt?: string | null; body?: RichText; seoTitle?: string; description?: string } = {};
+    const edit: { title?: string; excerpt?: string | null; body?: RichText; seoTitle?: string; description?: string; values?: Record<string, unknown> } = {};
     if (e.value.title !== undefined) {
       const title = e.value.title.trim();
       if (!title) return { operations: [], changes: [], error: `Replacing would leave ${name} without a title. Use other words, or leave that match out.`, skipped };
@@ -1049,7 +1087,9 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       if (description.length > TEXT_LIMITS.pageDescription) return { operations: [], changes: [], error: tooLong(`the search description of ${name}`, TEXT_LIMITS.pageDescription), skipped };
       if (description !== (entry?.seo?.description ?? '')) edit.description = description;
     }
-    const stores: Record<EntryField, keyof typeof edit> = { title: 'title', excerpt: 'excerpt', body: 'body', seoTitle: 'seoTitle', seoDescription: 'description' };
+    // Its custom fields, as each field's value is stored.
+    if (e.values) edit.values = e.values;
+    const stores: Record<Exclude<EntryField, 'value'>, keyof typeof edit> = { title: 'title', excerpt: 'excerpt', body: 'body', seoTitle: 'seoTitle', seoDescription: 'description' };
     for (const field of ['title', 'excerpt', 'body', 'seoTitle', 'seoDescription'] as const) {
       if (Object.hasOwn(e.value, field) && !Object.hasOwn(edit, stores[field])) unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'text', field]));
     }
@@ -1169,11 +1209,12 @@ export function contentTarget(state: ProjectState, field: ContentField, currentP
 export const entryTextAt = (m: ContentMatch): EntryTextAt | undefined => m.writer;
 
 /** Where an entry's title, excerpt or text opens: the entry in the writer, at that field. Null when the entry has gone. */
-export function entryTarget(state: ProjectState, field: ContentField): { collectionId: string; entryId: string; field: EntryField } | null {
+export function entryTarget(state: ProjectState, field: ContentField): { collectionId: string; entryId: string; field: Exclude<EntryField, 'value'>; valueName?: string } | null {
   const e = field.entry;
   if (!e) return null;
   const c = own(state.collections ?? {}, e.collectionId);
-  return c && own(c.entries, e.entryId) ? { collectionId: e.collectionId, entryId: e.entryId, field: e.field } : null;
+  // A custom field is found by its name (`valueName`) once its entry is open.
+  return c && own(c.entries, e.entryId) ? { collectionId: e.collectionId, entryId: e.entryId, field: e.field === 'value' ? 'body' : e.field, ...(e.valueName ? { valueName: e.valueName } : {}) } : null;
 }
 
 // ---------------------------------------------------------------------------

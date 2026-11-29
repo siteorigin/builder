@@ -52,7 +52,7 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   if (field.entry) {
     const at = entryTarget(state, field);
     if (!at) return toast('That entry is no longer on the site.', 'error');
-    return openEntryField(at.collectionId, at.entryId, at.field, undefined, text);
+    return openEntryField(at.collectionId, at.entryId, at.field, undefined, text, at.valueName);
   }
   // The site's details open in Site styles, a page's search settings in its Search & sharing, each at the field.
   if (field.destination) return openEditorDestination(field.destination);
@@ -112,6 +112,8 @@ function lockedSay(g: { entry: boolean; matches: ContentMatch[] }, locked: numbe
 function reach(f: ContentField): string {
   if (f.entry) return `${f.section} entry${f.entry.draft ? ' · draft' : ''}${f.entry.synced ? ' · synced' : ''}`;
   if (f.owner.kind === 'site') return 'Whole site';
+  if (f.owner.kind === 'template') return 'Every entry’s page';
+  if (f.owner.kind === 'archive') return 'Index and category pages';
   if (f.sharedPages === undefined) return 'This page only';
   return `Shared ${f.owner.id} · on ${f.sharedPages} page${f.sharedPages === 1 ? '' : 's'}`;
 }
@@ -123,6 +125,8 @@ interface MatchGroup {
   shared: boolean;
   /** A collection entry's title, excerpt and text. */
   entry: boolean;
+  /** A collection's shared entry or archive layout. */
+  layout?: boolean;
   /** The site's name and default description. */
   site: boolean;
   shell?: string;
@@ -137,7 +141,7 @@ function groupsOf(matches: ContentMatch[]): MatchGroup[] {
   for (const m of matches) {
     const key = placeKey(m.field);
     const shared = m.field.sharedPages !== undefined;
-    const g = out.get(key) ?? { key, where: m.field.where, reach: reach(m.field), shared, entry: !!m.field.entry, site: m.field.owner.kind === 'site', ...(shared ? { shell: m.field.owner.id, pages: m.field.sharedPages } : {}), matches: [] };
+    const g = out.get(key) ?? { key, where: m.field.where, reach: reach(m.field), shared, entry: !!m.field.entry, site: m.field.owner.kind === 'site', layout: m.field.owner.kind === 'template' || m.field.owner.kind === 'archive', ...(shared ? { shell: m.field.owner.id, pages: m.field.sharedPages } : {}), matches: [] };
     g.matches.push(m);
     out.set(key, g);
   }
@@ -150,14 +154,15 @@ const matchCount = (n: number) => plural(n, 'match', 'matches');
 
 /** Where the matches are, in words: "on 3 pages, 2 entries, the shared footer and the site details", with how far a shared part reaches if asked. */
 function placesText(groups: MatchGroup[], withReach = false, samePages = false): string {
-  const pages = groups.filter((g) => !g.shared && !g.entry && !g.site).length;
+  const pages = groups.filter((g) => !g.shared && !g.entry && !g.site && !g.layout).length;
+  const layouts = groups.filter((g) => g.layout).length;
   const entries = groups.filter((g) => g.entry).length;
   const site = groups.some((g) => g.site);
   const shared = groups.filter((g) => g.shared);
   const reachOf = (g: MatchGroup) => (withReach ? ` (shown on ${plural(g.pages ?? 0, 'page')})` : '');
   // The header and footer read as one place only when they show on the same pages.
   const sharedPlaces = shared.length === 2 && samePages ? [`the shared header and footer${reachOf(shared[0])}`] : shared.map((g) => `the shared ${g.shell}${reachOf(g)}`);
-  const places = [...(pages ? [plural(pages, 'page')] : []), ...(entries ? [plural(entries, 'entry', 'entries')] : []), ...sharedPlaces, ...(site ? ['the site details'] : [])];
+  const places = [...(pages ? [plural(pages, 'page')] : []), ...(entries ? [plural(entries, 'entry', 'entries')] : []), ...(layouts ? [plural(layouts, 'collection layout')] : []), ...sharedPlaces, ...(site ? ['the site details'] : [])];
   const list = places.length > 1 ? `${places.slice(0, -1).join(', ')} and ${places[places.length - 1]}` : places[0];
   return `${pages || entries ? 'on' : 'in'} ${list}`;
 }
