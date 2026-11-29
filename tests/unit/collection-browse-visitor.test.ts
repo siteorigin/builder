@@ -239,6 +239,32 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     }
   });
 
+  it('keeps all browse controls inside the listing at phone width with enlarged text', async () => {
+    const { page, problems } = await open();
+    try {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.evaluate("document.documentElement.style.setProperty('font-size', '200%', 'important')");
+      await expect(page.evaluate('getComputedStyle(document.documentElement).fontSize')).resolves.toBe('32px');
+      const search = page.getByRole('search', { name: 'Browse Homes' });
+      const content = (await search.boundingBox())!;
+      const controls = await search.locator('input, select').all();
+      expect(controls).toHaveLength(7);
+      for (const control of controls) {
+        const box = (await control.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(content.x - 0.5);
+        expect(box.x + box.width, (await control.getAttribute('type')) ?? 'select').toBeLessThanOrEqual(content.x + content.width + 0.5);
+      }
+      await expect(page.evaluate('document.documentElement.scrollWidth')).resolves.toBe(320);
+      await search.getByRole('searchbox', { name: 'Search' }).fill('cliff');
+      await search.getByRole('spinbutton', { name: 'Maximum' }).fill('500000');
+      await search.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Price: Lowest first' });
+      await expect.poll(() => titles(page)).toEqual(['Cliff Cottage']);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('goes back to the page as written when cleared', async () => {
     const { page, problems } = await open();
     try {

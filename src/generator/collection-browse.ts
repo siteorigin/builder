@@ -704,6 +704,9 @@ export const BROWSE_SVELTE = String.raw`<script>
 	}
 	.so-browse__field,
 	.so-browse__bound {
+		/* Native input widths grow with text size. Let each control shrink to its row. */
+		min-inline-size: 0;
+		max-inline-size: 100%;
 		display: flex;
 		flex-direction: column;
 		gap: var(--so-space-2xs, 0.25rem);
@@ -719,6 +722,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 		padding: 0;
 		border: 0;
 		min-inline-size: 0;
+		max-inline-size: 100%;
 	}
 	.so-browse__group > legend {
 		float: left;
@@ -736,12 +740,15 @@ export const BROWSE_SVELTE = String.raw`<script>
 		font-size: var(--so-text-small-size, 0.875rem);
 	}
 	.so-browse__option {
+		max-inline-size: 100%;
 		display: inline-flex;
 		align-items: center;
 		gap: var(--so-space-xs, 0.5rem);
 		min-block-size: 24px;
 	}
 	.so-browse__input {
+		min-inline-size: 0;
+		max-inline-size: 100%;
 		min-block-size: 2.75rem;
 		padding-inline: var(--so-space-sm, 0.75rem);
 		border: var(--so-border-default, 1px solid currentColor);
