@@ -248,7 +248,7 @@ export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: stri
 export const ARCHIVE_SEO_ARGS = z
   .object({
     collectionId: z.string().min(1).max(60),
-    taxonomy: z.string().min(1).max(60).optional().describe('With termId: the ID of the term\'s grouping ("categories", "tags", or one of the collection\'s own). Needed only when another grouping has a term of that ID. Leave both out for the collection\'s index.'),
+    taxonomy: z.string().min(1).max(60).optional().describe('With termId: its grouping\'s ID, needed when two share the term ID. Leave both out for the index.'),
     termId: z.string().min(1).max(60).optional(),
     description: text(TEXT_LIMITS.pageDescription).describe('"" restores the wording the website writes.'),
     noindex: z.boolean().optional().describe('A tag only: true asks search engines not to list the archive (visitors still reach it, and the sitemap leaves it out); false allows listing.'),
@@ -258,7 +258,7 @@ export const ARCHIVE_SEO_ARGS = z
 export type ArchiveSeoArgs = z.infer<typeof ARCHIVE_SEO_ARGS>;
 
 export const ARCHIVE_SEO_DESCRIPTION =
-  'Set what a collection\'s index, or one term\'s archive (a category\'s, a tag\'s, or a term of another grouping), says in search results and link previews: its description ("" restores the wording the website writes), for a tag whether search engines may list it (noindex), and the name its search title shows (the collection\'s or the term\'s; its address stays). Leave taxonomy and termId out for the index. Send only what changes.';
+  'Set what a collection\'s index, or one term\'s archive, says in search results and link previews: its description ("" restores the wording the website writes), for a tag whether search engines may list it (noindex), and the name its search title shows (the collection\'s or the term\'s; its address stays). Leave taxonomy and termId out for the index. Send only what changes.';
 export const ARCHIVE_SEO_BRIEF = 'Index: no termId. "" restores the written description. A tag may also set noindex.';
 
 export function archiveSeoToolSchema(): JsonSchema {
