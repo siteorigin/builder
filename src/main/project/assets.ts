@@ -233,22 +233,18 @@ export function mp4Tracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
   let movie: [number, number] | null = null;
   let media = false;
   const whole = eachIsoBox(buf, 0, buf.length, (type, from, to) => {
-    if (type === 'moov') movie = [from, to];
+    if (type === 'moov') movie ??= [from, to];
     else if (type === 'mdat' && to > from) media = true;
   });
   if (!whole || !movie || !media) return 'incomplete';
   const [mFrom, mTo] = movie as [number, number];
-  let video = false;
-  eachIsoBox(buf, mFrom, mTo, (type, from, to) => {
-    if (type !== 'trak') return;
-    eachIsoBox(buf, from, to, (t, f, e) => {
-      if (t !== 'mdia') return;
-      // Its handler: version and flags, a reserved word, then the handler's type.
-      eachIsoBox(buf, f, e, (h, hf, he) => void (h === 'hdlr' && he - hf >= 12 && buf.toString('latin1', hf + 8, hf + 12) === 'vide' && (video = true)));
-    });
-    return video;
-  });
-  return video ? 'video' : 'no-video';
+  // A handler counts only inside boxes that are whole, its media box, track and movie alike.
+  const holds = (from: number, to: number, type: string, inner: (f: number, t: number) => boolean) => {
+    let found = false;
+    return eachIsoBox(buf, from, to, (t, f, e) => void (t === type && inner(f, e) && (found = true))) && found;
+  };
+  const vide = (f: number, e: number) => holds(f, e, 'hdlr', (hf, he) => he - hf >= 12 && buf.toString('latin1', hf + 8, hf + 12) === 'vide');
+  return holds(mFrom, mTo, 'trak', (f, e) => holds(f, e, 'mdia', vide)) ? 'video' : 'no-video';
 }
 
 /**
@@ -292,7 +288,10 @@ const CLUSTER = 0x1f43b675;
  */
 export function webmTracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
   let segment: [number, number] | null = null;
+  let first = true;
   eachEbml(buf, 0, buf.length, (id, from, to) => {
+    if (first && id !== 0x1a45dfa3) return true;
+    first = false;
     if (id === SEGMENT) segment = [from, to];
     return id === SEGMENT;
   });
@@ -304,7 +303,7 @@ export function webmTracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
     if (id === CLUSTER) {
       if (to > from) media = true;
       // A cluster of unknown size runs to the end: whatever comes after it can't be found by stepping.
-      return unknown || video !== null;
+      return unknown || (media && video !== null);
     }
     if (id !== TRACKS) return false;
     video = false;

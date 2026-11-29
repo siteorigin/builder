@@ -320,16 +320,19 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, 
   // The value this field last saved: its arrival (an address saved as the author clicked Import) is no move of the
   // field's, so an import started meanwhile still lands. Any other change of the value wins over the import.
   const saved = useRef<string | null>(null);
+  const current = JSON.stringify(assetId !== undefined ? { assetId } : { url: address });
   const commit = (v: { assetId: string } | { url: string }) => {
-    saved.current = JSON.stringify(v);
+    // A save of what the field already holds changes nothing, so no arrival is waited for.
+    saved.current = JSON.stringify(v) === current ? null : JSON.stringify(v);
     onChange(v);
   };
   useEffect(() => () => void turn.current++, []);
   useEffect(() => {
-    const now = JSON.stringify(assetId !== undefined ? { assetId } : { url: address });
-    if (saved.current === now) saved.current = null;
-    else turn.current++;
-  }, [assetId, address]);
+    // Every change of the value uses the mark up, its own save or not (an undo back to it is not its save).
+    const own = saved.current === current;
+    saved.current = null;
+    if (!own) turn.current++;
+  }, [current]);
   const importOne = async () => {
     if (importing) return;
     const mine = ++turn.current;

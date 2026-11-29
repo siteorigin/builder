@@ -161,6 +161,11 @@ describe('telling a video file by its bytes', () => {
     // A track's handler is read where its box says, never from bytes that only look like one (a free box in the movie).
     const fake = Buffer.concat([Buffer.from('hdlr', 'latin1'), word(0), word(0), Buffer.from('vide', 'latin1')]);
     expect(mp4Tracks(Buffer.concat([type, box('moov', box('free', fake), box('trak', box('mdia', handler('soun')))), box('mdat', Buffer.from('x'))]))).toBe('no-video');
+    // A video handler inside a media box that isn't whole is no video track.
+    const broken = box('mdia', handler('vide'), Buffer.from([0, 0, 0, 99]), Buffer.from('free', 'latin1'));
+    expect(mp4Tracks(Buffer.concat([type, box('moov', box('trak', broken)), box('mdat', Buffer.from('x'))]))).toBe('no-video');
+    // A second movie box later in the file doesn't stand in for the first.
+    expect(mp4Tracks(Buffer.concat([type, box('moov', box('trak', box('mdia', handler('vide')))), box('mdat', Buffer.from('x')), box('moov', box('trak', box('mdia', handler('soun')))) ]))).toBe('video');
     // A movie box written with a 64-bit size is read like any other.
     const moov = box('moov', box('trak', box('mdia', handler('vide'))));
     const wide = Buffer.concat([word(1), Buffer.from('moov', 'latin1'), Buffer.from([0, 0, 0, 0, 0, 0, 0, moov.length + 8]), moov.subarray(8)]);
@@ -204,6 +209,10 @@ describe('telling a video file by its bytes', () => {
     expect(webmTracks(segment(cluster, cluster, track(Buffer.from([0x83, 0x81, 0x01]))))).toBe('video');
     // Cut right after its Tracks: no media to play.
     expect(webmTracks(segment(track(Buffer.from([0x83, 0x81, 0x01]))))).toBe('incomplete');
+    // An empty cluster before the media hides nothing.
+    expect(webmTracks(segment(track(Buffer.from([0x83, 0x81, 0x01])), element([0x1f, 0x43, 0xb6, 0x75]), cluster))).toBe('video');
+    // A segment with no EBML header before it is no WebM.
+    expect(webmTracks(Buffer.concat([Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), track(Buffer.from([0x83, 0x81, 0x01])), cluster]))).toBe('incomplete');
   });
 });
 
@@ -484,6 +493,9 @@ describe('the export preview, for a video player', () => {
       expect(webm.status).toBe(206);
       expect(webm.headers.get('content-type')).toBe('video/webm');
       expect(Buffer.from(await webm.arrayBuffer()).equals(clip.subarray(0, 10))).toBe(true);
+      // A folder named like a page's file is no page, to a HEAD as to a GET.
+      mkdirSync(join(root, 'about/index.html'), { recursive: true });
+      expect((await fetch(`${url}about/`, { method: 'HEAD' })).status).toBe(404);
       const past = await fetch(`${url}assets/tour-1a2b3c4d.mp4`, { headers: { range: 'bytes=5000-' } });
       expect(past.status).toBe(416);
       expect(past.headers.get('content-range')).toBe('bytes */1000');
