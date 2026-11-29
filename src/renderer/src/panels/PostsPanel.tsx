@@ -13,6 +13,7 @@ import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, 
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { SourceDialog } from './SourceDialog';
+import { SourceSyncNote } from './SourceSyncNote';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
 import { sourceFingerprint } from '@shared/sources';
 import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
@@ -788,8 +789,11 @@ export function PostsPanel() {
   const syncNow = async (collectionId: string, sourceId: string, name: string) => {
     if (syncing) return;
     setSyncing(collectionId);
-    const r = await api.project.syncSource(sourceId, snap.workspaceKey).catch((e: Error) => ({ ok: false as const, message: e.message }));
+    const opening = snap.workspaceKey;
+    const r = await api.project.syncSource(sourceId, opening).catch((e: Error) => ({ ok: false as const, message: e.message }));
     setSyncing(null);
+    // Said only in the project it was asked in, never into another opened since.
+    if (getState().snapshot?.workspaceKey !== opening) return;
     toast(r.ok ? syncSummary(name, r) : r.message, r.ok ? 'info' : 'error');
   };
 
@@ -832,7 +836,7 @@ export function PostsPanel() {
     if (source)
       return [
         { heading: `Synced from ${source.name}` },
-        { label: syncing === collectionId ? 'Syncing…' : 'Sync now', icon: <Plug />, description: syncing && syncing !== collectionId ? 'Another collection is syncing: this one can sync once it is done.' : 'Bring in what changed in the source.', disabled: !!syncing, onSelect: () => void syncNow(collectionId, source.id, source.name) },
+        { label: syncing === collectionId ? 'Syncing…' : 'Sync now', icon: <Plug />, description: snap.readOnly ? 'The project is open read-only.' : syncing && syncing !== collectionId ? 'Another collection is syncing: this one can sync once it is done.' : 'Bring in what changed in the source.', disabled: !!syncing || !!snap.readOnly, onSelect: () => void syncNow(collectionId, source.id, source.name) },
         { label: 'Source settings…', onSelect: () => setConnecting(collectionId) },
         { label: 'Detach to local collection', description: 'Keep its entries here, to edit them in the app. A collection with entries cannot be connected to a source again.', onSelect: () => void detach(collectionId) }
       ];
@@ -1087,10 +1091,13 @@ export function PostsPanel() {
   const rowEl = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-post="${id}"]`);
   /** Keyboard focus on a row: its card beside the list shows while its title is cut short (past its two lines). */
   const showPeek = (row: HTMLElement | null) => setPeek(row?.matches(':focus-visible') ? { id: row.dataset.post! } : null);
-  const syncingHere = !!collection && syncing === collection.settings.id;
+  const source = collection ? sourceOfCollection(state, collection.settings.id) : undefined;
+  /** Attached to a source the project no longer has: it can only be detached, as its options say. */
+  const orphaned = !!collection && !source && collection.settings.sourceId !== undefined;
+  /** Syncing this collection from its source: not once it was detached meanwhile. */
+  const syncingHere = !!collection && syncing === collection.settings.id && !!source && !orphaned;
   /** The head's New button resumes a titled form typed for another collection, and says so. */
   const resumes = adding && !!title.trim() && !!formTarget && formTarget !== collection;
-  const source = collection ? sourceOfCollection(state, collection.settings.id) : undefined;
 
   /** Open the new-entry form for the collection shown, under the head that opened it. */
   const openForm = () => {
@@ -1328,11 +1335,16 @@ export function PostsPanel() {
         </button>
         {menu.node}
       </div>
-      {(readOnly || syncingHere) && (
-        <div className="posts-source-note">
-          {syncingHere ? <Spinner decorative /> : <Plug aria-hidden="true" />}
-          <span>{syncingHere ? `Syncing from ${source?.name ?? 'its source'}…` : `Synced from ${source?.name ?? 'an external source'}: its entries are changed there.`}</span>
-        </div>
+      {(readOnly || syncingHere || source) && (
+        <SourceSyncNote
+          name={orphaned ? undefined : source?.name}
+          attached={readOnly}
+          orphaned={orphaned}
+          syncing={syncingHere}
+          status={source && !orphaned && Object.hasOwn(snap.sourceSyncStatus ?? {}, source.id) ? snap.sourceSyncStatus![source.id] : undefined}
+          canSync={!syncing && !snap.readOnly}
+          onSync={source && !orphaned && !snap.readOnly ? () => void syncNow(collection.settings.id, source.id, source.name) : undefined}
+        />
       )}
       {all > 0 && (
         <div className="posts-tools">

@@ -20,7 +20,7 @@ import { destinationForDiagnostic, destinationLabel } from '../lib/destinations'
 import { openEditorDestination } from '../lib/open-destination';
 import { healthDiagnostics, sampleGroups, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
-import { findingHandoff } from '../lib/seoHandoff';
+import { diagnosticHandoff, findingHandoff, guestCanSend, type SeoHandoff } from '../lib/seoHandoff';
 import { conflictPanes, diffCaption, lineDiff, sameVersions, savedCopyDay, savedCopyLabel, shownVersions, type ConflictVersions } from '../lib/conflict-versions';
 import { AiHandoffButton } from '../components/AiHandoff';
 import { HeldStyle } from './StylePaste';
@@ -331,7 +331,8 @@ const DOCUMENT_NAMES: Record<string, string> = {
   'siteorigin/tokens.json': 'Site styles',
   'siteorigin/assets.json': 'Asset library',
   'siteorigin/theme-lock.json': 'Theme record',
-  'siteorigin/brief.json': 'Project brief'
+  'siteorigin/brief.json': 'Project brief',
+  'siteorigin/tasks.json': 'Project tasks'
 };
 
 /** What a conflicted file holds, in the words the user knows it by. The path is shown beside it. */
@@ -732,13 +733,19 @@ function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditResult; st
   );
 }
 
+/** The Fix with AI a row offers: none where AI is not offered, nor one a live session's guest cannot send (#1854). */
+const offeredFix = (offersAi: boolean, role: GuestRole | null, h: () => SeoHandoff | null): SeoHandoff | null => {
+  const fix = offersAi ? h() : null;
+  return fix && (!role || guestCanSend(fix)) ? fix : null;
+};
+
 /** One finding: what it is, why it matters, the way to where it is fixed when one place fixes it, and Fix with AI when the AI can. */
 function SeoRow({ finding: f, state }: { finding: SeoFinding; state: ProjectState }) {
   // A guest (#1853) is taken only where its role reaches, and offered Fix with AI only as AiHandoffButton offers it (#1854).
   const role = useStore(shellRole);
   const offersAi = useStore(aiHandoffOffered);
   const dest = reachable(f.destination, role, state);
-  const fix = offersAi ? findingHandoff(state, f) : null;
+  const fix = offeredFix(offersAi, role, () => findingHandoff(state, f));
   return (
     <HealthRow
       tone={f.severity === 'error' ? 'danger' : f.severity === 'warning' ? 'warn' : 'quiet'}
@@ -817,7 +824,7 @@ function SeoSharedRow({ findings, state }: { findings: SeoFinding[]; state: Proj
           <ul className="seo-shared-pages">
             {findings.map((f, k) => {
               const dest = reachable(f.destination, role, state);
-              const fix = offersAi ? findingHandoff(state, f) : null;
+              const fix = offeredFix(offersAi, role, () => findingHandoff(state, f));
               return (
                 <li key={diagnosticKey(f)}>
                   <span id={`${textId}-${k}`} className="seo-shared-name">
@@ -1011,6 +1018,7 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
   const baseId = useId();
   // A guest (#1853) replaces what its role reaches; keeping any as it is stays the host's to decide.
   const role = useStore(shellRole);
+  const offersAi = useStore(aiHandoffOffered);
   const keeps = !readOnly && !role;
   // A copy editor (#1318) replaces words and pictures while the host has not paused it.
   const copyEditing = useStore((s) => !!s.snapshot?.readOnly?.copyOnly && !s.snapshot.readOnly.copyOnly.paused);
@@ -1084,6 +1092,7 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
     const d = item.d;
     const dest = reachable(destinationForDiagnostic(state, d), role, state);
     const target = dest ? null : reachableTarget(diagnosticTarget(state, d), role, state);
+    const fix = offeredFix(offersAi, role, () => diagnosticHandoff(state, d));
     return (
       <HealthRow
         // By its own place and value: one kept never hands the next its row (and its focused Keep as is) by order.
@@ -1103,6 +1112,7 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
                 Show on page
               </button>
             ) : null}
+            {fix && <AiHandoffButton label="Fix with AI" request={() => (remember({ at: { area, key: keptSampleKey(d), index } }), diagnosticHandoff(getState().snapshot?.state ?? state, d))} />}
             {keeps && (
               <button className="btn btn-sm btn-ghost sample-keep" onClick={() => keepOne(item, area, index)}>
                 Keep as is
@@ -1193,6 +1203,7 @@ export function HealthModal() {
   // A guest in another computer's live session (#1853): the host's findings, with only the ways to a fix its role
   // reaches; the website tools, and keeping a sample on purpose, are the host's.
   const role = useStore(shellRole);
+  const offersAi = useStore(aiHandoffOffered);
   const pageIssue = useStore((s) => s.previewIssue);
   const frameReady = useStore((s) => s.frameReady);
   // Opened at Search & AI readiness (from the export dialog's preflight): its heading takes focus, not the summary.
@@ -1443,6 +1454,9 @@ export function HealthModal() {
     if (reachable(destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)), role, st)) return null;
     return reachableTarget(diagnosticTarget(st, d), role, st);
   };
+  /** Fix with AI for a warning the AI can settle, about `places` elements of its page when they are listed as one. */
+  const aiFix = (d: Diagnostic, places = 1) =>
+    offeredFix(offersAi, role, () => diagnosticHandoff(st, d, places)) ? <AiHandoffButton label="Fix with AI" request={() => diagnosticHandoff(getState().snapshot?.state ?? st, d, places)} /> : null;
   const diagnosticRow = (d: Diagnostic, i: number, rest?: string) => {
     // An image whose files are missing keeps its uses: say how many, and open it where it can be fixed. One too large
     // to make copies of is opened there too, to be replaced everywhere.
@@ -1485,12 +1499,22 @@ export function HealthModal() {
               Show on page
             </button>
           ) : undefined;
+    const fix = aiFix(d);
     return (
       <HealthRow
         key={sample ? d.site : `${d.code}:${d.owner?.id ?? ''}:${d.nodeId ?? ''}:${i}`}
         tone={d.severity === 'error' ? 'danger' : d.severity === 'warning' ? 'warn' : 'quiet'}
         icon={d.severity === 'error' ? <CircleAlert /> : d.severity === 'warning' ? <TriangleAlert /> : <Info />}
-        actions={open}
+        actions={
+          fix ? (
+            <>
+              {open}
+              {fix}
+            </>
+          ) : (
+            open
+          )
+        }
       >
         {rest !== undefined ? (
           rest
@@ -1526,6 +1550,7 @@ export function HealthModal() {
         key={`${first.code}:${first.owner?.id ?? ''}:${items[0].i}:x${items.length}`}
         tone={first.severity === 'error' ? 'danger' : first.severity === 'warning' ? 'warn' : 'quiet'}
         icon={first.severity === 'error' ? <CircleAlert /> : first.severity === 'warning' ? <TriangleAlert /> : <Info />}
+        actions={aiFix(first, items.length) ?? undefined}
         details={
           <div className="health-places" role="group" aria-labelledby={`${rowId} ${rowId}-p`}>
             <span className="health-places-label" id={`${rowId}-p`}>

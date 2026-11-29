@@ -376,15 +376,21 @@ interface ListItem {
   lines: string[];
 }
 
+/** What closes a fence opened by `run`: a line of the same character, at least as many of them, and nothing else. */
+const fenceCloser = (run: string) => new RegExp(`^ {0,3}${run[0] === '`' ? '`' : '~'}{${run.length},}\\s*$`);
+
 /** A Markdown body as HTML. `depth` limits quotes and lists inside each other; `inList` is inside a list's item. */
 export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), budget = { left: MAX_HTML }, inList = false): string {
-  const lines = md.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n');
-  // Link reference definitions are read first, wherever they are outside code, and leave no text.
+  // A block of code keeps its tabs: only the lines read for their indentation have them as spaces.
+  const raw = md.replace(/\r\n?/g, '\n').split('\n');
+  const lines = raw.map((l) => l.replace(/\t/g, '    '));
+  // Link reference definitions are read first, wherever they are outside code, and leave no text. A fence is closed
+  // as the text below reads it: by a line of its character alone, at least as many.
   let inFence: string | null = null;
   for (let k = 0; k < lines.length; k++) {
     const f = /^ {0,3}(`{3,}|~{3,})/.exec(lines[k]);
-    if (f && (!inFence || lines[k].trim().startsWith(inFence))) {
-      inFence = inFence ? null : f[1];
+    if (inFence ? fenceCloser(inFence).test(lines[k]) : f) {
+      inFence = inFence ? null : f![1];
       continue;
     }
     if (inFence) continue;
@@ -417,7 +423,8 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
       endPara();
       const body: string[] = [];
       i++;
-      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++]);
+      const closer = fenceCloser(fence[1]);
+      while (i < lines.length && !closer.test(lines[i])) body.push(raw[i++]);
       i++;
       out.push(`<pre>${escapeHtml(body.join('\n'))}</pre>`);
       continue;
@@ -462,6 +469,9 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
       endPara();
       const ordered = /\d/.test(first[2]);
       const indent = first[1].length;
+      // Where the current item's words start: a line indented that far goes on in it.
+      const wordsAt = (m: RegExpExecArray) => m[1].length + m[2].length + Math.min(m[3].length || 1, 4);
+      let item0Width = wordsAt(first);
       const items: ListItem[] = [];
       let blank = false;
       while (i < lines.length) {
@@ -471,12 +481,14 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
         const item = sibling && sibling[1].length <= indent ? sibling : null;
         if (item && /\d/.test(item[2]) === ordered) {
           items.push({ ordered, lines: [item[4]] });
+          item0Width = wordsAt(item);
           blank = false;
         } else if (!l.trim()) {
           blank = true;
           items[items.length - 1].lines.push('');
         } else if (/^ {2,}/.test(l)) {
-          items[items.length - 1].lines.push(l.replace(/^ {2,4}/, ''));
+          // Less the indentation of the item's own words, so a list inside it keeps the depth of the lists inside that.
+          items[items.length - 1].lines.push(l.replace(new RegExp(`^ {0,${Math.max(2, Math.min(item0Width, 4))}}`), ''));
           blank = false;
         } else if (!blank && !item) {
           // A lazy line: the item's paragraph goes on.
@@ -508,8 +520,16 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
       const rows: string[] = [line];
       i += 2;
       while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(lines[i++]);
-      const cells = (r: string) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => `<td>${inline(c.trim())}</td>`).join('');
-      out.push(`<table>${rows.map((r) => `<tr>${cells(r)}</tr>`).join('')}</table>`);
+      // Split at each pipe not escaped; `\|` is a pipe the cell holds, inside code too.
+      const cells = (r: string, tag: string) =>
+        r
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/(^|[^\\])\|$/, '$1')
+          .split(/(?<!\\)\|/)
+          .map((c) => `<${tag}>${inline(c.trim().replace(/\\\|/g, '|'))}</${tag}>`)
+          .join('');
+      out.push(`<table><thead><tr>${cells(rows[0], 'th')}</tr></thead><tbody>${rows.slice(1).map((r) => `<tr>${cells(r, 'td')}</tr>`).join('')}</tbody></table>`);
       continue;
     }
     // Indented four spaces, away from a paragraph: code, kept as written.

@@ -203,7 +203,8 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
     draft: false,
     noindex: false,
     searchHidden: false,
-    visibility: { website: true, indexable: true, sitemap: !!base, siteSearch: false, jsonLd: !!base, llms: false, news: false }
+    // Site search finds a collection's landing page, never its later pages or a category's or tag's archive.
+    visibility: { website: true, indexable: true, sitemap: !!base, siteSearch: !archive.term && archive.page === 1, jsonLd: !!base, llms: false, news: false }
   };
 }
 

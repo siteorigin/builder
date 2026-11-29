@@ -8,10 +8,10 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
-import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, TrustRequest, Unpacking } from '@shared/api';
+import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
@@ -23,6 +23,7 @@ import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/val
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, publishedState, siteEntries } from '@generator/index';
+import { laterWebsiteEdits } from './later-edits';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
@@ -38,7 +39,7 @@ import { reviewSheet, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
-import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, heldDraftAssetsNote, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, uncheckedPagesWarning, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, heldDraftAssetsNote, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
@@ -54,6 +55,7 @@ import { listSnapshotFiles, SNAPSHOT_ROOT_FILES } from './project/snapshot-inven
 import { commitPublication, credentialProblem, projectPublication, publishedTree, treeOid, type PreparedPublication, type Projection, type PublicationStatus } from './publication';
 import { redactSecrets } from './sources/redact';
 import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from './sources/sync';
+import { keptSyncResult, readSourceSyncStatus, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus } from './sources/sync-status';
 import { createAgentSources } from './sources/agent';
 import { sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
@@ -144,6 +146,8 @@ const EXPORTED_SOURCE = 'Exported source project';
 /** How long a website export spends opening its built pages in a browser (openBuiltPages), at most, and how many at once. */
 const PAGE_CHECKS_MS = 30_000;
 const PAGE_CHECKS_AT_ONCE = 3;
+/** How long checking a delivered website's pages again waits for its preview to say whether its folder is still there. */
+const PREVIEW_PROBE_MS = 5_000;
 /**
  * The share of the page checks' time in which pages are also measured (#1488), given on top of it: pages checked after
  * it are checked unmeasured, and the checks keep all their own time, so measuring never takes the time a check of a
@@ -158,6 +162,8 @@ interface SnapshotOptions {
   /** The name of the version the export is listed as once delivered; its capture's release goes in `held`. */
   milestone?: string;
   held?: Array<() => void>;
+  /** The AI request a review edition is captured for (#1984): the snapshot does not wait for that request to finish (exportBlocked). */
+  aiRun?: string;
 }
 /** A snapshot for the editable project carries `drafts`: the text the drafts add to its generated files (leaveOutDrafts). */
 type SourceSnapshot = { ok: true; revision: number; epoch: number; state: ProjectState; milestone?: ExportedVersion; unsaved?: string; drafts?: Map<string, string> } | { ok: false; message: string };
@@ -714,6 +720,8 @@ export class Controller {
   private previews = new StaticPreviews();
   /** What the open project exported since it was opened, newest first. */
   private recentExports: RecentExport[] = [];
+  /** How the open project's sources' syncs last went (#1859), as its `.siteorigin/source-sync.json` keeps them. */
+  private sourceSyncStatus: Record<string, SourceSyncStatus> = {};
   /**
    * Each open project's count of changes that can change its website: every change but an export's own record of the
    * addresses it delivered. A performance report measured from a snapshot taken at one count is out of date at another.
@@ -1013,6 +1021,7 @@ export class Controller {
       localState: this.localState,
       workspaceKey: this.workspaceKey ?? '',
       recentExports: this.recentExports,
+      sourceSyncStatus: this.sourceSyncStatus,
       performance: this.performanceStatus(),
       saveFailure: s.saveFailure,
       ...(this.keptPage ? { keptPage: this.keptPage } : {})
@@ -1825,6 +1834,10 @@ export class Controller {
       } catch {
         workspace = {};
       }
+      // How its sources last synced (#1859), read now so its first snapshot says so.
+      const read = await readSourceSyncStatus(session.local(SOURCE_SYNC_FILE));
+      if (read.unread) this.syncStatusUnread.add(session);
+      const syncStatus = read.statuses;
       const way = await this.makeWay(since).catch((e: Error) => ({ ok: false, message: `The open project could not be closed: ${e.message}` }));
       trace('open', way.ok ? 'attaching' : `not attached: ${way.message ?? 'the project open now stays'}`);
       if (!way.ok) {
@@ -1834,7 +1847,7 @@ export class Controller {
         return way;
       }
       handed = true;
-      this.attachOpened(session, workspace, shown);
+      this.attachOpened(session, workspace, shown, syncStatus);
     } finally {
       if (!handed) shown();
     }
@@ -1845,10 +1858,10 @@ export class Controller {
   }
 
   /** Attach a session opened by openTrusted, closing it again, and saying so, should that fail. */
-  private attachOpened(session: ProjectSession, workspace: LocalWorkspaceState, shown: () => void) {
+  private attachOpened(session: ProjectSession, workspace: LocalWorkspaceState, shown: () => void, syncStatus: Record<string, SourceSyncStatus>) {
     // Attached in the same turn as the switch (attach makes it the open project before it waits on anything), so no
     // other switch can come between the two.
-    void this.attach(session, workspace, null, shown).catch(async (e) => {
+    void this.attach(session, workspace, null, shown, syncStatus).catch(async (e) => {
       trace('open', `attaching failed: ${traced(e)}`);
       await this.dropEarly(session);
       if (this.session === session) await this.close();
@@ -1942,10 +1955,10 @@ export class Controller {
    * Make `session` the open project, with its own workspace state installed in the same step. With `runtimeError` the
    * preview is not started: the project opens showing that error, and Try again starts it.
    */
-  private async attach(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null = null, shown?: () => void) {
+  private async attach(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null = null, shown?: () => void, syncStatus: Record<string, SourceSyncStatus> = {}) {
     const attaching = perf.span('controller.attach');
     try {
-      await this.attachShown(session, workspace, runtimeError);
+      await this.attachShown(session, workspace, runtimeError, syncStatus);
     } finally {
       // The opening's publication goes on once the editor has the project, or once attaching has failed.
       shown?.();
@@ -1957,13 +1970,15 @@ export class Controller {
   }
 
   /** attach, up to the editor's first snapshot of the project. */
-  private async attachShown(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null) {
+  private async attachShown(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null, syncStatus: Record<string, SourceSyncStatus> = {}) {
     // The handover that closed the open project for this one ends here, as this one becomes the open project.
     this.handingOver = false;
     // A new opening lists only its own exports, even if an earlier one was never closed.
     this.endExports();
     this.copiesFailed.clear();
     this.session = session;
+    this.sourceSyncStatus = syncStatus;
+    this.syncStatusOf = { session: new WeakRef(session), statuses: syncStatus };
     this.keptPage = null;
     // In place before the first snapshot, so the editor opens with it.
     if (runtimeError) this.pendingStatus = runtimeError;
@@ -3584,6 +3599,7 @@ export class Controller {
       // The next project loads its own workspace state, or starts empty. Nothing of this one is kept for guests (the
       // live session has ended, which let go of it too).
       this.localState = {};
+      this.sourceSyncStatus = {};
       this.locatedChecks.clear();
       this.keptPage = null;
       this.keptClosing = null;
@@ -3689,11 +3705,11 @@ export class Controller {
         // Asked again once the writes queued ahead of the copy have run: one of them may have failed, or the AI started.
         const unsaved = this.duplicateBlocked(s);
         if (unsaved) throw Object.assign(new Error(unsaved), { code: 'UNSAVED' });
-        // The copy is the project itself, brief and all, with its sources' settings as the project holds them, and as
+        // The copy is the project itself, brief and to-do list and all, with its sources' settings as the project holds them, and as
         // the folder holds them too, so they match the collections copied beside them.
         const sources = await this.sourcesCopyProblem(s);
         if (sources) throw Object.assign(new Error(sources), { code: 'SOURCES' });
-        await copyProjectSource(s.dir, tmp, { keepBrief: true });
+        await copyProjectSource(s.dir, tmp, { keepPrivate: true });
         await writeExportedSources(tmp, s.state, { keep: true });
         // Not the files kept only for the original's undo and saved versions, which the copy doesn't take (#1378): by
         // everything the copy holds, its sources' settings and converters too.
@@ -3768,7 +3784,7 @@ export class Controller {
    */
   forgetConversation(id: string, key: string): () => void {
     if (!this.session || !key || this.workspaceKey !== key) return () => undefined;
-    const { chatDrafts, chatImages, chatConversation, chatSiteGrants } = this.localState;
+    const { chatDrafts, chatImages, chatTextFiles, chatConversation, chatSiteGrants } = this.localState;
     const patch: LocalWorkspaceState = {};
     const back: LocalWorkspaceState = {};
     if (chatDrafts && Object.hasOwn(chatDrafts, id)) {
@@ -3778,6 +3794,10 @@ export class Controller {
     if (chatImages && Object.hasOwn(chatImages, id)) {
       patch.chatImages = Object.fromEntries(Object.entries(chatImages).filter(([k]) => k !== id));
       back.chatImages = { [id]: chatImages[id] };
+    }
+    if (chatTextFiles && Object.hasOwn(chatTextFiles, id)) {
+      patch.chatTextFiles = Object.fromEntries(Object.entries(chatTextFiles).filter(([k]) => k !== id));
+      back.chatTextFiles = { [id]: chatTextFiles[id] };
     }
     if (chatSiteGrants && Object.hasOwn(chatSiteGrants, id)) {
       patch.chatSiteGrants = Object.fromEntries(Object.entries(chatSiteGrants).filter(([k]) => k !== id)) as Record<string, true>;
@@ -3794,6 +3814,7 @@ export class Controller {
         {
           ...(back.chatDrafts ? { chatDrafts: { ...now.chatDrafts, ...back.chatDrafts } } : {}),
           ...(back.chatImages ? { chatImages: { ...now.chatImages, ...back.chatImages } } : {}),
+          ...(back.chatTextFiles ? { chatTextFiles: { ...now.chatTextFiles, ...back.chatTextFiles } } : {}),
           ...(back.chatSiteGrants ? { chatSiteGrants: { ...now.chatSiteGrants, ...back.chatSiteGrants } } : {}),
           // Only while no other conversation has been opened since.
           ...(back.chatConversation && now.chatConversation === undefined ? { chatConversation: back.chatConversation } : {})
@@ -3919,6 +3940,8 @@ export class Controller {
   undoEntry(entryId: string, key: string): Promise<ApplyResult> {
     if (!this.session || !key || this.workspaceKey !== key)
       return Promise.resolve({ ok: false, revision: this.session?.revision ?? 0, error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false } });
+    // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).
+    if (this.aiBusy()) return Promise.resolve({ ok: false, revision: this.session.revision, error: { code: 'BUSY', message: 'Stop the AI before undoing.', recoverable: true } });
     return this.session.undoEntry(entryId);
   }
 
@@ -4838,6 +4861,70 @@ export class Controller {
     );
   }
 
+  /**
+   * Keep how a sync of source `sourceId` ended (#1859), in the project's local state and the next snapshot, while the
+   * source is still the one it synced (`binding`: its settings as the sync began, never a replacement saved meanwhile).
+   * A sync that landed is kept even when the project began closing since, while this app still holds the folder; a
+   * failure only while the sync is still wanted (`current`), as the closing or a stop may be what ended it. A status
+   * that cannot be written is still shown in this opening.
+   */
+  private async keepSyncStatus(s: ProjectSession, sourceId: string, binding: SourceDoc | undefined, r: SourceSyncResult, current: () => boolean): Promise<void> {
+    if (!binding || !keptSyncResult(r) || (!r.ok && !current()) || s.readOnly || s.state.sources?.[sourceId] !== binding) return;
+    const statuses = this.session === s ? this.sourceSyncStatus : this.closedSyncStatus(s);
+    if (!statuses) return;
+    const next = withSyncResult(statuses, new Set(Object.keys(s.state.sources ?? {})), sourceId, r, new Date().toISOString());
+    if (this.session === s) this.sourceSyncStatus = next;
+    await this.writeSyncStatus(s, next);
+    if (this.session === s && !this.closing) this.sendSnapshot();
+  }
+
+  /** The statuses of a project that has closed since its sync began: those it had, kept until the next opening. */
+  private closedSyncStatus(s: ProjectSession): Record<string, SourceSyncStatus> | null {
+    return this.syncStatusOf?.session.deref() === s ? this.syncStatusOf.statuses : null;
+  }
+
+  /**
+   * The project and statuses the editor last showed, so a sync that ends as its project closes still has them. The
+   * project is held weakly: once closed, only its own syncs still running keep it (#1039).
+   */
+  private syncStatusOf: { session: WeakRef<ProjectSession>; statuses: Record<string, SourceSyncStatus> } | null = null;
+
+  /** Statuses are written one at a time, in the order they were made, so the file always ends as the last one left it. */
+  private syncStatusWrites: Promise<unknown> = Promise.resolve();
+
+  /** Write `statuses` as project `s`'s, after any write before it, while this app still owns the project. */
+  private writeSyncStatus(s: ProjectSession, statuses: Record<string, SourceSyncStatus>): Promise<void> {
+    if (this.session === s) this.syncStatusOf = { session: new WeakRef(s), statuses };
+    // An opening whose file could not be read writes none over it: it may hold other sources' statuses.
+    if (this.syncStatusUnread.has(s)) return Promise.resolve();
+    const write = this.syncStatusWrites.then(() => s.whileOwner(() => writeSourceSyncStatus(s.local(SOURCE_SYNC_FILE), statuses)).catch(() => false));
+    this.syncStatusWrites = write;
+    return write.then(() => undefined);
+  }
+
+  /** Openings whose sync status file was there but could not be read. */
+  private syncStatusUnread = new WeakSet<ProjectSession>();
+
+  /**
+   * Source `sourceId`'s status once its settings are saved (`was`: as they were before, null for a new connection):
+   * new or changed settings start with no syncs, whatever the source synced under that ID or those settings before; the
+   * same settings saved again keep their last success, and drop a failure, as the save tested them first. Made in the
+   * same turn as the save, so no sync of the new settings can end before it.
+   */
+  private syncStatusAfterSave(s: ProjectSession, sourceId: string, was: SourceDoc | null): Promise<void> {
+    // Also for a project that began closing as the save landed, while this app still holds its folder.
+    const statuses = this.session === s ? this.sourceSyncStatus : this.closedSyncStatus(s);
+    if (!statuses || !Object.hasOwn(statuses, sourceId)) return Promise.resolve();
+    const saved = s.state.sources?.[sourceId];
+    const { [sourceId]: status, ...rest } = statuses;
+    const same = !!was && !!saved && sourceFingerprint(was) === sourceFingerprint(saved);
+    const next = same && status.lastSuccessAt ? { ...rest, [sourceId]: { lastSuccessAt: status.lastSuccessAt } } : rest;
+    if (this.session === s) this.sourceSyncStatus = next;
+    const written = this.writeSyncStatus(s, next);
+    if (this.session === s && !this.closing) this.sendSnapshot();
+    return written;
+  }
+
   /** The source syncs in progress: each is ended when its project closes. */
   private sourceSyncs = new Set<AbortController>();
 
@@ -4860,7 +4947,9 @@ export class Controller {
     try {
       return (result = await this.serialImport(async () => {
         if (!current()) return closed;
-        return syncSource(
+        // The source as this sync reads it: its status is kept only while that is still the source.
+        const binding = Object.hasOwn(s.state.sources ?? {}, sourceId) ? s.state.sources![sourceId] : undefined;
+        const r = await syncSource(
           {
             session: s,
             runner: sourceSyncRunner,
@@ -4872,6 +4961,9 @@ export class Controller {
           },
           sourceId
         );
+        // Kept before the next import's turn, so two syncs one after another are kept in the order they ended.
+        await this.keepSyncStatus(s, sourceId, binding, r, current);
+        return r;
       }));
     } finally {
       this.sourceSyncs.delete(abort);
@@ -4948,9 +5040,11 @@ export class Controller {
     if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing a source.' };
     const r = await s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation], expectedRevision: revision }, { label: `Save “${draft.name.trim()}”`, source: 'user' });
     if (!r.ok) return { ok: false, message: r.error?.code === 'STALE_REVISION' ? 'The project changed while the source was being tested. Save it again.' : (r.error?.message ?? 'The source could not be saved.') };
+    const kept = this.syncStatusAfterSave(s, draft.sourceId, now);
     // Tested and saved here: these settings may sign in with the user's secrets.
     const saved = s.state.sources?.[draft.sourceId];
     if (saved) await sourceStores(s).approvals.approve(s.state.manifest.projectId, saved).catch(() => undefined);
+    await kept;
     return { ok: true, revision: r.revision };
   }
 
@@ -5725,12 +5819,16 @@ export class Controller {
     return signal.reason === STOPPED ? { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] } : { ok: false, message: EXPORT_CLOSED, warnings: [] };
   }
 
-  private exportBlocked(): ExportResult | null {
+  /**
+   * Why the open project cannot be exported now, if it cannot. `aiRun`: the AI request a review edition is captured for
+   * (#1984), once its changes are kept: while it is still the request running, it does not wait for itself to finish.
+   */
+  private exportBlocked(aiRun?: string): ExportResult | null {
     const s = this.session;
     if (!s) return { ok: false, message: 'No project open.', warnings: [] };
     // Export builds from the project folder and needs the writer lock (spec 20).
     if (s.readOnly) return { ok: false, message: s.readOnly.reason, warnings: [] };
-    if (this.aiBusy()) return { ok: false, message: 'Wait for the AI to finish before exporting.', warnings: [] };
+    if (this.aiBusy() && !(aiRun && this.aiRunId() === aiRun)) return { ok: false, message: 'Wait for the AI to finish before exporting.', warnings: [] };
     // A code component whose file is gone is named (#1540): the build would only name the page that imports it.
     const owned = (c: (typeof s.conflicts)[number]) => (c.deletedCode && Object.hasOwn(s.state.components, c.deletedCode.definitionId) && s.state.components[c.deletedCode.definitionId].sourcePath === c.path ? s.state.components[c.deletedCode.definitionId] : undefined);
     const deleted = s.conflicts.find((c) => owned(c));
@@ -5937,8 +6035,8 @@ export class Controller {
    * address to visitors, so the project's record of published addresses, its redirects, revision, saved versions and
    * History stay exactly as they were, and the folder is neither listed among the exports nor previewed.
    */
-  async stageReviewBuild(dest: string, signal?: AbortSignal): Promise<ExportResult> {
-    const blocked = this.exportBlocked();
+  async stageReviewBuild(dest: string, signal?: AbortSignal, aiRun?: string): Promise<ExportResult> {
+    const blocked = this.exportBlocked(aiRun);
     if (blocked) return blocked;
     const s = this.session!;
     const bad = this.badExportTarget(s, dest, 'folder');
@@ -5950,7 +6048,7 @@ export class Controller {
     if (signal?.aborted) return { ok: false, message: BUILD_CALLED_OFF, warnings: [] };
     // A review says no stages of its own here: its capture says them (review:progress).
     const job: SiteExportJob | undefined = signal && { signal, stage: () => undefined, commit: () => undefined };
-    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(job ? { job } : {}) }));
+    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(job ? { job } : {}), ...(aiRun ? { aiRun } : {}) }));
   }
 
   /** Photographs one page of a served review build at one width; set by the app (main/review-capture). */
@@ -5964,6 +6062,8 @@ export class Controller {
   private pageChecks = new Set<AbortController>();
   /** How long a website export spends opening its pages, at most (tests shorten it). */
   pageChecksMs = PAGE_CHECKS_MS;
+  /** The delivered website whose pages are being checked again (recheckExportPages), and how to call that off. */
+  private recheck: { id: string; job: AbortController } | null = null;
   /** The review edition being captured, called off when its project closes, and the ID it was asked with (#1413). */
   private reviewCapture: AbortController | null = null;
   private reviewCaptureId = '';
@@ -5975,10 +6075,14 @@ export class Controller {
    * be pictured faithfully at a width is recorded as unavailable there; the edition is kept all the same. Nothing is
    * kept when the build fails, the project closes or changes hands, or the edition cannot be written.
    */
-  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown }): Promise<ReviewEditionResult> {
+  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown }, run?: { runId: string; signal: AbortSignal }): Promise<ReviewEditionResult> {
     const shoot = this.reviewShoot;
     if (!shoot) return { ok: false, message: 'Review pages cannot be captured here.' };
-    const blocked = this.exportBlocked();
+    // The AI request it is captured for (#1984): only while that request is the one running.
+    const aiRun = run && this.aiRunId() === run.runId ? run.runId : undefined;
+    if (run && !aiRun) return { ok: false, message: 'The AI request that asked for the review edition has ended.' };
+    if (run?.signal.aborted) return { ok: false, stopped: true, message: REVIEW_STOPPED };
+    const blocked = this.exportBlocked(aiRun);
     if (blocked) return { ok: false, message: blocked.message };
     const s = this.session!;
     const widths = reviewWidths(request.widths);
@@ -5994,6 +6098,9 @@ export class Controller {
     if (this.reviewCapture && !this.reviewCapture.signal.aborted) return { ok: false, message: 'A review edition is already being captured. Wait for it to finish.' };
     const job = new AbortController();
     this.reviewCapture = job;
+    // The request's Stop stops this capture, as the dialog's Stop does (#1413); this one alone.
+    const stopForRun = () => job.abort(STOPPED);
+    run?.signal.addEventListener('abort', stopForRun, { once: true });
     const id = typeof request.id === 'string' ? request.id.slice(0, 64) : '';
     this.reviewCaptureId = id;
     const siteName = s.state.site.name;
@@ -6013,7 +6120,7 @@ export class Controller {
         if (gone()) return closed();
         progress({ phase: 'build' });
         const site = join(staging, 'site');
-        const built = await this.stageReviewBuild(site, job.signal);
+        const built = await this.stageReviewBuild(site, job.signal, aiRun);
         if (gone()) return closed();
         if (!built.ok) return { ok: false, message: built.message, ...(built.details ? { details: built.details } : {}) };
         const pages = pickReviewPages(built.pages ?? [], routes);
@@ -6061,6 +6168,7 @@ export class Controller {
       if (gone()) return closed();
       return { ok: false, message: `The review edition could not be saved: ${e instanceof Error ? e.message : String(e)}` };
     } finally {
+      run?.signal.removeEventListener('abort', stopForRun);
       if (this.reviewCapture === job) this.reviewCapture = null;
     }
   }
@@ -6538,7 +6646,7 @@ export class Controller {
     return s.exclusive(timed('export.lockHeld', async () => {
       // The native dialog and the queue for the lock both give the project time to change.
       if (this.session !== s) return stop('The project was closed before the export started.');
-      const blocked = this.exportBlocked();
+      const blocked = this.exportBlocked(opts.aiRun);
       if (blocked) return stop(blocked.message);
       // Another app may have taken the project over meanwhile: only the lock's owner exports it (spec 20).
       if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
@@ -6626,7 +6734,7 @@ export class Controller {
     };
   }
 
-  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; held?: Array<() => void>; job?: SiteExportJob } = {}): Promise<ExportResult> {
+  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string } = {}): Promise<ExportResult> {
     const project = join(staging, 'project');
     const { job } = opts;
     // Called off (#1413, #1891): looked at between the stages, each of which stops at once or runs a moment at most.
@@ -6635,7 +6743,7 @@ export class Controller {
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
-    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }) });
+    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     await settleServerHook(project);
     await settlePageModules(project);
@@ -6860,13 +6968,16 @@ export class Controller {
     // is built), when SvelteKit puts the site's error page in place of all of it: each page is opened as a visitor's
     // browser opens it, before anything is delivered (#1534). A review build is pictured, and shows it there.
     // What a first visit to each page downloads is measured as it is opened (#1488), and read before the website moves.
+    // Pages it could not open are not a note about the website: the result says the check is incomplete apart from what
+    // was delivered, and lists every one of them, to check again or by hand (#1890).
     let measured: PerformanceReport | null = null;
+    let browserCheck: ExportBrowserCheck | undefined;
     if (!opts.review) {
       const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job))();
       // Called off while its pages were being opened: what was opened says nothing, and nothing goes on to be saved.
       if ((off = calledOff())) return off;
       if (opened.stop) return { ok: false, ...opened.stop };
-      if (opened.unchecked) warn(opened.unchecked);
+      if (opened.unchecked?.length) browserCheck = { id: randomUUID(), total: reviewPages(live).length, basePath: basePath(state), ...(node ? { nodeServer: true } : {}), unchecked: opened.unchecked, failed: [] };
       if (opened.checks) measured = await this.measuredPerformance(out, live, revision, opened.checks);
     }
     job?.stage({ phase: 'package' });
@@ -6902,23 +7013,34 @@ export class Controller {
     await this.listExported(s, snap.milestone, warn);
     if (format === 'zip' || node) {
       // A Node.js server is started where it is published: the export has no preview of its own to open.
-      this.recordExport(s, { kind: 'site', format, path: dest, revision, exportedAt, notes });
-      return { ok: true, path: dest, message: `Exported ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`, warnings: warnings(), notes, revision, hosting };
+      const later = this.laterEdits(s, state);
+      this.recordExport(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(browserCheck ? { browserCheck } : {}), ...later });
+      return { ok: true, path: dest, message: `Exported ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`, warnings: warnings(), notes, revision, hosting, ...(browserCheck ? { browserCheck } : {}), ...later };
     }
     // The export is done either way; a preview that cannot start only loses the preview button.
     // Netlify Forms only receive on the published site: the preview's row says its forms can't be sent from it (#1875).
-    const previewUrl = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}) }, basePath(state));
-    return { ok: true, path: dest, message: `Exported ${exported}.`, warnings: warnings(), notes, revision, previewUrl, hosting };
+    const { previewUrl, later } = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}), ...(browserCheck ? { browserCheck } : {}) }, basePath(state), state);
+    return { ok: true, path: dest, message: `Exported ${exported}.`, warnings: warnings(), notes, revision, previewUrl, hosting, ...(browserCheck ? { browserCheck } : {}), ...later };
+  }
+
+  /**
+   * Whether the website the open project would build now has content the export of `snapshot` left out (#1892): an edit
+   * committed while it was built, by the author or a collaborator. The export still delivers the snapshot it was
+   * started on, whole; its receipt and its row in Recent exports say that later edits are missing. Asked last, just
+   * before the export is listed, so an edit landing at any point of the build is seen.
+   */
+  private laterEdits(s: ProjectSession, snapshot: ProjectState): { laterEdits?: true } {
+    return this.session === s && laterWebsiteEdits(snapshot, s.state) ? { laterEdits: true } : {};
   }
 
   /**
    * Open each page of the website built in `out` in a browser (pageCheck), a few at a time and for pageChecksMs at
    * most, served as the exported website's preview serves it: a stop naming the first that shows the site's error
-   * page once started, or a warning for those that could not be opened. Once a page has failed, or the time is up,
-   * the checks under way are called off and no more are begun. Nothing when there is no browser to open them in, or
-   * the project closes meanwhile (the export then stops as it is put in place).
+   * page once started, or every page that could not be opened, each with why (#1890). Once a page has failed, or the
+   * time is up, the checks under way are called off and no more are begun. Nothing when there is no browser to open
+   * them in, or the project closes meanwhile (the export then stops as it is put in place).
    */
-  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false, parent?: SiteExportJob): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: string; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
+  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false, parent?: SiteExportJob): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: ExportCheckedPage[]; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
     const check = this.pageCheck;
     const pages = reviewPages(live);
     if (!check || !pages.length || this.session !== s || parent?.signal.aborted) return {};
@@ -6932,8 +7054,6 @@ export class Controller {
     const rest = new AbortController();
     const endRest = () => rest.abort();
     job.signal.addEventListener('abort', endRest, { once: true });
-    let timeUp = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let served: ServedBuild | undefined;
     try {
       try {
@@ -6942,26 +7062,61 @@ export class Controller {
         if (gone()) return {};
         // A Node.js server that cannot start would not start where it is published either: the export stops on it.
         if (node) return { stop: { message: 'The website’s Node.js server could not be started to check its pages.', warnings: [e instanceof Error ? e.message : String(e)], details: '' } };
-        return { unchecked: uncheckedPagesWarning(pages.map((page) => ({ page, detail: 'the built website could not be served to open it' }))) ?? undefined };
+        return { unchecked: pages.map((page) => checkedPage(page, 'the built website could not be served to open it')) };
       }
       if (gone()) return {};
-      const at = served.url;
       // How many have been opened so far, said as each finishes; one left unopened (out of time, or another failed) is not.
       let done = 0;
       parent?.stage({ phase: 'browser', done, total: pages.length });
-      const measuring = this.pageChecksMs * MEASURE_SHARE;
-      timer = setTimeout(() => {
-        timeUp = true;
-        rest.abort();
-      }, this.pageChecksMs + measuring);
-      const measureUntil = Date.now() + measuring;
-      let failed = false;
-      const outOfTime = (page: ReviewPage) => ({ page, check: { status: 'unchecked' as const, detail: 'the export ran out of time to open it' } });
-      const checks = await inBatches(
+      const checks = await this.checkPagesAt(pages, served.url, check, rest, gone, {
+        measuring: this.pageChecksMs * MEASURE_SHARE,
+        stopOnError: true,
+        outOfTime: 'the export ran out of time to open it',
+        onDone: () => parent?.stage({ phase: 'browser', done: ++done, total: pages.length })
+      });
+      if (gone()) return {};
+      const broken = checks.flatMap((c) => (c?.check.status === 'error-page' ? [{ page: c.page, check: c.check }] : []));
+      if (broken.length) return { stop: brokenPagesStop(live, broken) };
+      const unchecked = checks.flatMap((c) => (c?.check.status === 'unchecked' ? [checkedPage(c.page, c.check.detail)] : []));
+      return { unchecked, checks: checks.filter((c) => c !== null) };
+    } finally {
+      job.signal.removeEventListener('abort', endRest);
+      parent?.signal.removeEventListener('abort', endJob);
+      rest.abort();
+      this.pageChecks.delete(job);
+      await served?.stop();
+    }
+  }
+
+  /**
+   * Open `pages` of the website served at `at` in a browser, PAGE_CHECKS_AT_ONCE at a time, for pageChecksMs at most
+   * (and `measuring` more, in which pages are also measured, #1488). Once the time is up the checks under way are
+   * called off, and they and the pages not yet begun are left unchecked, said `outOfTime`. With `stopOnError`, a page
+   * that shows the site's error page calls off the rest, which are then left out (null); so is every page once `gone`.
+   */
+  private async checkPagesAt(
+    pages: ReviewPage[],
+    at: string,
+    check: NonNullable<Controller['pageCheck']>,
+    rest: AbortController,
+    gone: () => boolean,
+    opts: { measuring: number; stopOnError: boolean; outOfTime: string; onBegin?: (page: ReviewPage) => void; onDone?: (page: ReviewPage) => void }
+  ): Promise<Array<{ page: ReviewPage; check: PageCheck } | null>> {
+    let timeUp = false;
+    let failed = false;
+    const timer = setTimeout(() => {
+      timeUp = true;
+      rest.abort();
+    }, this.pageChecksMs + opts.measuring);
+    const measureUntil = opts.measuring ? Date.now() + opts.measuring : undefined;
+    const outOfTime = (page: ReviewPage) => ({ page, check: { status: 'unchecked' as const, detail: opts.outOfTime } });
+    try {
+      return await inBatches(
         pages,
         async (page): Promise<{ page: ReviewPage; check: PageCheck } | null> => {
           if (failed || gone()) return null;
           if (timeUp) return outOfTime(page);
+          opts.onBegin?.(page);
           // A check that does not end when called off is not waited for.
           let onEnd: (() => void) | undefined;
           const ended = new Promise<PageCheck>((resolve) => {
@@ -6973,29 +7128,100 @@ export class Controller {
             ended
           ]).finally(() => rest.signal.removeEventListener('abort', onEnd!));
           if (r.status === 'error-page') {
-            failed = true;
-            rest.abort();
+            if (opts.stopOnError) {
+              failed = true;
+              rest.abort();
+            }
             return { page, check: r };
           }
           // Called off: the export stops for another page or its project, or ran out of time for this one.
           if (rest.signal.aborted) return failed || gone() ? null : outOfTime(page);
-          parent?.stage({ phase: 'browser', done: ++done, total: pages.length });
+          opts.onDone?.(page);
           return { page, check: r };
         },
         PAGE_CHECKS_AT_ONCE
       );
-      if (gone()) return {};
-      const broken = checks.flatMap((c) => (c?.check.status === 'error-page' ? [{ page: c.page, check: c.check }] : []));
-      if (broken.length) return { stop: brokenPagesStop(live, broken) };
-      const unchecked = checks.flatMap((c) => (c?.check.status === 'unchecked' ? [{ page: c.page, detail: c.check.detail }] : []));
-      return { unchecked: uncheckedPagesWarning(unchecked) ?? undefined, checks: checks.filter((c) => c !== null) };
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Open the pages a delivered website folder's browser check left unchecked again (#1890), from the preview that
+   * serves that very folder, and keep what is left with its export, which stays where it is in the list. A page that
+   * shows the site's error page now is listed as failed; the website is delivered already, so the others are still
+   * checked. One check at a time; replacing the export, or closing its project, calls it off.
+   */
+  async recheckExportPages(id: string): Promise<RecheckExportResult> {
+    const s = this.session;
+    const check = this.pageCheck;
+    const listed = () => this.recentExports.find((e) => e.browserCheck?.id === id);
+    const record = listed();
+    if (!s || !record?.browserCheck) return { ok: false, message: 'That export is no longer listed. Export the website again to check its pages.' };
+    if (!record.previewUrl) return { ok: false, message: 'Only a website exported as a folder, while its preview runs, can be checked from here.' };
+    if (!check) return { ok: false, message: 'Pages can’t be opened in a browser right now.' };
+    if (this.recheck) return { ok: false, message: 'Pages are already being checked. Try again once that check finishes.' };
+    const before = record.browserCheck;
+    if (!before.unchecked.length) return { ok: true, check: before, passed: 0 };
+    const job = new AbortController();
+    this.recheck = { id, job };
+    this.pageChecks.add(job);
+    const gone = () => job.signal.aborted || this.session !== s || !listed();
+    const rest = new AbortController();
+    const endRest = () => rest.abort();
+    job.signal.addEventListener('abort', endRest, { once: true });
+    try {
+      // A folder moved or deleted since is no longer this export: its preview answers that it is gone, and is put away,
+      // so the pages are left to check by hand rather than opened, every one, to find the same.
+      const at = record.previewUrl;
+      // Only the preview's own answer that its folder is gone (410) retires it; asked for a few seconds at most.
+      const status = await fetch(at, { method: 'HEAD', signal: AbortSignal.any([job.signal, AbortSignal.timeout(PREVIEW_PROBE_MS)]) }).then((r) => r.status, () => 0);
+      if (gone()) return { ok: false, message: 'The export was replaced, or its project closed, before its pages were checked.' };
+      if (!status) return { ok: false, message: 'The export’s preview isn’t answering, so its pages can’t be opened from it. Try again in a moment.' };
+      if (status === 410) {
+        this.previews.stop(at);
+        this.recentExports = this.recentExports.map((e) => (e.browserCheck?.id === id ? { ...e, previewUrl: undefined } : e));
+        this.broadcast();
+        return { ok: false, message: 'The exported folder was moved or deleted, so its preview can’t open these pages. Check them by hand where the folder is now.' };
+      }
+      // Begun where the last check stopped, and round to the start, so pages that keep running out of time never keep the rest from their turn.
+      const start = (before.next ?? 0) % before.unchecked.length;
+      const order = [...before.unchecked.slice(start), ...before.unchecked.slice(0, start)];
+      const begun = new Set<string>();
+      const checks = await this.checkPagesAt(
+        order.map(({ route, title }) => ({ route, title })),
+        at,
+        check,
+        rest,
+        gone,
+        { measuring: 0, stopOnError: false, outOfTime: 'the check ran out of time to open it', onBegin: (p) => begun.add(p.route) }
+      );
+      const now = listed();
+      if (gone() || !now?.browserCheck) return { ok: false, message: 'The export was replaced, or its project closed, before its pages were checked.' };
+      const outcome = new Map(order.map((p, i) => [p.route, checks[i]]));
+      const unchecked: ExportCheckedPage[] = [];
+      const failed = [...now.browserCheck.failed];
+      let passed = 0;
+      // Listed in the website's order, as before.
+      for (const p of before.unchecked) {
+        const c = outcome.get(p.route);
+        if (!c) unchecked.push(p);
+        else if (c.check.status === 'working') passed++;
+        else if (c.check.status === 'error-page') failed.push(checkedPage(c.page, errorPageDetail(c.check)));
+        else unchecked.push(checkedPage(c.page, c.check.detail));
+      }
+      // The next check begins at the first page this one had no time to begin.
+      const notBegun = order.find((p) => !begun.has(p.route) && unchecked.some((u) => u.route === p.route));
+      const next = notBegun ? unchecked.findIndex((u) => u.route === notBegun.route) : 0;
+      const browserCheck: ExportBrowserCheck = { ...now.browserCheck, unchecked, failed, next };
+      this.recentExports = this.recentExports.map((e) => (e === now ? { ...e, browserCheck } : e));
+      this.broadcast();
+      return { ok: true, check: browserCheck, passed };
+    } finally {
       job.signal.removeEventListener('abort', endRest);
-      parent?.signal.removeEventListener('abort', endJob);
       rest.abort();
       this.pageChecks.delete(job);
-      await served?.stop();
+      if (this.recheck?.job === job) this.recheck = null;
     }
   }
 
@@ -7069,9 +7295,11 @@ export class Controller {
    * finish, and list the export. A project that closed while the export was put in place gets neither; one that
    * closes while the preview binds stops it.
    */
-  private async previewAndRecord(s: ProjectSession, record: RecentExport, base: string): Promise<string | undefined> {
+  private async previewAndRecord(s: ProjectSession, record: RecentExport, base: string, snapshot: ProjectState): Promise<{ previewUrl?: string; later: { laterEdits?: true } }> {
     const previewUrl = this.session === s ? await this.previews.serve(record.path, base).catch(() => undefined) : undefined;
-    return this.recordExport(s, { ...record, previewUrl }) ? previewUrl : undefined;
+    // An edit made while the preview started is missing from the export too.
+    const later = this.laterEdits(s, snapshot);
+    return { previewUrl: this.recordExport(s, { ...record, previewUrl, ...later }) ? previewUrl : undefined, later };
   }
 
   /**
@@ -7100,7 +7328,12 @@ export class Controller {
       if (record.previewUrl) this.previews.stop(record.previewUrl);
       return false;
     }
-    for (const old of this.recentExports) if (old.path === record.path && old.previewUrl) this.previews.stop(old.previewUrl);
+    for (const old of this.recentExports) {
+      if (old.path !== record.path) continue;
+      if (old.previewUrl) this.previews.stop(old.previewUrl);
+      // Its pages are no longer the ones there to check.
+      if (old.browserCheck && this.recheck?.id === old.browserCheck.id) this.recheck.job.abort();
+    }
     this.recentExports = [record, ...this.recentExports.filter((old) => old.path !== record.path)];
     this.broadcast();
     return true;

@@ -262,11 +262,11 @@ const PROPERTY = z.discriminatedUnion('type', [
       default: z
         .object({
           columns: z.array(z.string().max(TABLE_LIMITS.label)).min(1).max(TABLE_LIMITS.columns),
-          rows: z.array(z.array(z.string().max(TABLE_LIMITS.cell)).max(TABLE_LIMITS.columns)).max(TABLE_LIMITS.rows)
+          rows: z.array(z.array(z.string().max(TABLE_LIMITS.cellSource)).max(TABLE_LIMITS.columns)).max(TABLE_LIMITS.rows)
         })
         .strict()
         .optional()
-        .describe('Column names, then one row per entry with one text per column.')
+        .describe('Column names, then one row per entry with one text per column; a cell may hold **bold**, *italic* and [label](/route/) links.')
     })
     .strict()
 ]);

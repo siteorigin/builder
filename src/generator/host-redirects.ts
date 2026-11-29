@@ -26,7 +26,7 @@
  */
 import { routeUrl } from '@shared/routes';
 import { siteMount } from '@shared/crawler-policy';
-import { resolveRedirects } from '@shared/redirects';
+import { isExternalRedirect, resolveRedirects } from '@shared/redirects';
 import type { ProjectState, RedirectHost, SiteDoc } from '@shared/types';
 import { runsOnNode } from '@shared/deploy-target';
 import { derived } from './cache';
@@ -76,7 +76,7 @@ export function generateHostRedirects(state: ProjectState): string | null {
   const netlify = redirectHost(state.site) === 'netlify';
   const lines = pairs.flatMap(([from, to]) => {
     const source = publicPath(mount, from);
-    const target = publicPath(mount, to);
+    const target = isExternalRedirect(to) ? to : publicPath(mount, to);
     return netlify ? [`${source} ${target} 301!`] : [`${source} ${target} 301`, `${withoutSlash(source)} ${target} 301`];
   });
   const header = [
@@ -128,7 +128,7 @@ export function generateVercelConfig(state: ProjectState): string | null {
   // Vercel matches the address as given, so each old address has a rule with its trailing slash and one without.
   const redirects = pairs.flatMap(([from, to]) => {
     const source = publicPath(mount, from);
-    const destination = publicPath(mount, to);
+    const destination = isExternalRedirect(to) ? to : publicPath(mount, to);
     return [source, withoutSlash(source)].map((s) => ({ source: s, destination, statusCode: 301 }));
   });
   return JSON.stringify({ headers, redirects }, null, '\t') + '\n';

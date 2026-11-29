@@ -9,6 +9,7 @@ import { readPath } from '@shared/source-paths';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isArticleDate } from '@shared/articles';
 import { contentfulRichText, htmlRichText, markdownRichText, plainRichText, type LinkRead } from './richtext';
+import { withoutArticleForms } from '@shared/richtext';
 import { decodeEntities } from '../posts-import/html';
 import type { FieldKinds, NormalizedRecord, SourceImageRef } from './protocol';
 
@@ -123,9 +124,11 @@ export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead 
       const t = (text(v) ?? (v && typeof v === 'object' ? text((v as { url?: unknown }).url) : undefined))?.trim();
       return t && /^(https?:\/\/|mailto:|tel:)/i.test(t) ? ({ type: /^mailto:/i.test(t) ? 'email' : /^tel:/i.test(t) ? 'tel' : 'url', target: t.replace(/^(mailto|tel):/i, '') } satisfies LinkValue) : undefined;
     }
-    // A rich text field holds words, never pictures (an entry's own text does).
-    case 'richtext':
-      return richTextOf(v, typeof v === 'string' && /<\/?[a-z][^>]*>/i.test(v) ? 'html' : 'text', read)?.filter((b) => b.type !== 'image');
+    // A rich text field holds words, never pictures, code, tables or rules (an entry's own text does).
+    case 'richtext': {
+      const blocks = richTextOf(v, typeof v === 'string' && /<\/?[a-z][^>]*>/i.test(v) ? 'html' : 'text', read);
+      return blocks && withoutArticleForms(blocks);
+    }
     case 'reference':
     case 'gallery':
       return undefined;

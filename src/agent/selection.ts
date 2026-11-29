@@ -65,7 +65,7 @@ export const SELECTION_DESCRIPTIONS: Record<keyof typeof SELECTION_ARGS, string>
   update_selected_props: 'Change the content of the selected element. Send only the properties that change.',
   edit_selected_list: 'Change one item of a list in the selected element: update, insert, remove or move it.',
   edit_selected_table:
-    'Change one cell, row or column of a table in the selected element, by the row and column IDs in its content: set a cell, rename a column, or insert, remove or move a row or column. Other cells stay where they are.',
+    'Change one cell, row or column of a table in the selected element, by the row and column IDs in its content: set a cell, rename or align a column, or insert, remove or move a row or column. Other cells stay where they are.',
   style_selected_element: STYLE_DESCRIPTION_HEAD + STYLE_DESCRIPTION_TAIL,
   request_wider_scope: 'Ask the user for permission to change more than the selected element, when the request cannot be done inside it.'
 };
@@ -74,7 +74,7 @@ export const SELECTION_DESCRIPTIONS: Record<keyof typeof SELECTION_ARGS, string>
 export const SELECTION_BRIEFS: Record<keyof typeof SELECTION_ARGS, string> = {
   update_selected_props: 'Send only the properties that change.',
   edit_selected_list: 'Update, insert, remove or move one item of a list.',
-  edit_selected_table: 'Set a cell, rename a column, or insert, remove or move a row or column, by the IDs in its content.',
+  edit_selected_table: 'Set a cell, rename or align a column, or insert, remove or move a row or column, by the IDs in its content.',
   style_selected_element:
     'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage puts a library image behind a container; add a scrim when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration ms, transitionEasing ' + styleOptionWords('transitionEasing') + '. gridTemplate takes a preset or column sizes ("16rem 1fr", "repeat(auto-fit, minmax(18rem, 1fr))"); a grid child takes columnStart auto or 1 to 12, columnSpan 1 to 12 or full, rowSpan 1 to 6. Set for all sizes, a template, a start and spans above 1 apply from tablet up; phones keep their own unless scope phone sets them. gridAutoFlow dense fills grid gaps; gridAutoRows is one row size. A repeated part (a card) is styled for every item unless itemId names one; null values return it to the shared style.',
   request_wider_scope: 'Ask permission to change more than the selected element.'
@@ -331,10 +331,10 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
           prop: { type: 'string', enum: tables.map(([k]) => k) },
           action: { type: 'string', enum: [...TABLE_ACTIONS] },
           rowId: { type: 'string', description: 'The row to change: setCell, removeRow, moveRow.' },
-          columnId: { type: 'string', description: 'The column to change: setCell, renameColumn, removeColumn, moveColumn.' },
+          columnId: { type: 'string', description: 'The column to change: setCell, renameColumn, alignColumn, removeColumn, moveColumn.' },
           index: { type: 'integer', minimum: 0, description: 'Position for insert or move. Inserts default to the end.' },
-          value: { type: 'string', maxLength: TABLE_LIMITS.cell, description: "setCell: the cell's text. renameColumn and insertColumn: the column's name." },
-          cells: { type: 'array', maxItems: TABLE_LIMITS.columns, items: { type: 'string', maxLength: TABLE_LIMITS.cell }, description: "insertRow: the new row's cells in column order." }
+          value: { type: 'string', maxLength: TABLE_LIMITS.cellSource, description: "setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links. renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)." },
+          cells: { type: 'array', maxItems: TABLE_LIMITS.columns, items: { type: 'string', maxLength: TABLE_LIMITS.cellSource }, description: "insertRow: the new row's cells in column order, each in the same text form as setCell." }
         },
         required: ['prop', 'action'],
         additionalProperties: false

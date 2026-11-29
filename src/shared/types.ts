@@ -5,7 +5,7 @@
  * Svelte routes, components and stylesheets are derived from them by the generator.
  */
 import { LATEST_SCHEMA_VERSION } from './migrations';
-import type { RichListType, RichText } from './richtext';
+import type { RichListType, RichSpan, RichText } from './richtext';
 import type { CrawlerPolicy } from './crawler-policy';
 import type { CollectionQuery } from './collection-query';
 
@@ -414,17 +414,26 @@ export interface PageTeaser {
   image?: string;
 }
 /**
- * A table of plain text: named columns and rows whose cells are keyed by column ID, so moving or removing a
- * column keeps every other cell where it belongs. IDs are local to the table (`col_…`, `row_…`).
+ * A table: named columns and rows whose cells are keyed by column ID, so moving or removing a column keeps every
+ * other cell where it belongs. IDs are local to the table (`col_…`, `row_…`). A column's name is plain text; a cell
+ * is one line of words that may be bold, italic or linked (a booking page, a PDF on another site).
  */
 export interface TableColumn {
   id: string;
   label: string;
+  /**
+   * Where the column's header and cells sit across it. Absent: at the start, as text reads. `end` lines figures up
+   * on their last digit (prices, times, capacities) with every digit the same width.
+   */
+  align?: TableAlign;
 }
+/** A column's alignment other than the start (the default, which is stored as no alignment at all). */
+export type TableAlign = 'center' | 'end';
+export const TABLE_ALIGNS: readonly TableAlign[] = ['center', 'end'];
 export interface TableRow {
   id: string;
-  /** One text per column, keyed by column ID. */
-  cells: Record<string, string>;
+  /** One cell per column, keyed by column ID: its words as spans, as one paragraph of rich text holds them (`[]` when empty). */
+  cells: Record<string, RichSpan[]>;
 }
 export interface TableValue {
   columns: TableColumn[];
@@ -1366,6 +1375,45 @@ export interface ProjectBriefDoc {
   notes?: string;
 }
 
+/** The site settings a project task can lead to, each opened in Site styles at its field (EditorDestination 'site'). */
+export type TaskSiteField = 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'search' | 'crawlerPolicy' | 'redirects';
+
+/**
+ * Where a project task leads in the editor (#1927): a page, a section placed on a page (a node of the page's own
+ * tree), a collection's entry, or a site setting. It names the place by its IDs, so it follows the page or entry
+ * through a rename, and says it has gone when that place is deleted.
+ */
+export type ProjectTaskTarget =
+  | { kind: 'page'; pageId: string }
+  | { kind: 'section'; pageId: string; nodeId: string }
+  /** Entry IDs are unique across the project, so an entry is found by its ID alone. */
+  | { kind: 'entry'; entryId: string }
+  | { kind: 'site'; field: TaskSiteField };
+
+/** One item of the project's to-do list. */
+export interface ProjectTask {
+  /** Stable for the task's life: edits, moves and ticks keep it. */
+  id: string;
+  /** One line, as typed. */
+  title: string;
+  /** Ticked off. */
+  done: boolean;
+  /** A longer note about the task. Absent while empty. */
+  note?: string;
+  target?: ProjectTaskTarget;
+}
+
+/**
+ * The project's to-do list (#1927): `siteorigin/tasks.json`, the follow-up work its author keeps track of, private to
+ * the project as the brief is. It travels with the project folder, Duplicate project and saved versions, and never
+ * reaches the website or an export. Absent while the list is empty.
+ */
+export interface ProjectTasksDoc {
+  schemaVersion: number;
+  /** In the author's order, done and to-do together. */
+  items: ProjectTask[];
+}
+
 export interface ThemeLock {
   schemaVersion: number;
   /**
@@ -1728,6 +1776,8 @@ export interface ProjectState {
   collections: Record<string, Collection>;
   /** The private project brief. Absent while it is empty, as for every project stored before it existed. */
   brief?: ProjectBriefDoc;
+  /** The private project to-do list. Absent while it has no tasks. */
+  tasks?: ProjectTasksDoc;
   /** External sources by ID. Absent or empty for a project without any. */
   sources?: Record<string, SourceDoc>;
   /** The page addresses the website has been exported with (see shared/published). Absent until the first export. */

@@ -3,7 +3,7 @@
  * entries (blog posts) counted by their collection, so a published post is seen to go out and a draft post to stay.
  */
 import { describe, expect, it } from 'vitest';
-import type { Diagnostic } from '@shared/api';
+import type { Diagnostic, ExportBrowserCheck } from '@shared/api';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SeoFinding } from '@shared/seo';
 import type { EditOperation } from '@shared/ops';
@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { explainBuildFailure } from '../../src/main/export';
 import { applyOperations } from '@engine/apply';
 import { publicationPlan } from '@generator/checks';
-import { dialogFixes, dialogFixLines, draftEntriesSentence, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText } from '../../src/renderer/src/lib/export-summary';
+import { browserCheckByHand, browserCheckHeadline, dialogFixes, dialogFixLines, draftEntriesSentence, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText, uncheckedAddresses } from '../../src/renderer/src/lib/export-summary';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const entry = (collectionId: string, id: string, draft: boolean): EditOperation => ({ type: 'entry.create', collectionId, entryId: id, title: `Entry ${id}`, publishedAt: '2026-01-12', draft });
@@ -305,5 +305,47 @@ describe('the page a failed website export offers to open (#1851)', () => {
     expect(failedExportLayout(target, run(designed, { type: 'collection.update', collectionId: 'posts', name: 'Journal' } as EditOperation))?.label).toBe('Journal index layout');
     // An index turned off keeps its layout, with nowhere to show it.
     expect(failedExportLayout(target, run(designed, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } } as EditOperation))).toBeNull();
+  });
+});
+
+describe('what an export says of its browser check (#1890)', () => {
+  const page = (route: string, detail = 'the export ran out of time to open it') => ({ route, title: route, detail });
+  const check = (unchecked: number, failed = 0, more: Partial<ExportBrowserCheck> = {}): ExportBrowserCheck => ({
+    id: 'a',
+    total: 600,
+    basePath: '',
+    unchecked: Array.from({ length: unchecked }, (_, i) => page(`/posts/${i}/`)),
+    failed: Array.from({ length: failed }, (_, i) => page(`/broken/${i}/`, 'it shows “Error 500” in place of its content')),
+    ...more
+  });
+
+  it('says how many pages went unchecked apart from what was delivered, and never "Nothing to fix" over them', () => {
+    expect(browserCheckHeadline(check(271))).toBe('Browser check incomplete: 271 of 600 pages weren’t confirmed to show their content in a browser. The files were delivered.');
+    expect(browserCheckHeadline(check(1))).toBe('Browser check incomplete: 1 of 600 pages wasn’t confirmed to show its content in a browser. The files were delivered.');
+    expect(browserCheckHeadline(check(1, 0, { total: 1 }))).toBe('Browser check incomplete: the page wasn’t confirmed to show its content in a browser. The files were delivered.');
+    expect(nothingToFix({ ok: true, warnings: [], browserCheck: check(1) })).toBe(false);
+    expect(nothingToFix({ ok: true, warnings: [], browserCheck: check(0, 1) })).toBe(false);
+    expect(nothingToFix({ ok: true, warnings: [], browserCheck: check(0, 2) })).toBe(false);
+    expect(nothingToFix({ ok: true, warnings: [], browserCheck: check(0) })).toBe(true);
+  });
+
+  it('puts pages found showing an error page first, and says when every page is checked', () => {
+    expect(browserCheckHeadline(check(0, 1))).toBe('1 page shows an error page in a browser, so visitors would see it. Fix it, then export again.');
+    expect(browserCheckHeadline(check(3, 2))).toBe('2 pages show an error page in a browser, so visitors would see it. Fix them, then export again. 3 pages still haven’t been checked.');
+    expect(browserCheckHeadline(check(0))).toBe('All 600 pages have now been checked in a browser.');
+    expect(browserCheckHeadline(check(0, 0, { total: 1 }))).toBe('The page has now been checked in a browser.');
+    expect(browserCheckHeadline(check(1, 2))).toBe('2 pages show an error page in a browser, so visitors would see it. Fix them, then export again. 1 page still hasn’t been checked.');
+  });
+
+  it('copies each unchecked page’s address under the base path, one a line', () => {
+    expect(uncheckedAddresses(check(2, 1, { basePath: '/studio' }))).toBe('/studio/posts/0/\n/studio/posts/1/');
+    expect(uncheckedAddresses(check(2))).toBe('/posts/0/\n/posts/1/');
+  });
+
+  it('says how to check them by hand where there is no preview', () => {
+    expect(browserCheckByHand(check(1), 'folder')).toBe('Serve the folder from a web server, then open the page’s path after the server’s address in a browser to check that it shows its content.');
+    expect(browserCheckByHand(check(2, 0, { basePath: '/studio' }), 'zip')).toBe('Unzip the file, serve the unzipped folder from a web server at /studio/, then open each page’s path after the server’s address in a browser to check that it shows its content.');
+    expect(browserCheckByHand(check(2, 0, { nodeServer: true }), 'zip')).toBe('Unzip the file, start the server as its README.md says, then open each page’s path after the server’s address in a browser to check that it shows its content.');
+    expect(browserCheckByHand(check(2, 0, { nodeServer: true, basePath: '/studio' }), 'folder')).toBe('Start the server as its README.md says, then open each page’s path after the server’s address in a browser to check that it shows its content.');
   });
 });

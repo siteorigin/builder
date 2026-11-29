@@ -65,6 +65,7 @@ export function describeReview(r: VersionReview): string[] {
   if (r.styles) lines.push('Changes site styles: colors, fonts and spacing');
   if (r.components) lines.push(`Changes ${plural(r.components, 'component', 'components')}`);
   if (r.library) lines.push('Changes the images and fonts in the library');
+  if (r.tasks) lines.push('Replaces the project’s to-do list with the one it saved');
   const missing = r.files.length - r.replaced.length;
   if (missing) lines.push(`Puts back ${plural(missing, 'file', 'files')} the site uses`);
   if (r.replaced.length) lines.push(`Replaces ${plural(r.replaced.length, 'file', 'files')} changed since it was saved: ${r.replaced.map(fileName).join(', ')}`);

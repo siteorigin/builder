@@ -14,7 +14,7 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { CodePropsTaken } from '@shared/api';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
 import { CODE_TEXT_ATTR, CODE_TEXT_HOOK, codeTextField, parseCodeTextPath } from '@shared/code-text';
-import { codeTakesBlocks, effectiveTokens, propKey, slotIdent } from '@generator/index';
+import { codeTakesBlocks, effectiveTokens, propKey, resolveTable, slotIdent } from '@generator/index';
 import { SO_STAGGER_ATTR, codeTakesEntrance } from '@engine/tree';
 import { getTheme } from '@catalogue/index';
 import { axesOf } from '@shared/variants';
@@ -951,8 +951,12 @@ function codeValue(schema: PropDef, value: unknown, depth = 0): { value: unknown
     case 'enum':
     case 'icon':
     case 'choices':
-    case 'table':
       return { value };
+    case 'table': {
+      // Its columns with their alignment and its cells as spans; a cell's link is resolved against the project.
+      const linked = isRecord(value) && Array.isArray(value.rows) && value.rows.some((r) => isRecord(r) && isRecord(r.cells) && Object.values(r.cells).some((c) => Array.isArray(c) && c.some((sp) => isRecord(sp) && sp.link)));
+      return linked ? undefined : { value: resolveTable(value, { state: {} as never }) };
+    }
     case 'number':
       return typeof value === 'number' ? { value } : undefined;
     case 'boolean':

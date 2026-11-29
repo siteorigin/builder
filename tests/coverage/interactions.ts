@@ -400,6 +400,20 @@ export const INTERACTIONS: Interaction[] = [
     proof: [{ test: 'tests/unit/project-brief.test.ts', kind: 'unit', step: 'saves each edit, survives reopening, and undoes and redoes back to no brief at all' }],
     gaps: [{ missing: 'No e2e script opens the Project tab or writes a brief', owner: 'projects' }]
   },
+  {
+    id: 'projects.tasks',
+    area: 'projects',
+    intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
+    start: 'A project open',
+    routes: ['command:tasks', 'command:add-task', 'panel:Project › To-do list', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
+    outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out',
+    scenario: 'unit fixtures · browser harness',
+    proof: [
+      { test: 'tests/unit/project-tasks.test.ts', kind: 'unit', step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all' },
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' }
+    ],
+    gaps: [{ missing: 'No e2e script opens the Project tab or adds a task in the built app', owner: 'projects' }]
+  },
   // ---- pages ----
   {
     id: 'pages.add',
@@ -2271,7 +2285,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/ai-images.mjs', kind: 'e2e', step: 'choosing the other photo from its preview answers with that exact photo' },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'with the image attached from the composer’s picker' },
       { test: 'tests/unit/chat-drafts.test.ts', kind: 'unit', step: 'attaches an image once per message, up to four, and takes one out again' },
-      { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'offers the picker when Assets holds only documents' }
+      { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'offers the attach button whatever Assets holds' }
     ],
     gaps: [{ missing: 'Browse in Assets… in the composer’s image menu is never chosen by a test', owner: 'assistant' }]
   },
@@ -2290,6 +2304,24 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/agent.test.ts', kind: 'unit', step: 'takes the author’s own library image as the answer, one the question did not offer (#1968)' }
     ],
     gaps: [{ missing: 'Add an image from your computer… is never chosen in the built app by an e2e script; the chooser path is proved only with the review mocked', owner: 'assistant' }]
+  },
+  {
+    id: 'assistant.text-files',
+    area: 'assistant',
+    intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',
+    start: 'terms.md and a pricing CSV on this computer',
+    routes: ['item:Chat:Text files…'],
+    outcome: 'Each file joins the unsent message as a removable chip and stays with it as it moves, is sent and is tried again; binary, invalid, oversized and extra files are refused by name; the model gets each file whole or its start, reads the rest with read_attached_file, and nothing goes into Assets or an export',
+    scenario: 'Business starter · fake model adapter',
+    proof: [
+      { test: 'tests/unit/chat-text-files.test.ts', kind: 'unit', step: 'a chosen file read by main' },
+      { test: 'tests/unit/chat-text-files.test.ts', kind: 'unit', step: 'attaching text files to the composer' },
+      { test: 'tests/unit/chat-text-files.test.ts', kind: 'unit', step: 'text files with the unsent message' },
+      { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'shows an attached text file by name, kind and size' },
+      { test: 'tests/unit/agent-attached-files.test.ts', kind: 'unit', step: 'gives the model a short file whole and a long one in part' },
+      { test: 'tests/unit/agent-attached-files.test.ts', kind: 'unit', step: 'refuses a request whose files are malformed' }
+    ],
+    gaps: [{ missing: 'No e2e script answers the Text files… chooser or drops a text file on the composer', owner: 'assistant' }]
   },
   {
     id: 'assistant.conversations',
@@ -2382,7 +2414,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Have the assistant fix problems the checks found',
     start: 'A page with readability defects, or SEO findings in Project health or the Export dialog',
     routes: ['dialog:Project health › Fix with AI', 'dialog:Export › Fix with AI', 'chat:Message'],
-    outcome: 'The layout inspection the assistant runs reports each defect on the element to change, an operation given that reference fixes it, and the page then reports nothing; a finding the AI can fix becomes a request about that page or the whole site, and none is offered for what it cannot reach',
+    outcome: 'The layout inspection the assistant runs reports each defect on the element to change, an operation given that reference fixes it, and the page then reports nothing; a finding or warning the AI can fix becomes a request about that element, page, entry or the whole site, and none is offered for what it cannot reach',
     scenario: 'Blank starter · none; unit fixtures',
     proof: [
       { test: 'tests/unit/seo-handoff.test.ts', kind: 'unit', step: 'offers none for what the AI can’t fix, what it can’t reach, or what has gone' },
