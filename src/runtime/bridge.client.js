@@ -3851,9 +3851,23 @@ const NONE = { r: 0, g: 0, b: 0, a: 0 };
 const pm = (c) => ({ r: (c.r / 255) * c.a, g: (c.g / 255) * c.a, b: (c.b / 255) * c.a, a: c.a });
 const over = (top, under) => ({ r: top.r + under.r * (1 - top.a), g: top.g + under.g * (1 - top.a), b: top.b + under.b * (1 - top.a), a: top.a + under.a * (1 - top.a) });
 const fade = (c, alpha) => ({ r: c.r * alpha, g: c.g * alpha, b: c.b * alpha, a: c.a * alpha });
-/** A premultiplied colour shown on the canvas, which is white where nothing is painted, as opaque sRGB. */
+/**
+ * The canvas where nothing is painted (premultiplied): white, or Chromium's dark canvas (#121212) where the page's own
+ * color scheme is dark, as a dark palette's is while it shows (#2001): text on a see-through dark background is read
+ * against what visitors see behind it.
+ */
+let canvasMemo = null;
+function canvasColor() {
+  if (canvasMemo) return canvasMemo;
+  const used = String(getComputedStyle(document.documentElement).colorScheme || '').split(/\s+/);
+  const dark = used.includes('dark') && (!used.includes('light') || matchMedia('(prefers-color-scheme: dark)').matches);
+  const v = dark ? 18 / 255 : 1;
+  // Read once per measurement (inspect clears it): the palette does not change while the page is measured.
+  return (canvasMemo = { r: v, g: v, b: v, a: 1 });
+}
+/** A premultiplied colour shown on the canvas, as opaque sRGB. */
 const onCanvas = (p) => {
-  const c = over(p, { r: 1, g: 1, b: 1, a: 1 });
+  const c = over(p, canvasColor());
   return { r: c.r * 255, g: c.g * 255, b: c.b * 255, a: 1 };
 };
 
@@ -5169,6 +5183,7 @@ function rhythm(vw, page, deadline) {
  * keeps only the findings on those elements, before the list is capped, so a finding asked about is never cut.
  */
 async function inspect(deadline, readableBy = deadline + 1500, opts = {}) {
+  canvasMemo = null;
   // Narrowed to elements the editor names (`opts.targets`, descriptors in the order asked): every element each one
   // finds on the page, and only findings inside those. What belongs to the page as a whole (its width, its h1s, its
   // runtime errors) is still reported.
@@ -5872,6 +5887,9 @@ window.addEventListener('message', async (e) => {
         // Element IDs whose findings alone are listed (validate_project narrowed to them).
         const focus = Array.isArray(m.payload.focus) ? m.payload.focus.filter((id) => typeof id === 'string') : undefined;
         report = await inspect(Math.min(Date.now() + 2500, started + 6000), started + 7000, { readability: m.payload.readability === true, gaps: m.payload.gaps === true, page, ...(targets ? { targets } : {}), ...(focus ? { focus } : {}) });
+        // The device setting the page read while it was measured: on a site with a dark palette, the palette it showed
+        // (the editor sets it on the frame), so a check never reports colours it did not measure.
+        if (report && typeof report === 'object' && !report.error) report.colorScheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         // How long the page took to settle, and the pictures it then held, when the editor asks (its timing marks).
         if (m.payload.timing === true && report && typeof report === 'object') {
           report.settled = waited;

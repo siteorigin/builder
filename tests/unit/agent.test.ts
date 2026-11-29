@@ -1144,13 +1144,13 @@ describe('read-only questions (#203)', () => {
       const props = (name: string) => Object.keys((tool(name).parameters as { properties: Record<string, unknown> }).properties).sort();
       const profiles = (tool('validate_project').parameters as { properties: { profile: { enum: string[] } } }).properties.profile.enum;
       if (focused) {
-        expect(props('inspect_layout'), label).toEqual(['pageId', 'viewport']);
+        expect(props('inspect_layout'), label).toEqual(['pageId', 'scheme', 'viewport']);
         // Whichever a model reads, signature brief or native description, it never says to pass refs.
         for (const text of [tool('inspect_layout').brief, tool('inspect_layout').description]) expect(text, label).not.toMatch(/refs/);
         expect(props('validate_project'), label).toEqual(['profile']);
         expect(profiles, label).toEqual(['schema', 'component']);
       } else {
-        expect(props('inspect_layout'), label).toEqual(['pageId', 'refs', 'viewport']);
+        expect(props('inspect_layout'), label).toEqual(['pageId', 'refs', 'scheme', 'viewport']);
         expect([...profiles].sort(), label).toEqual(['component', 'preview', 'project', 'schema']);
       }
     }
