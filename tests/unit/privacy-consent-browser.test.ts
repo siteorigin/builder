@@ -167,6 +167,27 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect((await order()).filter((o) => o !== 'fathom')).toEqual(['lib', 'init after lib']);
   });
 
+  it('never holds the rest up for a script the browser ignores, and runs an inline module after the scripts before it', async () => {
+    const odd = applyOperations(state, [{ type: 'site.update', headCode: `<script type=" " src="${TRACKER}/ignored.js"></script>\n<script src="${TRACKER}/slow.js"></script>\n<script type="module">window.order.push(window.slow ? 'module after slow' : 'module too early');</script>\n<script>window.order.push('after ignored');</script>` }]).state;
+    await open({ head: publishedHead(odd) });
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('module after slow');
+    expect((await order()).filter((o) => o !== 'fathom')).toEqual(['slow', 'after ignored', 'module after slow']);
+  });
+
+  it('follows a choice made in another tab, and asks again when it is cleared there', async () => {
+    await open();
+    const other = await context.newPage();
+    other.on('pageerror', (e) => errors.push(e.message));
+    await other.goto(`${SITE}/`, { waitUntil: 'load' });
+    await other.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(ui).toBe('saved');
+    await expect.poll(order).toContain('inline after slow');
+    await Promise.all([tab.waitForEvent('load'), other.evaluate('localStorage.clear()')]);
+    await settle();
+    expect([await ui(), await order()]).toEqual(['choose', []]);
+  });
+
   it('stops trackers in every tab when consent is withdrawn in one', async () => {
     await open();
     await tab.getByRole('button', { name: 'Accept' }).click();

@@ -74,10 +74,19 @@ export function consentScript(key: string, policy: string): string {
 	if (d[mark]) return;
 	d[mark] = true;
 	// The scripts a browser runs (HTML's JavaScript types, and modules); anything else is data, with nothing to wait for.
-	const RUNS = /^(?:|module|(?:text|application)\\/(?:x-)?(?:javascript|ecmascript)|text\\/javascript1\\.[0-5]|text\\/(?:jscript|livescript))$/;
+	const RUNS = /^(?:module|(?:text|application)\\/(?:x-)?(?:javascript|ecmascript)|text\\/javascript1\\.[0-5]|text\\/(?:jscript|livescript))$/;
 	// A no the browser would not store: kept in a cookie of its own, which only ever says no.
 	const NO = encodeURIComponent(KEY) + '=reject';
-	const refusedHere = () => d.cookie.split('; ').includes(NO);
+	// A page that may not use cookies (a sandboxed frame) has none of its own to read or write.
+	const cookie = (value) => {
+		try {
+			if (value) d.cookie = value;
+			return d.cookie;
+		} catch {
+			return '';
+		}
+	};
+	const refusedHere = () => cookie().split('; ').includes(NO);
 	// The choice remembered for what waits now, or null: none, another's, past its time, or storage the browser refuses.
 	const read = () => {
 		if (refusedHere()) return 'reject';
@@ -92,7 +101,7 @@ export function consentScript(key: string, policy: string): string {
 	// A yes this page holds that storage does not (the browser would not write it): only a no from another tab replaces it.
 	let memory = false;
 	const save = (value) => {
-		if (value === 'accept') d.cookie = NO + '; path=/; max-age=0';
+		if (value === 'accept') cookie(NO + '; path=/; max-age=0');
 		try {
 			localStorage.setItem(KEY, JSON.stringify({ choice: value, policy: POLICY, expires: Date.now() + DAYS * 864e5 }));
 			memory = false;
@@ -100,7 +109,7 @@ export function consentScript(key: string, policy: string): string {
 			memory = value === 'accept';
 			// One that cannot be written is never left saying yes.
 			try { localStorage.removeItem(KEY); } catch {}
-			if (value === 'reject') d.cookie = NO + '; path=/; max-age=' + DAYS * 86400 + '; samesite=lax';
+			if (value === 'reject') cookie(NO + '; path=/; max-age=' + DAYS * 86400 + '; samesite=lax');
 		}
 	};
 	let choice = read(), started = false, reopened = false;
@@ -112,40 +121,57 @@ export function consentScript(key: string, policy: string): string {
 		if (source.localName === 'script') el.textContent = source.textContent;
 		return el;
 	};
-	// A script's type as the browser reads it, a language attribute standing in for a missing type.
-	const typeOf = (source) => (source.hasAttribute('type') ? source.getAttribute('type') : source.getAttribute('language') ? 'text/' + source.getAttribute('language') : '').trim().toLowerCase();
+	// A script's type as the browser reads it: an empty or missing one is JavaScript, a language attribute stands in for a
+	// missing one, and one of nothing but spaces is no type it runs.
+	const typeOf = (source) => {
+		const type = source.getAttribute('type'), language = source.getAttribute('language');
+		return (type !== null ? (type === '' ? 'text/javascript' : type.trim() || '-') : language ? 'text/' + language : 'text/javascript').toLowerCase();
+	};
 	// Adds what waits once the page has been read, and only while the visitor still accepts, as the page would have run
-	// it. Scripts added with async off run in the order they are added, each fetched at once; an inline script runs as
-	// it is added, so it waits for the blocking scripts before it; the deferred ones and modules come after them all.
+	// it. External scripts added with async off run in the order they are added, each fetched at once; anything else
+	// (an inline script, which runs as it is added, a link, an inline module, which some browsers run apart from that
+	// order) waits until the scripts added before it have run. The deferred scripts and modules come after the rest.
 	const start = async () => {
-		if (storable && !memory) choice = read();
+		if (storable && !memory) {
+			const now = read();
+			if (now !== choice) show((choice = now) ? 'saved' : 'choose');
+		}
 		if (started || choice !== 'accept') return;
 		started = true;
 		const held = d.getElementById(${scriptString(CONSENT_TEMPLATE_ID)});
+		let ordered = [];
+		// Adds an external script to the browser's ordered list, keeping the promise of its having run.
+		const inOrder = (source) => {
+			const el = copy(source);
+			el.async = false;
+			ordered.push(new Promise((done) => (el.addEventListener('load', done, { once: true }), el.addEventListener('error', done, { once: true }))));
+			d.head.append(el);
+		};
+		// Adds anything else once the scripts before it have run, and only while the visitor still accepts.
+		const after = async (source) => {
+			await Promise.all(ordered);
+			ordered = [];
+			if (choice === 'accept') d.head.append(copy(source));
+		};
 		const later = [];
-		let blocking = [];
 		for (const source of held ? [...held.content.children] : []) {
 			if (choice !== 'accept') return;
+			if (source.localName !== 'script') {
+				await after(source);
+				continue;
+			}
 			const type = typeOf(source);
 			const external = source.hasAttribute('src');
-			if (source.localName !== 'script' || !RUNS.test(type) || (type !== 'module' && source.hasAttribute('nomodule')) || (external && source.hasAttribute('async'))) d.head.append(copy(source));
+			// An async external script or module runs when it arrives; an inline classic script ignores async.
+			if (!RUNS.test(type) || (type !== 'module' && source.hasAttribute('nomodule')) || ((external || type === 'module') && source.hasAttribute('async'))) d.head.append(copy(source));
 			else if (type === 'module' || (external && source.hasAttribute('defer'))) later.push(source);
-			else if (external) {
-				const el = copy(source);
-				el.async = false;
-				blocking.push(new Promise((done) => (el.addEventListener('load', done, { once: true }), el.addEventListener('error', done, { once: true }))));
-				d.head.append(el);
-			} else {
-				await Promise.all(blocking);
-				blocking = [];
-				if (choice !== 'accept') return;
-				d.head.append(copy(source));
-			}
+			else if (external) inOrder(source);
+			else await after(source);
 		}
 		for (const source of later) {
-			const el = copy(source);
-			if (!source.hasAttribute('async')) el.async = false;
-			d.head.append(el);
+			if (choice !== 'accept') return;
+			if (source.hasAttribute('src')) inOrder(source);
+			else await after(source);
 		}
 	};
 	const begin = () => (d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', start, { once: true }) : start());
@@ -154,7 +180,9 @@ export function consentScript(key: string, policy: string): string {
 	const FOCUS = 'so-consent-focus';
 	if (history.state && history.state[FOCUS]) {
 		const { [FOCUS]: _, ...rest } = history.state;
-		history.replaceState(rest, '');
+		try {
+			history.replaceState(rest, '');
+		} catch {}
 		const focus = () => d.querySelector('[data-so-consent="settings"]')?.focus();
 		d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', focus, { once: true }) : focus();
 	}
@@ -173,7 +201,10 @@ export function consentScript(key: string, policy: string): string {
 		save(value);
 		// What has loaded keeps running until the page goes: reloading it stops it.
 		if (value === 'reject' && started) {
-			if (reopened) history.replaceState({ ...history.state, [FOCUS]: true }, '');
+			// The browser may refuse to change its history (too many changes at once): the page reloads all the same.
+			try {
+				if (reopened) history.replaceState({ ...history.state, [FOCUS]: true }, '');
+			} catch {}
 			return location.reload();
 		}
 		show('saved');
