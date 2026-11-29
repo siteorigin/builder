@@ -173,6 +173,11 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   update_site_brand: () => 'Updating the site brand',
   update_page_seo: (a, { state }) => `Updating search settings for ${pageTitle(state, a.pageId) ?? 'a page'}`,
   update_site_seo: () => 'Updating site search settings',
+  update_archive_seo: (a, { state }) => {
+    const name = collectionName(state, a.collectionId);
+    if (typeof a.termId === 'string') return `Updating search settings for an archive of ${name ?? 'a collection'}`;
+    return `Updating search settings for ${name ? `the ${name} index` : 'a collection index'}`;
+  },
   upsert_managed_component: (a) => `${a.definitionId ? 'Rebuilding' : 'Building'} the ${text(a.name, 60) || 'new'} component`,
   list_collection_entries: (a, { state }) => `Listing the ${collectionName(state, a.collectionId) ?? 'collection'} entries`,
   read_collection_entry: (a, { state }) => `Reading ${quoted(entryTitle(state, a.collectionId, a.entryId), 'an entry')}`,

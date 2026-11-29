@@ -141,6 +141,9 @@ describe('activity labels', () => {
     expect(label('inspect_source_sample', { sourceId: 'gone' }, ctx)).toBe('Reading sample records from a source');
     expect(label('connect_collection_list', { query: { collectionId: 'posts' } }, ctx)).toBe('Showing Posts in a list');
     expect(label('connect_collection_list', { query: { collectionId: 'gone' } }, ctx)).toBe('Showing entries in a list');
+    expect(label('update_archive_seo', { collectionId: 'posts' }, ctx)).toBe('Updating search settings for the Posts index');
+    expect(label('update_archive_seo', { collectionId: 'posts', taxonomy: 'categories', termId: 'cat_news' }, ctx)).toBe('Updating search settings for an archive of Posts');
+    expect(label('update_archive_seo', { collectionId: 'col_missing' }, ctx)).toBe('Updating search settings for a collection index');
   });
 
   it('names the elements of the design a focused run edits', () => {
