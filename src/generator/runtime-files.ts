@@ -359,7 +359,8 @@ export const ACTION_SVELTE = `<script>
 export const RICHTEXT_SVELTE = `<script>
 	/**
 	 * Renders structured rich text as plain semantic HTML: paragraphs, headings, quotes and lists of text spans, and in
-	 * an article, pictures with their captions.
+	 * an article, pictures with their captions, code (within a line and in blocks of its own), tables, horizontal rules
+	 * and lists inside list items (each a list block one level deeper, which is drawn inside the item before it).
 	 * Text is always escaped; HTML is never interpreted, and a line feed in a span is a line break (<br>) inside its
 	 * block. A block ending with a break gets one more <br>, as a browser needs to show the empty line after it. \`paragraphs\` and \`list\` are the older form, which code components written against it still pass:
 	 * strings with inline **strong** and *emphasis*. With \`list\` the root is the list itself, as it always was, so
@@ -397,18 +398,50 @@ export const RICHTEXT_SVELTE = `<script>
 		for (const entry of entries(input)) {
 			if (typeof entry === 'string') out.push(segments(entry));
 			else if (entry?.type === 'p' && Array.isArray(entry.spans)) out.push(entry.spans);
-			else if (entry?.type === kind && Array.isArray(entry.items)) out.push(...entry.items);
+			else if (entry?.type === kind && Array.isArray(entry.items) && !entry.depth) out.push(...entry.items);
 			else return null;
 		}
 		return out;
 	}
+	/**
+	 * Blocks with each run of list blocks drawn as one tree: a list one level deeper belongs to the last item of the list
+	 * above it, and the items after it at that level go on in the same list.
+	 */
+	function nest(input) {
+		const out = [];
+		let stack = [];
+		for (const b of input) {
+			if (!b || !Array.isArray(b.items)) {
+				stack = [];
+				out.push(b);
+				continue;
+			}
+			const depth = Math.max(0, Math.min(Number(b.depth) || 0, stack.length));
+			stack = stack.slice(0, depth + 1);
+			let node = stack[depth];
+			if (!node || node.type !== b.type) {
+				node = { type: b.type, items: [] };
+				if (depth === 0) out.push({ type: 'list', list: node });
+				else {
+					const above = stack[depth - 1];
+					if (!above.items.length) above.items.push({ spans: [], children: [] });
+					above.items[above.items.length - 1].children.push(node);
+				}
+				stack[depth] = node;
+			}
+			for (const it of b.items) node.items.push({ spans: it, children: [] });
+		}
+		return out;
+	}
 	const items = $derived(list ? toItems(value ?? paragraphs, list === 'check' ? 'check' : 'ul') : null);
-	const blocks = $derived(items ? [] : toBlocks(value ?? paragraphs));
+	const blocks = $derived(items ? [] : nest(toBlocks(value ?? paragraphs)));
 	const LIST_CLASS = { ul: 'so-rich--bullet', check: 'so-rich--check', ol: 'so-rich--number' };
 </script>
 
 {#snippet lines(text)}{#each String(text ?? '').split('\\n') as line, k (k)}{#if k}<br />{/if}{line}{/each}{/snippet}
-{#snippet marked(s)}{#if s.strong && s.em}<strong><em>{@render lines(s.text)}</em></strong>{:else if s.strong}<strong>{@render lines(s.text)}</strong>{:else if s.em}<em>{@render lines(s.text)}</em>{:else}{@render lines(s.text)}{/if}{/snippet}
+{#snippet code(s)}{#if s.code}<code>{@render lines(s.text)}</code>{:else}{@render lines(s.text)}{/if}{/snippet}
+{#snippet marked(s)}{#if s.strong && s.em}<strong><em>{@render code(s)}</em></strong>{:else if s.strong}<strong>{@render code(s)}</strong>{:else if s.em}<em>{@render code(s)}</em>{:else}{@render code(s)}{/if}{/snippet}
+{#snippet tree(node)}{#if node.type === 'ol'}<ol class={LIST_CLASS.ol}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ol>{:else}<ul class={LIST_CLASS[node.type]}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ul>{/if}{/snippet}
 {#snippet inline(spans)}{#each spans as s, i (i)}{#if s.link}<SoLink link={s.link} appearance="link">{@render marked(s)}</SoLink>{:else}{@render marked(s)}{/if}{/each}{#if String(spans?.at(-1)?.text ?? '').endsWith('\\n')}<br />{/if}{/snippet}
 
 {#if items}
@@ -418,10 +451,8 @@ export const RICHTEXT_SVELTE = `<script>
 {:else}
 	<div class={['so-rich', className]} {...rest}>
 		{#each blocks as block, i (i)}
-			{#if block.type === 'ol'}
-				<ol class={LIST_CLASS.ol}>{#each block.items as item, j (j)}<li>{@render inline(item)}</li>{/each}</ol>
-			{:else if block.items}
-				<ul class={LIST_CLASS[block.type]}>{#each block.items as item, j (j)}<li>{@render inline(item)}</li>{/each}</ul>
+			{#if block.type === 'list'}
+				{@render tree(block.list)}
 			{:else if block.type === 'image'}
 				<figure class="so-rich__figure">
 					<SoImage image={block.image} sizes="(min-width: 48rem) 42rem, 100vw" />
@@ -435,6 +466,23 @@ export const RICHTEXT_SVELTE = `<script>
 				<h4>{@render inline(block.spans)}</h4>
 			{:else if block.type === 'blockquote'}
 				<blockquote>{@render inline(block.spans)}</blockquote>
+			{:else if block.type === 'pre'}
+				<pre class="so-rich__code"><code>{block.spans.map((s) => s.text).join('')}</code></pre>
+			{:else if block.type === 'hr'}
+				<hr />
+			{:else if block.type === 'table'}
+				<div class="so-rich__table">
+					<table>
+						{#if block.head && block.rows.length}
+							<thead><tr>{#each block.rows[0] as cell, c (c)}<th scope="col">{@render inline(cell)}</th>{/each}</tr></thead>
+						{/if}
+						<tbody>
+							{#each block.head ? block.rows.slice(1) : block.rows as row, r (r)}
+								<tr>{#each row as cell, c (c)}<td>{@render inline(cell)}</td>{/each}</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
 			{:else}
 				<p>{@render inline(block.spans)}</p>
 			{/if}
@@ -804,7 +852,7 @@ export function richList(value, kind) {
 	const items = [];
 	for (const b of value) {
 		if (b && b.type === 'p' && Array.isArray(b.spans)) items.push(b.spans);
-		else if (b && b.type === kind && Array.isArray(b.items)) items.push(...b.items);
+		else if (b && b.type === kind && Array.isArray(b.items) && !b.depth) items.push(...b.items);
 		else return value;
 	}
 	return items.length ? [{ type: kind, items }] : value;
@@ -817,12 +865,12 @@ export function richList(value, kind) {
  */
 export function richParagraphs(value, fields) {
 	if (!Array.isArray(value)) return value;
-	const isBlock = (b) => !!b && typeof b === 'object' && (Array.isArray(b.spans) || Array.isArray(b.items) || b.type === 'image');
+	const isBlock = (b) => !!b && typeof b === 'object' && (Array.isArray(b.spans) || Array.isArray(b.items) || Array.isArray(b.rows) || b.type === 'image' || b.type === 'hr');
 	const line = (spans) => spans.map((s) => (s.strong ? '**' + s.text + '**' : s.em ? '*' + s.text + '*' : s.text)).join('');
 	const item = (it) => !!it && typeof it === 'object' && !Array.isArray(it);
 	if (Array.isArray(fields)) return value.map((it) => (item(it) ? { ...it, ...Object.fromEntries(fields.filter((f) => Object.hasOwn(it, f)).map((f) => [f, richParagraphs(it[f])])) } : it));
 	// A picture between paragraphs (an article's) has no paragraph string of its own.
-	if (value.length && value.every(isBlock)) return value.flatMap((b) => (b.items ? b.items.map(line) : b.spans ? [line(b.spans)] : []));
+	if (value.length && value.every(isBlock)) return value.flatMap((b) => (b.items ? b.items.map(line) : b.rows ? b.rows.map((r) => r.map(line).join(' ')) : b.spans ? [line(b.spans)] : []));
 	return value.map((it) => (item(it) ? Object.fromEntries(Object.entries(it).map(([k, v]) => [k, richParagraphs(v)])) : it));
 }
 `;

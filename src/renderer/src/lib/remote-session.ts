@@ -8,7 +8,7 @@ import type { LiveAiTurn } from '@shared/live/ai';
 import { LIVE_BATCH_LABEL_MAX } from '@shared/live/limits';
 import { refKey, type ProjectState } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
-import { api, confirmDialog, getState, keepUnsent, SAID_ELSEWHERE, setState, toast, transport, useStore, type State } from '../store';
+import { api, confirmDialog, getState, keepUnsent, memoryRelease, SAID_ELSEWHERE, setState, toast, transport, useStore, type State } from '../store';
 import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
 import { remoteApplyResult, remoteOpening, remoteSnapshot, type AdmittedRemote } from './remote-snapshot';
@@ -400,6 +400,8 @@ export async function joinLive(inviteLink: string, displayName: string, wanted: 
     if (!closed.ok) return { ok: false, message: 'The open project was kept open, so the live session was not joined.' };
   }
   if (!wanted()) return { ok: false, message: 'Joining was called off.' };
+  // Nothing a closed project left is given back while the host's project opens here (lib/release-memory.ts).
+  memoryRelease.forgone();
   try {
     const result = await api.remote.join({ inviteLink, displayName });
     // Called off while the request went out: the place is given up again rather than kept for a dialog now gone.

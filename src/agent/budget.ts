@@ -75,14 +75,15 @@ interface ReadInfo {
 }
 
 /** What read_project adds to the summary on request; pages and the shared header and footer come with every read. */
-export const PROJECT_SECTIONS = ['tokens', 'catalogue', 'components', 'siteCode'] as const;
+export const PROJECT_SECTIONS = ['tokens', 'catalogue', 'components', 'siteCode', 'visitorText'] as const;
 const PROJECT_EXTRAS: readonly string[] = PROJECT_SECTIONS;
 
 function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, index: number, args: Record<string, any>): ReadInfo | null {
   const body = parse(item.content);
   if (item.isError || body?.[SUPERSEDED] !== undefined) return null;
   // A result cut short still has its revision, beside what it left out.
-  const partial = body?.truncated === true;
+  // A visitor-wording read that names what it left out is cut short too, as a result cut by the size limit is.
+  const partial = body?.truncated === true || (Array.isArray(body?.visitorText?.notShown) && body.visitorText.notShown.length > 0) || (Array.isArray(body?.visitorText?.languages) && body.visitorText.languages.some((l: Record<string, unknown>) => Array.isArray(l?.moreKeys) && l.moreKeys.length > 0));
   const revision = body?.revision;
   const base = { index, name: item.name, ...(partial ? { partial } : {}), ...(typeof revision === 'number' && Number.isFinite(revision) ? { revision } : {}) };
   if (item.name === 'read_page') {
@@ -106,6 +107,8 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   if (item.name === 'read_project') {
     // A read of the site's own code holds that alone (tools.ts): it stands in only for another such read, never a summary.
     if (Array.isArray(args.sections) && args.sections.includes('siteCode')) return { ...base, target: 'project:siteCode', extras: [] };
+    // The site's visitor wording is read alone too, by language: a read of one language never stands in for another's.
+    if (Array.isArray(args.sections) && args.sections.includes('visitorText')) return { ...base, target: `project:visitorText:${typeof args.language === 'string' ? args.language.toLowerCase() : ''}:${Array.isArray(args.keys) ? [...new Set(args.keys)].sort().join(',') : ''}`, extras: [] };
     const extras = PROJECT_EXTRAS.filter((s) => Array.isArray(args.sections) && args.sections.includes(s));
     return { ...base, target: 'project', extras };
   }

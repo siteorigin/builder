@@ -19,6 +19,13 @@ const REFUSED_OPERATIONS = [
   'node.paste',
   'site.update',
   'brief.update',
+  // The project's to-do list is the host's alone (#1927).
+  'task.add',
+  'task.update',
+  'task.setDone',
+  'task.move',
+  'task.remove',
+  'task.clearCompleted',
   'source.upsert',
   'source.remove',
   'redirect.add',

@@ -450,6 +450,12 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'token.replace': 'wider',
   'site.update': 'wider',
   'brief.update': 'wider',
+  'task.add': 'wider',
+  'task.update': 'wider',
+  'task.setDone': 'wider',
+  'task.move': 'wider',
+  'task.remove': 'wider',
+  'task.clearCompleted': 'wider',
   'component.create': 'wider',
   // A rebuild moves every placement to the new contract.
   'component.upsert': 'wider',

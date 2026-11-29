@@ -4,7 +4,7 @@
  * main process reads imports with the same rules the editor applies to what is typed.
  */
 import type { LinkValue, RichBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from './types';
-import { cleanBlocks, linkFromTarget, mergeLists, type RichIndexes, type RichPages } from './richtext';
+import { cleanBlocks, linkFromTarget, mergeLists, spanRuns, type RichIndexes, type RichPages } from './richtext';
 
 /** A text node, or an element by tag name with its children. `b` and `i` carry an inline style's bold or
  *  italic (true) or its explicit removal (false), as the browser's own commands can leave them. `check` marks a
@@ -18,12 +18,48 @@ export interface RichDomImage {
   decorative?: boolean;
 }
 
-/** How the Posts writer reads its text: section headings (h2) and pictures are an article's, and links can go to entries. */
+/**
+ * How the Posts writer reads its text: section headings (h2), pictures, code, tables, rules and lists inside lists are an
+ * article's, and links can go to entries.
+ */
 export interface ArticleRead {
   link: (href: string, newTab: boolean, rel: string[]) => LinkValue | null;
 }
 
 const BLOCK = new Set(['p', 'div', 'section', 'article', 'header', 'footer']);
+/** Elements that end a line of a block of code, as a browser shows them inside one. */
+const CODE_LINES = new Set(['div', 'p', 'li', 'tr']);
+
+/** A block of code's text: its words exactly as written, a `<br>` or a line of its own (a typed `<div>`) a new line. */
+function preText(nodes: RichDomNode[]): string {
+  let out = '';
+  const walk = (n: RichDomNode) => {
+    if (typeof n === 'string') return void (out += n);
+    const tag = n.tag.toLowerCase();
+    if (tag === 'br') return void (out += '\n');
+    const line = CODE_LINES.has(tag);
+    if (line && out && !out.endsWith('\n')) out += '\n';
+    n.children.forEach(walk);
+    if (line && !out.endsWith('\n')) out += '\n';
+  };
+  nodes.forEach(walk);
+  return out;
+}
+
+/** A table's rows, each its cells, as written: rows inside its head, body and foot sections included, a nested table's not. */
+function tableRows(table: Exclude<RichDomNode, string>): Array<{ head: boolean; cells: Array<Exclude<RichDomNode, string>> }> {
+  const rows: Array<{ head: boolean; cells: Array<Exclude<RichDomNode, string>> }> = [];
+  const walk = (n: RichDomNode, inHead: boolean) => {
+    if (typeof n === 'string') return;
+    const tag = n.tag.toLowerCase();
+    if (tag === 'tr') {
+      const cells = n.children.filter((c): c is Exclude<RichDomNode, string> => typeof c !== 'string' && (c.tag.toLowerCase() === 'td' || c.tag.toLowerCase() === 'th'));
+      rows.push({ head: inHead || (cells.length > 0 && cells.every((c) => c.tag.toLowerCase() === 'th')), cells });
+    } else if (tag === 'thead' || tag === 'tbody' || tag === 'tfoot') n.children.forEach((c) => walk(c, tag === 'thead'));
+  };
+  table.children.forEach((c) => walk(c, false));
+  return rows;
+}
 const TEXT_BLOCKS_ON_PAGE: Record<string, RichTextBlock['type']> = { h1: 'h3', h2: 'h3', h3: 'h3', h4: 'h4', h5: 'h4', h6: 'h4', blockquote: 'blockquote' };
 /** In an article, a section heading stays one: the title above it is the page's h1. */
 const ARTICLE_BLOCK: Record<string, RichTextBlock['type']> = { ...TEXT_BLOCKS_ON_PAGE, h1: 'h2', h2: 'h2' };
@@ -37,6 +73,10 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
   const blocks: RichBlock[] = [];
   let run: RichSpan[] = [];
   let list: RichListBlock | null = null;
+  /** Whether the list item being read has put an item in its list yet. */
+  let itemPut = false;
+  /** Words of a list item after a list inside it: they go on in that item's own words, after a line break. */
+  let after: RichSpan[] | null = null;
   let type: RichTextBlock['type'] = 'p';
   let droppedLinks = 0;
   /** The breaks read from <br>: the last one in a block shows no line (see flush). */
@@ -51,10 +91,24 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
     while (last >= 0 && !brs.has(run[last]) && !shown.has(run[last])) last--;
     if (last >= 0 && brs.has(run[last])) run.splice(last, 1);
     if (run.some((s) => s.text.trim())) {
-      if (list) list.items.push(run);
-      else blocks.push({ type, spans: run });
+      if (list && after) after.push({ text: '\n' }, ...run);
+      else if (list) {
+        list.items.push(run);
+        itemPut = true;
+      } else blocks.push({ type, spans: run });
     }
     run = [];
+  };
+  /** A cell's words as one run: its blocks' lines one after another, a line break between them. */
+  const cellRun = (cell: Exclude<RichDomNode, string>): RichSpan[] => {
+    const read = blocksFromDom(cell.children, pages, article, indexes);
+    droppedLinks += read.droppedLinks;
+    const out: RichSpan[] = [];
+    for (const r of read.blocks.flatMap(spanRuns)) {
+      if (out.length) out.push({ text: '\n' });
+      out.push(...r);
+    }
+    return out;
   };
   const walk = (n: RichDomNode, marks: Omit<RichSpan, 'text'>) => {
     if (typeof n === 'string') {
@@ -81,6 +135,28 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
     else delete inner.strong;
     if (em) inner.em = true;
     else delete inner.em;
+    // Code within a line, in an article.
+    if (article && (tag === 'code' || tag === 'kbd' || tag === 'samp' || tag === 'tt')) inner.code = true;
+    // A block of code, a rule and a table, in an article: each ends the block before it.
+    if (article && tag === 'pre' && !list) {
+      flush();
+      blocks.push({ type: 'pre', spans: [{ text: preText(n.children) }] });
+      return;
+    }
+    if (article && tag === 'hr' && !list) {
+      flush();
+      blocks.push({ type: 'hr' });
+      return;
+    }
+    if (article && tag === 'table' && !list) {
+      flush();
+      // Its caption reads before it, as words of their own.
+      for (const c of n.children) if (typeof c !== 'string' && c.tag.toLowerCase() === 'caption') walk({ tag: 'p', children: c.children }, {});
+      flush();
+      const rows = tableRows(n);
+      blocks.push({ type: 'table', rows: rows.map((r) => r.cells.map(cellRun)), ...(rows[0]?.head ? { head: true as const } : {}) });
+      return;
+    }
     // A picture between paragraphs, in an article: it ends the block before it, and its caption is its own.
     if (article && tag === 'figure') {
       flush();
@@ -97,13 +173,47 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
     const children = () => n.children.forEach((c) => walk(c, inner));
     if (tag === 'ul' || tag === 'ol') {
       flush();
-      // A list inside a list has no stored form: its items join the outer one.
-      if (list) return children(), flush();
-      list = { type: tag === 'ol' ? 'ol' : n.check ? 'check' : 'ul', items: [] };
-      blocks.push(list);
+      // Outside an article, a list inside a list has no stored form: its items join the outer one.
+      if (list && !article) return children(), flush();
+      const outer: RichListBlock | null = list;
+      // In an article it is a list of its own one level down, belonging to the item it is in: an item with no words
+      // before it holds it all the same.
+      if (outer && !itemPut) outer.items.push([]);
+      const holder = outer ? outer.items[outer.items.length - 1] : null;
+      const depth = outer ? (outer.depth ?? 0) + 1 : 0;
+      const own: RichListBlock = { type: tag === 'ol' ? 'ol' : n.check ? 'check' : 'ul', items: [], ...(depth ? { depth } : {}) };
+      list = own;
+      blocks.push(own);
+      const was = itemPut;
+      const wasAfter = after;
+      after = null;
       children();
       flush();
-      list = null;
+      if (outer) {
+        // The outer list's items after this one go on in a block of their own.
+        list = { type: outer.type, items: [], ...(outer.depth ? { depth: outer.depth } : {}) };
+        blocks.push(list);
+        itemPut = true;
+        after = holder;
+      } else {
+        list = null;
+        itemPut = was;
+        after = wasAfter;
+      }
+    } else if (tag === 'li' && list) {
+      flush();
+      const was = itemPut;
+      const wasAfter = after;
+      itemPut = false;
+      after = null;
+      children();
+      flush();
+      itemPut = was;
+      after = wasAfter;
+    } else if ((tag === 'td' || tag === 'th') && list) {
+      // A table inside a list item keeps its cells' words apart.
+      run.push({ text: ' ', ...inner });
+      children();
     } else if (Object.hasOwn(TEXT_BLOCK, tag) && !list) {
       flush();
       const outer = type;

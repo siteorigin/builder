@@ -4,9 +4,10 @@ import { promises as fs, existsSync, readFileSync, statSync, type BigIntStats, t
 import type { FileHandle } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
-import type { ComponentDefinition, PageDoc, ProjectBriefDoc, ProjectState, PublishedDoc, SiteDoc } from '@shared/types';
+import type { ComponentDefinition, PageDoc, ProjectBriefDoc, ProjectState, ProjectTasksDoc, PublishedDoc, SiteDoc } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import { BRIEF_FILE, briefWriteRefusal, type BriefWriteGrant } from '@shared/brief';
+import { isTaskOp, TASKS_FILE } from '@shared/tasks';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
@@ -3901,6 +3902,8 @@ export class ProjectSession extends EventEmitter {
         const refused = opts.briefWrite ? briefWriteRefusal(ops, opts.briefWrite, this.state.brief) : 'The project brief can only be changed in the editor, or with update_project_brief when the author asks for it.';
         if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
       }
+      // The project's to-do list is the author's alone (#1927): the assistant neither reads nor changes it.
+      if ((opts.source === 'ai' || opts.runId) && ops.some(isTaskOp)) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'The project’s to-do list can only be changed in the editor.', recoverable: true } };
       // So are external sources' settings (#676), which name the secrets the user signs in with, apart from the one
       // mapping or converter the assistant's source tool tested (#680), as it tested it.
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'source.upsert' || o.type === 'source.remove')) {
@@ -4942,8 +4945,8 @@ export class ProjectSession extends EventEmitter {
     } catch {
       return [...out].sort();
     }
-    // The brief is the author's own notes: a file it names is not one the site uses.
-    const texts = [...docs].filter(([p]) => p !== BRIEF_FILE).map(([p, t]) => (p === ASSETS_DOC ? withoutOriginalNames(t) : t));
+    // The brief and the to-do list are the author's own notes: a file they name is not one the site uses.
+    const texts = [...docs].filter(([p]) => p !== BRIEF_FILE && p !== TASKS_FILE).map(([p, t]) => (p === ASSETS_DOC ? withoutOriginalNames(t) : t));
     const byAddress = (rel: string) => {
       const address = rel.slice('static'.length);
       const encoded = encodeURI(address);
@@ -4989,7 +4992,8 @@ export class ProjectSession extends EventEmitter {
     if (git && (await git.enabled())) return this.captureGitVersion(git, name, opts);
     const docs: Record<string, string> = {};
     // A version is of the site: the brief says what the project is for, and a restore keeps the one it has.
-    // Nor what has been published: a restore never takes back what the website was exported with.
+    // Nor what has been published: a restore never takes back what the website was exported with. The to-do list is
+    // the version's own (#1927): what was left to do on the site as it was then, brought back with it.
     for (const [path, content] of this.docs) {
       if (path === BRIEF_FILE || path === PUBLISHED_FILE) continue;
       stopIf(opts.stop);
@@ -5419,6 +5423,7 @@ export class ProjectSession extends EventEmitter {
         styles: false,
         components: 0,
         library: false,
+        tasks: false,
         files: [],
         replaced: [],
         left: [],
@@ -5454,6 +5459,7 @@ export class ProjectSession extends EventEmitter {
         } else if (p === `${DOC_DIR}/site.json`) review.site = true;
         else if (p === `${DOC_DIR}/tokens.json`) review.styles = true;
         else if (p === ASSETS_DOC) review.library = true;
+        else if (p === TASKS_FILE) review.tasks = true;
       }
       const ids = new Set([...Object.keys(plan.state.components), ...Object.keys(this.state.components)]);
       review.components = [...ids].filter((c) => JSON.stringify(plan.state.components[c] ?? null) !== JSON.stringify(this.state.components[c] ?? null)).length;
@@ -5728,6 +5734,8 @@ export class ProjectSession extends EventEmitter {
     for (const [path, cur] of this.docs) if (!skip.has(path) && !sameContent(path, await this.diskContent(path), cur)) return path;
     // A brief written outside the app while the project had none.
     if (!this.docs.has(BRIEF_FILE) && !skip.has(BRIEF_FILE) && existsSync(join(this.dir, BRIEF_FILE))) return BRIEF_FILE;
+    // Or a to-do list.
+    if (!this.docs.has(TASKS_FILE) && !skip.has(TASKS_FILE) && existsSync(join(this.dir, TASKS_FILE))) return TASKS_FILE;
     if (!this.docs.has(PUBLISHED_FILE) && !skip.has(PUBLISHED_FILE) && existsSync(join(this.dir, PUBLISHED_FILE))) return PUBLISHED_FILE;
     for (const f of await fs.readdir(join(this.dir, DOC_DIR, 'pages')).catch(() => [] as string[])) {
       const path = `${DOC_DIR}/pages/${f}`;
@@ -7271,7 +7279,7 @@ function docsCopied(prev: ProjectState, next: ProjectState): number {
   const each = <T>(a: Record<string, T> | undefined, b: Record<string, T> | undefined, fn: (x: T | undefined, y: T) => void) => {
     for (const k of Object.keys(b ?? {})) fn(a && Object.hasOwn(a, k) ? a[k] : undefined, b![k]);
   };
-  for (const k of ['manifest', 'site', 'tokens', 'assets', 'themeLock', 'brief', 'published'] as const) one(prev[k], next[k]);
+  for (const k of ['manifest', 'site', 'tokens', 'assets', 'themeLock', 'brief', 'tasks', 'published'] as const) one(prev[k], next[k]);
   each(prev.pages, next.pages, one);
   each(prev.components, next.components, one);
   each(prev.sources, next.sources, one);
@@ -7314,6 +7322,9 @@ function docsToState(docs: Map<string, string>, current: ProjectState): ProjectS
   // A brief the documents lack is none: it is only a file while it holds something.
   const brief = parse<ProjectBriefDoc>(BRIEF_FILE);
   if (brief) next.brief = brief;
+  // So is a to-do list: it is only a file while it holds a task.
+  const tasks = parse<ProjectTasksDoc>(TASKS_FILE);
+  if (tasks) next.tasks = tasks;
   const published = parse<PublishedDoc>(PUBLISHED_FILE);
   if (published) next.published = published;
   for (const [p, c] of docs) {

@@ -89,7 +89,7 @@ import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
-import { resolveRedirects, type LiveRedirect } from '@shared/redirects';
+import { isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_ROUTE, notFoundCopy, notFoundEnglish } from '@shared/not-found';
@@ -101,7 +101,7 @@ import { resolveVisitorText, siteVisitorText, visitorTextLanguage } from '@share
 import { stableHash } from '@shared/ids';
 import { fontFaceCss, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
-import { asParagraphList, linkQuery, isImageBlock, isListBlock, isTelephone, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
+import { asParagraphList, linkQuery, isImageBlock, isListBlock, isTelephone, mapRuns, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
 import { linkRels, relAttribute, withAuthoredRel } from '@shared/link-rel';
 import { axesOf, codeAxisProps, selectedVariants, selectedVariantStyles } from '@shared/variants';
 import { copyMime, MODERN_FORMATS } from '@shared/picture-formats';
@@ -496,13 +496,13 @@ export function resolveRichText(value: unknown, ctx: ResolveContext, plainAs?: R
       return resolved ? { ...s, link: resolved } : s;
     });
   return toRichText(value, plainAs).map((b) => {
-    if (isListBlock(b)) return { type: b.type, items: b.items.map(spans) };
     if (isImageBlock(b)) {
       const asset = Object.hasOwn(ctx.state.assets.assets, b.assetId) ? ctx.state.assets.assets[b.assetId] : undefined;
       const image = resolveImage({ assetId: asset?.kind === 'image' ? b.assetId : null, alt: b.alt, ...(b.decorative ? { decorative: true } : {}) }, ctx);
       return { type: b.type, image, ...(b.caption ? { caption: b.caption } : {}) };
     }
-    return { type: b.type, spans: spans(b.spans) };
+    // Each run's links resolved to where they go now, the block's shape (a table's cells, a list's depth) kept.
+    return mapRuns(b, spans as unknown as (run: RichSpan[]) => RichSpan[]);
   });
 }
 
@@ -5320,6 +5320,49 @@ const ARTICLE_STYLE = `<style>
 		max-inline-size: 56ch;
 		color: var(--so-color-muted, inherit);
 	}
+	:global(.so-article-body :is(code, pre)) {
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-size: 0.9em;
+	}
+	:global(.so-article-body :not(pre) > code) {
+		padding: 0.1em 0.3em;
+		border-radius: var(--so-radius-sm, 0.25rem);
+		background: color-mix(in srgb, currentColor 8%, transparent);
+	}
+	:global(.so-article-body .so-rich__code) {
+		margin-block: var(--so-space-md, 1rem);
+		padding: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem);
+		overflow-x: auto;
+		white-space: pre;
+		tab-size: 4;
+		line-height: 1.5;
+		border-radius: var(--so-radius-md, 0.375rem);
+		background: color-mix(in srgb, currentColor 6%, transparent);
+	}
+	:global(.so-article-body .so-rich__table) {
+		margin-block: var(--so-space-md, 1rem);
+		max-inline-size: 100%;
+		overflow-x: auto;
+	}
+	:global(.so-article-body .so-rich__table table) {
+		border-collapse: collapse;
+		min-inline-size: min(100%, 32rem);
+	}
+	:global(.so-article-body .so-rich__table :is(th, td)) {
+		padding: 0.5em 0.75em;
+		text-align: start;
+		vertical-align: top;
+		border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+	}
+	:global(.so-article-body .so-rich__table th) {
+		font-weight: 600;
+		border-bottom-width: 2px;
+	}
+	:global(.so-article-body hr) {
+		margin-block: var(--so-space-xl, 2rem);
+		border: 0;
+		border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+	}
 </style>
 `;
 
@@ -5437,6 +5480,41 @@ export function generateRedirect(state: ProjectState, from: string, page: Pick<P
 	<meta http-equiv="refresh" content={'0; url=' + to} />
 	<meta name="robots" content="noindex" />
 	${SEARCH_NOINDEX_META}${canonical}
+</svelte:head>
+
+<p><a bind:this={link} href={to}>{${js(siteVisitorText(state.site).redirect)}}</a>{@html go}</p>
+`
+  );
+}
+
+/**
+ * The page at an old address that sends visitors to another site (an `https://` address): the same fallback as
+ * generateRedirect, without the query and section, which are this site's and not for another's. Read with scripts off, a
+ * meta refresh goes there.
+ */
+export function generateExternalRedirect(state: ProjectState, from: string, url: string): string {
+  return (
+    HEADER_NOTE('siteorigin/site.json') +
+    `<script>
+	// ${from} is an old address, kept working for old links and bookmarks: it sends visitors to another site.
+	import { onMount } from 'svelte';
+
+	const to = ${js(url)};
+	/** @type {HTMLAnchorElement} */
+	let link;
+	// Runs while the HTML is read, just after the link: the link is set, then the visitor goes.
+	const go = '<' + 'script>var u = ' + JSON.stringify(to).replace(/</g, '\\\\u003c') + '; document.currentScript.previousElementSibling.href = u; location.replace(u);</' + 'script>';
+	// Reached by a link inside the running site instead, the script above never runs: go from here.
+	onMount(() => {
+		link.href = to;
+		location.replace(to);
+	});
+</script>
+
+<svelte:head>
+	<meta http-equiv="refresh" content={'0; url=' + to} />
+	<meta name="robots" content="noindex" />
+	${SEARCH_NOINDEX_META}
 </svelte:head>
 
 <p><a bind:this={link} href={to}>{${js(siteVisitorText(state.site).redirect)}}</a>{@html go}</p>
@@ -5966,16 +6044,16 @@ export function generateProject(state: ProjectState, opts: GenerateOptions = {},
 }
 
 /**
- * The state the website is made from: the project brief (#518) is the author's own, and nothing that makes the
- * website is ever handed it. One object for each state (states never change), so every run over a state, and
+ * The state the website is made from: the project brief (#518) and to-do list (#1927) are the author's own, and
+ * nothing that makes the website is ever handed them. One object for each state (states never change), so every run over a state, and
  * whatever asks a cache what a run worked out for it, sees the same one.
  */
 const withoutBriefs = new WeakMap<ProjectState, ProjectState>();
 function websiteState(state: ProjectState): ProjectState {
-  if (!state.brief) return state;
+  if (!state.brief && !state.tasks) return state;
   let site = withoutBriefs.get(state);
   if (!site) {
-    const { brief: _brief, ...rest } = state;
+    const { brief: _brief, tasks: _tasks, ...rest } = state;
     withoutBriefs.set(state, (site = rest));
   }
   return site;
@@ -6011,7 +6089,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
       files.set(redirectFile(from), file(`redirect:${cid}:${eid}:${from}`, (s) => generateRedirect(s, from, { route: entryRoute(s.collections[cid], s.collections[cid].entries[eid])! })));
     }
     // A page of a collection's archive, at an address that never moves: the address is in the key.
-    else files.set(redirectFile(from), file(`redirect:to:${from}:${to}`, (s) => generateRedirect(s, from, { route: to })));
+    else files.set(redirectFile(from), file(`redirect:to:${from}:${to}`, (s) => (isExternalRedirect(to) ? generateExternalRedirect(s, from, to) : generateRedirect(s, from, { route: to }))));
   }
   // Each collection's index and category archives. A page of one reads its series (which entries it lists, and the
   // pages before and after it) and those entries, so a post published, backdated or turned back into a draft makes
