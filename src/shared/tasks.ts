@@ -1,0 +1,123 @@
+/**
+ * The project's to-do list (#1927): the follow-up work an author keeps track of while building the site (replace the
+ * placeholder quotes, wire the form, finish the legal pages), each task optionally leading to the page, section, entry
+ * or site setting it is about. Like the brief it is private to the project: kept in a document of its own, carried by
+ * Duplicate project and saved versions, and left out of the website, every export, a live session's guests and the AI.
+ */
+import { z } from 'zod';
+import type { ProjectState, ProjectTask, ProjectTaskTarget, TaskSiteField } from './types';
+import { TEXT_LIMITS, tooLongMessage } from './text-limits';
+import { newId } from './ids';
+import { findEntry } from './collections';
+
+/** Where the to-do list is kept, relative to the project folder. */
+export const TASKS_FILE = 'siteorigin/tasks.json';
+
+/** The most tasks a list holds, done ones included: far more than a site's follow-up work, few enough to show at once. */
+export const MAX_TASKS = 200;
+
+/** A task's ID: `task_` and lowercase letters and numbers. */
+export const TASK_ID_RE = /^task_[a-z0-9]{4,32}$/;
+
+/** A new task's ID. */
+export const newTaskId = (): string => newId('task');
+
+/** The site settings a task can lead to, in the order Site styles shows them, each by the name it has there. */
+export const TASK_SITE_FIELDS: Record<TaskSiteField, string> = {
+  name: 'Site name',
+  description: 'Default description',
+  baseUrl: 'Public URL',
+  favicon: 'Favicon',
+  socialImage: 'Social sharing image',
+  search: 'Site search',
+  crawlerPolicy: 'Crawlers',
+  redirects: 'Redirects'
+};
+
+const SITE_FIELDS = Object.keys(TASK_SITE_FIELDS) as [TaskSiteField, ...TaskSiteField[]];
+const ID = z.string().min(1).max(200);
+
+/** Where a task leads, as an operation and the stored list give it. */
+export const TASK_TARGET = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('page'), pageId: ID }).strict(),
+  z.object({ kind: z.literal('section'), pageId: ID, nodeId: ID }).strict(),
+  z.object({ kind: z.literal('entry'), entryId: ID }).strict(),
+  z.object({ kind: z.literal('site'), field: z.enum(SITE_FIELDS) }).strict()
+]);
+
+/** Text up to `limit`, refused over it with its length and the limit. */
+const limited = (limit: number) => z.string().max(limit, { error: (iss) => tooLongMessage(typeof iss.input === 'string' ? iss.input.length : limit + 1, limit) });
+
+export const TASK_ID = z.string().regex(TASK_ID_RE, 'A task ID is task_ followed by lowercase letters and numbers.');
+/** A task's title: one line with something in it, kept as typed. */
+export const TASK_TITLE = limited(TEXT_LIMITS.taskTitle)
+  .refine((t) => t.trim() !== '', 'A task needs a title.')
+  .refine((t) => !/[\r\n]/.test(t), 'A task’s title is one line.');
+/** A task's note: any text, '' for none. */
+export const TASK_NOTE = limited(TEXT_LIMITS.taskNote);
+
+const STORED_TASK = z
+  .object({
+    id: TASK_ID,
+    title: TASK_TITLE,
+    done: z.boolean(),
+    note: TASK_NOTE.refine((t) => t !== '', 'An empty note is left out.').optional(),
+    target: TASK_TARGET.optional()
+  })
+  .strict();
+
+const STORED_TASKS = z.object({ schemaVersion: z.number().int().positive(), items: z.array(STORED_TASK).min(1).max(MAX_TASKS) }).strict();
+
+/**
+ * Why a stored to-do list cannot be read, or null when it can: every task well formed, each ID used once. A list with no
+ * tasks is no document, so a stored one holds at least one.
+ */
+export function tasksDocProblem(doc: unknown): string | null {
+  const parsed = STORED_TASKS.safeParse(doc);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const at = issue.path.length ? `${issue.path.join('.')}: ` : '';
+    return `is not a project to-do list (${at}${issue.message})`;
+  }
+  const seen = new Set<string>();
+  for (const t of parsed.data.items) {
+    if (seen.has(t.id)) return `has two tasks with the ID ${t.id}`;
+    seen.add(t.id);
+  }
+  return null;
+}
+
+/** The project's tasks, in order: none for a project without a list. */
+export const projectTasks = (state: Pick<ProjectState, 'tasks'>): readonly ProjectTask[] => state.tasks?.items ?? [];
+
+/** Whether the place a task leads to is still in the project. A site setting always is. */
+export function taskTargetFound(state: ProjectState, target: ProjectTaskTarget): boolean {
+  switch (target.kind) {
+    case 'page':
+      return Object.hasOwn(state.pages, target.pageId);
+    case 'section': {
+      const page = Object.hasOwn(state.pages, target.pageId) ? state.pages[target.pageId] : undefined;
+      return !!page && page.tree.rootIds.includes(target.nodeId) && Object.hasOwn(page.tree.nodes, target.nodeId);
+    }
+    case 'entry':
+      return !!findEntry(state, target.entryId);
+    case 'site':
+      return true;
+  }
+}
+
+/** Two targets that lead to the same place. */
+export function sameTaskTarget(a: ProjectTaskTarget | undefined, b: ProjectTaskTarget | undefined): boolean {
+  if (!a || !b) return a === b;
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case 'page':
+      return a.pageId === (b as typeof a).pageId;
+    case 'section':
+      return a.pageId === (b as typeof a).pageId && a.nodeId === (b as typeof a).nodeId;
+    case 'entry':
+      return a.entryId === (b as typeof a).entryId;
+    case 'site':
+      return a.field === (b as typeof a).field;
+  }
+}
