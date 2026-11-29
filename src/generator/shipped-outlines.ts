@@ -175,7 +175,7 @@ const OUTLINES: Readonly<Record<string, Build>> = {
   'team.grid': (b) =>
     b.el('root', 'section', {}, [
       ...intro(b),
-      b.el('grid', 'ul', {}, [b.repeat('md-people', 'people', [b.el('md-person', 'li', {}, [b.text('name', 'h3', item('name')), b.text('md-role', 'p', item('role')), b.text('md-bio', 'p', item('bio'))])])])
+      b.el('grid', 'ul', {}, [b.repeat('md-people', 'people', [b.el('md-person', 'li', {}, [b.text('name', 'h3', item('name'), { unless: item('link') }), b.link('md-name-link', item('link'), item('name'), 'plain', { when: item('link') }), b.text('md-role', 'p', item('role')), b.text('md-bio', 'p', item('bio'))])])])
     ]),
   'pricing.plans': (b) =>
     b.el('root', 'section', {}, [
