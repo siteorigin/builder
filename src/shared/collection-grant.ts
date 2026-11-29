@@ -267,7 +267,7 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
   if (!ops.length) return 'The archive tool sent nothing to change.';
   const term = grant.term;
   const refused = 'The archive tool may change only the one index or archive it was asked to: its description and its name.';
-  const allowed = term ? (term.taxonomy === 'categories' ? ['categoryDescription'] : []) : ['description', 'name'];
+  const allowed = term ? (term.taxonomy === 'categories' ? ['categoryDescription'] : ['tagSearch']) : ['description', 'name'];
   // At most one of each, as the tool sends them.
   if (ops.length > 2 || ops.filter((o) => o.type === 'collection.update').length > 1 || ops.filter((o) => o.type === 'collection.renameTerm').length > 1) return refused;
   for (const op of ops) {
@@ -275,7 +275,7 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
     if (op.type === 'collection.update') {
       const keys = Object.keys(op).filter((k) => k !== 'type' && k !== 'collectionId' && (op as Record<string, unknown>)[k] !== undefined);
       if (!keys.length || keys.some((k) => !allowed.includes(k))) return refused;
-      if (term && op.categoryDescription?.termId !== term.id) return refused;
+      if (term && (term.taxonomy === 'categories' ? op.categoryDescription?.termId : op.tagSearch?.termId) !== term.id) return refused;
       continue;
     }
     if (op.type === 'collection.renameTerm' && term && op.taxonomyId === term.taxonomy && op.termId === term.id && op.newTermId === term.id) continue;

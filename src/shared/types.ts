@@ -1660,6 +1660,8 @@ export interface CollectionTerm {
    * category, the collection and the site (see shared/archives.ts).
    */
   description?: string;
+  /** A tag's archive asks search engines not to list it: it stays on the website for visitors. Absent: it can be listed. */
+  noindex?: true;
 }
 
 /**

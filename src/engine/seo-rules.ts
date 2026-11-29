@@ -14,7 +14,7 @@ import { checkCanonicalUrl, seoLength, seoText } from '@shared/seo';
 import type { Collection, EntryDoc, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { slotChildren } from '@shared/types';
 import { isImageBlock, isRichBlock } from '@shared/richtext';
-import { archivePages } from '@shared/archives';
+import { archiveNoindex, archivePages } from '@shared/archives';
 import { isDraftEntry, isSyncedCollection, siteEntries } from '@shared/collections';
 import { checkPublicUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
@@ -841,7 +841,7 @@ const canonicalOverrides: SeoAuditRule = {
       const live = publishedState(state);
       const at = new Map<string, boolean>();
       for (const d of documents) at.set(d.route.toLowerCase(), d.noindex);
-      for (const p of archivePages(live)) if (!at.has(p.route.toLowerCase())) at.set(p.route.toLowerCase(), false);
+      for (const p of archivePages(live)) if (!at.has(p.route.toLowerCase())) at.set(p.route.toLowerCase(), archiveNoindex(live, p));
       const kept = new Map(liveRedirects(live).map((r) => [r.from.toLowerCase(), r.to.toLowerCase()]));
       const drafts = new Set<string>();
       for (const p of Object.values(state.pages)) if (typeof p.route === 'string' && p.draft === true && p.id !== state.site.homePageId) drafts.add(p.route.toLowerCase());

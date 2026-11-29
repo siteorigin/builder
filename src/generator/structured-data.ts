@@ -24,7 +24,7 @@ import { buildArchiveGraph, buildSeoGraph, graphScriptText, type GraphContext, t
 import { derived } from './cache';
 import { archiveMetadata, createSeoResolver, type SeoResolver } from './seo-metadata';
 import { siteArchives } from './archive';
-import type { ArchivePage } from '@shared/archives';
+import { archiveNoindex, type ArchivePage } from '@shared/archives';
 import { publicUrl } from '@shared/public-url';
 import { archiveLayout, entryArticle as entryPageTree, shellStructuredContent, structuredContent } from './checks';
 import { searchesFromAddress } from './search';
@@ -370,7 +370,7 @@ export function archiveGraphScript(state: ProjectState, collectionId: string, ro
           (t) => {
             const resolver = resolverFor(t);
             const archive = archiveAt(t, resolver, collectionId, route);
-            const graph = archive ? buildArchiveGraph(t, resolver, archiveMetadata(t, archive), SITE_CONTRIBUTORS) : null;
+            const graph = archive && !archiveNoindex(t, archive) ? buildArchiveGraph(t, resolver, archiveMetadata(t, archive), SITE_CONTRIBUTORS) : null;
             return graph ? `<script type="application/ld+json">${graphScriptText(graph)}</script>` : null;
           },
           { opaque: true }

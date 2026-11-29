@@ -300,12 +300,12 @@ const COLLECTION_SETTINGS = {
       z.string(),
       z.object({
         label: z.string().min(1).max(60),
-        terms: z.record(z.string(), z.object({ label: z.string().min(1).max(80), description: limited(TEXT_LIMITS.pageDescription).optional() })).optional()
+        terms: z.record(z.string(), z.object({ label: z.string().min(1).max(80), description: limited(TEXT_LIMITS.pageDescription).optional(), noindex: z.boolean().optional() })).optional()
       })
     )
     .optional()
     .describe(
-      'Every grouping, by stable ID ("categories", "tags"), each with its terms by stable ID. Replaces the whole set: a grouping or term left out is removed from every entry. A category\'s description is what its archive page tells search engines and link previews; a term given without one keeps the one it has.'
+      'Every grouping, by stable ID ("categories", "tags"), each with its terms by stable ID. Replaces the whole set: a grouping or term left out is removed from every entry. A category\'s description is what its archive page tells search engines and link previews; a term given without one keeps the one it has, and without noindex keeps whether its archive may be listed (true asks search engines not to list a tag\'s archive).'
     ),
   fields: z
     .record(z.string(), z.record(z.string(), z.unknown()))
@@ -1161,6 +1161,15 @@ export const OPERATION_SCHEMAS = {
       .strict()
       .optional()
       .describe('What one category\'s archive page tells search engines and link previews, by the category\'s term ID. "" removes it: the archive then uses a sentence naming the category.'),
+    tagSearch: z
+      .object({
+        termId: z.string().max(60),
+        description: limited(TEXT_LIMITS.pageDescription).optional(),
+        noindex: z.boolean().optional()
+      })
+      .strict()
+      .optional()
+      .describe('What one tag\'s archive page tells search engines, by the tag\'s term ID: `description` for search results and link previews ("" removes it: the archive then uses a sentence naming the tag), `noindex` true to ask search engines not to list it (it stays on the website for visitors and leaves the sitemap), false to allow listing. Send only what changes.'),
     sourceId: z.null().optional().describe('null detaches it from the external source its entries are synced from, so they can be edited here. Attaching is done by a sync.')
   }),
   'collection.remove': z.object({ type: z.literal('collection.remove'), collectionId: z.string() }).describe('Delete a collection and every entry in it. Refused while anything outside it links to one of its entries.'),
