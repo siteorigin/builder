@@ -1124,6 +1124,14 @@ export async function packManifestProblems(components: readonly ComponentDefinit
     if (def.kind !== 'code' || typeof def.source !== 'string') continue;
     const problems = await codeManifestProblems(def.source, def, true);
     const errors = problems === null ? [{ message: 'its code cannot be parsed.' } as CodeProblem] : problems.filter((p) => p.severity === 'error');
+    // A part styles one item at a time exactly where its code gives it that item's class, over the list it declares.
+    const lists = problems === null ? {} : ((await codeContractNames(def.source))?.lists ?? {});
+    for (const [id, part] of Object.entries(def.parts ?? {})) {
+      const declared = part.list ?? null;
+      const given = Object.hasOwn(lists, id) ? lists[id] : null;
+      if (declared !== given)
+        errors.push({ severity: 'error', message: given === null ? `part "${id}" declares list "${declared}", but its code gives it no item's class inside that list.` : `part "${id}" takes an item's class inside the "${given}" list, but declares ${declared === null ? 'no list' : `list "${declared}"`}.` } as CodeProblem);
+    }
     if (errors.length) out.push(`Component ${def.componentId}: ${errors.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`);
   }
   return out;
@@ -1181,22 +1189,50 @@ function constNames(fragment: Node): Set<string> {
 const ELSEWHERE = new Set(['SnippetBlock', 'Component', 'SvelteComponent', 'SvelteSelf']);
 
 /**
- * The generated runtime's components that give their class to one element and render the content they are given
- * once, wherever they are shown (a picture, a link, a gallery's full-size viewer, a carousel's track): an item's class
- * on one, or on an element inside one, still lands on one element per item.
+ * The generated runtime's components an item's class still reaches one element per item through: those that give
+ * their class to one element (a picture, a link, a carousel's track), and those that render the content they are
+ * given at most once wherever they are shown (a link, a gallery's full-size viewer, a carousel's track).
  */
-const RUNTIME_ONCE = new Set(['Image.svelte', 'Link.svelte', 'Action.svelte', 'Carousel.svelte'].map((f) => `src/lib/siteorigin/runtime/${f}`));
+const RUNTIME = 'src/lib/siteorigin/runtime/';
+const CLASS_ONCE = new Set(['Image.svelte', 'Link.svelte', 'Carousel.svelte'].map((f) => RUNTIME + f));
+const CONTENT_ONCE = new Set(['Link.svelte', 'Action.svelte', 'Carousel.svelte'].map((f) => RUNTIME + f));
 
-/** The names the code's script imports one of RUNTIME_ONCE under, as its default export. */
-function runtimeOnceNames(ast: Node): Set<string> {
+/** Every name the markup binds: {@const}, a list's row and index, an await's value, a snippet and its parameters, let:. */
+function markupNames(fragment: unknown): Set<string> {
   const out = new Set<string>();
+  walkAst(fragment, (n) => {
+    if (n.type === 'ConstTag') for (const d of (((n.declaration as Node)?.declarations as Node[]) ?? [])) boundNames(d.id as Node, out);
+    else if (n.type === 'EachBlock') {
+      boundNames(n.context as Node, out);
+      if (typeof n.index === 'string') out.add(n.index);
+    } else if (n.type === 'AwaitBlock') {
+      boundNames((n.value as Node) ?? undefined, out);
+      boundNames((n.error as Node) ?? undefined, out);
+    } else if (n.type === 'SnippetBlock') {
+      boundNames(n.expression as Node, out);
+      for (const p of (n.parameters as Node[]) ?? []) boundNames(p, out);
+    } else if (n.type === 'LetDirective') {
+      if (n.expression) boundNames(n.expression as Node, out);
+      else out.add(String(n.name));
+    }
+  });
+  return out;
+}
+
+/**
+ * The runtime component each name the code's script imports one by, as its default export, stands for: by the file it
+ * resolves to. A name the markup binds again anywhere stands for something else there, so it counts as none.
+ */
+function runtimeNames(ast: Node): Map<string, string> {
+  const out = new Map<string, string>();
   const body = ((ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? []).concat((ast.module as { content?: { body?: Node[] } } | null)?.content?.body ?? []);
   for (const st of body) {
     if (st.type !== 'ImportDeclaration') continue;
     const p = resolveSpec(String((st.source as Node).value));
-    if (p === null || !RUNTIME_ONCE.has(p)) continue;
-    for (const sp of (st.specifiers as Node[]) ?? []) if (sp.type === 'ImportDefaultSpecifier') out.add(String((sp.local as Node).name));
+    if (p === null || !p.startsWith(RUNTIME)) continue;
+    for (const sp of (st.specifiers as Node[]) ?? []) if (sp.type === 'ImportDefaultSpecifier') out.set(String((sp.local as Node).name), p);
   }
+  for (const name of markupNames(ast.fragment)) out.delete(name);
   return out;
 }
 
@@ -1215,14 +1251,11 @@ function itemHooks(ast: Node): ItemHook[] {
   const locals = propsLocals(ast);
   const propOf = new Map([...locals].map(([prop, { local }]) => [local, prop]));
   const taken = locals.get('so_oi')?.local === 'so_oi';
-  const runtime = runtimeOnceNames(ast);
+  const runtime = runtimeNames(ast);
   const out: ItemHook[] = [];
   walkAst(ast.fragment, (n, around) => {
     const hook = itemHookOf(n);
     if (!hook) return;
-    // A runtime component's name declared again on the way ({@const}, a list's row, a snippet's parameter) is another.
-    const redeclared = (name: string) =>
-      around.some((a) => (a.type === 'Fragment' && constNames(a).has(name)) || (a.type === 'EachBlock' && boundNames(a.context as Node).has(name)) || (a.type === 'SnippetBlock' && ((a.parameters as Node[]) ?? []).some((p) => boundNames(p).has(name))));
     const attr = around.findLastIndex((a) => a.type === 'Attribute');
     if (attr < 0 || around[attr].name !== 'class') return;
     const host = around[attr - 1];
@@ -1237,7 +1270,10 @@ function itemHooks(ast: Node): ItemHook[] {
     const local = source?.type === 'Identifier' ? String(source.name) : undefined;
     const prop = local !== undefined ? propOf.get(local) : undefined;
     const keyed = !!each && idOf(each.key as Node) === row;
-    const once = at >= 0 && around.every((a, i) => i === at || (a.type !== 'EachBlock' && (!ELSEWHERE.has(String(a.type)) || (a.type === 'Component' && runtime.has(String(a.name)) && !redeclared(String(a.name))))));
+    // The element given the class may be a runtime component that gives it to one element, and the content around it
+    // may be given to runtime components that render it once.
+    const passes = (a: Node, i: number) => a.type === 'Component' && (i === attr - 1 ? CLASS_ONCE : CONTENT_ONCE).has(runtime.get(String(a.name)) ?? '');
+    const once = at >= 0 && around.every((a, i) => i === at || (a.type !== 'EachBlock' && (!ELSEWHERE.has(String(a.type)) || passes(a, i))));
     // A name declared again on the way reads something else: the list around the loop, the row or the item classes
     // inside it, and the item classes anywhere.
     const shadowed = around.some((a, i) => a.type === 'Fragment' && [...constNames(a)].some((name) => name === 'so_oi' || (i < at ? name === local : name === row)));

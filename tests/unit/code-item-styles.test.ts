@@ -117,7 +117,13 @@ describe('a code component declares the list a part repeats over', () => {
     expect(await lists(runtime(picture, imports.replace('../runtime/Action.svelte', './Action.svelte')))).toEqual({});
     expect(await lists(runtime(picture, imports.replace("import SoImage from '../runtime/Image.svelte'", "import { default as SoImage } from '../runtime/Image.svelte'")))).toEqual({});
     expect(await lists(runtime(`{@const SoAction = plan.wrap}${picture}`, imports))).toEqual({});
-    expect(await lists(runtime(picture, imports).replace('{#each plans as plan (plan.id)}', '{#each plans as plan (plan.id)}{#each [plan.wrap] as SoImage}').replace('{/each}', '{/each}{/each}'))).toEqual({});
+    // A class the component never places (the viewer takes none), or content it never renders (a picture), says none.
+    expect(await lists(runtime("<li><SoAction mode=\"image\" class={[so_o?.card, so_oi?.[plan.id]?.card]}>{plan.name}</SoAction></li>", imports))).toEqual({});
+    expect(await lists(runtime("<li><SoImage image={plan.image}><b class={[so_o?.card, so_oi?.[plan.id]?.card]}>{plan.name}</b></SoImage></li>", imports))).toEqual({});
+    // The name bound again anywhere in the markup, as a list's index or an awaited value, is another component.
+    expect(await lists(runtime(picture, imports).replace('{#each plans as plan (plan.id)}', '{#each plans as plan, SoImage (plan.id)}'))).toEqual({});
+    expect(await lists(runtime(`{#await plan.wrap then SoAction}${picture}{/await}`, imports))).toEqual({});
+    expect(await lists(runtime(picture, imports).replace('</section>', '{#snippet SoAction()}{/snippet}</section>'))).toEqual({});
     // An so_oi of the code's own is not the placement's.
     expect(await lists(SOURCE.replace(', so_oi = undefined', '').replace('</script>', '\tconst so_oi = {};\n</script>'))).toEqual({});
     expect(await lists(SOURCE.replace('(plan.id)', ''))).toEqual({});

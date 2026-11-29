@@ -153,6 +153,12 @@ describe('checking a code component against its manifest', () => {
     const table = getTheme('foundation').components.find((c) => c.componentId === 'data.table')!;
     const { caption: _caption, ...rest } = table.properties;
     expect(await packManifestProblems([{ ...table, properties: rest }])).toEqual([expect.stringMatching(/^Component data\.table: line \d+: The code takes caption from \$props\(\)/)]);
+    // A part declares the list its code gives it each item's class in, no more and no less (#1967).
+    const gallery = getTheme('foundation').components.find((c) => c.componentId === 'media.gallery')!;
+    const { list: _list, ...image } = gallery.parts.image;
+    expect(await packManifestProblems([{ ...gallery, parts: { ...gallery.parts, image } }])).toEqual([expect.stringContaining('part "image" takes an item\'s class inside the "images" list, but declares no list.')]);
+    const caption = { ...gallery.parts.caption, list: 'images' };
+    expect(await packManifestProblems([{ ...gallery, parts: { ...gallery.parts, caption } }])).toEqual([expect.stringContaining('part "caption" declares list "images", but its code gives it no item\'s class inside that list.')]);
   });
 });
 

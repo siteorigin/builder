@@ -10,7 +10,7 @@ import { FocusCommits, cascadedStyle, coverCrop, cropAxis, describeFocus, focusF
 import { MEDIA_QUERIES, partStyleControls, placementStyleControls, styleToCss, validateStyleValue } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { generateComponentsCss, generateSiteCss, overrideClass } from '@generator/index';
+import { generateComponentsCss, generateProject, generateSiteCss, overrideClass } from '@generator/index';
 import { componentDetail } from '@agent/context';
 import { executeTool, type ToolHost } from '@agent/tools';
 import { selectionTarget, selectionTools } from '@agent/selection';
@@ -443,6 +443,9 @@ describe('a focal point on one photo of a list', () => {
     expect(def.source, componentId).toMatch(new RegExp(`<SoImage\\b[^>]*\\bclass=\\{\\['[\\w-]+', so_o\\?\\.${part}, so_oi\\?\\.\\[\\w+\\.id\\]\\?\\.${part}\\]\\}`, 's'));
     const css = generateSiteCss(out);
     const styled = Object.keys(after.itemOverrides![part]!.items)[0];
+    // The item styled is the one asked for (a default's copy keeps the default's ID), and the page hands its class over.
+    expect(styled).toBe(one);
+    expect(generateProject(out).get('src/routes/+page.svelte')).toContain(`so_oi={${JSON.stringify({ [one]: { [part]: itemOverrideClass(placed.id, part, one) } })}}`);
     expect(css, componentId).toMatch(new RegExp(`\\.${itemOverrideClass(placed.id, part, styled)}[^{]*\\{[^}]*object-position: 80% 20%`));
     expect(css).not.toContain(itemOverrideClass(placed.id, part, other));
   });
