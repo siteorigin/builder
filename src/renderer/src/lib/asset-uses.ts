@@ -6,7 +6,7 @@ import { parseStyleScopeKey } from '@shared/types';
 import { STATE_WORDS } from '@shared/styles';
 import { placeRoot } from '@engine/alt-review';
 import { allTrees, displayName } from '@engine/tree';
-import type { GraphNode, ImageUseTarget, OwnerRef, ProjectState, ValuePlace } from '@shared/types';
+import type { EntryDoc, EntryPlace, GraphNode, ImageUseTarget, OwnerRef, ProjectState, ValuePlace } from '@shared/types';
 
 /** The field of a placed component an image is in, for the inspector to open: a property, or one field of a list row. */
 export interface UseField {
@@ -17,8 +17,8 @@ export interface UseField {
 
 /** Where a value is, in words, and the element that shows it. */
 export interface PlaceLabel {
-  icon: 'page' | 'shell' | 'component';
-  /** The page, shared part or component it is in. */
+  icon: 'page' | 'shell' | 'component' | 'post';
+  /** The page, shared part, component or post it is in. */
   where: string;
   /** The element, and the list row when it is in one ("Gallery · Image 2: Studio front"). */
   what: string;
@@ -32,6 +32,8 @@ export interface PlaceLabel {
   /** For a starting value: the property it is the starting value of, and for an object property, which field. */
   prop?: string;
   part?: string;
+  /** A collection entry's featured image or a picture in its text opens that entry in Posts, at picture `n` of its text. */
+  post?: { collectionId: string; entryId: string; n?: number };
 }
 
 /** The row of a list property an image is in ("Image 3: Custom"): its position, and its title when it has one. */
@@ -113,17 +115,30 @@ export function describePlace(state: ProjectState, place: ValuePlace, trees = ne
   return t.owner.kind === 'page' ? { icon: 'page', where: t.label, ...shown } : { icon: 'shell', where: `Shared ${t.label.toLowerCase()}`, ...shown };
 }
 
+/**
+ * A picture in a post's text named as the Assets panel names it, opening that picture in the writer; null when the
+ * entry has gone or the place is not a picture in its text.
+ */
+export function describeEntryPlace(state: ProjectState, place: EntryPlace): PlaceLabel | null {
+  const e = placeRoot(state, place) as EntryDoc | undefined;
+  const i = place.path[1];
+  if (!e || typeof e !== 'object' || place.path[0] !== 'body' || place.path.length !== 2 || typeof i !== 'number' || !Array.isArray(e.body)) return null;
+  const block = e.body[i] as { type?: unknown } | undefined;
+  if (!block || block.type !== 'image') return null;
+  // Counted from 1 among the text's pictures, as the writer shows them (see entryImageUses).
+  const n = e.body.slice(0, i + 1).filter((b) => !!b && typeof b === 'object' && (b as { type?: unknown }).type === 'image').length;
+  return { icon: 'post', where: typeof e.title === 'string' && e.title ? e.title : e.id, what: `Picture ${n} in the text`, post: { collectionId: place.collectionId, entryId: place.entryId, n } };
+}
+
 /** One use of an image, as the Assets panel lists it and a replacement in some places chooses it. */
 export interface ImageUseRow extends Omit<PlaceLabel, 'icon'> {
-  icon: PlaceLabel['icon'] | 'site' | 'post';
+  icon: PlaceLabel['icon'] | 'site';
   /** Tells the row apart from every other use of the image, and stays the same while the row is reordered or renamed. */
   key: string;
   /** What a replacement in some places names it by. None for a value reached through a list row with no ID. */
   target: ImageUseTarget | null;
   /** A page's sharing image opens that page; the site's own images open Site styles. */
   setting?: { pageId: string } | 'site';
-  /** A collection entry's featured image or a picture in its text opens that entry in Posts. */
-  post?: { collectionId: string; entryId: string; n?: number };
   /** The alt text it has, and whether it is decorative: an image value's own. */
   alt?: string;
   decorative?: boolean;

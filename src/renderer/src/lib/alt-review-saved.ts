@@ -41,6 +41,7 @@ const isPlace = (u: unknown): u is AltReview => {
   const r = u as Record<string, unknown>;
   if ((r.reason !== 'custom' && r.reason !== 'missing') || typeof r.alt !== 'string' || !Array.isArray(r.path) || !r.path.every((s) => typeof s === 'string' || typeof s === 'number')) return false;
   if (typeof r.definitionId === 'string') return true;
+  if (typeof r.collectionId === 'string' || typeof r.entryId === 'string') return typeof r.collectionId === 'string' && typeof r.entryId === 'string';
   const owner = r.owner as Record<string, unknown> | null;
   return !!owner && typeof owner === 'object' && typeof owner.kind === 'string' && typeof owner.id === 'string' && typeof r.nodeId === 'string';
 };

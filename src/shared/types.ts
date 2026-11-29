@@ -141,9 +141,16 @@ export type ValuePlace = ({ owner: OwnerRef; nodeId: string } | { definitionId: 
 /**
  * A use of a library image whose alternative text a replacement left for the author to check: one that keeps a
  * description of its own (`custom`), or one left with none (`missing`), such as an inherited description that went
- * because the new image suggests none. `alt` is the text it was left with.
+ * because the new image suggests none. `alt` is the text it was left with. A picture in a post's text is in an entry
+ * (EntryPlace).
  */
-export type AltReview = ValuePlace & { reason: 'custom' | 'missing'; alt: string };
+export type AltReview = (ValuePlace | EntryPlace) & { reason: 'custom' | 'missing'; alt: string };
+
+/**
+ * Where a value in a collection entry is: `path` steps from the entry to it as in ValuePlace. A picture in its text is
+ * `['body', i]`, its block's position in the text, since a block has no ID.
+ */
+export type EntryPlace = { collectionId: string; entryId: string; path: Array<string | number> };
 
 /**
  * One use of a library image, as a replacement in some places names it: an image value in an element (`node`) or in

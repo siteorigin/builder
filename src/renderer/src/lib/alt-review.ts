@@ -1,7 +1,7 @@
 import { altStillToCheck } from '@engine/alt-review';
 import { allTrees } from '@engine/tree';
 import type { AltReview, OwnerRef, ProjectState } from '@shared/types';
-import { describePlace, type UseField } from './asset-uses';
+import { describeEntryPlace, describePlace, type UseField } from './asset-uses';
 import { altReviewStands, placeKey, type AltReviewRecord, type HistorySnap } from './alt-review-saved';
 
 export type { AltReviewRecord } from './alt-review-saved';
@@ -12,8 +12,8 @@ export interface AltCheck {
   reason: AltReview['reason'];
   /** The alt text it was left with. */
   alt: string;
-  icon: 'page' | 'shell' | 'component';
-  /** The page, shared part or component it is in. */
+  icon: 'page' | 'shell' | 'component' | 'post';
+  /** The page, shared part, component or post it is in. */
   where: string;
   /** The element, and the list row when it is in one. */
   what: string;
@@ -25,13 +25,15 @@ export interface AltCheck {
   definitionId?: string;
   prop?: string;
   part?: string;
+  /** A picture in a post's text: the post, and the picture the writer opens at. */
+  post?: { collectionId: string; entryId: string; n?: number };
 }
 
 /** The uses still to check after a replacement with `withId` (see altStillToCheck), named as the Assets panel lists them. */
 export function altChecks(state: ProjectState, withId: string, review: readonly AltReview[]): AltCheck[] {
   const trees = new Map(allTrees(state).map((t) => [`${t.owner.kind}/${t.owner.id}`, t]));
   return altStillToCheck(state, withId, review).flatMap((r): AltCheck[] => {
-    const label = describePlace(state, r, trees);
+    const label = 'collectionId' in r ? describeEntryPlace(state, r) : describePlace(state, r, trees);
     return label ? [{ key: JSON.stringify(r), reason: r.reason, alt: r.alt, ...label }] : [];
   });
 }

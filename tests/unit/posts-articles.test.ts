@@ -4,7 +4,7 @@
  * replaces them, a used image cannot be removed), Project health checks them, and the post's page renders them.
  */
 import { describe, expect, it } from 'vitest';
-import type { AssetRecord, ProjectState, RichText } from '@shared/types';
+import type { AltReview, AssetRecord, ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@engine/apply';
@@ -20,6 +20,9 @@ import { blocksFromDom } from '../../src/renderer/src/lib/richtext';
 import { readField, fieldKey, placeOf } from '../../src/renderer/src/lib/held';
 import { duplicatePostOps, newPostOps, postCounts, postRows, postsCollection, type PostFilter } from '../../src/renderer/src/lib/posts';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
+import { altChecks } from '../../src/renderer/src/lib/alt-review';
+import { readAltReviews } from '../../src/renderer/src/lib/alt-review-saved';
+import { altStillToCheck } from '@engine/alt-review';
 
 const image = (id: string, altSuggestion?: string): AssetRecord => ({ id, name: `Photo ${id}`, file: `static/assets/${id}-1a2b3c4d.png`, mime: 'image/png', bytes: 10, hash: `hash-${id}`, kind: 'image', createdAt: '2026-01-01T00:00:00.000Z', width: 1200, height: 800, ...(altSuggestion ? { altSuggestion } : {}) });
 const doc = (id: string): AssetRecord => ({ id, name: `Guide ${id}`, file: `static/assets/${id}-1a2b3c4d.pdf`, mime: 'application/pdf', bytes: 10, hash: `hash-${id}`, kind: 'document', createdAt: '2026-01-01T00:00:00.000Z' });
@@ -235,6 +238,58 @@ describe('pictures in posts as uses of the library', () => {
     ]);
     const kept = run(s0, { type: 'asset.replace', assetId: 'img_a', withAssetId: 'img_b', keepAlt: true });
     expect(kept.collections.posts.entries.en_spring.body[0]).toEqual({ type: 'image', assetId: 'img_b', alt: 'A potter at the wheel' });
+  });
+
+  it('lists the pictures in a post that keep their own description or are left with none for the author to check (#1862)', () => {
+    const page = blog();
+    const home = page.site.homePageId;
+    const s0 = withBody(
+      run(page, { type: 'page.update', pageId: home, socialImage: 'img_a' } as EditOperation),
+      [
+        { type: 'p', spans: [{ text: 'Intro' }] },
+        { type: 'image', assetId: 'img_a', alt: 'A potter at the wheel' },
+        { type: 'image', assetId: 'img_a', alt: 'Ana throwing a bowl for the spring fair' },
+        { type: 'image', assetId: 'img_a', alt: 'Shown as nothing', decorative: true },
+        { type: 'image', assetId: 'img_a', alt: '' },
+        { type: 'image', assetId: 'img_a', alt: 'Bowls drying on a shelf' }
+      ]
+    );
+    const r = applyOperations(s0, [{ type: 'asset.replace', assetId: 'img_a', withAssetId: 'img_b' }]);
+    const review = r.results[0].altReview as AltReview[];
+    // The suggestion that followed, the decorative one and one already describing the new picture need no check.
+    expect(review).toEqual([
+      { collectionId: 'posts', entryId: 'en_spring', path: ['body', 2], reason: 'custom', alt: 'Ana throwing a bowl for the spring fair' },
+      { collectionId: 'posts', entryId: 'en_spring', path: ['body', 4], reason: 'missing', alt: '' }
+    ]);
+    // Each is named as the writer shows it and opens that picture there.
+    expect(altChecks(r.state, 'img_b', review).map((c) => [c.icon, c.where, c.what, c.post])).toEqual([
+      ['post', 'Spring open studio', 'Picture 2 in the text', { collectionId: 'posts', entryId: 'en_spring', n: 2 }],
+      ['post', 'Spring open studio', 'Picture 4 in the text', { collectionId: 'posts', entryId: 'en_spring', n: 4 }]
+    ]);
+    // A description written since, or a picture changed again, drops out of the list.
+    const body = structuredClone(r.state.collections.posts.entries.en_spring.body) as Array<Record<string, unknown>>;
+    body[2] = { ...body[2], alt: 'Bowls drying on a shelf in the kiln room' };
+    expect(altStillToCheck(withBody(r.state, body), 'img_b', review)).toEqual([review[1]]);
+    // A copy of the same picture keeps every description, and lists none.
+    expect(applyOperations(s0, [{ type: 'asset.replace', assetId: 'img_a', withAssetId: 'img_b', keepAlt: true }]).results[0].altReview).toEqual([]);
+    // Replaced in some places only, the post is not changed, so nothing in it is listed.
+    expect(applyOperations(s0, [{ type: 'asset.replace', assetId: 'img_a', withAssetId: 'img_b', uses: [{ kind: 'pageSharing', pageId: home }] }]).results[0].altReview).toEqual([]);
+    // Saved with the workspace, the check comes back as it was.
+    const snap = { revision: 1, history: { entries: [] }, state: r.state, aiBusy: false } as unknown as Parameters<typeof readAltReviews>[0];
+    expect(readAltReviews(snap, [{ entryId: 'h1', assetId: 'img_a', withId: 'img_b', review }])[0]?.review).toEqual(review);
+  });
+
+  it('lists every picture in a post that Locate file gives another file, with its description or none (#1862)', () => {
+    const s0 = withBody(blog(), [
+      { type: 'image', assetId: 'img_a', alt: 'Two potters glazing' },
+      { type: 'image', assetId: 'img_a', alt: 'Shown as nothing', decorative: true },
+      { type: 'image', assetId: 'img_a', alt: '' }
+    ]);
+    const r = applyOperations(s0, [{ type: 'asset.relink', assetId: 'img_a', file: 'static/assets/img_a-9f8e7d6c.png', mime: 'image/png', bytes: 12, hash: 'hash-new' }]);
+    expect(r.results[0].altReview).toEqual([
+      { collectionId: 'posts', entryId: 'en_spring', path: ['body', 0], reason: 'custom', alt: 'Two potters glazing' },
+      { collectionId: 'posts', entryId: 'en_spring', path: ['body', 2], reason: 'missing', alt: '' }
+    ]);
   });
 
   it('follows a suggested description written with doubled spaces, as the picture stores it on one line', () => {
