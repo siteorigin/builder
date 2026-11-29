@@ -57,7 +57,6 @@ import { releaseKeptPage, useKeptPicture } from '../lib/kept-page';
 import { placeOn } from '../lib/page-place';
 import { KeptPage } from './KeptPage';
 import type { KeptFrame } from '@shared/kept-page';
-import { projectDisplayName } from '@shared/project-name';
 import { newPostOps } from '../lib/posts';
 import { entryNounLower } from '../lib/content';
 import { useTransitionAnnouncement } from '../lib/announce';
@@ -3611,7 +3610,7 @@ export function Canvas() {
           <PreviewStatus runtime={runtime} slow={slowWait} outlined={outlined} />
         </div>
       )}
-      {(outlineDrawn || fadingOutline || pageArriving) && <CanvasSkeleton label={`Opening ${projectDisplayName(snapshot.state)}…`} leaving={!outlineDrawn} />}
+      {(outlineDrawn || fadingOutline || pageArriving) && <CanvasSkeleton leaving={!outlineDrawn} />}
       {/* Said in the strip above the page (see frame-status below), and here for screen readers. The project's first
           page is part of its opening, which App announces. */}
       <p className="sr-only" role="status">

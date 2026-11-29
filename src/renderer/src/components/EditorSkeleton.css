@@ -30,8 +30,13 @@
   .sk-toolbar:not(.mac)[data-tier='overflow'] { --start-need: 430px; padding-left: calc(12px + var(--chrome-start, 0px)); padding-right: calc(12px + var(--chrome-end, 0px)); }
   .sk-toolbar-start, .sk-toolbar-mid, .sk-toolbar-end { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .sk-toolbar-end { justify-content: flex-end; }
+  /* The start group spaced as the toolbar's (Toolbar.css): its mark (4px clear of the rest), the sidebar button, and the
+     project's name, known already and set as the toolbar will set it, so the editor takes its place without the words
+     moving. */
+  .sk-toolbar-start { gap: 6px; }
+  .sk-toolbar .sk-name { min-width: 0; padding: 0 4px 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--text-2); }
   .sk-toolbar .sk-bar { height: 28px; border-radius: var(--r-sm); }
-  .sk-toolbar .sk-switcher { width: 28px; }
+  .sk-toolbar .sk-switcher { width: 28px; margin-right: 4px; }
   .sk-toolbar .sk-title { width: 180px; height: 12px; }
   .sk-toolbar .sk-segment { width: 148px; }
   .sk-toolbar .sk-field { width: 220px; }
@@ -45,6 +50,7 @@
   .sk-rail { width: 48px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 5px 0 8px; background: var(--panel); border-right: 1px solid var(--border); }
   .sk-rail .sk-rail-btn { width: 34px; height: 34px; border-radius: var(--r-sm); }
   .sk-rail .sk-rail-btn:not(:first-child) { width: 22px; height: 22px; margin: 6px 0; }
+  .sk-rail-sep { flex: none; width: 24px; height: 1px; margin: 3px 0; background: var(--border-strong); }
   .sk-side, .sk-dock { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
   .sk-side { border-right: 1px solid var(--border); }
   .sk-dock { border-left: 1px solid var(--border); }
@@ -63,36 +69,104 @@
   /* ---------- The page on its way (CanvasSkeleton) ----------
      Where the frame will be: the canvas's 28px padding, and the 14px strip above the page (Canvas.tsx FRAME_LABEL).
      Over the canvas while the editor shows it, under the canvas's state card and its foot. */
-  .canvas-skeleton { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: var(--z-canvas-bar); background-color: var(--canvas); background-image: radial-gradient(var(--canvas-dots) 1px, transparent 1px); background-size: 16px 16px; }
+  .canvas-skeleton { --sk-page-w: min(1280px, 100% - 56px); --sk-page-x: max(28px, calc(50% - var(--sk-page-w) / 2)); position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: var(--z-canvas-bar); background-color: var(--canvas); background-image: radial-gradient(var(--canvas-dots) 1px, transparent 1px); background-size: 16px 16px; }
   /* The page has arrived: the outline lifts off it (Canvas.tsx OUTLINE_FADE_MS); reduced motion swaps at once. */
   .canvas-skeleton.leaving { animation: sk-lift 150ms ease-out forwards; }
   @keyframes sk-lift { to { opacity: 0; } }
   /* At Fit, the frame's own place (the 28px pasteboard all round, under the 14px strip); on the editor's canvas it is
      given the frame's size. */
-  .sk-page { container: sk-page / inline-size; --sk-page-w: min(1280px, 100% - 56px); position: absolute; top: 42px; bottom: 28px; width: var(--sk-page-w); left: max(28px, calc(50% - var(--sk-page-w) / 2)); border-radius: var(--r-sm); background: white; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), var(--shadow-md); padding: 20px 4.5%; display: flex; flex-direction: column; gap: 22px; overflow: hidden; }
+  .sk-page { container: sk-page / inline-size; position: absolute; top: 42px; bottom: 28px; width: var(--sk-page-w); left: var(--sk-page-x); border-radius: var(--r-sm); background: white; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), var(--shadow-md); overflow: hidden; }
   :where(:root[data-appearance='dark']) { .sk-page { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), var(--shadow-md); } }
-  /* The page is the site's, white in either appearance, so its shapes are a fixed light grey. */
-  .sk-page .sk-bar { display: block; height: 10px; border-radius: var(--r-xs); background: rgb(15 23 42 / 0.07); }
-  /* Only what every site has: its header, then one quiet section where the page's own first section will be. */
-  .sk-page-nav { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex: none; }
-  .sk-page-nav .sk-logo { width: 112px; height: 14px; }
-  .sk-page-links { display: flex; align-items: center; gap: 16px; }
-  .sk-page-links .sk-bar { width: 40px; height: 8px; }
-  .sk-page-links .sk-cta { width: 72px; height: 22px; border-radius: var(--r-sm); }
-  /* A phone-width page keeps its logo and its call to action; the links fold away, as a site's own menu would. */
-  @container sk-page (max-width: 520px) { .sk-page-links .sk-bar:not(.sk-cta) { display: none; } }
-  .sk-section { display: block; flex: 0 1 52%; min-height: 120px; border-radius: var(--r-sm); background: rgb(15 23 42 / 0.04); }
-  .sk-page .sk-line { width: min(420px, 55%); }
-  .sk-page .sk-line.short { width: min(300px, 38%); margin-top: -10px; }
 
-  /* The one sign of progress: a quiet chip over the page, the spinner and what is opening. Reduced motion stops the
-     spinner (reset.css) and leaves the words. */
-  .sk-loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 10px; max-width: calc(100% - 96px); height: 36px; padding: 0 14px 0 12px; border-radius: var(--r-md); background: var(--panel); border: 1px solid var(--border-strong); box-shadow: var(--shadow-sm); color: var(--text-2); font-size: 13px; white-space: nowrap; }
-  /* Shown once the wait is noticeable (EditorSkeleton.tsx CHIP_AFTER_MS), it fades in, once. */
-  .sk-loading.fresh { animation: sk-chip-in 150ms ease-out backwards; }
-  @keyframes sk-chip-in { from { opacity: 0; } }
-  /* On the light page in the dark appearance, a raised face and its own edge, no shadow to smudge the page. */
-  :where(:root[data-appearance='dark']) { .sk-loading { background: var(--raised); border-color: var(--border-control); box-shadow: none; } }
-  .sk-loading > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-  @media (forced-colors: active) { .sk-loading { border-color: CanvasText; } }
+  /* The page is laid out at its own width (--sk-vw, the preview's width in CSS pixels) and scaled to the frame's, as
+     the page itself will be: --u is one of the page's pixels as drawn. The page is the site's, white in either
+     appearance, so its shapes are fixed greys: words as rounded bars, pictures as soft blocks. */
+  .sk-sheet { --u: calc(100cqi / var(--sk-vw)); --sk-ink: 15 23 42; display: flex; flex-direction: column; }
+  .sk-page .sk-bar { display: block; flex: none; max-width: 100%; height: calc(10 * var(--u)); border-radius: calc(6 * var(--u)); background: rgb(var(--sk-ink) / 0.08); }
+  /* The site's header: its name, its links and its call to action, over a hairline. */
+  .sk-nav { display: flex; align-items: center; justify-content: space-between; gap: calc(24 * var(--u)); height: calc(72 * var(--u)); padding: 0 calc(40 * var(--u)); border-bottom: max(1px, calc(1 * var(--u))) solid rgb(var(--sk-ink) / 0.05); }
+  .sk-nav .sk-logo { width: calc(196 * var(--u)); height: calc(16 * var(--u)); background: rgb(var(--sk-ink) / 0.1); }
+  .sk-links { display: flex; align-items: center; gap: calc(28 * var(--u)); }
+  .sk-links .sk-bar { width: calc(44 * var(--u)); }
+  .sk-links .sk-cta { width: calc(116 * var(--u)); height: calc(38 * var(--u)); border-radius: calc(19 * var(--u)); background: rgb(var(--sk-ink) / 0.11); }
+  .sk-menu { display: none; }
+  /* The hero: a kicker, a three-line heading, a paragraph and two actions, beside a picture. */
+  .sk-hero { display: grid; grid-template-columns: minmax(0, 455fr) minmax(0, 648fr); align-items: center; gap: calc(82 * var(--u)); padding: calc(110 * var(--u)) calc(40 * var(--u)) 0; }
+  .sk-copy { display: flex; flex-direction: column; min-width: 0; }
+  .sk-page .sk-kicker { width: calc(128 * var(--u)); height: calc(8 * var(--u)); margin-bottom: calc(30 * var(--u)); }
+  .sk-copy .sk-heading { height: calc(34 * var(--u)); border-radius: calc(8 * var(--u)); margin-bottom: calc(28 * var(--u)); background: rgb(var(--sk-ink) / 0.1); }
+  /* The heading's lines as shares of its column too, so a tablet's narrower column keeps their rag. */
+  .sk-copy .sk-heading:nth-of-type(2) { width: 99%; }
+  .sk-copy .sk-heading:nth-of-type(3) { width: 58%; }
+  .sk-copy .sk-heading:nth-of-type(4) { width: 73%; margin-bottom: calc(34 * var(--u)); }
+  .sk-copy .sk-text { margin-bottom: calc(20 * var(--u)); }
+  /* The paragraph's lines as shares of its column, so they keep a ragged edge at every width. */
+  .sk-copy .sk-text:nth-of-type(5) { width: 95%; }
+  .sk-copy .sk-text:nth-of-type(6) { width: 97%; }
+  .sk-copy .sk-text:nth-of-type(7) { width: 92%; }
+  .sk-copy .sk-text:nth-of-type(8) { width: 33%; margin-bottom: 0; }
+  .sk-actions { display: flex; flex-wrap: wrap; gap: calc(12 * var(--u)); margin-top: calc(40 * var(--u)); }
+  .sk-actions .sk-button { width: calc(148 * var(--u)); height: calc(44 * var(--u)); border-radius: calc(22 * var(--u)); background: rgb(var(--sk-ink) / 0.11); }
+  .sk-actions .sk-button.ghost { width: calc(166 * var(--u)); background: transparent; box-shadow: inset 0 0 0 max(1px, calc(1.5 * var(--u))) rgb(var(--sk-ink) / 0.12); }
+  .sk-media { display: block; aspect-ratio: 4 / 3; border-radius: calc(16 * var(--u)); background: rgb(var(--sk-ink) / 0.06); }
+  /* A quiet row of names under the hero, then the next section's heading and its cards, cut off by the frame's foot. */
+  .sk-band { display: flex; flex-direction: column; align-items: center; gap: calc(40 * var(--u)); padding: calc(180 * var(--u)) calc(40 * var(--u)) 0; }
+  .sk-band > .sk-text { width: calc(300 * var(--u)); height: calc(8 * var(--u)); }
+  .sk-logos { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(16 * var(--u)) calc(44 * var(--u)); }
+  .sk-logos .sk-bar { width: calc(110 * var(--u)); height: calc(16 * var(--u)); }
+  .sk-logos .sk-bar:nth-child(2n) { width: calc(128 * var(--u)); }
+  .sk-next { display: flex; flex-direction: column; padding: calc(190 * var(--u)) calc(40 * var(--u)) 0; }
+  .sk-next .sk-heading { height: calc(34 * var(--u)); border-radius: calc(8 * var(--u)); margin-bottom: calc(28 * var(--u)); background: rgb(var(--sk-ink) / 0.1); width: calc(455 * var(--u)); }
+  .sk-next .sk-heading + .sk-heading { width: calc(380 * var(--u)); }
+  /* That section's three cards, for a frame tall enough to show them. */
+  .sk-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(28 * var(--u)); padding: calc(36 * var(--u)) calc(40 * var(--u)) 0; }
+  .sk-card { display: flex; flex-direction: column; gap: calc(16 * var(--u)); padding: calc(28 * var(--u)); border-radius: calc(16 * var(--u)); box-shadow: inset 0 0 0 max(1px, calc(1 * var(--u))) rgb(var(--sk-ink) / 0.08); }
+  .sk-card .sk-icon { width: calc(40 * var(--u)); height: calc(40 * var(--u)); border-radius: calc(12 * var(--u)); }
+  .sk-card .sk-title { width: 62%; height: calc(18 * var(--u)); margin-top: calc(8 * var(--u)); background: rgb(var(--sk-ink) / 0.1); }
+  .sk-card .sk-text { width: 96%; }
+  .sk-card .sk-text + .sk-text { width: 70%; }
+
+  /* A phone's page: the links fold into a menu button, and the hero's words sit above its picture. */
+  .sk-page[data-layout='narrow'] {
+    .sk-nav { height: calc(64 * var(--u)); padding: 0 calc(20 * var(--u)); }
+    .sk-nav .sk-logo { width: calc(150 * var(--u)); }
+    .sk-links { display: none; }
+    /* The menu button, with its three bars, so it reads as the menu rather than an empty box. */
+    .sk-menu { --bar: linear-gradient(rgb(var(--sk-ink) / 0.16) 0 0); --bar-size: calc(16 * var(--u)) max(1.5px, calc(2 * var(--u))); display: block; flex: none; width: calc(40 * var(--u)); height: calc(40 * var(--u)); border-radius: calc(10 * var(--u)); box-shadow: inset 0 0 0 max(1px, calc(1.5 * var(--u))) rgb(var(--sk-ink) / 0.12); background: var(--bar) center 33% / var(--bar-size) no-repeat, var(--bar) center 50% / var(--bar-size) no-repeat, var(--bar) center 67% / var(--bar-size) no-repeat; }
+    .sk-hero { grid-template-columns: minmax(0, 1fr); gap: calc(44 * var(--u)); padding: calc(48 * var(--u)) calc(20 * var(--u)) 0; }
+    .sk-copy .sk-heading { height: calc(28 * var(--u)); margin-bottom: calc(18 * var(--u)); }
+    .sk-copy .sk-heading:nth-of-type(2) { width: 86%; }
+    .sk-copy .sk-heading:nth-of-type(3) { width: 61%; }
+    .sk-copy .sk-heading:nth-of-type(4) { width: 73%; margin-bottom: calc(28 * var(--u)); }
+    .sk-copy .sk-text { margin-bottom: calc(16 * var(--u)); }
+    .sk-actions { margin-top: calc(30 * var(--u)); }
+    .sk-actions .sk-button { width: calc(146 * var(--u)); }
+    .sk-actions .sk-button.ghost { width: calc(156 * var(--u)); }
+    .sk-band, .sk-next { padding: calc(100 * var(--u)) calc(20 * var(--u)) 0; }
+    .sk-cards { grid-template-columns: minmax(0, 1fr); gap: calc(16 * var(--u)); padding-inline: calc(20 * var(--u)); }
+    .sk-next .sk-heading { height: calc(28 * var(--u)); margin-bottom: calc(18 * var(--u)); width: 86%; }
+    .sk-next .sk-heading + .sk-heading { width: 64%; }
+  }
+
+  /* The one sign of progress, once the wait is noticeable (EditorSkeleton.tsx SIGN_AFTER_MS): a soft white sheen that
+     sweeps across the page from the left at an even pace, entering at once and crossing in about a second and a half,
+     then rests a beat off the page before the next sweep. On the white page it shows only where it crosses a shape, so
+     the outline itself glints as it passes. Its band is upright, so it clears a page of any shape, a tall phone's
+     included, at the same point. Every outline drawn for one opening sweeps in step (--sk-phase). Reduced motion stops
+     it off the page (reset.css), and the strip says it instead. */
+  .sk-page::after { content: ''; position: absolute; inset: 0; pointer-events: none; transform: translateX(-100%); background: linear-gradient(90deg, rgb(255 255 255 / 0) 32%, rgb(255 255 255 / 0.45) 44%, rgb(255 255 255 / 0.7) 50%, rgb(255 255 255 / 0.45) 56%, rgb(255 255 255 / 0) 68%); }
+  .sk-page.live::after { animation: sk-sweep 1800ms linear var(--sk-phase, 0ms) infinite; }
+  @keyframes sk-sweep { from { transform: translateX(-70%); } 90%, to { transform: translateX(70%); } }
+  /* With motion reduced, the strip above the page says what the sheen would have shown, as it does for another page
+     opening (Canvas.css frame-status). */
+  .sk-caption { display: none; position: absolute; top: 8px; left: var(--sk-page-x); height: 28px; margin: 0; align-items: center; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { .sk-caption { display: flex; } }
+  /* In forced colours the fills and shadows are gone: the page and its shapes keep their outlines, and the strip says
+     it is loading. */
+  @media (forced-colors: active) {
+    .sk-page { border: 1px solid CanvasText; }
+    .sk-page :is(.sk-bar, .sk-media, .sk-menu, .sk-card) { border: 1px solid GrayText; }
+    .sk-page::after { display: none; }
+    .sk-caption { display: flex; }
+  }
 }
