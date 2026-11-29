@@ -230,6 +230,10 @@ describe('the authority of layers selected together (#2064)', () => {
     const names = small.tools.map((t) => t.name);
     expect(names).toContain('apply_operations');
     expect(names).toContain('inspect_element');
+    expect(names).toContain('read_project');
+    const operations = JSON.stringify(small.tools.find((t) => t.name === 'apply_operations')!.parameters);
+    for (const type of ['node.setContent', 'node.setStyle', 'node.move', 'instance.setProp']) expect(operations).toContain(type);
+    expect(operations).not.toContain('page.create');
     for (const name of ['update_selected_props', 'upsert_page_with_sections', 'step_history', 'apply_source_patch']) expect(names).not.toContain(name);
     expect(small.tools.length).toBeLessThan(large.tools.length);
   });

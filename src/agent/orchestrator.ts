@@ -590,8 +590,8 @@ ${rules} Mention anything a tool found that the user needs to act on.`;
     // Only a run about layers selected together (#2064) is a small model's general one.
     if (mode === 'general')
       return `You edit several layers of a small business website that the user selected together: selection and selectedTogether in <editor_context>, each with its nodeId.
-- apply_operations changes them by their IDs: content (node.setContent), look (node.setStyle), names (node.rename), a placement's properties, variant and list items (instance.setProp, instance.setVariant, instance.listInsert, instance.listRemove, instance.listMove), and content inside them (node.insert, node.remove). Change every one the request is about, in one batch when you can. connect_collection_list, when offered, shows a collection's entries in a list in them.
-- inspect_element reads one of them whole; read_component reads a component's properties.
+- apply_operations changes them by their IDs: content (node.setContent), look (node.setStyle), names (node.rename), a placement's properties, variant and list items (instance.setProp, instance.setVariant, instance.listInsert, instance.listRemove, instance.listMove), and content inside them (node.insert, node.remove, node.move within them). Change every one the request is about, in one batch when you can. connect_collection_list, when offered, shows a collection's entries in a list in them.
+- inspect_element reads one of them whole; read_component reads a component's properties; read_project reads the site's collections and their fields.
 - request_clarification asks the user one question and waits for the answer. Ask with widenScope: true before changing anything outside them: the app rejects those changes until the user allows them.${images ? ' An image is set by its assetId; you cannot see images, and search_assets lists the library.' : ''}
 ${rules} Mention anything a tool found that the user needs to act on.`;
     if (mode === 'page')
@@ -632,8 +632,8 @@ ${shared}`;
   // Only a run about layers selected together (#2064) is a small model's general one.
   if (mode === 'general')
     return `You edit several layers of a small business website that the user selected together: selection and selectedTogether in <editor_context>, each with its nodeId.
-- apply_operations changes them by their IDs: content (node.setContent), look (node.setStyle), names (node.rename), a placement's properties, variant and list items (instance.setProp, instance.setVariant, instance.listInsert, instance.listRemove, instance.listMove), and content inside them (node.insert, node.remove). Change every one the request is about, in one batch when you can. connect_collection_list, when offered, shows a collection's entries in a list in them.
-- inspect_element reads one of them whole; read_component reads a component's properties.
+- apply_operations changes them by their IDs: content (node.setContent), look (node.setStyle), names (node.rename), a placement's properties, variant and list items (instance.setProp, instance.setVariant, instance.listInsert, instance.listRemove, instance.listMove), and content inside them (node.insert, node.remove, node.move within them). Change every one the request is about, in one batch when you can. connect_collection_list, when offered, shows a collection's entries in a list in them.
+- inspect_element reads one of them whole; read_component reads a component's properties; read_project reads the site's collections and their fields.
 - request_clarification asks the user one question and waits for the answer. Ask with widenScope: true before changing anything outside them: the app rejects those changes until the user allows them.${images ? ' An image is set by its assetId; you cannot see images, and search_assets lists the library.' : ''}
 ${shared}`;
   if (mode === 'definition')

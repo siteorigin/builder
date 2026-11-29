@@ -543,9 +543,9 @@ export const LAYOUT_OPERATIONS = new Set<OperationType>([...[...PAGE_OPERATIONS]
 export const FOCUSED_LAYOUT_OPERATIONS = new Set<OperationType>(['node.insert', 'node.remove', 'node.move', 'node.setContent', 'node.setBinding', 'node.setStyle', 'instance.setProp']);
 /** What a layout run reads and asks with, beside its own operations and tools. */
 /** A small model's run about layers selected together (#2064): their content, styles, placements and lists, each named by its ID. */
-const FOCUSED_GROUP_OPERATIONS = new Set<OperationType>(['node.setContent', 'node.setStyle', 'node.rename', 'node.insert', 'node.remove', 'instance.setProp', 'instance.setVariant', 'instance.listInsert', 'instance.listRemove', 'instance.listMove']);
+const FOCUSED_GROUP_OPERATIONS = new Set<OperationType>(['node.setContent', 'node.setStyle', 'node.rename', 'node.insert', 'node.remove', 'node.move', 'instance.setProp', 'instance.setVariant', 'instance.listInsert', 'instance.listRemove', 'instance.listMove']);
 /** What a small model's run about layers selected together reads and asks with, beside its operations. */
-const FOCUSED_GROUP_TOOLS = new Set<ToolName>(['inspect_element', 'read_component', 'search_assets', 'apply_operations', 'request_clarification']);
+const FOCUSED_GROUP_TOOLS = new Set<ToolName>(['read_project', 'inspect_element', 'read_component', 'search_assets', 'apply_operations', 'request_clarification']);
 const LAYOUT_READS = new Set<ToolName>(['read_project', 'inspect_element', 'search_components', 'read_component', 'search_assets', 'validate_project', 'apply_operations']);
 
 /** What building a new component takes: making it, its design, its contract and its placement. */
