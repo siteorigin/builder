@@ -461,6 +461,9 @@ export const BROWSE_SVELTE = String.raw`<script>
 	let yesno = $state({});
 	let min = $state({});
 	let max = $state({});
+	// The number filter being typed in whose reversed range is not pointed out yet.
+	let typing = $state(null);
+	let pause;
 	let sort = $state('');
 	// How many pages of matches show beyond the first.
 	let more_pages = $state(0);
@@ -483,8 +486,10 @@ export const BROWSE_SVELTE = String.raw`<script>
 	// While one is, nothing is listed, whether or not the entries have loaded.
 	const found = $derived(!active ? null : reversed.length ? [] : entries ? browse(entries, controls, criteria, locale) : null);
 	const sorts = $derived(sortChoices(controls, text(), fill));
+	// A range is often reversed only until its number is typed in full, so it is pointed out once the typing pauses.
+	const pointed = $derived(reversed.filter((f) => f.key !== typing));
 	// With several number filters, what is announced says which.
-	const wrong = $derived(reversed.map((f) => (controls.filters.filter((o) => o.kind === 'range').length > 1 ? f.label + ': ' : '') + text().browseRange).join(' '));
+	const wrong = $derived(pointed.map((f) => (controls.filters.filter((o) => o.kind === 'range').length > 1 ? f.label + ': ' : '') + text().browseRange).join(' '));
 	const status = $derived(
 		!active ? '' : reversed.length ? wrong : failed ? text().browseFailed : !found ? text().browseLoading : !found.length ? text().browseNone : fill(found.length === 1 ? text().browseOne : text().browseMany, { count: found.length })
 	);
@@ -493,6 +498,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 		ready = true;
 		return () => {
 			alive = false;
+			clearTimeout(pause);
 		};
 	});
 
@@ -534,6 +540,16 @@ export const BROWSE_SVELTE = String.raw`<script>
 
 	function above(lowest, highest) {
 		return lowest !== null && highest !== null && lowest > highest;
+	}
+
+	/** A number typed into one end of a range. One already pointed out stays so until it is put right. */
+	function number(f, end, value) {
+		const said = pointed.includes(f);
+		end[f.key] = value;
+		clearTimeout(pause);
+		typing = !said && reversed.includes(f) ? f.key : null;
+		if (typing) pause = setTimeout(() => (typing = null), 1000);
+		changed();
 	}
 
 	/** Any change of what is asked for lists the matches from the first again. */
@@ -598,7 +614,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 				<input class="so-browse__input" type="search" form={detached} bind:value={query} oninput={changed} />
 			</label>
 		{/if}
-		{#each controls.filters as f (f.key)}
+		{#each controls.filters as f, i (f.key)}
 			{#if f.kind === 'choice'}
 				<fieldset class="so-browse__group">
 					<legend class="so-browse__label">{f.label}</legend>
@@ -627,12 +643,12 @@ export const BROWSE_SVELTE = String.raw`<script>
 					</select>
 				</label>
 			{:else}
-				{@const error = reversed.includes(f) ? uid + '-range-' + f.key : undefined}
+				{@const error = pointed.includes(f) ? uid + '-range-' + i : undefined}
 				<fieldset class="so-browse__group so-browse__group--range">
 					<legend class="so-browse__label">{f.label}</legend>
 					<!-- Above the fields, so the row's inputs stay in line. -->
 					{#if error}
-						<p class="so-browse__error" id={error} lang={textLang('browseRange')}>{text().browseRange}</p>
+						<p class="so-browse__error" id={error} lang={textLang('browseRange')} dir="auto">{text().browseRange}</p>
 					{/if}
 					<div class="so-browse__bounds">
 						<label class="so-browse__bound">
@@ -646,10 +662,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 								value={min[f.key] ?? ''}
 								aria-invalid={error ? 'true' : undefined}
 								aria-describedby={error}
-								oninput={(e) => {
-									min[f.key] = e.currentTarget.value;
-									changed();
-								}}
+								oninput={(e) => number(f, min, e.currentTarget.value)}
 							/>
 						</label>
 						<label class="so-browse__bound">
@@ -663,10 +676,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 								value={max[f.key] ?? ''}
 								aria-invalid={error ? 'true' : undefined}
 								aria-describedby={error}
-								oninput={(e) => {
-									max[f.key] = e.currentTarget.value;
-									changed();
-								}}
+								oninput={(e) => number(f, max, e.currentTarget.value)}
 							/>
 						</label>
 					</div>
@@ -688,7 +698,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 	</fieldset>
 	<div class="so-browse__status">
 		<!-- A reversed range is read out here and shown by its own fields. -->
-		<p role="status" tabindex="-1" class={reversed.length ? 'so-browse__unseen' : undefined} lang={reversed.length ? textLang('browseRange') : undefined} bind:this={said}>{status}</p>
+		<p role="status" tabindex="-1" class={pointed.length ? 'so-browse__unseen' : undefined} bind:this={said}>{status}</p>
 		{#if active && failed && !reversed.length}
 			<button type="button" form={detached} class="so-browse__button" onclick={fetchEntries}>{text().browseRetry}</button>
 		{/if}
@@ -805,13 +815,16 @@ export const BROWSE_SVELTE = String.raw`<script>
 	.so-browse__group--range .so-browse__input {
 		inline-size: 8rem;
 	}
+	/* Marked without changing its size, so nothing beside it moves. */
 	.so-browse__input[aria-invalid='true'] {
-		border: 2px solid currentColor;
+		border-color: currentColor;
+		box-shadow: 0 0 0 1px currentColor;
 	}
 	/* Wraps within the width of the two fields rather than widening them. */
 	.so-browse__error {
 		clear: both;
 		contain: inline-size;
+		overflow-wrap: anywhere;
 		margin: 0 0 var(--so-space-2xs, 0.25rem);
 		font-family: var(--so-text-small-family, inherit);
 		font-size: var(--so-text-small-size, 0.875rem);

@@ -27,7 +27,7 @@ const INDEX = archiveFile('/homes/');
 
 /**
  * Seven published homes, three to a page of an index with a design of its own, filed by region, with search, region,
- * garden and price filters and two sorts; on Home a Team grid of the first three by title (Café Corner, Cliff Cottage, Dune
+ * garden, price and rooms filters and two sorts; on Home a Team grid of the first three by title (Café Corner, Cliff Cottage, Dune
  * House, all North Coast), and a loop over the dearest but one and the next two (Dune House, Café Corner, Orchard Farm).
  */
 function site(): ProjectState {
@@ -44,9 +44,9 @@ function site(): ProjectState {
     kind: 'structured',
     route: '/homes/',
     pageSize: 3,
-    fields: { price: { type: 'number', label: 'Price' }, garden: { type: 'boolean', label: 'Garden' }, agent: { type: 'string', label: 'Agent' } },
+    fields: { price: { type: 'number', label: 'Price' }, garden: { type: 'boolean', label: 'Garden' }, agent: { type: 'string', label: 'Agent' }, rooms: { type: 'number', label: 'Rooms' } },
     taxonomies: { region: { label: 'Region', terms: { north: { label: 'North Coast' }, south: { label: 'South Bay' } } } },
-    browse: { search: true, filters: ['terms.region', 'field.garden', 'field.price'], sort: ['field.price', 'title'] }
+    browse: { search: true, filters: ['terms.region', 'field.garden', 'field.price', 'field.rooms'], sort: ['field.price', 'title'] }
   } as EditOperation);
   const homes: Array<[string, string, number, boolean, string]> = [
     ['en_cliff', 'Cliff Cottage', 450000, true, 'north'],
@@ -57,7 +57,7 @@ function site(): ProjectState {
     ['en_cafe', 'Café Corner', 610000, false, 'north'],
     ['en_reef', 'Reef View', 990000, true, 'north']
   ];
-  homes.forEach(([entryId, title, price, garden, region], i) => apply({ type: 'entry.create', collectionId: 'homes', entryId, title, publishedAt: `2026-0${i + 1}-01`, draft: false, values: { price, garden, agent: `${title} agent` }, terms: { region: [region] } } as EditOperation));
+  homes.forEach(([entryId, title, price, garden, region], i) => apply({ type: 'entry.create', collectionId: 'homes', entryId, title, publishedAt: `2026-0${i + 1}-01`, draft: false, values: { price, garden, agent: `${title} agent`, rooms: i + 1 }, terms: { region: [region] } } as EditOperation));
   apply({ type: 'collection.update', collectionId: 'homes', archiveTemplate: 'start' } as EditOperation);
   const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
   const grid = apply({ type: 'node.insert', owner: home, parentId: null, componentId: 'team.grid' });
@@ -231,25 +231,49 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
     }
   });
 
-  it('keeps each listing’s reversed range, and its message, to itself', async () => {
+  it('keeps each listing’s reversed ranges to itself, and says which filter each is', async () => {
     const { page, problems } = await open(homeRoute);
     try {
       const forms = page.getByRole('search', { name: 'Browse Homes' });
-      const fill = async (n: number, min: string, max: string) => {
-        await forms.nth(n).getByRole('spinbutton', { name: 'Minimum' }).fill(min);
-        await forms.nth(n).getByRole('spinbutton', { name: 'Maximum' }).fill(max);
+      const wrong = 'The minimum must be at or below the maximum.';
+      const range = (n: number, name: string) => forms.nth(n).getByRole('group', { name });
+      const fill = async (n: number, name: string, min: string, max: string) => {
+        await range(n, name).getByRole('spinbutton', { name: 'Minimum' }).fill(min);
+        await range(n, name).getByRole('spinbutton', { name: 'Maximum' }).fill(max);
       };
-      const described = (n: number) => forms.nth(n).getByRole('spinbutton', { name: 'Maximum' }).getAttribute('aria-describedby');
-      await fill(0, '2', '1');
-      await fill(1, '2', '1');
-      await expect.poll(() => described(1)).not.toBeNull();
-      const [first, second] = [await described(0), await described(1)];
-      expect(first).not.toBeNull();
-      expect(first).not.toBe(second);
-      await fill(0, '1', '2');
-      await expect.poll(() => described(0)).toBeNull();
-      await expect(described(1)).resolves.toBe(second);
-      await expect(forms.nth(1).getByRole('status').innerText()).resolves.toBe('The minimum must be at or below the maximum.');
+      const said = (n: number) => forms.nth(n).getByRole('status').innerText();
+      // Whether both of a filter's fields are described by the message beside them, and by no other.
+      const marked = async (n: number, name: string) => {
+        const own = range(n, name).locator('.so-browse__error');
+        const id = (await own.count()) ? await own.getAttribute('id') : null;
+        // An ID the page holds twice would describe a field by another listing's message.
+        if (id) expect(await page.locator(`[id="${id}"]`).count()).toBe(1);
+        return Promise.all(
+          (await range(n, name).getByRole('spinbutton').all()).map(async (i) => !!id && (await i.getAttribute('aria-invalid')) === 'true' && (await i.getAttribute('aria-describedby')) === id)
+        );
+      };
+      // How many entries each listing shows: the team's names, and the loop's headings.
+      const rows = () => page.evaluate(`['.team__name', 'h2'].map((s, n) => document.querySelectorAll('.so-browse')[n].parentElement.nextElementSibling.querySelectorAll(s).length)`);
+      const settled = { timeout: 5000 };
+      await fill(0, 'Price', '2', '1');
+      await expect.poll(() => said(0), settled).toBe(`Price: ${wrong}`);
+      await expect(marked(0, 'Price')).resolves.toEqual([true, true]);
+      await expect(marked(0, 'Rooms')).resolves.toEqual([false, false]);
+      await expect(marked(1, 'Price')).resolves.toEqual([false, false]);
+      await expect(said(1)).resolves.toBe('');
+      await expect(rows()).resolves.toEqual([0, 3]);
+      await fill(0, 'Rooms', '2', '1');
+      await fill(1, 'Price', '2', '1');
+      await expect.poll(() => said(0), settled).toBe(`Price: ${wrong} Rooms: ${wrong}`);
+      await expect.poll(() => said(1), settled).toBe(`Price: ${wrong}`);
+      for (const [n, name] of [[0, 'Price'], [0, 'Rooms'], [1, 'Price']] as const) await expect(marked(n, name)).resolves.toEqual([true, true]);
+      await fill(0, 'Price', '1', '900000');
+      await expect.poll(() => said(0)).toBe(`Rooms: ${wrong}`);
+      await expect(marked(0, 'Price')).resolves.toEqual([false, false]);
+      await fill(0, 'Rooms', '1', '9');
+      await expect.poll(() => said(0)).toBe('3 matches');
+      await expect(marked(1, 'Price')).resolves.toEqual([true, true]);
+      await expect(rows()).resolves.toEqual([3, 0]);
       expect(problems).toEqual([]);
     } finally {
       await page.close();
