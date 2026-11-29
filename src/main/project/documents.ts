@@ -1,7 +1,8 @@
 import { promises as fs, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AssetsDoc, Collection, CollectionDoc, ComponentDefinition, EntryDoc, PageDoc, ProjectBriefDoc, ProjectManifest, ProjectState, PublishedDoc, SiteDoc, SourceDoc, ThemeLock, TokensDoc } from '@shared/types';
+import type { AssetsDoc, Collection, CollectionDoc, ComponentDefinition, EntryDoc, PageDoc, ProjectBriefDoc, ProjectManifest, ProjectTasksDoc, ProjectState, PublishedDoc, SiteDoc, SourceDoc, ThemeLock, TokensDoc } from '@shared/types';
 import { BRIEF_FILE, BRIEF_FIELDS } from '@shared/brief';
+import { TASKS_FILE, tasksDocProblem } from '@shared/tasks';
 import { PUBLISHED_FILE, publishedDocProblem } from '@shared/published';
 import { isCollectionId, isEntryId } from '@shared/collections';
 import { CONVERTER_FILE, isSourceId, MAX_CONVERTER, sourceDocProblem } from '@shared/sources';
@@ -21,7 +22,7 @@ const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
 export function isCanonicalPath(p: string): boolean {
   return (
     p === MANIFEST_FILE ||
-    /^siteorigin\/(site|tokens|assets|theme-lock|brief|published)\.json$/.test(p) ||
+    /^siteorigin\/(site|tokens|assets|theme-lock|brief|tasks|published)\.json$/.test(p) ||
     /^siteorigin\/pages\/[A-Za-z0-9_-]+\.json$/.test(p) ||
     /^siteorigin\/components\/[A-Za-z0-9][A-Za-z0-9._-]*\/component\.json$/.test(p) ||
     collectionPathOf(p) !== null ||
@@ -160,6 +161,8 @@ export function stateToDocs(state: ProjectState): Map<string, string> {
   docs.set(`${DOC_DIR}/theme-lock.json`, textOf(state.themeLock));
   // Only while it holds something: an empty brief is no file.
   if (state.brief) docs.set(BRIEF_FILE, textOf(state.brief));
+  // Only while it holds a task: an empty to-do list is no file.
+  if (state.tasks) docs.set(TASKS_FILE, textOf(state.tasks));
   // Only once an export has delivered the website.
   if (state.published) docs.set(PUBLISHED_FILE, textOf(state.published));
   for (const id of Object.keys(state.pages).sort()) docs.set(`${DOC_DIR}/pages/${id}.json`, textOf(state.pages[id]));
@@ -212,7 +215,7 @@ export function shareUnchanged(prev: ProjectState, prevDocs: Map<string, string>
   /** `a` where it is `b`'s very value and its files read the same, else `b`. */
   const keep = <T>(a: T, b: T, ...paths: string[]): T => (same(...paths) && sameValue(a, b) ? a : b);
   const out: ProjectState = { ...next };
-  const single = <K extends 'manifest' | 'site' | 'tokens' | 'assets' | 'themeLock' | 'brief' | 'published'>(k: K, path: string) => {
+  const single = <K extends 'manifest' | 'site' | 'tokens' | 'assets' | 'themeLock' | 'brief' | 'tasks' | 'published'>(k: K, path: string) => {
     if (next[k] !== undefined && prev[k] !== undefined) out[k] = keep(prev[k], next[k], path);
   };
   single('manifest', MANIFEST_FILE);
@@ -221,6 +224,7 @@ export function shareUnchanged(prev: ProjectState, prevDocs: Map<string, string>
   single('assets', `${DOC_DIR}/assets.json`);
   single('themeLock', `${DOC_DIR}/theme-lock.json`);
   single('brief', BRIEF_FILE);
+  single('tasks', TASKS_FILE);
   single('published', PUBLISHED_FILE);
   out.pages = record(prev.pages, next.pages, (id, a, b) => keep(a, b, `${DOC_DIR}/pages/${id}.json`));
   out.components = record(prev.components, next.components, (id, a, b) => keep(a, b, componentDocPath(id), ...(b.sourcePath && b.source !== undefined ? [b.sourcePath] : [])));
@@ -256,7 +260,7 @@ export type DocReader = (abs: string, rel: string) => Promise<string | null>;
  * reads each document (the session keeps what it reads for the open that follows).
  */
 export async function newestStoredVersion(dir: string, read: DocReader = readDoc): Promise<number> {
-  const paths = [MANIFEST_FILE, ...['site', 'tokens', 'assets', 'theme-lock', 'brief'].map((d) => `${DOC_DIR}/${d}.json`)];
+  const paths = [MANIFEST_FILE, ...['site', 'tokens', 'assets', 'theme-lock', 'brief', 'tasks'].map((d) => `${DOC_DIR}/${d}.json`)];
   const names = async (rel: string) => (existsSync(join(dir, rel)) ? (await fs.readdir(join(dir, rel)).catch(() => [])).sort() : []);
   for (const f of await names(`${DOC_DIR}/pages`)) if (f.endsWith('.json')) paths.push(`${DOC_DIR}/pages/${f}`);
   for (const d of await names(`${DOC_DIR}/components`)) if (!d.startsWith('.')) paths.push(componentDocPath(d));
@@ -453,6 +457,7 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
   if (duplicates.length) throw new ProjectFormatError(`${duplicates[0]} has the same entry ID as an entry of another collection. Entry IDs must be unique across the project.`);
   const state: ProjectState = { manifest, site, tokens, assets, themeLock, pages, components, collections };
   if (exists(BRIEF_FILE)) state.brief = briefDoc(await load<unknown>(BRIEF_FILE));
+  if (exists(TASKS_FILE)) state.tasks = tasksDoc(await load<unknown>(TASKS_FILE));
   if (exists(PUBLISHED_FILE)) state.published = publishedDoc(await load<unknown>(PUBLISHED_FILE));
   // External sources: each folder's settings, checked to hold no credential before anything else reads them.
   const sources: Record<string, SourceDoc> = {};
@@ -494,6 +499,16 @@ async function loadQuiet(text: (rel: string) => Promise<string | null>, rel: str
   } catch {
     throw new ProjectFormatError(`Could not read ${rel}: it is not valid JSON.`);
   }
+}
+
+/**
+ * A stored to-do list, checked whole (every task well formed, each ID once), or the project is not read. It is kept as
+ * stored, so the session's copy of the file is the file, and an edit finds it unchanged.
+ */
+function tasksDoc(doc: unknown): ProjectTasksDoc {
+  const problem = tasksDocProblem(doc);
+  if (problem) throw new ProjectFormatError(`${TASKS_FILE} ${problem}. Restore it from a copy, or correct it.`);
+  return doc as ProjectTasksDoc;
 }
 
 /** A stored record of exported addresses, checked: anything else stops the read. */

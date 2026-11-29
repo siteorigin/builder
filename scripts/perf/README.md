@@ -633,6 +633,34 @@ is in the renderer the open before had, by the frame's process as the main proce
 card's click) and `quickReopen.reopenCanvasReady` (median, the click to the home page ready to edit: timed in a memory
 scenario, so compare it only with another `quickReopen`'s).
 
+**`welcomeReopens`** (after `launch`, a memory scenario like `memory`, on its own): the editor's renderer, the one
+process Welcome keeps for the app's life, over many ordinary reopens (#1941). The fixture and a second copy of it
+(trusted and in Recent projects, as `switch`'s) are opened in turn from their cards on Welcome, each card told apart by
+its folder, and closed again (Close Project), 32 times in one launch; Welcome is left at least 20 s after every close,
+read or not, so no reopen comes at once (that is `quickReopen`'s). Each open is checked as `open` checks it, from the copy it was opened from, and
+waited for to the canvas reporting that open's home page ready to edit. Readings at rest: a fresh Welcome (`welcome`),
+the canvas of each copy's first open with its project still open (`canvas1`, `canvas2`), and Welcome after the 1st,
+30th, 31st and 32nd closes (`closed1`, `closed30`, `closed31`, `closed32`), each taken as `memory`'s `closed` is.
+Before each of those, 16 s after its close and before the reading's collection, the editor's resident set as the main
+process gives it (Electron's working set: RSS on macOS and Linux): the figure #1941 reported, read beside the
+footprint the readings take because macOS keeps counting a page a process has freed in its RSS until the system takes
+it back. Checks: every open opened the copy it was meant to whole and writable, every close left no project open and
+Welcome shown, and the editor's renderer was the same process throughout. Metrics: each reading's, as `memory`'s, the
+editor's above all (`memory.closed32.mem.editor`, `.heap.editor`, `.dom.editor.*`); growth `memory.firstClose.growth.*`
+(`closed1` − `welcome`), `memory.step31.growth.*` (`closed31` − `closed30`), `memory.laterCloses.growth.*` (`closed32`
+− `closed1`: what 31 more opens and closes added) and `memory.overWelcome.growth.*` (`closed32` − `welcome`); and
+`welcomeReopens.closed<n>.editorWorkingSet` for each close read (a figure the system could not give fails the
+iteration), with `welcomeReopens.step31.growth.editorWorkingSet` (the 31st's less the 30th's, signed as a growth is). The readings collect garbage, so from `closed1` on the renderer is one that has been collected
+at each reading: an instrumented reproduction, not the untouched one. The copies hold the same project, where #1941
+alternated a site with sample pictures and one with 90 posts. A run takes some 12 to 15 minutes a fixture and
+iteration (the 20 s after each close alone are 10 min 40 s), so one iteration on one fixture is the usual run:
+`npm run perf:run -- --scenario welcomeReopens --fixture large --iterations 1`.
+
+Once Welcome has stood 10 s after a close, uncovered and with no open, create or join begun, the editor's renderer gives
+back what the closed project left (Electron's `webFrame.clearCache`, src/renderer/src/lib/release-memory.ts), never
+while an open, create or join is under way through the bridge (src/preload/release-gate.ts): every `closed` reading in
+`memory`, `reopen`, `quickReopen` and `welcomeReopens` comes 20 s after its close, after it.
+
 **`aiMemory`** (after `launch`, and only on its own, as `memory`): the fixture opened from its card as `open` opens it,
 untimed and not read; the scripted model server connected as a local provider in native tool mode (no live provider)
 and the window reloaded to take it; then in the AI panel, in Edit mode limited to the home page (This page), the request

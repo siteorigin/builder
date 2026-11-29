@@ -22,6 +22,7 @@ import {
   isEntryPath,
   isSyncedCollection,
   isTermId,
+  keptPublishedAddresses,
   pagesPrefix,
   routeOwners,
   underArchiveFolder,
@@ -33,7 +34,7 @@ import { customFieldName, entryFieldLabel, entryFieldSchema } from '@shared/entr
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { addressSlug, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
-import { isImageBlock, isRichBlock } from '@shared/richtext';
+import { articleOnly, isImageBlock, isRichBlock } from '@shared/richtext';
 import { newId } from '@shared/ids';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { EngineError, allTrees, fail } from './tree';
@@ -199,6 +200,26 @@ export interface EntryAddress {
 }
 
 /**
+ * Removed entries' addresses an export delivered are dropped for them (SiteDoc.droppedAddresses, #1888): an entry made
+ * again under one of their IDs (a source that reuses one, say) is another entry, and never inherits them. Undo, or a
+ * version from before the removal, puts back the site settings without the drop.
+ */
+function retireDeliveredAddresses(state: ProjectState, ids: ReadonlySet<string>) {
+  const recorded = state.published?.entries;
+  if (!recorded || typeof recorded !== 'object') return;
+  const list: unknown = state.site.droppedAddresses;
+  const dropped = Array.isArray(list) ? [...list] : [];
+  const has = (from: string, entryId: string) => dropped.some((d) => d?.from === from && d.entryId === entryId);
+  let changed = false;
+  for (const [from, entryId] of Object.entries(recorded))
+    if (typeof entryId === 'string' && ids.has(entryId) && !has(from, entryId)) {
+      dropped.push({ from, entryId });
+      changed = true;
+    }
+  if (changed) state.site.droppedAddresses = dropped;
+}
+
+/**
  * The addresses visitors reached each entry at, lowercased: every published entry's own, and the old addresses kept
  * working for an entry. Taken when a batch begins: an address an entry only passed through during the batch, or had
  * while it was a draft, is one no visitor has, so nothing is kept at it.
@@ -210,7 +231,8 @@ export function entryAddressesInUse(state: ProjectState): Map<string, EntryAddre
       const route = e?.draft === false && typeof e.slug === 'string' ? entryRoute(c, e) : undefined;
       if (route !== undefined) out.set(route.toLowerCase(), { entryId: e.id, old: false });
     }
-  for (const r of keptAddresses(state)) if (typeof r?.from === 'string' && typeof r.entryId === 'string') out.set(r.from.toLowerCase(), { entryId: r.entryId, old: true });
+  // With the addresses an export delivered for an entry that has left them since, which the site keeps working (#1888).
+  for (const r of [...keptAddresses(state), ...keptPublishedAddresses(state)]) if (typeof r?.from === 'string' && typeof r.entryId === 'string') out.set(r.from.toLowerCase(), { entryId: r.entryId, old: true });
   return out;
 }
 
@@ -227,8 +249,13 @@ function claimOwnAddresses(state: ProjectState, routes: ReadonlyMap<string, stri
  * entry's draft flag says in between. Without a batch to go by, an address the entry had while published. Never one
  * an address cannot be, or one anything else holds now.
  */
-function keepsAddress(entryId: string, from: string, published: boolean, atStart: ReadonlyMap<string, EntryAddress> | undefined, holder: ReturnType<typeof routeIndex>): boolean {
-  if (from === '/' || validateRoute(from) || holder(from)) return false;
+function keepsAddress(state: ProjectState, entryId: string, from: string, published: boolean, atStart: ReadonlyMap<string, EntryAddress> | undefined, holder: ReturnType<typeof routeIndex>): boolean {
+  if (from === '/' || validateRoute(from)) return false;
+  // An address an export delivered for the entry is kept working for it already once it leaves (#1888): kept as a
+  // redirect of the site's own too, as a move's are. One the site keeps already stops it, whoever it is for.
+  const held = holder(from);
+  const delivered = held?.kind === 'redirect' && held.entryId === entryId && !keptAddresses(state).some((r) => typeof r?.from === 'string' && r.from.toLowerCase() === from.toLowerCase());
+  if (held && !delivered) return false;
   return atStart ? atStart.get(from.toLowerCase())?.entryId === entryId : published;
 }
 
@@ -691,7 +718,7 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     const holder = routeIndex(state);
     // Never one another collection's archive pages have by now (one turned on in the same batch).
     const kept = left
-      .filter(({ e, from }) => keepsAddress(e.id, from, e.draft === false, atStart, holder) && !archiveRouteOwner(state, from, c.settings.id))
+      .filter(({ e, from }) => keepsAddress(state, e.id, from, e.draft === false, atStart, holder) && !archiveRouteOwner(state, from, c.settings.id))
       .map(({ e, from }): SiteRedirect => ({ from, entryId: e.id }));
     // An address kept working is never in the archive folders the move gives the collection: it would stop its index there.
     const stranded = pages.archive ? kept.find((k) => underArchiveFolder(prefix, k.from)) : undefined;
@@ -809,6 +836,7 @@ export function collectionRemove(state: ProjectState, op: Op<'collection.remove'
     throw new EngineError('VALIDATION_FAILED', `${n} link${n === 1 ? '' : 's'} outside the ${c.settings.name} collection point to ${toIndex.length ? 'its list or its entries' : 'its entries'} (in ${[...new Set(outside.map((u) => u.where))].slice(0, 3).join(', ')}). Point them elsewhere first.`, { references: n });
   }
   delete state.collections[c.settings.id];
+  retireDeliveredAddresses(state, members);
   // Their old addresses go with them: nothing is left there to send visitors on to.
   const kept = keptAddresses(state);
   const rest = kept.filter((r) => !(typeof r?.entryId === 'string' && members.has(r.entryId)) && r?.archiveOf !== c.settings.id);
@@ -1009,7 +1037,7 @@ function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, o
       const to = entryRoute(c, entry);
       if (from !== undefined && to !== undefined) {
         claimOwnAddresses(state, new Map([[to.toLowerCase(), entry.id]]));
-        if (keepsAddress(entry.id, from, wasPublished, atStart, routeIndex(state))) setKeptAddresses(state, [...keptAddresses(state), { from, entryId: entry.id }]);
+        if (keepsAddress(state, entry.id, from, wasPublished, atStart, routeIndex(state))) setKeptAddresses(state, [...keptAddresses(state), { from, entryId: entry.id }]);
       }
     }
   }
@@ -1102,8 +1130,10 @@ export function entryCreate(state: ProjectState, op: Op<'entry.create'>, sync?: 
   // Added, with its address, before anything else, so its own text can link to it.
   c.entries[id] = entry;
   if (op.slug !== undefined) {
-    entry.slug = explicitSlug(op.slug);
-    refuseSlugTaken(state, c, entry.slug, id);
+    // Checked before the entry takes it: holding it, the entry would hide an old address kept working there (#1888).
+    const slug = explicitSlug(op.slug);
+    refuseSlugTaken(state, c, slug, id);
+    entry.slug = slug;
   } else entry.slug = autoSlug(state, c, title, id);
   // An old address kept for this ID (a document edited by hand) is the entry's own again.
   const route = entryRoute(c, entry);
@@ -1184,6 +1214,11 @@ export function entryRemove(state: ProjectState, op: Op<'entry.remove'>, atStart
   const start = current !== undefined ? atStart?.get(current.toLowerCase()) : undefined;
   const reclaimed = start?.entryId === entry.id && start.old;
   const handed = keptAddresses(state).filter((r) => r?.entryId === entry.id && typeof r.from === 'string').map((r) => r.from);
+  // And those an export delivered for it that it has left since (#1888), which go on to the replacement as these do.
+  const delivered = keptPublishedAddresses(state)
+    .filter((r) => r.entryId === entry.id)
+    .map((r) => r.from);
+  handed.push(...delivered);
   if (replacement && (uses.length || handed.length || reclaimed) && !canReplaceEntry(c, replacement, refs.length > 0))
     fail(`“${replacement.entry.title}” has no page of its own, so links and old addresses can’t send visitors to it. Choose a page, or an entry with a page of its own.`);
   for (const { link } of uses) {
@@ -1200,12 +1235,14 @@ export function entryRemove(state: ProjectState, op: Op<'entry.remove'>, atStart
     else holder.values[field] = op.replacementEntryId!;
   }
   delete c.entries[entry.id];
+  retireDeliveredAddresses(state, new Set([entry.id]));
   if (Array.isArray(c.settings.entryOrder)) c.settings.entryOrder = c.settings.entryOrder.filter((id) => id !== entry.id);
   // Its old addresses send visitors to the replacement the links now go to, or go with it when there is none.
   const heir: { entryId: string } | { pageId: string } | null = op.replacementEntryId !== undefined ? { entryId: op.replacementEntryId } : op.replacementPageId !== undefined ? { pageId: op.replacementPageId } : null;
   const kept = keptAddresses(state);
   if (handed.length || (reclaimed && heir)) {
     const rest = kept.flatMap((r): SiteRedirect[] => (r?.entryId !== entry.id ? [r] : heir ? [{ from: r.from, ...(r.custom ? { custom: true as const } : {}), ...heir }] : []));
+    if (heir) for (const from of delivered) rest.push({ from, ...heir });
     if (reclaimed && heir) {
       rest.push({ from: current!, ...heir });
       handed.push(current!);
@@ -1523,7 +1560,8 @@ function referenceProblems(state: ProjectState, f: ReferenceFieldSchema, v: unkn
 }
 
 /** A block only an entry's own text (an article) has: a section heading or a picture. */
-const isArticleBlock = (b: unknown) => !!b && typeof b === 'object' && ((b as { type?: unknown }).type === 'h2' || isImageBlock(b as RichText[number]));
+/** A block only an article's text keeps (a section heading, a picture, code, a table, a rule, a list inside a list). */
+const isArticleBlock = (b: unknown) => !!b && typeof b === 'object' && ((b as { type?: unknown }).type === 'h2' || isImageBlock(b as RichText[number]) || (isRichBlock(b) && articleOnly(b) !== null));
 
 /** What is wrong with where a synced entry came from, as a hand edit leaves it, or null. */
 /** Whether a stored or given WordPress origin is not a site's address and a post ID. */

@@ -13,6 +13,7 @@ import { declaredTokens } from './tokens';
 import { bindingSlots } from './schema';
 import { installComponent } from './install';
 import { galleryFitProblem, galleryListProp } from '@shared/gallery-field';
+import { isFactField } from '@shared/entry-feed';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 const EMPTY: NodeTree = { rootIds: [], nodes: {} };
@@ -60,6 +61,8 @@ const BYLINE: ReadonlySet<string> = new Set(['publishedAt', 'updatedAt', 'author
  */
 type FieldBlock = 'fact' | 'feature' | 'link' | 'passage' | 'picture' | 'gallery';
 function blockOf(f: CollectionFieldSchema): FieldBlock {
+  // The facts are those a record's card on its collection's index shows too (#1857).
+  if (isFactField(f)) return 'fact';
   switch (f.type) {
     case 'gallery':
       return 'gallery';
@@ -72,7 +75,7 @@ function blockOf(f: CollectionFieldSchema): FieldBlock {
     case 'richtext':
       return 'passage';
     case 'string':
-      return f.multiline ? 'passage' : 'fact';
+      return 'passage';
     default:
       return 'fact';
   }

@@ -174,7 +174,7 @@ describe('moving a page', () => {
     const about = byTitle(s, 'About').id;
     const contact = byTitle(s, 'Contact').id;
     // The spare address was exported for About once: only the batch's start decides it was never served now.
-    s = { ...s, published: { pages: { ...s.published!.pages, '/swap/': about } } };
+    s = { ...s, published: { ...s.published!, pages: { ...s.published!.pages, '/swap/': about } } };
     // Swapping two addresses through a spare one: both old addresses are in use again, and the spare was never served.
     const swap = applyOperations(s, [
       { type: 'page.update', pageId: about, route: '/swap/' },
@@ -197,7 +197,7 @@ describe('moving a page', () => {
     // export once had it at (and the author has since stopped keeping, as an export's address is otherwise kept, #1382).
     const exportedOnce = lookbook();
     const about = byTitle(exportedOnce, 'About').id;
-    const s = { ...exportedOnce, site: { ...exportedOnce.site, droppedAddresses: [{ from: '/work/kitchens/', pageId: about }] }, published: { pages: { ...exportedOnce.published!.pages, '/work/kitchens/': about } } };
+    const s = { ...exportedOnce, site: { ...exportedOnce.site, droppedAddresses: [{ from: '/work/kitchens/', pageId: about }] }, published: { ...exportedOnce.published!, pages: { ...exportedOnce.published!.pages, '/work/kitchens/': about } } };
     const through = applyOperations(s, [
       { type: 'page.update', pageId: byTitle(s, 'About').id, route: '/work/kitchens/' },
       { type: 'page.update', pageId: byTitle(s, 'About').id, route: '/about-us/' },

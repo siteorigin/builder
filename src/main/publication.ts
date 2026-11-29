@@ -155,8 +155,9 @@ export function publicationState(state: ProjectState): ProjectState {
   void _dropped;
   const redirects = [...(live.site.redirects ?? []).map((r) => (kept.has(r.from) && same(kept.get(r.from)!, r) ? kept.get(r.from)! : r)), ...keptPublishedAddresses(live)];
   const site = redirects.length ? { ...shownSite, redirects } : shownSite;
-  const { brief: _brief, sources: _sources, published: _published, ...rest } = live;
+  const { brief: _brief, tasks: _tasks, sources: _sources, published: _published, ...rest } = live;
   void _brief;
+  void _tasks;
   void _sources;
   void _published;
   return { ...rest, manifest, site, collections };

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import type { ComponentDefinition, Condition, ImageValue, InstanceNode, ListItem, LinkValue, PageDoc, ProjectState, PropSchema, ScalarPropSchema, VariantAxis } from '@shared/types';
 import { conditionHolds, conditionRef, stateInitial } from '@shared/types';
 import { effectiveItem, followsPage, teaserFields } from '@shared/page-teasers';
-import type { EditOperation } from '@shared/ops';
+import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
 import { normalizeRoute, validateRoute } from '@shared/routes';
 import { collectionIndexRoutes } from '@shared/archives';
 import { newId } from '@shared/ids';
@@ -79,6 +79,10 @@ export function isArticleHeader(state: ProjectState, def: ComponentDefinition, p
  *  escaped as three characters, and their slashes. */
 const SLUG_CHARS = 1500;
 
+/** What the page is for search engines (Service, Product, Event, How-to), with the facts its author gave. */
+export const STRUCTURED_DATA_DESCRIPTION =
+  'What the page is for search engines, built in (no custom code): Service (serviceType, areaServed), Product (price, currency, availability, offerUrl), Event (startDate, endDate, venue, address) or HowTo (steps); type WebPage clears it. Only facts the author gave or the page shows, never invented. "" or [] clears a fact; steps replaces the whole list.';
+
 export const UPSERT_ARGS = z.object({
   slug: z.string().min(1).max(SLUG_CHARS).describe('Page path such as "services" or "/about/team/". "home" or "/" is the home page.'),
   title: z.string().min(1).max(80).optional().describe('Page title. Defaults to one made from the slug for a new page.'),
@@ -91,6 +95,7 @@ export const UPSERT_ARGS = z.object({
   draft: z.boolean().optional().describe(DRAFT_DESCRIPTION),
   language: z.string().max(20).optional().describe(LANGUAGE_DESCRIPTION),
   translationOf: z.string().max(120).optional().describe(TRANSLATION_DESCRIPTION),
+  structuredData: STRUCTURED_DATA_PATCH_BRIEF.optional().describe(STRUCTURED_DATA_DESCRIPTION),
   articleDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe(ARTICLE_DATE_DESCRIPTION),
   byline: z.string().max(80).optional().describe('Article byline.'),
   excerpt: z.string().max(320).optional().describe('Article summary.'),
@@ -107,7 +112,7 @@ export const UPSERT_DESCRIPTION =
   'Create or update a whole page in one call, top to bottom; addToHeaderNav / addToFooterNav ask for its menu links. No page IDs or revisions needed. From copy or notes the user supplies, put every block of it, in reading order, in the section that fits it, keeping its wording, figures, lists, quotes and links, add nothing the copy does not call for, and set or clear each sample text the section shows so only the supplied copy remains. On an existing page, a section with the same componentId is updated in place (props you omit keep their value; a list you send sets its items and their order, and an item keeps the fields you omit when it has its id from read_page, or no id and the same name or title as exactly one existing item); other existing sections stay unless removeOtherSections is true. Pass it when a draft of the whole page replaces a title-only introduction or starter sample sections, or when the user asks to replace the page; never to add to a page, and keep sections the author wrote otherwise. Internal links may use the route of a page you have not built yet; they connect when that page is created. If a section is invalid, nothing is applied and the error names the section and field: call again with repair: true and only that section, with its index.';
 
 export const UPSERT_BRIEF =
-  'Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked. Links may use routes of pages not built yet. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index.';
+  'Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked. Links may use routes of pages not built yet. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave; steps replaces the whole list.';
 
 /** A link whose page does not exist yet. It connects as soon as a page takes that route. */
 export interface PendingLink {
@@ -882,6 +887,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     ...(args.socialImage !== undefined ? { socialImage: image || null } : {}),
     ...(args.noindex !== undefined ? { noindex: args.noindex } : {}),
     ...(args.canonical !== undefined ? { canonical: args.canonical } : {}),
+    ...(args.structuredData !== undefined ? { structuredData: args.structuredData } : {}),
     ...(args.draft !== undefined ? { draft: args.draft } : {}),
     ...(args.language !== undefined ? { language: args.language.trim() } : {}),
     ...(linkTranslationTo !== undefined ? { linkTranslationTo } : {}),
@@ -1046,6 +1052,13 @@ export function focusedListing(state: ProjectState, def: ComponentDefinition): C
 /** Tool schema for one project: each section is typed by its component, with closed props. */
 /** `only`: the route of the one page a run may build; the call then cannot link the page to a translation either. */
 /** `focused`: a small model's run, whose tool lists only what focusedListing keeps. */
+/** The page's structured data as a JSON schema, for the tool schema built by hand. */
+function structuredDataSchema(): JsonSchema {
+  const schema = z.toJSONSchema(STRUCTURED_DATA_PATCH_BRIEF, { unrepresentable: 'any', io: 'input' }) as JsonSchema;
+  delete schema.$schema;
+  return { ...schema, description: STRUCTURED_DATA_DESCRIPTION };
+}
+
 export function upsertToolSchema(state: ProjectState, only?: string, focused = false): JsonSchema {
   // A section that lists a collection's posts shows nothing until the project has a collection: it is offered from then.
   const offered = (d: ComponentDefinition) => hasCollections(state) || !listsEntries(d);
@@ -1098,6 +1111,7 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
       draft: { type: 'boolean', description: DRAFT_DESCRIPTION },
       language: { type: 'string', maxLength: 20, description: LANGUAGE_DESCRIPTION },
       ...(only ? {} : { translationOf: { type: 'string', maxLength: 120, description: TRANSLATION_DESCRIPTION } }),
+      structuredData: structuredDataSchema(),
       articleDate: { type: 'string', description: ARTICLE_DATE_DESCRIPTION },
       byline: { type: 'string', maxLength: 80 },
       excerpt: { type: 'string', maxLength: 320 },

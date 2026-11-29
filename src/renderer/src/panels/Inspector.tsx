@@ -59,7 +59,7 @@ import { entryQuery, listsEntries } from '@shared/entry-feed';
 import { listedCollection, postAt, postShown } from '../lib/posts';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
-import { recoverInspectorFocus } from '../lib/inspector-focus';
+import { fieldControl, recoverInspectorFocus } from '../lib/inspector-focus';
 import { usePanelHidden } from '../lib/hideable';
 import { seoDocument } from '../lib/seo-view';
 import { STATE_WORDS, STYLE_BINDING_KINDS, cascadeStyles, columnLayoutPart, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
@@ -128,6 +128,7 @@ import { BindingControl, PartSection, PropertiesSection, SlotsSection, StyleTarg
 import { PlacedSlotsSection } from './PlacedSlotsSection';
 import { LivePreview } from './InsertPanel';
 import { EntryBoundNote, EntryFieldsSection } from './EntryFields';
+import { FormEndpointPicks } from './FormEndpointPicks';
 import { ListSourceSwitch, LoopSourceControls } from './CollectionListControls';
 import { loopMembers } from '@engine/collection-sources';
 import { sampleEntries } from '../lib/template-view';
@@ -149,13 +150,15 @@ function formKeyNotes(def: ComponentDefinition, value: unknown): ((item: ListIte
 
 /**
  * Under a contact form's service setting: how to get it from the service. A value entered that the service won't
- * take is flagged here, beside it; a setting still empty is said in the problems above the sections.
+ * take is flagged here, beside it; a setting still empty is said in the problems above the sections. An endpoint that
+ * can be one of the site's own lists those it has, to pick (#1879), unless the form can't be changed here.
  */
-function formServiceHint(service: FormServiceSetup, entered: boolean): ReactNode {
+function formServiceHint(service: FormServiceSetup, value: unknown, pick?: (route: string) => void): ReactNode {
   return (
     <>
-      {entered && service.problem && <span className="field-warning">{service.problem}</span>}
+      {!!String(value ?? '').trim() && service.problem && <span className="field-warning">{service.problem}</span>}
       {service.setup}
+      {service.projectEndpoints && pick && !isBinding(value) && <FormEndpointPicks value={value} onPick={pick} />}
     </>
   );
 }
@@ -437,7 +440,7 @@ const REVEAL_FIELD_MS = 1000;
 function revealField(slot: HTMLElement) {
   // A `display: contents` wrapper has no box of its own: ring the field inside it. A field that is its own slot rings itself.
   const box = getComputedStyle(slot).display === 'contents' ? ((slot.firstElementChild as HTMLElement | null) ?? slot) : slot;
-  const control = slot.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, select, [contenteditable="true"], button');
+  const control = fieldControl(slot);
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   box.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
   control?.focus({ preventScroll: true });
@@ -1278,7 +1281,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
         ]
   );
   // A contact form shows only the setting its service needs. The others keep their values for a switch back.
-  const service = formServiceSetup(def, node.props);
+  const service = formServiceSetup(def, node.props, state.site);
   // A header without a logo leaves out the logo's size; it keeps its value for the next logo.
   const headerHidden = headerHiddenProps(state, def, node.props);
   // A heading level changes the page outline, not the look: it comes after the content rather than between a
@@ -1410,7 +1413,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   name={key}
                   schema={isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema}
                   label={label}
-                  hint={service && key === service.prop ? formServiceHint(service, !!String(node.props[key] ?? '').trim()) : (videoHint(videoNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
+                  hint={service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : (videoHint(videoNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
                   onChange={(v, edit) => claim(key, {}, () => set(key, v, edit))}
                   onField={(field, v, edit) => claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, here), `${node.id}:${key}:${field}`))}

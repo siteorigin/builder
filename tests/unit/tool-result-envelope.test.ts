@@ -134,7 +134,12 @@ interface Case {
   seed?: (session: ProjectSession) => Promise<unknown>;
   /** What the author asks, for a tool offered only to a request that asks for it (open_page, the brief tool #1407). */
   request?: string;
+  /** What the request carries beside its words: a text file it attached, for the tool that reads one (#1925). */
+  context?: Partial<ChatContext>;
 }
+
+/** A text file attached to the request (#1925), for read_attached_file to read. */
+const NOTES_FILE = { id: 'tf_notes1', name: 'notes.md', text: '# Notes\n\nOpening hours: 9 to 5.' };
 
 /** The author's own change, for step_history to undo. */
 const authorEdit = (session: ProjectSession) => session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] }, { label: 'Rename Home', source: 'user' });
@@ -231,6 +236,7 @@ const CASES = {
   bind_definition_field: { where: 'design', ok: () => ({ nodeId: 'actions', field: 'when', binding: null }), fail: () => ({ nodeId: 'heading', field: 'text', binding: { $prop: 'nothing' } }), code: 'INVALID_ARGUMENT' },
   manage_component_prop: { where: 'design', ok: () => ({ change: { action: 'add', prop: 'badge', label: 'Badge', type: 'string', default: 'New' } }), fail: () => ({ change: { action: 'remove', prop: 'nothing' } }), code: 'VALIDATION_FAILED' },
   manage_component_state: { where: 'design', ok: () => ({ change: { action: 'add', state: 'plan', label: 'Plan', type: 'enum', options: ['monthly', 'annual'] } }), fail: () => ({ change: { action: 'remove', state: 'nothing' } }), code: 'VALIDATION_FAILED' },
+  set_component_placement: { where: 'design', ok: () => ({ insertAs: 'element' }), fail: () => ({ insertAs: 'sidebar' }), code: 'INVALID_ARGUMENT' },
   style_definition_element: { where: 'design', ok: () => ({ partId: 'root', scope: 'phone', styles: [{ property: 'paddingBlock', value: { token: 'space.lg' } }] }), fail: () => ({ partId: 'nothing', scope: 'base', styles: [{ property: 'gap', value: { token: 'space.lg' } }] }), code: 'VALIDATION_FAILED' },
   add_definition_variant: { where: 'design', ok: () => ({ axis: 'tone', option: 'bold', label: 'Bold' }), fail: () => ({ axis: 'tone', option: 'muted', label: 'Muted again' }), code: 'VALIDATION_FAILED' },
   insert_definition_node: { where: 'design', ok: () => ({ parentId: 'content', primitive: 'paragraph', text: 'Made by hand' }), fail: () => ({ parentId: 'heading', primitive: 'icon' }), code: 'VALIDATION_FAILED' },
@@ -238,7 +244,10 @@ const CASES = {
   set_preview: { where: 'ask', ok: () => ({ viewport: 'phone' }), fail: () => ({}), code: 'INVALID_ARGUMENT' },
   step_history: { where: 'site', seed: authorEdit, ok: () => ({ direction: 'undo' }), fail: () => ({ direction: 'sideways' }), code: 'INVALID_ARGUMENT' },
   open_in_editor: { where: 'ask', request: 'Open Site Styles', ok: () => ({ view: 'site_styles' }), fail: () => ({ view: 'entry', target: 'Nowhere at all' }), code: 'INVALID_ARGUMENT' },
-  save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch' }), fail: () => ({ name: '   ' }), code: 'INVALID_ARGUMENT' }
+  read_attached_file: { where: 'ask', context: { textFiles: [NOTES_FILE] }, ok: () => ({ fileId: NOTES_FILE.id }), fail: () => ({ fileId: 'tf_missing' }), code: 'INVALID_ARGUMENT' },
+  save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch' }), fail: () => ({ name: '   ' }), code: 'INVALID_ARGUMENT' },
+  list_review_editions: { where: 'site', request: 'Which client review editions do I have?', ok: () => ({}), fail: () => 'all of them', code: 'INVALID_ARGUMENT' },
+  capture_review_edition: { where: 'site', request: 'Capture a client review edition of Home', ok: () => ({ routes: ['/'] }), fail: () => ({ routes: ['/nowhere/'] }), code: 'INVALID_ARGUMENT' }
 } satisfies Record<ToolName, Case>;
 
 /** A measured case, as the component preview reports one with nothing wrong. */
@@ -274,6 +283,7 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
   return {
     state: () => session.state,
     revision: () => session.revision,
+    attachedFile: (id) => (id === NOTES_FILE.id ? NOTES_FILE : null),
     diagnostics: () => session.diagnostics(),
     apply: (operations, expectedRevision, label, key, grants) => session.apply({ operations, expectedRevision }, { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}) }),
     briefWrite: () => ({ actions: BRIEF_ACTIONS }),
@@ -293,6 +303,9 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
       if (session.activeRun?.id !== 'run_envelope') await session.beginRun('run_envelope');
       return session.saveVersionForRun('run_envelope', name);
     },
+    // As a run the author asked for a client review edition lists and queues one (#1984).
+    reviewEditions: async () => [],
+    queueReviewEdition: (pages, widths) => ({ ok: true, pages, widths }),
     macros: newMacroMemory(),
     selection: () => (sel ? { owner: sel.owner, nodeId: sel.nodeId } : null),
     definitionTarget: () => (where === 'design' ? { definitionId: design } : null),
@@ -380,7 +393,7 @@ describe('one result envelope for every tool (#744)', () => {
     const caps: Partial<ModelCapabilities> = c.where === 'design' ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 } : {};
     const { run } = runner(session, turns, caps);
     const sel = selectionAt(session.state, c.where);
-    await run(c.request ?? 'Go on', { selection: sel, selectionLabel: sel ? 'the selection' : null, ...(c.where === 'design' ? { component: { id: ids.design, name: 'Split hero' } } : {}), ...(c.where === 'ask' ? { mode: 'ask' as const } : {}), ...(c.where === 'layout' ? { template: { collectionId: 'posts', name: 'Posts' } } : {}) });
+    await run(c.request ?? 'Go on', { selection: sel, selectionLabel: sel ? 'the selection' : null, ...(c.where === 'design' ? { component: { id: ids.design, name: 'Split hero' } } : {}), ...(c.where === 'ask' ? { mode: 'ask' as const } : {}), ...(c.where === 'layout' ? { template: { collectionId: 'posts', name: 'Posts' } } : {}), ...c.context });
     // Offered at each call, so each result is the tool's own, never a refusal of a tool the step did not offer.
     for (const tools of offered) expect(tools, `${name} is offered ${c.where === 'site' ? 'to a site run' : `with ${c.where}`}`).toContain(name);
     const ok = results.get('call_ok')!;
@@ -447,6 +460,8 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
     onBusyChange: () => undefined,
     sources: () => sourcesOf(session),
     controlPreview: previewAnswer,
+    reviewEditions: async () => [],
+    captureReviewEdition: async () => ({ ok: false, message: 'Review pages cannot be captured here.' }),
     ...extra
   });
   const run = async (text: string, ctx: Partial<ChatContext> = {}) => {

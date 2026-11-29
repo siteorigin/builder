@@ -5,7 +5,7 @@ import type { Conversation, ConversationSummary } from '@shared/api';
 import { cleanTitle, matchConversation, TITLE_MAX, type ConversationMatch } from '@shared/conversations';
 import { api, confirmDialog, errorText, getState, setState, toast, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
-import { draftFor, imagesFor, withDraft, withImages } from '../lib/chatDrafts';
+import { draftFor, imagesFor, textFilesFor, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
 import { retargetDrops } from '../lib/chat-drop';
 import { activityPhrase, matchExcerpt, runLabel } from '../lib/conversations';
 import { isImeComposing } from '../lib/ime';
@@ -122,7 +122,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
 
   // How many there are, said once typing pauses rather than on every key.
   const count = searching ? (rows.length ? `Showing ${rows.length} of ${plural(items.length, 'conversation', 'conversations')}` : '') : plural(items.length, 'conversation', 'conversations');
-  const spoken = searching && !rows.length ? `No conversation has “${query.trim()}” in its name or requests.` : count;
+  const spoken = searching && !rows.length ? `No conversation has “${query.trim()}” in its name, requests, replies or changes.` : count;
   const [said, setSaid] = useState(spoken);
   useEffect(() => {
     const t = setTimeout(() => setSaid(spoken), 450);
@@ -219,7 +219,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
   const remove = async (c: ConversationSummary, index: number) => {
     if (busy || editBlocked) return;
     const s = getState();
-    const unsent = !!draftFor(s.chatDrafts, c.id).trim() || imagesFor(s.chatImages, c.id).length > 0;
+    const unsent = !!draftFor(s.chatDrafts, c.id).trim() || imagesFor(s.chatImages, c.id).length > 0 || textFilesFor(s.chatTextFiles, c.id).length > 0;
     const first = c.prompts[0];
     const yes = await confirmDialog({
       title: 'Delete this conversation?',
@@ -264,6 +264,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
     setState({
       chatDrafts: withDraft(now.chatDrafts, c.id, ''),
       chatImages: withImages(now.chatImages, c.id, []),
+      chatTextFiles: withTextFiles(now.chatTextFiles, c.id, []),
       ...(now.conversation?.id === c.id ? { conversation: r.active } : {})
     });
     toast(`Deleted “${shownTitle(c)}”.`, 'info');
@@ -345,7 +346,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
           className="input"
           type="search"
           aria-label="Find a conversation"
-          placeholder="Find by name or by anything you asked"
+          placeholder="Find by name, request, reply or change"
           data-autofocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -375,7 +376,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
           {items.length ? (
             <>
               <SearchX aria-hidden="true" />
-              <span>No conversation has “{query.trim()}” in its name or requests.</span>
+              <span>No conversation has “{query.trim()}” in its name, requests, replies or changes.</span>
               <button type="button" className="link-btn" onClick={clearSearch}>
                 Clear search
               </button>
@@ -402,9 +403,10 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                   const editing = renaming?.id === c.id;
                   const current = c.id === openId;
                   const first = c.prompts[0] ?? '';
-                  // A search's match when it is in a request; otherwise the first request, when the title doesn't
+                  // A search's match when it is in a request, reply or change; otherwise the first request, when the title doesn't
                   // already say all of it. A title cut from that request gives way to the request itself.
-                  const shown = match?.in === 'prompt' ? matchExcerpt(match) : null;
+                  const shown = match && match.in !== 'title' ? matchExcerpt(match) : null;
+                  const shownKind = match?.in === 'reply' ? 'Reply' : match?.in === 'change' ? 'Change' : null;
                   const titleHit = match?.in === 'title' ? match : null;
                   const cutFrom = !shown && cutFromRequest(c);
                   const name = shownTitle(c);
@@ -460,6 +462,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                         <span id={about} className="conversation-about">
                           {shown ? (
                             <span className="conversation-prompt" data-testid="conversation-match">
+                              {shownKind && <span className="conversation-match-kind">{shownKind}: </span>}
                               {shown.before}
                               <mark>{shown.hit}</mark>
                               {shown.after}

@@ -152,10 +152,12 @@ function tableSchema(description?: string): JsonSchema {
   const text = (max: number): JsonSchema => (description ? { type: 'string', maxLength: max } : { type: 'string' });
   return {
     type: 'object',
-    ...(description ? { description: `${description}. Column names, then one row per entry with one text per column, in column order. Replaces the whole table.` } : {}),
+    ...(description
+      ? { description: `${description}. Column names, then one row per entry with one text per column, in column order; a cell is one line that may hold **bold**, *italic* and [label](/route/) links. Replaces the whole table; align a column (end for prices and times) with instance.editTable alignColumn.` }
+      : {}),
     properties: {
       columns: { type: 'array', minItems: 1, maxItems: TABLE_LIMITS.columns, items: text(TABLE_LIMITS.label) },
-      rows: { type: 'array', maxItems: TABLE_LIMITS.rows, items: { type: 'array', maxItems: TABLE_LIMITS.columns, items: text(TABLE_LIMITS.cell) } }
+      rows: { type: 'array', maxItems: TABLE_LIMITS.rows, items: { type: 'array', maxItems: TABLE_LIMITS.columns, items: text(TABLE_LIMITS.cellSource) } }
     },
     required: ['columns', 'rows'],
     additionalProperties: false

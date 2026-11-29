@@ -18,14 +18,7 @@ import { setStudioView } from '../lib/actions';
 import { placementOption, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioStates, studioVariants } from '../lib/studio';
 import { itemStatePositions } from '../lib/ui-state';
 import { declaredState } from '@engine/schema';
-import { STUDIO_SAMPLES, studioSampleProps, type StudioSample } from '../lib/studio-samples';
-
-/** Whether a sample fills at least one of the component's fields with something other than its starting value. */
-function sampleChanges(def: ComponentDefinition, sample: StudioSample): boolean {
-  const props = studioSampleProps(def, sample);
-  if (!props) return false;
-  return Object.entries(props).some(([name, v]) => JSON.stringify(v) !== JSON.stringify((def.properties as Record<string, { default?: unknown }>)[name]?.default));
-}
+import { STUDIO_SAMPLES, sampleChanges } from '../lib/studio-samples';
 
 export function StudioControls({ def }: { def: ComponentDefinition }) {
   const uid = useId();

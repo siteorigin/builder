@@ -57,6 +57,7 @@ import { desktopForLaunch, headlessSwitches, launchMode } from './headless-deskt
 import { setEditorHandOff } from './external-editor';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
+import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
 import { installSourceTestHosts } from './sources/test-hosts';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
@@ -282,7 +283,7 @@ function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions
           clearTimeout(timer);
           resolve(r && typeof r === 'object' && !(r as { error?: unknown }).error && previewRevision !== null ? { ...r, previewRevision } : r);
         });
-        controller.send('inspect:request', { requestId, pageId, width, ...(revision !== null ? { revision } : {}), ...(opts.targets ? { targets: opts.targets } : {}), ...(opts.focus ? { focus: opts.focus } : {}) });
+        controller.send('inspect:request', { requestId, pageId, width, ...(revision !== null ? { revision } : {}), ...(opts.targets ? { targets: opts.targets } : {}), ...(opts.focus ? { focus: opts.focus } : {}), ...(opts.scheme ? { scheme: opts.scheme } : {}) });
       })
       .catch((e: unknown) => {
         // A request that could not be made is answered now, not at the deadline.
@@ -569,7 +570,9 @@ const orchestrator = new Orchestrator({
   controlPreview,
   fileDiagnostics: () => controller.fileDiagnostics(),
   performance: () => controller.performanceStatus(),
-  inspectComponent: (steps, signal) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS }, signal),
+  reviewEditions: () => controller.reviewEditions(),
+  captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
+  inspectComponent: (steps, signal, scheme) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) }, signal),
   sources: (signal) => controller.agentSources(signal),
   onBusyChange: (busy) => {
     perf.mark(busy ? 'ai.runStart' : 'ai.runEnd');
@@ -899,7 +902,9 @@ function registerIpc() {
   // these only when a text field owns history; project history goes through project:undo and project:redo.
   handle('edit:undo', () => win?.webContents.undo());
   handle('edit:redo', () => win?.webContents.redo());
-  handle('project:undo', () => learnHistory('undo', () => controller.session?.undo()));
+  // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).
+  const aiHolds = (direction: 'undo' | 'redo') => ({ ok: false, revision: controller.session?.revision ?? 0, error: { code: 'BUSY' as const, message: `Stop the AI before ${direction === 'undo' ? 'undoing' : 'redoing'}.`, recoverable: true } });
+  handle('project:undo', () => (controller.aiBusy() ? aiHolds('undo') : learnHistory('undo', () => controller.session?.undo())));
   handle('project:undoEntry', (entryId: unknown, key: unknown) =>
     typeof entryId === 'string' && typeof key === 'string'
       ? learnHistory('history', () => controller.undoEntry(entryId, key))
@@ -914,7 +919,7 @@ function registerIpc() {
       ? learnHistory('review', () => controller.revertAiTurn(entryId, { revision: revision as number, history }, key))
       : { ok: false, revision: controller.session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: false } };
   });
-  handle('project:redo', () => learnHistory('redo', () => controller.session?.redo()));
+  handle('project:redo', () => (controller.aiBusy() ? aiHolds('redo') : learnHistory('redo', () => controller.session?.redo())));
   // What History showed: the revision it stood at and how many changes the step takes.
   const shown = (v: unknown): v is { revision: number; count: number } => {
     const o = v as Record<string, unknown> | null;
@@ -1015,11 +1020,15 @@ function registerIpc() {
   );
   // Export builds from the project folder and needs the writer lock (spec 20).
   handle('project:exportSource', (format?: unknown) => (readOnlyReason() ? { ok: false, message: readOnlyReason(), warnings: [] } : controller.exportSource(format === 'zip' ? 'zip' : 'folder')));
-  handle('project:exportStatic', (format?: unknown, published?: unknown) =>
+  handle('project:exportStatic', (format?: unknown, published?: unknown, id?: unknown) =>
     readOnlyReason()
       ? { ok: false, message: readOnlyReason(), warnings: [] }
-      : controller.exportStatic(format === 'zip' ? 'zip' : 'folder', Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined)
+      : controller.exportStatic(format === 'zip' ? 'zip' : 'folder', Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined, typeof id === 'string' ? id : undefined)
   );
+  // The author calls a website export off from its dialog (#1891): only the one asked for with that ID.
+  handle('project:stopExport', (id: unknown) => controller.stopExport(id));
+  // Checking a delivered website's pages again only reads the folder it was delivered to.
+  handle('project:recheckExportPages', (id?: unknown) => (typeof id === 'string' ? controller.recheckExportPages(id) : { ok: false, message: 'No export was named.' }));
   // Client review (#1133, #1134): capturing an edition builds the site as an export does, so it needs the writer lock;
   // saving one as its offline sheet only reads the project.
   handle('project:reviewEditions', () => controller.reviewEditions());
@@ -1200,6 +1209,11 @@ function registerIpc() {
     return readOnlyReason() ? (await orchestrator.loadConversations()).active : orchestrator.clearHistory();
   });
   // A question may be asked of a project another app is editing; the orchestrator decides (it writes nothing).
+  // Text files to attach to a message (#1925): only those the chooser returned are read.
+  handle('ai:chooseTextFiles', async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Attach text files', properties: ['openFile', 'multiSelections'], filters: TEXT_FILE_FILTERS });
+    return r.canceled || !r.filePaths.length ? null : readChosenTextFiles(r.filePaths);
+  });
   handle('ai:send', (text: string, ctx, conversationId?: string, recipient?: unknown) => sendAi(text, ctx, typeof conversationId === 'string' ? conversationId : undefined, recipient));
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
   handle('ai:stop', (runId?: unknown) => (typeof runId === 'string' ? orchestrator.stopRun(runId) : orchestrator.stop()));
@@ -1469,8 +1483,9 @@ async function createWindow() {
   self.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason !== 'clean-exit') console.error(`The editor stopped working (${details.reason}, exit code ${details.exitCode}).`);
     recordingShortcut = false;
-    // Nobody is left to see or stop the code workspace's checks.
+    // Nobody is left to see or stop the code workspace's checks, nor a website export (#1891).
     void controller.stopProjectChecks();
+    controller.cancelSiteExports();
     if (!self.webContents.isDestroyed()) self.webContents.setIgnoreMenuShortcuts(false);
     desktop?.windows.gone(selfId, { closed: false });
     committed = false;
@@ -1526,6 +1541,8 @@ async function createWindow() {
     recovery.settle();
     menuCommands.unready(self);
     controller.cancelOpen();
+    // A website export the replaced editor started is called off: nobody can see it or stop it now (#1891).
+    controller.cancelSiteExports();
     // The Welcome that pointed at a project is gone with the old page: its preview stops.
     void controller.dropWarm();
     pastedImages.releaseAll();
@@ -1543,6 +1560,8 @@ async function createWindow() {
     thumbCapturer.dispose();
     // A review edition being captured is called off first: pictures the closed editor could not take are not kept.
     controller.cancelReviewCapture();
+    // So is a website export not yet being saved (#1891): nobody is left to see where it went.
+    controller.cancelSiteExports();
     reviewShooter.dispose();
     pageChecker.dispose();
     menuCommands.closed(self);

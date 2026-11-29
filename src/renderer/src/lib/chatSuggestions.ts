@@ -4,6 +4,7 @@ import { propBindingValue } from '@shared/bindings';
 import { isBinding } from '@shared/types';
 import { keptPublishedAddresses } from '@shared/collections';
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
+import { cellWords } from '@shared/table-cells';
 import { childLists, headerMenuRoom } from '@engine/tree';
 import { listPropFor, refLabel, resolveRef } from './model';
 
@@ -140,7 +141,7 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       const t = (v && typeof v === 'object' ? v : schema.default) as { columns?: unknown; rows?: unknown };
       const texts = [
         ...(Array.isArray(t.columns) ? t.columns : []).map((c) => (c && typeof c === 'object' ? (c as { label?: unknown }).label : '')),
-        ...(Array.isArray(t.rows) ? t.rows : []).flatMap((r) => Object.values((r && typeof r === 'object' && (r as { cells?: object }).cells) || {}))
+        ...(Array.isArray(t.rows) ? t.rows : []).flatMap((r) => Object.values((r && typeof r === 'object' && (r as { cells?: object }).cells) || {}).map(cellWords))
       ];
       copy(texts.filter((x) => typeof x === 'string' && x.trim()).join(' '));
     } else if (schema.type === 'image') {
