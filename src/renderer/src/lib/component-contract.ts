@@ -3,11 +3,11 @@
  * properties, and the design's fields bound to them), which inner elements each placement may style (its parts), and
  * the looks a placement chooses between (its variants). Every helper plans operations; the engine checks them.
  */
-import type { ComponentDefinition, GraphNode, PartDef, ProjectState, PropSchema, ScalarPropSchema, VariantAxis } from '@shared/types';
+import type { ComponentDefinition, GraphNode, PartDef, ProjectState, PropSchema, ScalarPropSchema, StyleValue, TokenGroup, VariantAxis } from '@shared/types';
 import { isBinding } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { acceptedTypes, bindingProblem, bindingSites, isProtoKey, styleBindingSites, type BindField } from '@engine/schema';
-import { STYLE_PROP_MAP } from '@shared/styles';
+import { STYLE_PROP_MAP, stylePropBindingError } from '@shared/styles';
 import { instancesOf } from '@engine/tree';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { fieldsOf, optionalSchema } from '@shared/required';
@@ -134,6 +134,30 @@ export function bindNewProperty(state: ProjectState, def: ComponentDefinition, n
       { type: 'node.setBinding', owner: owner(def), nodeId: node.id, field, binding: { $prop: prop } }
     ]
   };
+}
+
+/**
+ * A new site style property one style of a node can follow, so each placement chooses it: the group it picks from (the
+ * site style the element uses now decides, where the style takes several) and the token it starts at, so every
+ * placement keeps what it showed. Its label is "Heading text color", which Studio can rename. Null when the style takes
+ * no site style a property could pick, or the component has no room for another property.
+ */
+export function newStyleProperty(state: ProjectState, def: ComponentDefinition, node: GraphNode, styleProp: string, start: StyleValue | undefined): { prop: string; operation: EditOperation } | null {
+  if (Object.keys(def.properties).length >= MAX_PROPERTIES || !Object.hasOwn(STYLE_PROP_MAP, styleProp)) return null;
+  const style = STYLE_PROP_MAP[styleProp];
+  const groups: TokenGroup[] = style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
+  const fits = (g: TokenGroup) => !stylePropBindingError(styleProp, 'new', { type: 'token', tokenGroup: g });
+  const token = start && typeof start === 'object' && typeof start.token === 'string' ? start.token : undefined;
+  const own = groups.find((g) => token?.startsWith(`${g}.`) && fits(g));
+  const group = own ?? groups.find(fits);
+  if (!group) return null;
+  const words = `${nodeName(node)} ${style.label.toLowerCase()}`;
+  const labels = new Set(Object.values(def.properties).map((p) => p.label.trim().toLowerCase()));
+  let label = words;
+  for (let n = 2; labels.has(label.toLowerCase()); n++) label = `${words} ${n}`;
+  const prop = freeName(toCodeName(label) ?? toCodeName(style.id) ?? 'style', takenPropNames(state, def), validPropName);
+  // Without a token of its group, the property starts on the group's first (see normalizePropSchema).
+  return { prop, operation: { type: 'component.setPropSchema', definitionId: def.id, prop, schema: { type: 'token', label, tokenGroup: group, ...(own ? { default: token } : {}) } } };
 }
 
 /** A property (or one field of an object property) that a node's field can show. */

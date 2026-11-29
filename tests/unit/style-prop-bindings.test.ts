@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { defFile, generateManagedComponent, generateProject, generateStandaloneComponent, nodeClass } from '@generator/index';
-import { propertyUses } from '../../src/renderer/src/lib/component-contract';
+import { newStyleProperty, propertyUses } from '../../src/renderer/src/lib/component-contract';
 import { removeRendered, serverHtml } from './generated-site';
 
 afterAll(removeRendered);
@@ -161,6 +161,22 @@ describe('managed design styles that follow site style properties (#1801)', () =
     // Neither writes a declaration.
     const css = generateProject(broken).get('src/lib/siteorigin/styles/components.css')!;
     expect(css).not.toContain('--_so-prop');
+  });
+
+  it('makes a new site style property from a style, starting where the element is, in one change with the binding', () => {
+    const { s, defId, owner, root, heading } = badge();
+    const def = s.components[defId];
+    const plan = newStyleProperty(s, def, def.tree!.nodes[heading], 'color', { token: 'color.accent', alpha: 0.5 })!;
+    const r = applyOperations(s, [plan.operation, style(owner, heading, 'color', { $prop: plan.prop })]);
+    const made = r.state.components[defId];
+    expect(made.properties[plan.prop]).toMatchObject({ type: 'token', tokenGroup: 'color', default: { token: 'color.accent' } });
+    expect(made.properties[plan.prop].label).toMatch(/text color$/);
+    expect(made.tree!.nodes[heading]).toMatchObject({ styles: { base: { color: { $prop: plan.prop } } } });
+    // Side padding never follows a page width: a gutter there makes a space property, starting on the first space.
+    const padding = newStyleProperty(s, def, def.tree!.nodes[root], 'paddingInline', { token: 'container.gutter' })!;
+    expect(padding.operation).toMatchObject({ schema: { type: 'token', tokenGroup: 'space' } });
+    expect((padding.operation as { schema: Record<string, unknown> }).schema.default).toBeUndefined();
+    expect(newStyleProperty(s, def, def.tree!.nodes[heading], 'textStyle', { token: 'text.h2' })).toBeNull();
   });
 
   it('paints each placement with its own choice: the rule reads a variable each bound element sets from the property', async () => {

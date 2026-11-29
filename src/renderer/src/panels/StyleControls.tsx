@@ -261,7 +261,8 @@ export function StyleControls({
   states = true,
   grouped,
   statePart,
-  properties
+  properties,
+  onNewProperty
 }: {
   styles: ResponsiveStyles | undefined;
   inherited: ResponsiveStyles | undefined;
@@ -315,6 +316,11 @@ export function StyleControls({
    * may follow, so each placement's choice paints it. They are offered beside Site styles where the group fits.
    */
   properties?: Record<string, PropSchema>;
+  /**
+   * With `properties`: make a new site style property that a style follows, starting at `start` (the value it shows),
+   * so each placement chooses it. Offered beside the component's properties.
+   */
+  onNewProperty?: (prop: string, start: StyleValue | undefined, state?: StyleState) => void;
 }) {
   const scope = useStore((s) => s.styleScope);
   const chosenState = useStore((s) => s.styleState);
@@ -508,7 +514,7 @@ export function StyleControls({
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
             />
           ) : (
-            <Control def={p} label={label} value={value} under={under} underText={underText} underFrom={underFrom} tokens={tokens} properties={properties} state={state} describedBy={lines.length ? sourceId : undefined} onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)} />
+            <Control def={p} label={label} value={value} under={under} underText={underText} underFrom={underFrom} tokens={tokens} properties={properties} onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined} state={state} describedBy={lines.length ? sourceId : undefined} onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)} />
           )}
         </div>
         {lines.length > 0 && (
@@ -759,6 +765,7 @@ function Control({
   underFrom,
   tokens,
   properties,
+  onNewProperty,
   state: styleState,
   describedBy,
   onSet
@@ -773,6 +780,8 @@ function Control({
   tokens: TokenDef[];
   /** The component properties a style here may follow (see StyleControls). */
   properties?: Record<string, PropSchema>;
+  /** Make a new site style property this style follows, starting at the value it shows. */
+  onNewProperty?: (start: StyleValue | undefined) => void;
   /** The interactive state being edited, or null for the resting style. */
   state: StyleState | null;
   describedBy?: string;
@@ -881,6 +890,8 @@ function Control({
   // A component property it follows, or may: only one whose every choice the style takes.
   const bound = isStylePropRef(value) ? value : undefined;
   const followable = Object.entries(properties ?? {}).filter(([name, schema]) => schema.type === 'token' && !stylePropBindingError(def.id, name, schema));
+  const groups = def.tokenGroup === undefined ? [] : Array.isArray(def.tokenGroup) ? def.tokenGroup : [def.tokenGroup];
+  const creatable = !!onNewProperty && groups.some((g) => !stylePropBindingError(def.id, 'new', { type: 'token', tokenGroup: g }));
   const literal = set && !linked && !bound && !def.options?.some((o) => o.value === String(value));
   const selectValue = drafting || literal ? 'custom' : !set ? '' : linked ? `token:${value.token}` : bound ? `prop:${bound.$prop}` : String(value);
   const custom = selectValue === 'custom';
@@ -951,6 +962,7 @@ function Control({
             // Another site color keeps the strength the link in effect paints at.
             else if (v.startsWith('token:')) onSet(isToken(current) && partStrength(current) && def.kind === 'color' && !bound ? { token: v.slice(6), alpha: current.alpha } : { token: v.slice(6) });
             else if (v.startsWith('prop:')) onSet({ $prop: v.slice(5) });
+            else if (v === 'newprop') onNewProperty?.(current);
             else onSet(v);
           }}
         >
@@ -970,13 +982,14 @@ function Control({
             </optgroup>
           )}
           {linked && !tokOpts.some((t) => t.id === value.token) && <option value={`token:${value.token}`}>{describeStyleValue(def, value, tokens)}</option>}
-          {followable.length > 0 && (
+          {(followable.length > 0 || creatable) && (
             <optgroup label="Component properties">
               {followable.map(([name, schema]) => (
                 <option key={name} value={`prop:${name}`}>
                   {`${schema.label || name} (property)`}
                 </option>
               ))}
+              {creatable && <option value="newprop">Each placement chooses…</option>}
             </optgroup>
           )}
           {bound && !followable.some(([name]) => name === bound.$prop) && <option value={`prop:${bound.$prop}`}>{describeStyleValue(def, bound, tokens, properties)}</option>}
