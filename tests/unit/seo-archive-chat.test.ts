@@ -116,7 +116,7 @@ describe('update_archive_seo', () => {
     const h = sessionHost(session);
     expect(JSON.stringify((await tool(h, { collectionId: 'blog', description: 'x' })).content)).toMatch(/Collections: journal/);
     expect(JSON.stringify((await tool(h, { collectionId: 'journal', termId: 'glaze', description: 'x' })).content)).toMatch(/materials \(categories\).*clay \(tags\)/);
-    expect(JSON.stringify((await tool(h, { collectionId: 'journal', taxonomy: 'tags', description: 'x' })).content)).toMatch(/name the category or tag/);
+    expect(JSON.stringify((await tool(h, { collectionId: 'journal', taxonomy: 'tags', description: 'x' })).content)).toMatch(/name the term whose archive to change/);
     expect(JSON.stringify((await tool(h, { collectionId: 'journal' })).content)).toMatch(/at least one setting/);
     const before = structuredClone(session.state);
     expect(JSON.stringify((await tool(h, { collectionId: 'journal', description: 'Notes.', name: '  ' })).content)).toMatch(/a name has words/);
@@ -126,7 +126,7 @@ describe('update_archive_seo', () => {
   it('asks which one when a category and a tag share an ID, and changes the one named', async () => {
     const session = await open(applyOperations(journal(), [{ type: 'collection.createTerm', collectionId: 'journal', taxonomyId: 'tags', label: 'Materials tag', termId: 'materials' }]).state);
     const h = sessionHost(session);
-    expect(JSON.stringify((await tool(h, { collectionId: 'journal', termId: 'materials', name: 'Matter' })).content)).toMatch(/both a category and a tag/);
+    expect(JSON.stringify((await tool(h, { collectionId: 'journal', termId: 'materials', name: 'Matter' })).content)).toMatch(/materials.{1,4} is a term of more than one grouping of Journal \(categories, tags\): say which/);
     expect(await tool(h, { collectionId: 'journal', taxonomy: 'tags', termId: 'materials', name: 'Matter' })).toMatchObject({ ok: true });
     expect(session.state.collections.journal.settings.taxonomies.tags.terms.materials.label).toBe('Matter');
     expect(session.state.collections.journal.settings.taxonomies.categories.terms.materials.label).toBe('Materials');
@@ -272,7 +272,10 @@ describe('a request sent from the SEO view with no page or post chosen', () => {
     const unreadable = 'Your message could not be read. Try sending it again.';
     const seo = { view: 'archive' as const, collectionId: 'journal', title: 'Journal' };
     expect(await env.send('x', { ...env.base, seo: { view: 'nope' } as never })).toMatchObject({ ok: false, message: unreadable });
-    expect(await env.send('x', { ...env.base, seo: { ...seo, term: { taxonomy: 'departments', id: 'x' } } as never })).toMatchObject({ ok: false, message: unreadable });
+    expect(await env.send('x', { ...env.base, seo: { ...seo, term: { taxonomy: 'Not a grouping', id: 'x' } } as never })).toMatchObject({ ok: false, message: unreadable });
+    expect(await env.send('x', { ...env.base, seo: { ...seo, term: { taxonomy: 'page', id: 'x' } } as never })).toMatchObject({ ok: false, message: unreadable });
+    // A grouping the collection does not have is an archive that has gone, as a term it does not have is.
+    expect(await env.send('x', { ...env.base, seo: { ...seo, term: { taxonomy: 'departments', id: 'x' } } as never })).toMatchObject({ ok: false, message: 'Journal is no longer on the site. Choose something in the SEO list, then send again.' });
     expect(await env.send('x', { ...env.base, scope: 'page', seo })).toMatchObject({ ok: false, message: unreadable });
     expect(await env.send('x', { ...env.base, seo, post: { collectionId: 'journal', entryId: 'en_glaze', title: 'Glazing at home' } })).toMatchObject({ ok: false, message: unreadable });
     expect(await env.send('x', { ...env.base, seo, task: 'component' })).toMatchObject({ ok: false, message: unreadable });
