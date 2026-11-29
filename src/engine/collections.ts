@@ -373,7 +373,8 @@ function normalizeTaxonomies(
       seen.add(label.toLowerCase());
       const kept = Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId) ? previous[id].terms[termId]?.description : undefined;
       const description = term.description !== undefined ? descriptionOf(term.description) : typeof kept === 'string' ? descriptionOf(kept) : undefined;
-      out[id].terms[termId] = description ? { label, description } : { label };
+      const keptTerm = Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId) ? previous[id].terms[termId] : undefined;
+      out[id].terms[termId] = { label, ...(description ? { description } : {}), ...(keptTerm?.noindex === true ? { noindex: true as const } : {}) };
     }
   }
   return out;
@@ -768,6 +769,23 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     if (!terms || !Object.hasOwn(terms, termId)) fail(`${name} has no category "${termId.slice(0, 60)}".`);
     const description = descriptionOf(op.categoryDescription.description);
     terms[termId] = description ? { ...terms[termId], description } : { label: terms[termId].label };
+  }
+  if (op.tagSearch !== undefined) {
+    const { termId, description, noindex } = op.tagSearch;
+    const terms = c.settings.taxonomies?.tags?.terms;
+    if (!terms || !Object.hasOwn(terms, termId)) fail(`${name} has no tag "${termId.slice(0, 60)}".`);
+    if (description === undefined && noindex === undefined) fail('Say what to change about the tag: its description, or whether search engines may list it.');
+    const next = { ...terms[termId] };
+    if (description !== undefined) {
+      const text = descriptionOf(description);
+      if (text) next.description = text;
+      else delete next.description;
+    }
+    if (noindex !== undefined) {
+      if (noindex) next.noindex = true;
+      else delete next.noindex;
+    }
+    terms[termId] = next;
   }
   keepArchive?.();
   return { collectionId: c.settings.id, ...(c.settings.route !== undefined ? { route: c.settings.route } : {}) };

@@ -1096,6 +1096,15 @@ export const OPERATION_SCHEMAS = {
       .strict()
       .optional()
       .describe('What one category\'s archive page tells search engines and link previews, by the category\'s term ID. "" removes it: the archive then uses a sentence naming the category.'),
+    tagSearch: z
+      .object({
+        termId: z.string().max(60),
+        description: limited(TEXT_LIMITS.pageDescription).optional(),
+        noindex: z.boolean().optional()
+      })
+      .strict()
+      .optional()
+      .describe('What one tag\'s archive page tells search engines, by the tag\'s term ID: `description` for search results and link previews ("" removes it: the archive then uses a sentence naming the tag), `noindex` true to ask search engines not to list it (it stays on the website for visitors and leaves the sitemap), false to allow listing. Send only what changes.'),
     sourceId: z.null().optional().describe('null detaches it from the external source its entries are synced from, so they can be edited here. Attaching is done by a sync.')
   }),
   'collection.remove': z.object({ type: z.literal('collection.remove'), collectionId: z.string() }).describe('Delete a collection and every entry in it. Refused while anything outside it links to one of its entries.'),

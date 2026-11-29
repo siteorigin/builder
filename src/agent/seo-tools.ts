@@ -192,23 +192,24 @@ export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: stri
 /**
  * A collection's index, or one category's or tag's archive (#1962), as the SEO view shows it: the words search results
  * and link previews give it come from its collection or term, so these are what change. Its search title is its name and
- * the site's; its description an index's or a category's own, else the wording the website writes. A tag has no
- * description of its own.
+ * the site's; its description its own, else the wording the website writes. A tag's archive can also be left out of
+ * search engines (`noindex`).
  */
 export const ARCHIVE_SEO_ARGS = z
   .object({
     collectionId: z.string().min(1).max(60),
     taxonomy: z.enum(['categories', 'tags']).optional().describe('With termId: a category\'s or tag\'s archive. Leave both out for the collection\'s index.'),
     termId: z.string().min(1).max(60).optional(),
-    description: text(TEXT_LIMITS.pageDescription).describe('"" restores the wording the website writes. Not for a tag.'),
+    description: text(TEXT_LIMITS.pageDescription).describe('"" restores the wording the website writes.'),
+    noindex: z.boolean().optional().describe('A tag only: true asks search engines not to list the archive (visitors still reach it, and the sitemap leaves it out); false allows listing.'),
     name: z.string().min(1).max(80).optional().describe('The collection\'s or term\'s name, which its search title shows. The address stays.')
   })
   .strict();
 export type ArchiveSeoArgs = z.infer<typeof ARCHIVE_SEO_ARGS>;
 
 export const ARCHIVE_SEO_DESCRIPTION =
-  'Set what a collection\'s index, or one category\'s or tag\'s archive, says in search results and link previews: its description (an index\'s or a category\'s own; "" restores the wording the website writes) and the name its search title shows (the collection\'s or the term\'s; its address stays). A tag\'s description cannot be changed. Leave taxonomy and termId out for the index. Send only what changes.';
-export const ARCHIVE_SEO_BRIEF = 'Index: no termId. "" restores the written description; a tag\'s cannot change.';
+  'Set what a collection\'s index, or one category\'s or tag\'s archive, says in search results and link previews: its description ("" restores the wording the website writes), for a tag whether search engines may list it (noindex), and the name its search title shows (the collection\'s or the term\'s; its address stays). Leave taxonomy and termId out for the index. Send only what changes.';
+export const ARCHIVE_SEO_BRIEF = 'Index: no termId. "" restores the written description. A tag may also set noindex.';
 
 export function archiveSeoToolSchema(): JsonSchema {
   const schema = z.toJSONSchema(ARCHIVE_SEO_ARGS, { unrepresentable: 'any', io: 'input' }) as JsonSchema;
@@ -240,10 +241,9 @@ export async function runArchiveSeo(args: ArchiveSeoArgs, host: ToolHost, callId
       issues.push({ field: 'termId', message: `${c.settings.name} has no ${args.taxonomy === 'tags' ? 'tag' : args.taxonomy === 'categories' ? 'category' : 'category or tag'} "${termId}"${listed.length ? `. Terms: ${listed.join(', ')}` : ''}` });
     } else term = { taxonomy: found[0], id: termId, label: has(found[0])!.label };
   } else if (args.taxonomy !== undefined) issues.push({ field: 'termId', message: 'name the category or tag whose archive to change, or leave taxonomy out for the index' });
-  if (term?.taxonomy === 'tags' && args.description !== undefined)
-    issues.push({ field: 'description', message: `a tag's description cannot be changed: search results and link previews show the one it came with, else the wording the website writes for “${term.label}”. Its name can change` });
+  if (args.noindex !== undefined && term?.taxonomy !== 'tags') issues.push({ field: 'noindex', message: 'only a tag\'s archive can ask search engines not to list it' });
   if (args.name !== undefined && !args.name.trim()) issues.push({ field: 'name', message: 'a name has words: leave name out to keep the one it has' });
-  if (args.description === undefined && args.name === undefined) issues.push({ field: 'arguments', message: NOTHING });
+  if (args.description === undefined && args.name === undefined && args.noindex === undefined) issues.push({ field: 'arguments', message: NOTHING });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');
 
   const ops: EditOperation[] = [];
@@ -254,7 +254,10 @@ export async function runArchiveSeo(args: ArchiveSeoArgs, host: ToolHost, callId
     if (name && name !== c.settings.name) update.name = name;
     if (Object.keys(update).length) ops.push({ type: 'collection.update', collectionId: id, ...update } as EditOperation);
   } else {
-    if (args.description !== undefined) ops.push({ type: 'collection.update', collectionId: id, categoryDescription: { termId: term.id, description: args.description } });
+    if (term.taxonomy === 'tags') {
+      if (args.description !== undefined || args.noindex !== undefined)
+        ops.push({ type: 'collection.update', collectionId: id, tagSearch: { termId: term.id, ...(args.description !== undefined ? { description: args.description } : {}), ...(args.noindex !== undefined ? { noindex: args.noindex } : {}) } });
+    } else if (args.description !== undefined) ops.push({ type: 'collection.update', collectionId: id, categoryDescription: { termId: term.id, description: args.description } });
     // The term keeps its ID, so its archive keeps its address and every link to it.
     if (name && name !== term.label) ops.push({ type: 'collection.renameTerm', collectionId: id, taxonomyId: term.taxonomy, termId: term.id, label: name, newTermId: term.id });
   }
