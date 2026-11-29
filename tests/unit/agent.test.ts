@@ -1215,6 +1215,24 @@ describe('listing and capturing client review editions from Chat (#1984)', () =>
     expect(cap.asked).toEqual([]);
   });
 
+  it('captures nothing for a request left partly for Developer mode, and says so (#2049)', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const { session: s, run } = await setup(
+      [
+        () => [call('q', 'capture_review_edition', { routes: ['/'] })],
+        () => [call('e1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] })],
+        () => finish('Renamed Home. The custom CSS needs Developer mode, which is off.')
+      ],
+      { review: cap.review, codeEnabled: false }
+    );
+    session = s;
+    const { result } = await run('Rename Home to Welcome, add custom CSS, then capture a client review edition of Home');
+    expect(cap.asked).toEqual([]);
+    expect(result).toMatchObject({ status: 'partial', needs: 'developer-mode' });
+    expect(result?.checks).toContainEqual({ status: 'issue', text: expect.stringMatching(/^The client review edition was not captured: this request is not finished/) });
+  });
+
   it('captures nothing after a change the request tried was refused, and says so', async () => {
     let session!: ProjectSession;
     const cap = capturer(() => session);

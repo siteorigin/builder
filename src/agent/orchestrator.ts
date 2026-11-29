@@ -3456,7 +3456,8 @@ export class Orchestrator {
             // Changes kept beside what the answer says still needs Developer mode are part of the request, not all of it
             // (#2049). It is not left unfinished for Continue: what is left waits on the setting, not on another pass.
             const status = unfinished.length ? (committed ? 'partial' : 'no-changes') : committed && left.needs ? 'partial' : 'completed';
-            const review = await captureReview(unfinished.length > 0);
+            // A request left partly for Developer mode is not finished either: no client review edition of it.
+            const review = await captureReview(unfinished.length > 0 || !!left.needs);
             // An unfinished request already says so; its check says why no edition was captured.
             await finish(status, `${summary}${unfinished.length ? '' : reviewSaid(review)}`, { changes: unfinished.length && !committed ? [] : changes, ...reviewFields(review, checks), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...left });
           } else if (stepped) {

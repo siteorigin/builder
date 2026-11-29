@@ -79,6 +79,7 @@ const ENTRY = [
   "    const text = 'The client review edition is captured.';",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, activities: [{ id: 'a1', label: 'Capturing the client review edition', status: 'done', tool: 'review_capture' }], result: { status: 'no-changes', summary: text, changes: [], validation: [], checks: [{ status: 'pass', text: 'Captured a client review edition of Home at Desktop and Phone. Captured 2 pictures.' }], canUndo: false, reviewEdition: { editionId: '2026-11-29T10-00-00Z-0a1b2c3d', createdAt: '2026-11-29T10:00:00.000Z', captured: 2, total: 2 } } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'edit' });",
+  '  }),',
   // The live turn ends Partly done: it kept a change and says the rest needs Developer mode (#2049).
   "  partlyDone: () => flushSync(() => {",
   "    const text = 'Turned on Fathom Analytics. The head code and custom CSS need Developer mode, which is off.';",
