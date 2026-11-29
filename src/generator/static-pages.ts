@@ -4,9 +4,10 @@
  * and footer it shows, every component they place, both sides of every condition, every slot's content and fallback.
  * Such a page's route module says `csr = false` (STATIC_PAGE_JS), so SvelteKit prerenders it without its client, and
  * hands the layout STATIC_HTML_DATA, so it leaves out the early script that marks a page whose scripts run
- * (SCRIPTS_CLASS): whatever module SvelteKit takes for the page decides both, a project's own one too. The editor's
- * preview of it runs its scripts as ever (HYDRATED_PAGE_JS in the instrumented copy). The site's own head code and
- * integrations load as on any other page.
+ * (SCRIPTS_CLASS): whatever module SvelteKit takes for the page decides both, a project's own one too. The one script
+ * such a page can carry is the checked header's menu dismissal (HEADER_MENU_SCRIPT), a few lines in its head, and only
+ * where it shows that header (staticHeaderPageIds). The editor's preview of it runs its scripts as ever
+ * (HYDRATED_PAGE_JS in the instrumented copy). The site's own head code and integrations load as on any other page.
  *
  * The check fails closed: anything it cannot show needs no scripts keeps them. A wrong "static" breaks the page only on
  * the website (a tab that never opens, a form that never sends), never in the editor, so it is never guessed at.
@@ -94,12 +95,22 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
 /**
  * The theme's site header, checked like STATIC_CODE: plain HTML everywhere but its submenus. Its phone menu is the
  * browser's own disclosure, and wherever its script never runs, an estimate from its words decides when the row folds
- * into that menu; but a submenu opens only from its script, so a placement passes only while none of its links shows
- * under another (headerMenu).
+ * into that menu; a page served as plain HTML closes that menu as the header's script does with HEADER_MENU_SCRIPT.
+ * But a submenu opens only from its script, so a placement passes only while none of its links shows under another
+ * (headerMenu).
  */
 export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
   'foundation.shell.header': ['8105a7dbf7c63077b79bdba2092d9bc38fbadeb1939d2ad29a78087efb95c097', '5c2ff40e7c0875d2da11917d3ee939fdcf61220579628f0be883e0698433ff32']
 };
+/**
+ * What the checked header's script does for its phone menu, for a page served as plain HTML that shows the header
+ * (staticHeaderPageIds), where that script never runs: choosing a link in the header closes the menu before the browser
+ * follows it, so a section on the same page is not left under it; Escape closes it, back to its button from inside the
+ * header (or from nowhere); a press or focus outside the header closes it. One classic script in the page's head,
+ * listening on the document, so it needs no markup of its own and does nothing on a page where no menu is open.
+ */
+export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const h=e.target instanceof Element?e.target.closest('.so-header a[href]')?.closest('.so-header'):null;if(h)close(h);});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);})();</script>`;
+
 const STATIC_DIGESTS: ReadonlySet<string> = new Set(Object.values(STATIC_CODE).flat());
 const HEADER_DIGESTS: ReadonlySet<string> = new Set(Object.values(HEADER_CODE).flat());
 
@@ -186,12 +197,17 @@ class Checker {
   private readonly entering = new Set<string>();
   private taken: Set<string> | undefined;
   private site: Blocked | null | undefined;
+  /** Whether what was looked at since the last verdict began shows the checked header (headerShown). */
+  private header = false;
+  /** Whether each component looked at shows the checked header, kept beside its verdict (defs). */
+  private readonly headers = new Map<string, boolean>();
 
   constructor(private readonly state: ProjectState) {}
 
   verdict(pageId: string): StaticHtmlVerdict {
     const { state } = this;
     const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+    this.header = false;
     if (!page || typeof page !== 'object') return { static: false, blocker: 'missing' };
     if (isDraftPage(state, page)) return { static: false, blocker: 'draft' };
     const site = this.siteBlocker();
@@ -210,6 +226,11 @@ class Checker {
       if (found) return { static: false, blocker: found.blocker, ...(part ? { part } : {}), ...(found.name ? { name: found.name } : {}) };
     }
     return { static: true };
+  }
+
+  /** Whether the page whose verdict was just given as static shows the checked header, anywhere on it. */
+  headerShown(): boolean {
+    return this.header;
   }
 
   /** What keeps every page's scripts, whatever the page shows. */
@@ -313,7 +334,9 @@ class Checker {
           // The checked header goes by what this placement's links show, so it is never kept as the component's verdict.
           if (checkedHeader(def)) {
             const menu = headerMenu(this.state, def, n);
-            return menu === 'flat' ? null : { blocker: menu, name: placed };
+            if (menu !== 'flat') return { blocker: menu, name: placed };
+            this.header = true;
+            return null;
           }
           return this.definition(def);
         }
@@ -328,13 +351,21 @@ class Checker {
   private definition(def: ComponentDefinition): { blocker: StaticHtmlBlocker; name?: string } | null {
     const name = defName(def);
     if (this.entering.has(def.id)) return { blocker: 'cycle', name };
-    if (this.defs.has(def.id)) return this.defs.get(def.id)!;
+    if (this.defs.has(def.id)) {
+      if (this.headers.get(def.id)) this.header = true;
+      return this.defs.get(def.id)!;
+    }
     this.entering.add(def.id);
+    // What this component shows is found apart from what its placement's tree showed before it.
+    const before = this.header;
+    this.header = false;
     try {
       const found = this.definitionNow(def, name);
       this.defs.set(def.id, found);
+      this.headers.set(def.id, this.header);
       return found;
     } finally {
+      this.header ||= before;
       this.entering.delete(def.id);
     }
   }
@@ -363,10 +394,21 @@ export function staticHtmlVerdict(state: ProjectState, pageId: string): StaticHt
 
 /** The pages served as plain HTML, in site order: each asks for it, and nothing it shows needs scripts. */
 export function staticPageIds(state: ProjectState): string[] {
+  return staticPages(state).map((p) => p.id);
+}
+
+/** The pages served as plain HTML that show the checked header, in site order: their head carries HEADER_MENU_SCRIPT. */
+export function staticHeaderPageIds(state: ProjectState): string[] {
+  return staticPages(state)
+    .filter((p) => p.header)
+    .map((p) => p.id);
+}
+
+function staticPages(state: ProjectState): Array<{ id: string; header: boolean }> {
   const asked = (state.site?.pageOrder ?? []).filter((id) => Object.hasOwn(state.pages, id) && state.pages[id]?.preferStaticHtml === true);
   if (!asked.length) return [];
   const checker = new Checker(state);
-  return asked.filter((id) => checker.verdict(id).static);
+  return asked.flatMap((id) => (checker.verdict(id).static ? [{ id, header: checker.headerShown() }] : []));
 }
 
 /** Why a page that asks for plain HTML still loads scripts, as the Inspector says it. */

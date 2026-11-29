@@ -18,7 +18,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { GenerationCache } from '@generator/cache';
 import { SCRIPTS_CLASS, defFile, generateProject, pageFile } from '@generator/index';
-import { HEADER_CODE, HYDRATED_PAGE_JS, STATIC_CODE, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHtmlReason, staticHtmlVerdict, staticPageIds, staticPageModule } from '@generator/static-pages';
+import { HEADER_CODE, HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_CODE, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds, staticHtmlReason, staticHtmlVerdict, staticPageIds, staticPageModule } from '@generator/static-pages';
 import { sha256Hex } from '@shared/sha256';
 import { withoutCodeMarkers } from '../../src/main/codecheck';
 import { ownRouteFiles } from '../../src/main/project/page-module';
@@ -191,7 +191,56 @@ describe('a page that asks for plain HTML', () => {
     expect(clean.get(staticPageModule(s.pages[contact]))).toBe(STATIC_PAGE_JS);
     expect(clean.has(staticPageModule(s.pages[home]))).toBe(false);
     expect(generateProject(s, { instrument: true }).get(staticPageModule(s.pages[about]))).toBe(HYDRATED_PAGE_JS);
-    expect(await renderedHead(clean, '/about', pageFile(s.pages[about]))).not.toMatch(EXECUTABLE);
+    // The one script is the header's menu dismissal (#1843).
+    const head = await renderedHead(clean, '/about', pageFile(s.pages[about]));
+    expect(head.split(HEADER_MENU_SCRIPT)).toHaveLength(2);
+    expect(head.replace(HEADER_MENU_SCRIPT, '')).not.toMatch(EXECUTABLE);
+  }, 60_000);
+
+  it('closes the header’s phone menu with a script of its own where it shows the header, and carries none elsewhere', async () => {
+    const cache = new GenerationCache();
+    const hidden = landing();
+    const module = staticPageModule(hidden.pages[LANDING]);
+    const route = pageFile(hidden.pages[LANDING]);
+    let files = generated(hidden, cache);
+    expect(staticHeaderPageIds(hidden)).toEqual([]);
+    expect(files.clean.get('src/routes/+layout.svelte')).not.toContain('staticHeaderRoutes');
+    expect(await renderedHead(files.clean, '/landing', route)).not.toMatch(EXECUTABLE);
+
+    // Shown, the page's head carries the dismissal, and only the page's: Home, which loads SvelteKit, has its own.
+    const shown = run(hidden, { type: 'page.update', pageId: LANDING, showHeader: true });
+    files = generated(shown, cache);
+    expect(staticHeaderPageIds(shown)).toEqual([LANDING]);
+    expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
+    const layout = files.clean.get('src/routes/+layout.svelte')!;
+    expect(layout).toContain('const staticHeaderRoutes = new Set(["/landing"]);');
+    expect(layout).toContain(`{#if page.data?.${STATIC_HTML_DATA} && staticHeaderRoutes.has(page.route.id ?? '')}{@html `);
+    const head = await renderedHead(files.clean, '/landing', route);
+    expect(head.split(HEADER_MENU_SCRIPT)).toHaveLength(2);
+    expect(head.replace(HEADER_MENU_SCRIPT, '')).not.toMatch(EXECUTABLE);
+    expect(await renderedHead(files.clean, '/', pageFile(shown.pages[shown.site.homePageId]))).not.toContain(HEADER_MENU_SCRIPT);
+    // The editor's preview runs the header's own script.
+    expect(files.dev.get('src/routes/+layout.svelte')).not.toContain('staticHeaderRoutes');
+
+    // A header with a submenu keeps the page's scripts, so the page needs no dismissal of its own.
+    files = generated(withSubmenu(shown), cache);
+    expect(staticHeaderPageIds(withSubmenu(shown))).toEqual([]);
+    expect(files.clean.get('src/routes/+layout.svelte')).not.toContain('staticHeaderRoutes');
+
+    // The header placed in the page's own content, the shared one hidden, gets it too: inside a component of the
+    // page's as well.
+    const inPage = structuredClone(hidden);
+    inPage.pages[LANDING] = { ...inPage.pages[LANDING], rootIds: [...inPage.pages[LANDING].rootIds, 'n_menu'], nodes: { ...inPage.pages[LANDING].nodes, n_menu: { ...structuredClone(headerNode(hidden)), id: 'n_menu' } } };
+    expect(staticHeaderPageIds(inPage)).toEqual([LANDING]);
+    const wrapper = { id: 'c_menu_wrap', kind: 'managed', name: 'Menu wrap', properties: {}, tree: { rootIds: ['w_menu'], nodes: { w_menu: { ...structuredClone(headerNode(hidden)), id: 'w_menu' } } } } as unknown as ComponentDefinition;
+    const wrapped = structuredClone(hidden);
+    wrapped.components.c_menu_wrap = wrapper;
+    wrapped.pages[LANDING] = { ...wrapped.pages[LANDING], rootIds: [...wrapped.pages[LANDING].rootIds, 'n_wrap'], nodes: { ...wrapped.pages[LANDING].nodes, n_wrap: { id: 'n_wrap', kind: 'instance', definitionId: 'c_menu_wrap', props: {} } as InstanceNode } };
+    expect(blocked(wrapped)).toBeNull();
+    // The component is looked at once; a second page placing it shows the header as well.
+    const twice = run(wrapped, { type: 'page.create', pageId: 'pg_two', title: 'Two', route: '/two/' }, { type: 'page.update', pageId: 'pg_two', showHeader: false, preferStaticHtml: true });
+    twice.pages.pg_two = { ...twice.pages.pg_two, rootIds: ['n_wrap2'], nodes: { n_wrap2: { id: 'n_wrap2', kind: 'instance', definitionId: 'c_menu_wrap', props: {} } as InstanceNode } };
+    expect(staticHeaderPageIds(twice)).toEqual([LANDING, 'pg_two']);
   }, 60_000);
 
   it('keeps its scripts, and the preference, while the header shows a submenu, and is plain again once it does not', () => {
@@ -220,14 +269,14 @@ describe('a page that asks for plain HTML', () => {
     files = generated(s, cache);
     expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
 
-    // Turned off, the page loads its scripts and its document no longer carries the preference. The layout is the same
-    // either way: each route's module says for itself whether its page is plain.
-    const layout = files.clean.get('src/routes/+layout.svelte');
+    // Turned off, the page loads its scripts and its document no longer carries the preference. Each route's module
+    // says for itself whether its page is plain; the layout only stops closing the header's menu there (#1843).
+    expect(files.clean.get('src/routes/+layout.svelte')).toContain('const staticHeaderRoutes = new Set(["/landing"]);');
     s = run(s, { type: 'page.update', pageId: LANDING, preferStaticHtml: false });
     expect(Object.hasOwn(s.pages[LANDING], 'preferStaticHtml')).toBe(false);
     files = generated(s, cache);
     expect(files.clean.has(module)).toBe(false);
-    expect(files.clean.get('src/routes/+layout.svelte')).toBe(layout);
+    expect(files.clean.get('src/routes/+layout.svelte')).not.toContain('staticHeaderRoutes');
   });
 
   it('follows its route when it moves, and a copy keeps the preference', () => {
