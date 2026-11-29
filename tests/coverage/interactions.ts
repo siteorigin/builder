@@ -2290,6 +2290,22 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'Browse in Assets… in the composer’s image menu is never chosen by a test', owner: 'assistant' }]
   },
   {
+    id: 'assistant.answer-image',
+    area: 'assistant',
+    intent: 'Answer the assistant’s question with a photo of my own, from my library or my computer',
+    start: 'The AI waits on a question about which photo to use, and the photo is not among those it offered',
+    routes: ['item:Chat:Add an image from your computer…'],
+    outcome: 'A library photo picked from the answer box’s image menu, or one image dropped, pasted or added from the computer, answers the question; a new one is imported into Assets beside the waiting request, kept when it is stopped, and never attached to the next message; the model gets its asset ID, size and alt suggestion; a question about scope or where forms send, or one already answered, takes no image (issue #1968)',
+    scenario: 'Blank starter · scripted model',
+    proof: [
+      { test: 'tests/unit/chat-renders-browser.test.ts', kind: 'unit', step: 'answers a waiting question with a library image, or with a picture pasted into the answer box (#1968)' },
+      { test: 'tests/unit/chat-drop-documents.test.ts', kind: 'unit', step: 'opens the chooser for one file, and adds none when more than one was chosen' },
+      { test: 'tests/unit/save-while-asking-run.test.ts', kind: 'unit', step: 'imports a new photo during an edit request, answers with it, and keeps it when the request is stopped' },
+      { test: 'tests/unit/agent.test.ts', kind: 'unit', step: 'takes the author’s own library image as the answer, one the question did not offer (#1968)' }
+    ],
+    gaps: [{ missing: 'Add an image from your computer… is never chosen in the built app by an e2e script; the chooser path is proved only with the review mocked', owner: 'assistant' }]
+  },
+  {
     id: 'assistant.text-files',
     area: 'assistant',
     intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',

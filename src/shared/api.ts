@@ -1071,8 +1071,13 @@ export interface ChatQuestion {
   widen?: boolean;
   /** Library images offered as choices, shown as pictures before the text choices. */
   images?: ChatImageRef[];
-  /** The offered image the user chose; `answered` is then its name. */
+  /** The image the user chose, offered or their own; `answered` is then its name. */
   answeredAssetId?: string;
+  /**
+   * The user's own image that answered, one the question did not offer: picked from Assets, or dropped, pasted or
+   * uploaded as the answer (#1968). Absent when an offered image answered.
+   */
+  answeredImage?: ChatImageRef;
   /**
    * Set only by the app itself, never by the model: the question asks the user to allow an AI batch that changes where
    * contact forms send visitors' messages (#1130), and the editor shows it in its own dialog, each form's destination
@@ -1101,6 +1106,20 @@ export const TYPED_YES = /^\s*(y|yes|yeah|yep|ok|okay|sure|allow( it)?|go ahead|
 /** Whether an answer to a scope-widening question allows it: its first choice, or a plain typed yes. */
 export function grantsWider(q: Pick<ChatQuestion, 'widen' | 'choices'> | null | undefined, answer: unknown): boolean {
   return !!q?.widen && typeof answer === 'string' && (answer === q.choices?.[0] || TYPED_YES.test(answer));
+}
+
+/**
+ * The image that answered a question: one it offered, or the user's own (`answeredImage`), by `answeredAssetId`. Null
+ * for a text answer, or anything malformed in a transcript read back from disk. `offered` is the question's images as
+ * the caller has already read them.
+ */
+export function answeredImage(q: Pick<ChatQuestion, 'answeredAssetId' | 'answeredImage'>, offered: readonly ChatImageRef[]): ChatImageRef | null {
+  const id = q.answeredAssetId;
+  if (typeof id !== 'string') return null;
+  const picked = offered.find((i) => i?.assetId === id);
+  if (picked) return picked;
+  const own = q.answeredImage;
+  return own && typeof own === 'object' && own.assetId === id && typeof own.name === 'string' ? { assetId: id, name: own.name } : null;
 }
 
 /** A turn's questions in order, including one stored by an earlier version as `question`. */
@@ -1434,6 +1453,11 @@ export interface ImportChoices {
   opening: string;
   /** The reviewed photos (convert or offer), with the fingerprint of what the review saw: one that has changed since is skipped. */
   files: Array<{ path: string; fingerprint: string; webCopy: boolean }>;
+  /**
+   * The image is the author's answer to question `questionId` of AI request `runId` (#1968): it is added while that
+   * request waits on that question, beside it as an edit saved while it asks is (#1281), and refused once it no longer does.
+   */
+  answering?: { runId: string; questionId: string };
 }
 
 /** A theme pack that was found but not loaded, and why. */
@@ -1822,7 +1846,8 @@ export interface BuilderApi {
      * Choose files to import (the file chooser, unless `paths` are given) and say what importing each would produce,
      * without writing anything. Null when the chooser was closed or no project is open.
      */
-    reviewImport(paths?: string[], only?: 'image' | 'font' | 'document'): Promise<ImportReview | null>;
+    /** `single`: the chooser takes one file (an image answering the AI's question, #1968). */
+    reviewImport(paths?: string[], only?: 'image' | 'font' | 'document', single?: boolean): Promise<ImportReview | null>;
     /**
      * Import files (the file chooser, unless `paths` are given). `choices` carries what the author confirmed in a
      * review: which photos become web-sized copies, and the opening the review was made in. `note` says what was
