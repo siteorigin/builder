@@ -1206,6 +1206,14 @@ export interface SiteDoc {
    */
   deployTarget?: 'node';
   /**
+   * Whether the not-found page has a search box that sends what visitors type to the site's search page (its first
+   * published page with a search reading `?q=`, preferring one search engines may list, as the site's SearchAction
+   * names). Stored only while on; the box is left out while no such page exists.
+   */
+  notFoundSearch?: boolean;
+  /** More ways on from the not-found page, after its Home link, in order (src/shared/not-found.ts). Absent: none. */
+  notFoundLinks?: NotFoundLink[];
+  /**
    * The author's wording for what the site says on its own (the skip link, the menu button, a form's progress, the
    * not-found page), by lower-case language code and then by piece (src/shared/visitor-text.ts). Anything left out uses
    * the built-in wording for the language.
@@ -1249,6 +1257,15 @@ export interface SiteDoc {
   globalCss?: string;
   /** Services added in Site settings, each set up from what the author chose (src/shared/integrations.ts). */
   integrations?: SiteIntegrations;
+}
+
+/**
+ * One of the not-found page's recovery links: the author's label and the page, or the collection index, it leads to.
+ * It names its target by ID, so a page renamed or moved is still where it leads.
+ */
+export interface NotFoundLink {
+  label: string;
+  link: { type: 'page' | 'collection'; target: string };
 }
 
 /** The integrations added to a site, each under its own key while it is added. */

@@ -29,7 +29,8 @@ import type {
   RichText,
   VariantAxis
 } from '@shared/types';
-import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
+import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, NotFoundLink, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
+import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { withAuthoredRel } from '@shared/link-rel';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
@@ -529,8 +530,12 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       if (before !== undefined && after !== before) relabelIndexLinks(state, op.collectionId, indexNavLabel(op.collectionId, before), indexNavLabel(op.collectionId, after));
       return made;
     }
-    case 'collection.remove':
-      return collectionRemove(state, op, ctx.entryAddressesAtStart, ctx.archivesAtStart);
+    case 'collection.remove': {
+      const result = collectionRemove(state, op, ctx.entryAddressesAtStart, ctx.archivesAtStart);
+      // A collection made later with the same ID is another collection: the not-found page's link to this one goes.
+      dropNotFoundLinks(state, 'collection', op.collectionId);
+      return result;
+    }
     case 'collection.createTerm':
       return termCreate(state, op);
     case 'collection.renameTerm':
@@ -1728,6 +1733,8 @@ function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult {
   // blank Home stands in the removed Home's place in the pages, so its menu links follow to it like every other link.
   // A page's own items in the header and footer menus leave with it, whatever order the header keeps. Home's stay as
   // the way in, pointed at the page that takes its place.
+  // The not-found page's recovery links to it go with it: they are a short list of ways on, not links to follow it.
+  dropNotFoundLinks(state, 'page', page.id);
   if (!isHome && !op.newHome) dropOwnMenuLinks(state, page.id);
   else if (followsPageOrder(state) && !op.newHome) dropHeaderLinks(state, page.id);
   // Removing Home: a menu with its own order that already links to the page taking its place drops Home's plain link
@@ -3712,6 +3719,55 @@ function setSiteSearch(s: ProjectState['site'], patch: NonNullable<Op<'site.upda
   else delete s.search;
 }
 
+/**
+ * One recovery link's label, changed alone: the link to that target keeps its place, and the other links stay as they
+ * are, whatever changed them since the label was typed.
+ */
+function relabelNotFoundLink(state: ProjectState, change: NonNullable<Op<'site.update'>['notFoundLinkText']>) {
+  const label = notFoundLinkLabel(change.label);
+  if (!label) fail('A not-found page link needs a label.');
+  const links = notFoundLinks(state.site);
+  const at = links.findIndex((l) => l.link.type === change.link.type && l.link.target === change.link.target);
+  if (at < 0) fail('The not-found page no longer has that link.');
+  links[at] = { ...links[at], label };
+  state.site.notFoundLinks = links;
+}
+
+/** Takes the not-found page's recovery links to a page or collection that is going out of the list. */
+function dropNotFoundLinks(state: ProjectState, type: NotFoundLink['link']['type'], target: string) {
+  const links = notFoundLinks(state.site);
+  const kept = links.filter((l) => !(l.link.type === type && l.link.target === target));
+  if (kept.length === links.length) return;
+  if (kept.length) state.site.notFoundLinks = kept;
+  else delete state.site.notFoundLinks;
+}
+
+/**
+ * The not-found page's recovery links, replaced whole. A new link must lead somewhere the website has: a published
+ * page, or a collection with an index. A link to a target the list already had stays even if its page has since become
+ * a draft (the page leaves it out meanwhile), so editing another link, or its own label, never fails on it.
+ */
+function setNotFoundLinks(state: ProjectState, rows: NonNullable<Op<'site.update'>['notFoundLinks']>) {
+  const kept = notFoundLinks(state.site);
+  const next: NotFoundLink[] = rows.map((row, i) => {
+    const label = notFoundLinkLabel(row.label);
+    const at = `Not-found page link ${i + 1}`;
+    if (!label) fail(`${at} needs a label.`);
+    const link: NotFoundLink = { label, link: { type: row.link.type, target: row.link.target } };
+    if (kept.some((k) => k.link.type === link.link.type && k.link.target === link.link.target)) return link;
+    if (link.link.type === 'page') {
+      const page = own(state.pages, link.link.target);
+      if (!page) fail(`${at}: page "${link.link.target.slice(0, 60)}" does not exist.`);
+      if (isDraftPage(state, page)) fail(`${at}: "${page.title}" is a draft, so visitors can't open it. Publish it first, or choose another page.`);
+    } else if (!Object.hasOwn(collectionIndexRoutes(state), link.link.target)) {
+      fail(`${at}: the website has no index page for collection "${link.link.target.slice(0, 60)}".`);
+    }
+    return link;
+  });
+  if (next.length) state.site.notFoundLinks = next;
+  else delete state.site.notFoundLinks;
+}
+
 function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   const s = state.site;
   // The site's business details as its sections show them before the change (the hours are written in its language).
@@ -3762,6 +3818,13 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.socialImage && own(state.assets.assets, op.socialImage)?.kind !== 'image') fail('Social image asset not found.');
     s.socialImage = op.socialImage;
   }
+  // The not-found page's search box (shared/not-found.ts) is stored only while on; it waits for a search page if none.
+  if (op.notFoundSearch !== undefined) {
+    if (op.notFoundSearch) s.notFoundSearch = true;
+    else delete s.notFoundSearch;
+  }
+  if (op.notFoundLinks !== undefined) setNotFoundLinks(state, op.notFoundLinks);
+  if (op.notFoundLinkText) relabelNotFoundLink(state, op.notFoundLinkText);
   // Agentic discovery (shared/llms.ts): each setting is stored only while it differs from its default.
   if (op.llmsTxt !== undefined) {
     if (op.llmsTxt) delete s.llmsTxt;

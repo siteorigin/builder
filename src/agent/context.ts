@@ -31,7 +31,8 @@ import { MAX_RESULT_CHARS } from './result';
 import { archivePages } from '@shared/archives';
 import { teaserFields } from '@shared/page-teasers';
 import { pageParents } from '@shared/page-tree';
-import { notFoundCopy } from '@shared/not-found';
+import { notFoundCopy, notFoundLinks, notFoundSearch } from '@shared/not-found';
+import { searchPageRoute } from '@generator/structured-data';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { isLanguageCode, pageLanguage, siteDirection, siteLanguage, translationPeers } from '@shared/languages';
 import { builtInLanguage } from '@shared/built-in-language';
@@ -374,6 +375,19 @@ export function pageIdFor(state: ProjectState, ref: string): string | null {
 }
 
 /**
+ * The not-found page's search box and recovery links, once the author has set either: whether the box was asked for
+ * and the page it sends words to (null while no published page runs the site's search, so the box is left out), and
+ * each link's label and target.
+ */
+function notFoundRecoverySummary(state: ProjectState): { search?: { on: true; searchPage: string | null }; links?: Array<{ label: string; link: { type: string; target: string } }> } {
+  const links = notFoundLinks(state.site);
+  return {
+    ...(notFoundSearch(state.site) ? { search: { on: true as const, searchPage: searchPageRoute(state) } } : {}),
+    ...(links.length ? { links } : {})
+  };
+}
+
+/**
  * The site's agentic discovery settings, only while they differ from the defaults (llms.txt on, the full text and
  * Markdown copies off, the summary taken from the description), so a site that left them alone stays small.
  */
@@ -447,7 +461,8 @@ export function projectSummary(state: ProjectState, revision: number) {
       // The not-found page's wording (visitor text notFoundHeading, notFoundMessage, notFoundLinkLabel) in the site's
       // language, and in each language section's: at a missing address under a translated Home it reads in that Home's
       // language and leads to it.
-      notFoundPage: notFoundPageSummary(state),
+      // Its ways on (site.update notFoundSearch, notFoundLinks): the search box shows only while a published page runs the site's search.
+      notFoundPage: { ...notFoundPageSummary(state), ...notFoundRecoverySummary(state) },
       // What the website offers AI agents beside its pages (site.update llmsTxt, llmsFull, markdownMirrors, llmsSummary, webmcp).
       ...agentDiscoverySummary(state.site),
       // Which search Site search runs, once it is not the site's own index (site.update search).

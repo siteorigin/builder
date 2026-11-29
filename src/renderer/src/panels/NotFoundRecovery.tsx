@@ -1,0 +1,201 @@
+import { useMemo } from 'react';
+import type { NotFoundLink, ProjectState } from '@shared/types';
+import { NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX, NOT_FOUND_ROUTE, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
+import { linkableIndexes } from '@shared/archives';
+import { isDraftPage } from '@generator/index';
+import { searchPageRoute } from '@generator/structured-data';
+import { api, getState, setState, toast, useStore } from '../store';
+import { openSiteStyles, setMode } from '../lib/actions';
+import { visitAddress } from './Canvas';
+import { activeWorkspace, canvasCovered } from '../lib/workspace';
+import { DraftInput, Field, SwitchRow } from '../components/ui';
+
+/** Where a recovery link can go: a published page, or a collection's index, with the name the picker shows and the label a new link starts with. */
+interface Destination {
+  key: string;
+  link: NotFoundLink['link'];
+  name: string;
+  label: string;
+}
+
+const keyOf = (link: NotFoundLink['link']) => `${link.type}:${link.target}`;
+
+/** The pages visitors can open, in page order, then the collection indexes the website has. */
+function destinations(state: ProjectState): Destination[] {
+  const pages = state.site.pageOrder
+    .map((id) => (Object.hasOwn(state.pages, id) ? state.pages[id] : undefined))
+    .filter((p): p is NonNullable<typeof p> => !!p && !isDraftPage(state, p))
+    .map((p) => ({ key: keyOf({ type: 'page', target: p.id }), link: { type: 'page' as const, target: p.id }, name: p.title, label: notFoundLinkLabel(p.title) || 'Page' }));
+  const indexes = linkableIndexes(state).map((c) => ({ key: keyOf({ type: 'collection', target: c.id }), link: { type: 'collection' as const, target: c.id }, name: `${c.name} index`, label: notFoundLinkLabel(c.name) || 'Index' }));
+  return [...pages, ...indexes];
+}
+
+/** The latest request to show the not-found page: an older one, or one the author has moved on from, opens nothing. */
+let previewAsk = 0;
+
+/**
+ * The not-found page in the canvas, as visitors get it: the preview opens its own address (/404.html), with Site styles
+ * left open beside it, so each change made here shows there. Back to editing returns to the page being edited.
+ */
+export function previewNotFound() {
+  // Site styles stay open beside the canvas, which a workspace over it (the SEO view, the post writer) gives way to.
+  openSiteStyles();
+  // The page is a page of the website: a layout being edited closes first, as opening a page closes it.
+  if (getState().templateMode) setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
+  setMode('preview');
+  const ask = ++previewAsk;
+  const key = getState().snapshot?.workspaceKey;
+  // Leaving Preview (even to come back), choosing another page, another project, or a view over the canvas (the SEO
+  // view) is a newer choice than this one.
+  const stop = useStore.subscribe((s, prev) => {
+    if (previewAsk === ask && (s.mode !== 'preview' || s.pageId !== prev.pageId || s.snapshot?.workspaceKey !== key || canvasCovered(activeWorkspace(s)))) previewAsk++;
+  });
+  const wanted = () => previewAsk === ask;
+  // Once the canvas shows the preview; one still starting opens the page once it is ready.
+  requestAnimationFrame(() => void (async () => {
+    try {
+      if (!wanted()) return;
+      const ready = await api.project.previewRouteReady(NOT_FOUND_ROUTE, getState().snapshot?.revision ?? 0).catch(() => false);
+      if (!wanted()) return;
+      if (ready === false) {
+        toast('The not-found page is still getting ready. Try Preview not-found page again.', 'info');
+        return;
+      }
+      if (!visitAddress(NOT_FOUND_ROUTE, true)) toast('The preview is starting: the not-found page opens in it once it is ready.', 'info');
+    } finally {
+      stop();
+    }
+  })());
+}
+
+/** The list with row `from` moved one place up (-1) or down (1), or null when it has nowhere to go. */
+function move(list: NotFoundLink[], from: number, by: -1 | 1): NotFoundLink[] | null {
+  const to = from + by;
+  if (from < 0 || to < 0 || to >= list.length) return null;
+  const next = list.slice();
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}
+
+/**
+ * The not-found page's ways on, under its wording: a way to see the page in the canvas, its search box, and up to
+ * NOT_FOUND_LINKS_MAX more links after its Home link. Each change saves the whole list, as the operation takes it.
+ */
+export function NotFoundRecoveryFields({ state, onCommit }: { state: ProjectState; onCommit: (patch: { notFoundSearch?: boolean; notFoundLinks?: NotFoundLink[]; notFoundLinkText?: NotFoundLink }, expectedRevision?: number) => unknown }) {
+  const site = state.site;
+  const links = notFoundLinks(site);
+  const searchOn = notFoundSearch(site);
+  // The search page is looked for only while the box is asked for: finding it reads every published page.
+  const searchRoute = useMemo(() => (searchOn ? searchPageRoute(state) : null), [state, searchOn]);
+  const searchPage = searchRoute ? site.pageOrder.map((id) => state.pages[id]).find((p) => p?.route === searchRoute) : undefined;
+  const choices = useMemo(() => destinations(state), [state]);
+  const byKey = new Map(choices.map((d) => [d.key, d]));
+  /**
+   * A change to the list, made to the list as the project has it now and saved only onto that revision: one made from a
+   * list that has changed since (a label still saving as its field was left, an Undo, the assistant) is refused, never
+   * saved over the newer list. Row `i` is the row shown there, while the project still has it there.
+   */
+  const change = (i: number, shown: NotFoundLink | null, edit: (current: NotFoundLink[], at: number) => NotFoundLink[] | null) => {
+    const snap = getState().snapshot;
+    if (!snap) return false;
+    const current = notFoundLinks(snap.state.site);
+    if (shown && (i >= current.length || keyOf(current[i].link) !== keyOf(shown.link))) return false;
+    const next = edit(current, i);
+    return next ? onCommit({ notFoundLinks: next }, snap.revision) : false;
+  };
+  const unused = choices.find((d) => !links.some((l) => keyOf(l.link) === d.key));
+  const searchHint = !searchOn
+    ? undefined
+    : searchRoute
+      ? `Searches open ${searchPage ? `“${searchPage.title}”` : 'the search page'} (${searchRoute}).`
+      : 'Left out until a published page shows Site search: add it to one, and the box appears here.';
+  // Rows are known by where they go; a second row to the same place (a hand edit) is told apart by its count, and
+  // changed by its place in the list.
+  const seen = new Map<string, number>();
+  return (
+    <div className="nf-recovery">
+      <button type="button" id="site-not-found-preview" className="btn btn-sm" onClick={previewNotFound}>
+        Preview not-found page
+      </button>
+      <SwitchRow
+        id="site-not-found-search"
+        checked={searchOn}
+        onChange={(v) => onCommit({ notFoundSearch: v })}
+        label="Search box"
+        hint={searchHint}
+        info="A box under the Home link that searches your site, so visitors can find a page that has moved."
+      />
+      <Field label="More links" hint={links.length ? undefined : 'Shown after the Home link, such as your courses, services or contact page.'}>
+        <ol className="nf-links" aria-label="Links on the not-found page">
+          {links.map((row, i) => {
+            const key = keyOf(row.link);
+            const nth = (seen.get(key) ?? 0) + 1;
+            seen.set(key, nth);
+            const at = byKey.get(key);
+            const n = i + 1;
+            return (
+              <li key={`${key}#${nth}`} className="nf-link-row">
+                <select
+                  className="select"
+                  aria-label={`Link ${n}: where it goes`}
+                  value={key}
+                  onChange={(e) => {
+                    const to = byKey.get(e.target.value);
+                    if (!to) return;
+                    void change(i, row, (current, j) => {
+                      // A label that was the old place's name follows the new one; one of the author's own stays.
+                      const named = at && current[j].label === at.label;
+                      return current.map((l, k) => (k === j ? { label: named ? to.label : l.label, link: to.link } : l));
+                    });
+                  }}
+                >
+                  {!at && <option value={key}>No longer on the website</option>}
+                  {choices.map((d) => (
+                    <option key={d.key} value={d.key} disabled={d.key !== key && links.some((l) => keyOf(l.link) === d.key)}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+                <DraftInput
+                  ariaLabel={`Link ${n}: label`}
+                  limit={NOT_FOUND_LINK_LABEL_MAX}
+                  quietCount
+                  value={row.label}
+                  // The label alone, so it never waits on, or replaces, a change to the other links (an AI turn, a row moved).
+                  onCommit={(v) => (notFoundLinkLabel(v) ? onCommit({ notFoundLinkText: { label: v, link: row.link } }) : false)}
+                />
+                <div className="nf-link-actions">
+                  <button type="button" className="btn btn-sm" aria-label={`Move link ${n} up`} disabled={i === 0} onClick={() => void change(i, row, (current, j) => move(current, j, -1))}>
+                    ↑
+                  </button>
+                  <button type="button" className="btn btn-sm" aria-label={`Move link ${n} down`} disabled={i === links.length - 1} onClick={() => void change(i, row, (current, j) => move(current, j, 1))}>
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-label={`Remove link ${n}, ${row.label}`}
+                    onClick={() => void change(i, row, (current, j) => current.filter((_, k) => k !== j))}
+                  >
+                    Remove
+                  </button>
+                </div>
+                {!at && <div className="field-hint">{row.link.type === 'page' ? 'Its page is a draft or gone' : 'Its collection has no index page'}, so the not-found page leaves it out.</div>}
+              </li>
+            );
+          })}
+        </ol>
+        {links.length < NOT_FOUND_LINKS_MAX && unused && (
+          <button
+            type="button"
+            id="site-not-found-add-link"
+            className="btn btn-sm nf-add-link"
+            onClick={() => void change(-1, null, (current) => (current.length < NOT_FOUND_LINKS_MAX && !current.some((l) => keyOf(l.link) === unused.key) ? [...current, { label: unused.label, link: unused.link }] : null))}
+          >
+            Add link
+          </button>
+        )}
+      </Field>
+    </div>
+  );
+}

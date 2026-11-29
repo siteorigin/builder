@@ -9,6 +9,7 @@ import { CANONICAL_URL_MAX } from './seo';
 import { NOT_FOUND_LIMITS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, VISITOR_TEXT_MAX, visitorTextLimit } from './visitor-text';
 import { IDENTITY_LIMITS } from './site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from './site-search';
+import { NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX } from './not-found';
 import { PAGE_STRUCTURED_TYPES, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
 import { checkCrawlerPath, checkCrawlerToken, CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS } from './crawler-policy';
 import { MAX_BROWSE_KEYS } from './collection-browse';
@@ -762,6 +763,27 @@ export const OPERATION_SCHEMAS = {
     baseUrl: z.string().max(200).optional(),
     favicon: z.string().nullable().optional(),
     socialImage: z.string().nullable().optional(),
+    notFoundSearch: z.boolean().optional().describe('A search box on that page, sending what visitors type to the site\'s search page (the first published page whose Site search reads ?q=, preferring one search engines may list, as the site\'s SearchAction does). Left out while the site has no such page. Default false.'),
+    notFoundLinks: z
+      .array(
+        z
+          .object({
+            label: z.string().max(NOT_FOUND_LINK_LABEL_MAX),
+            link: z.object({ type: z.enum(['page', 'collection']), target: z.string().max(200).describe('A published page\'s ID, or the ID of a collection whose index the website has.') }).strict()
+          })
+          .strict()
+      )
+      .max(NOT_FOUND_LINKS_MAX)
+      .optional()
+      .describe(`More links on that page after its link to the Home page, in order (at most ${NOT_FOUND_LINKS_MAX}): each a label and a page or collection index. Replaces the whole list; [] removes them.`),
+    notFoundLinkText: z
+      .object({
+        link: z.object({ type: z.enum(['page', 'collection']), target: z.string().max(200) }).strict(),
+        label: z.string().max(NOT_FOUND_LINK_LABEL_MAX)
+      })
+      .strict()
+      .optional()
+      .describe('Change only the label of that page\'s recovery link to this page or collection, leaving the other links as they are.'),
     llmsTxt: z.boolean().optional().describe('llms.txt, the index of listed pages for AI agents. Default true.'),
     llmsFull: z.boolean().optional().describe('llms-full.txt, every listed page in one file. Default false.'),
     markdownMirrors: z.boolean().optional().describe('A Markdown copy beside each listed page. Default false.'),

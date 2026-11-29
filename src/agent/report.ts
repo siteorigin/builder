@@ -21,7 +21,7 @@ import { shellPageLinks } from '@generator/checks';
 
 const PRIMITIVES: Record<string, string> = { richtext: 'rich text', repeat: 'repeated items', slot: 'content area' };
 const CONTENT_FIELDS: Record<string, string> = { text: 'text', link: 'link', label: 'button text', appearance: 'button style', icon: 'icon', tag: 'heading level', anchor: 'anchor', collapseEmpty: 'hiding when empty', interactionGroup: 'interaction group', appear: 'entrance', appearStagger: 'staggered entrances', webmcpToolName: 'agent tool name', webmcpToolDescription: 'agent tool description' };
-const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations' };
+const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations' };
 /** The section of Site styles each site field is edited in (see SiteStyles). The header menu order is set on the shared header, so it has none. */
 const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
   name: 'site-settings',
@@ -33,6 +33,9 @@ const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
   socialImage: 'site-settings',
   identity: 'site-settings',
   visitorText: 'site-visitor-text',
+  notFoundSearch: 'site-not-found',
+  notFoundLinks: 'site-not-found',
+  notFoundLinkText: 'site-not-found',
   llmsTxt: 'site-agents',
   llmsFull: 'site-agents',
   markdownMirrors: 'site-agents',

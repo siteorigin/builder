@@ -92,12 +92,12 @@ import { routeDir, routeUrl, validateRoute, validateSegment } from '@shared/rout
 import { isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
-import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundEnglish } from '@shared/not-found';
+import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundEnglish, notFoundLinks, notFoundSearch } from '@shared/not-found';
 import { pickImagesField } from '@shared/image-lists';
 import { dialString } from '@shared/contact-links';
 import { HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationGroup, translationMembers, type TextDirection } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
-import { resolveVisitorText, siteVisitorText, visitorTextLanguage } from '@shared/visitor-text';
+import { resolveVisitorText, siteVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
 import { stableHash } from '@shared/ids';
 import { fontFaceCss, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -5784,6 +5784,58 @@ export const NOT_FOUND_COMPONENT = `${RUNTIME_DIR}/NotFound.svelte`;
 /** The site's error page: SvelteKit shows it, inside the root layout, at an address the site does not have. */
 export const ERROR_PAGE_FILE = 'src/routes/+error.svelte';
 
+/** Where the not-found page's search box sends words, and where each of its recovery links goes, with its label. */
+interface NotFoundRecovery {
+  /** The site's search page, while the author asked for the box and the website has one. */
+  search: string | null;
+  links: Array<{ label: string; route: string }>;
+}
+
+/**
+ * The not-found page's ways on (src/shared/not-found.ts) as the website has them: the search box only while a published
+ * page runs a search from its address, and each recovery link only while its page is published or its collection has an
+ * index, so the page never sends a visitor who is already lost to another missing address.
+ */
+function notFoundRecovery(state: ProjectState): NotFoundRecovery {
+  const search = notFoundSearch(state.site) ? searchPageRoute(state) : null;
+  // The collections' indexes are worked out only for a link to one: listing them walks every archive.
+  let indexes: Record<string, string> | undefined;
+  const links: NotFoundRecovery['links'] = [];
+  for (const { label, link } of notFoundLinks(state.site)) {
+    const page = link.type === 'page' && Object.hasOwn(state.pages, link.target) ? state.pages[link.target] : undefined;
+    if (link.type === 'collection') indexes ??= collectionIndexRoutes(state);
+    const route = link.type === 'page' ? (page && typeof page.route === 'string' && !isDraftPage(state, page) ? page.route : null) : Object.hasOwn(indexes!, link.target) ? indexes![link.target] : null;
+    if (route) links.push({ label, route });
+  }
+  return { search, links };
+}
+
+/**
+ * The not-found page's search box: a plain form that opens the site's search page with the words typed (`?q=`), where
+ * the site's own search runs them. The page loads afresh, so a search in a shared header that stays mounted between
+ * pages still reads the new words. Its wording is the site's visitor text for a search box.
+ */
+function notFoundSearchForm(route: string | null): string {
+  if (!route) return '';
+  // A piece in built-in English on a page in another language is marked as English, read left to right.
+  const marked = (key: VisitorTextKey) => ` lang={textLang(${js(key)})} dir={textLang(${js(key)}) ? 'ltr' : undefined}`;
+  return `
+		<form class="so-not-found__search" role="search" aria-label={text().searchLandmark} method="get" action={resolve(${js(route)})} data-sveltekit-reload>
+			<label class="so-not-found__search-label" for={so_search}${marked('searchLabel')}>{text().searchLabel}</label>
+			<div class="so-not-found__search-row">
+				<input class="so-not-found__search-input" id={so_search} type="search" name="q" required />
+				<button class="so-btn so-btn--secondary" type="submit"${marked('searchButton')}>{text().searchButton}</button>
+			</div>
+		</form>`;
+}
+
+/** The not-found page's recovery links, after its Home link and search box, in the author's order. */
+function notFoundLinkList(links: NotFoundRecovery['links']): string {
+  if (!links.length) return '';
+  const items = links.map(({ label, route }) => `\n\t\t\t<li><a href={resolve(${js(route)})}>{${js(label)}}</a></li>`).join('');
+  return `\n\t\t<ul class="so-not-found__links">${items}\n\t\t</ul>`;
+}
+
 /**
  * The not-found page's pieces in built-in English, by the language (as visitor-text.js names it) whose page would
  * show them: marked on a span of their own so their block still lines up the way the page runs. Those are the pieces
@@ -5813,6 +5865,7 @@ export function generateNotFound(state: ProjectState): string {
   // Worked out on its own, so new wording of the author's remakes visitor-text.js alone, and this page only when which
   // pieces are built-in English changes.
   const english = derived(state, 'notFoundEnglishPieces', notFoundEnglishPieces);
+  const { search, links } = derived(state, 'notFoundRecovery', notFoundRecovery, { opaque: true });
   // The sections the header and footer link to "on this page": the build sends those links to the page that has
   // each (see generateSiteHandle), and these targets keep the page buildable for a project with a hook of its own.
   const targets = Object.keys(notFoundSections(state))
@@ -5823,7 +5876,7 @@ export function generateNotFound(state: ProjectState): string {
     `<script>
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { missingSection, tellMissing, visitorLanguage, visitorText } from './${VISITOR_TEXT_FILE}';
+	import { missingSection, tellMissing, visitorLanguage, visitorText${search ? ', visitorTextLang' : ''} } from './${VISITOR_TEXT_FILE}';
 
 	/** The site's name, after the heading in the browser's tab. */
 	const SITE_NAME = ${js(typeof state.site.name === 'string' ? state.site.name : '')};
@@ -5834,7 +5887,15 @@ export function generateNotFound(state: ProjectState): string {
 	const text = visitorText();
 	const language = visitorLanguage();
 	const tell = tellMissing();
-	const english = (key) => ENGLISH[language()]?.includes(key) ?? false;
+	const english = (key) => ENGLISH[language()]?.includes(key) ?? false;${
+    search
+      ? `
+	const textLang = visitorTextLang();
+	// The search box's own ID, unique on the page, and kept apart by its prefix from the IDs sections link to.
+	const so_uid = $props.id();
+	const so_search = \`so-not-found-search-\${so_uid}\`;`
+      : ''
+  }
 
 	// Hosts show this one page at every missing address. Once it has started in the browser, it finds the language
 	// section the address is under (a translated Home's): the page, with the header and footer, then reads in that
@@ -5862,7 +5923,7 @@ export function generateNotFound(state: ProjectState): string {
 	<div class="so-container so-not-found__inner">${targets}
 		<h1 class="so-not-found__heading">{@render phrase('notFoundHeading')}</h1>
 		<p class="so-not-found__message">{@render phrase('notFoundMessage')}</p>
-		<a class="so-btn so-btn--primary" href={resolve(section ? section.route : '/')}>{@render phrase('notFoundLinkLabel')}</a>
+		<a class="so-btn so-btn--primary" href={resolve(section ? section.route : '/')}>{@render phrase('notFoundLinkLabel')}</a>${notFoundSearchForm(search)}${notFoundLinkList(links)}
 	</div>
 </section>
 
@@ -5893,6 +5954,36 @@ export function generateNotFound(state: ProjectState): string {
 		font-weight: var(--so-text-lead-weight, 400);
 		letter-spacing: var(--so-text-lead-tracking, normal);
 		text-transform: var(--so-text-lead-transform, none);
+	}
+	.so-not-found__search {
+		display: flex;
+		flex-direction: column;
+		gap: var(--so-space-xs, 0.25rem);
+		width: 100%;
+		margin-block-start: var(--so-space-md, 1rem);
+	}
+	.so-not-found__search-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--so-space-sm, 0.5rem);
+	}
+	.so-not-found__search-input {
+		flex: 1 1 12rem;
+		min-width: 0;
+		padding: 0.6em 0.8em;
+		border: 1px solid currentColor;
+		border-radius: var(--so-radius-sm, 0.25rem);
+		background: transparent;
+		color: inherit;
+		font: inherit;
+	}
+	.so-not-found__links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--so-space-sm, 0.5rem) var(--so-space-md, 1rem);
+		margin: var(--so-space-sm, 0.5rem) 0 0;
+		padding: 0;
+		list-style: none;
 	}
 </style>
 `
