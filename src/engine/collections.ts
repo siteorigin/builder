@@ -283,12 +283,16 @@ function keepsAddress(state: ProjectState, entryId: string, from: string, publis
  */
 function releaseArchiveAddresses(state: ProjectState, collectionId: string, prefix: string, folders: readonly string[], only?: readonly string[]) {
   const list = keptAddresses(state);
-  // With `only`, just those in these folders (the ones a grouping it did not have takes).
-  const takes = (from: string) => {
+  // With `only`, just those in these folders (the ones a grouping it did not have takes) that a move kept, leading to
+  // the same page at another address: an imported alias there leading elsewhere is the author's to move first.
+  const takes = (from: string, to: unknown) => {
     const tail = archivePathTail(prefix, from, folders);
-    return tail !== null && (!only || only.some((f) => tail.toLowerCase().startsWith(`${f}/`)));
+    if (tail === null) return false;
+    if (!only) return true;
+    const t = tail.toLowerCase();
+    return only.some((f) => t.startsWith(`${f}/`)) && typeof to === 'string' && to.toLowerCase().endsWith(`/${t}`);
   };
-  const rest = list.filter((r) => !(r?.archiveOf === collectionId && typeof r.from === 'string' && takes(r.from)));
+  const rest = list.filter((r) => !(r?.archiveOf === collectionId && typeof r.from === 'string' && takes(r.from, r.to)));
   if (rest.length !== list.length) setKeptAddresses(state, rest);
 }
 
@@ -360,6 +364,13 @@ function keepArchiveAddresses(state: ProjectState, collectionId: string, from: s
   // still had its pages at the old address.
   const read = [...new Set([...foldersBefore, ...folders])];
   const held = archived ? undefined : routeIndex(state);
+  // A page of a grouping it no longer has is sent on only where nothing else has the new address: no folder is kept
+  // for it there.
+  let index: ReturnType<typeof routeIndex> | undefined;
+  const gone = (rest: string) => {
+    const folder = /^([a-z0-9-]+)\//.exec(rest.toLowerCase())?.[1];
+    return folder !== undefined && folder !== 'page' && !folders.includes(folder);
+  };
   const list = keptAddresses(state).flatMap((r): SiteRedirect[] => {
     if (r?.archiveOf !== collectionId || typeof r.to !== 'string') return [r];
     // One leading to a page of the archive at the old address, or kept at one while the archive was off there.
@@ -367,7 +378,8 @@ function keepArchiveAddresses(state: ProjectState, collectionId: string, from: s
     if (rest === null) return [r];
     const to = `${prefix}${rest}`;
     if (to.toLowerCase() === r.from.toLowerCase()) return archived ? [] : [r];
-    return held?.(to, { collectionId }) ? [r] : [{ ...r, to }];
+    const occupied = held ?? (gone(rest) ? (index ??= routeIndex(state)) : undefined);
+    return occupied?.(to, { collectionId }) ? [r] : [{ ...r, to }];
   });
   const holder = routeIndex({ ...state, site: { ...state.site, redirects: list } });
   const visited = before.length ? atStart?.get() : undefined;

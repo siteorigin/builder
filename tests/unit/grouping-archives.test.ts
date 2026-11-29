@@ -135,6 +135,10 @@ describe("a collection's own groupings", () => {
     // So once they are back there, with a record filed under the massif again, it works again.
     const refiled = run(again, { type: 'collection.update', collectionId: 'routes', taxonomies } as EditOperation, { type: 'entry.update', collectionId: 'routes', entryId: 'en_dent', terms: { massif: ['valais'] } } as EditOperation);
     expect(sent(refiled)['/routes/massif/valais/']).toBe('/ascents/massif/valais/');
+    // Never onto a page that has the new address, which no folder keeps for them there now.
+    const taken = run(moved, { type: 'page.create', pageId: 'pg_v', title: 'Valais', route: '/ascents/massif/valais/' } as EditOperation);
+    const blocked = run(taken, { type: 'collection.update', collectionId: 'routes', route: '/ascents/', taxonomies: withoutMassif } as EditOperation);
+    expect(blocked.site.redirects).toContainEqual({ from: '/routes/massif/valais/', to: '/climbs/massif/valais/', archiveOf: 'routes' });
     // Back at its first address without them, then given them again: their archives take their addresses back.
     const back = run(moved, { type: 'collection.update', collectionId: 'routes', taxonomies: withoutMassif } as EditOperation, { type: 'collection.update', collectionId: 'routes', route: '/routes/' } as EditOperation);
     const restored = run(back, { type: 'collection.update', collectionId: 'routes', taxonomies } as EditOperation, { type: 'entry.update', collectionId: 'routes', entryId: 'en_dent', terms: { massif: ['valais'] } } as EditOperation);
@@ -143,10 +147,21 @@ describe("a collection's own groupings", () => {
     expect(validateState(restored).filter((d) => d.code.startsWith('REDIRECT') || d.code.startsWith('ROUTE') || d.code === 'ARCHIVE_ADDRESS_TAKEN')).toEqual([]);
   });
 
+  it('leave an imported alias in a new grouping’s folder alone, refusing the grouping until it is moved', () => {
+    const s = structuredClone(guide());
+    // An old address the collection keeps, leading to another of its archives (as a WordPress import leaves one).
+    s.site.redirects = [...(s.site.redirects ?? []), { from: '/routes/range/alps/', to: '/routes/category/valais/', archiveOf: 'routes' }];
+    const taxonomies = { ...structuredClone(s.collections.routes.settings.taxonomies), range: { label: 'Range' } };
+    expect(() => run(s, { type: 'collection.update', collectionId: 'routes', taxonomies } as EditOperation)).toThrow(/\/routes\/range\/alps\/ is the address of a redirect/);
+  });
+
   it('count a hand-edited grouping with a reserved ID as damaged', () => {
     const s = structuredClone(guide());
-    (s.collections.routes.settings.taxonomies as Record<string, unknown>).page = { label: 'Page', terms: {} };
-    expect(validateState(s).filter((d) => d.code === 'COLLECTION_INVALID').map((d) => d.message)).toContain('The Routes collection: its groupings are damaged.');
+    for (const id of ['page', 'category', 'tag']) {
+      const bad = structuredClone(s);
+      (bad.collections.routes.settings.taxonomies as Record<string, unknown>)[id] = { label: 'X', terms: {} };
+      expect(validateState(bad).filter((d) => d.code === 'COLLECTION_INVALID').map((d) => d.message)).toContain('The Routes collection: its groupings are damaged.');
+    }
   });
 
   it('refuse a grouping ID whose folder the archive pages already use, or a new grouping over addresses something else has', () => {
