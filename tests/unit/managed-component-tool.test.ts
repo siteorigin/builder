@@ -244,6 +244,18 @@ describe('upsert_managed_component: its schema (#359)', () => {
 });
 
 describe('upsert_managed_component: the role Insert gives it (#670)', () => {
+  it('keeps the held design when a repair sends its nodes as a JSON string (#2045)', async () => {
+    const { s, call } = await session();
+    const nodes = [{ kind: 'element', id: 'root', tag: 'div', children: ['line'] }, { kind: 'divider', id: 'line' }];
+    expect((await call({ name: 'Banner', nodes: JSON.stringify([{ ...nodes[0], children: ['line', 'gone'] }, nodes[1]]) })).ok).toBe(false);
+    // Text that is no list is refused without taking the held rows' place.
+    const broken = await call({ name: 'Banner', repair: true, nodes: '[' });
+    expect(broken.content.error.message).toContain('nodes: expected a list');
+    const repaired = await call({ name: 'Banner', repair: true, nodes: JSON.stringify([nodes[0]]) });
+    expect(repaired.ok).toBe(true);
+    expect(Object.values(s.state.components[repaired.content.definitionId].tree!.nodes).map((n) => n.kind).sort()).toEqual(['divider', 'element']);
+  });
+
   it('records insertAs, keeps it through a rebuild that leaves it out, and keeps it for a repair', async () => {
     const { s, call } = await session();
     const card = { name: 'Card', nodes: [{ kind: 'element', id: 'root', tag: 'div' }] };

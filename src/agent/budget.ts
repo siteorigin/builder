@@ -313,6 +313,8 @@ export function applyContextBudget(
     tools: ToolDefinition[];
     capabilities: Pick<ModelCapabilities, 'contextWindowTokens' | 'maxOutputTokens'> & Partial<Pick<ModelCapabilities, 'toolCalling'>>;
     isMutation: (toolName: string) => boolean;
+    /** A call's arguments as its tool read them, where that differs from the text the model sent. */
+    argumentsOf?: (call: { name: string; arguments: string }) => string;
     /** The project's revision now. Some changes (links connected when a page is created) are not a tool's result. */
     revision?: number;
     /**
@@ -333,7 +335,7 @@ export function applyContextBudget(
     items.forEach((it, i) => {
       if (it.kind !== 'assistant') return;
       assistants.push(i);
-      for (const c of it.toolCalls) argsByCall.set(c.id, parse(c.arguments) ?? {});
+      for (const c of it.toolCalls) argsByCall.set(c.id, parse(opts.argumentsOf?.(c) ?? c.arguments) ?? {});
     });
     // Results of the latest turns are still being worked from (the very latest have not been read yet).
     const protectedFrom = assistants.length ? assistants[Math.max(0, assistants.length - PROTECTED_TURNS)] : 0;

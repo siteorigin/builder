@@ -1659,10 +1659,6 @@ export { MAX_RESULT_CHARS, serializeResult } from './result';
 export type { ToolOutcome } from './result';
 
 /**
- * Run one tool call. Its result always has the one shape every tool's has (see result.ts), with the revision the call
- * read wherever the tool does not name the one it reflects (a change names the revision it made).
- */
-/**
  * How a theme's code is changed: on a project copy for the placements the request covers, which then reads and
  * patches like any project code, while the theme's own stays for every other placement, for inserting and for theme
  * switches. Says which copy this run may make, and lists the placements it may move to one.
@@ -1700,6 +1696,66 @@ function themeCodeCopy(state: ProjectState, def: ComponentDefinition, host: Tool
   };
 }
 
+type ContainerKind = 'array' | 'object';
+
+/** What a parameter takes, when it takes only lists or objects: none when it can take text or any other value. */
+function containerKinds(schema: unknown): ContainerKind[] {
+  const def = (schema as { def: { type: string; innerType?: unknown; options?: unknown[] } }).def;
+  if (def.type === 'optional' || def.type === 'nullable' || def.type === 'default') return containerKinds(def.innerType);
+  if (def.type === 'array' || def.type === 'tuple') return ['array'];
+  if (def.type === 'object' || def.type === 'record') return ['object'];
+  if (def.type !== 'union') return [];
+  const options = def.options!.map(containerKinds);
+  return options.every((k) => k.length) ? options.flat() : [];
+}
+
+/**
+ * A call's arguments with every list or object a model sent as a JSON string of it read back (#2045). Only the tool's
+ * own parameters that take nothing else, one level deep; any other text is left for the schema to refuse.
+ */
+export function decodeToolArgs(name: string, parsed: unknown): unknown {
+  if (!Object.hasOwn(TOOL_ARGS, name) || !parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
+  let out: Record<string, unknown> | null = null;
+  for (const [key, schema] of Object.entries(TOOL_ARGS[name as ToolName].shape)) {
+    const sent = Object.hasOwn(parsed, key) ? (parsed as Record<string, unknown>)[key] : undefined;
+    if (typeof sent !== 'string') continue;
+    const kinds = containerKinds(schema);
+    if (!kinds.length) continue;
+    let value: unknown;
+    try {
+      value = JSON.parse(sent);
+    } catch {
+      continue;
+    }
+    if (!value || typeof value !== 'object' || !kinds.includes(Array.isArray(value) ? 'array' : 'object')) continue;
+    out ??= { ...(parsed as Record<string, unknown>) };
+    out[key] = value;
+  }
+  return out ?? parsed;
+}
+
+/** A call's raw arguments as its tool reads them, for whatever else reads them: the same text when nothing was encoded. */
+export function decodedArguments(call: { name: string; arguments: string }): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(call.arguments);
+  } catch {
+    return call.arguments;
+  }
+  const decoded = decodeToolArgs(call.name, parsed);
+  if (decoded === parsed) return call.arguments;
+  try {
+    return JSON.stringify(decoded);
+  } catch {
+    // Nested too deeply to write out: the call is left for the tool to refuse, never ending the run here.
+    return call.arguments;
+  }
+}
+
+/**
+ * Run one tool call. Its result always has the one shape every tool's has (see result.ts), with the revision the call
+ * read wherever the tool does not name the one it reflects (a change names the revision it made).
+ */
 export async function executeTool(name: string, rawArgs: string, host: ToolHost, callId: string): Promise<ResultOutcome> {
   const revision = host.revision();
   return stamp(await runTool(name, rawArgs, host, callId, revision), revision);
@@ -1714,6 +1770,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
   } catch {
     return toolError('INVALID_ARGUMENT', 'Arguments were not valid JSON.');
   }
+  parsed = decodeToolArgs(name, parsed);
   // Its own checks name each problem by its path, and keep the call for a repair that sends only what was wrong.
   if (name === 'upsert_managed_component') return runManagedComponent(parsed, host, callId, (host.macros ??= newMacroMemory()));
   const schema = TOOL_ARGS[name as ToolName];

@@ -29,7 +29,7 @@ import { activityLabel } from './activity-label';
 import { asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -3137,7 +3137,7 @@ export class Orchestrator {
         let system = systemPrompt(readState(), current, constrainedJson, briefShown, mentioned);
         const caps = ad.adapter.capabilities();
         // Parts of attached files are kept until everything else that can go has gone (see below).
-        const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never), revision: readRevision(), evictAttached });
+        const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never), argumentsOf: decodedArguments, revision: readRevision(), evictAttached });
         let budget = fit();
         // Too long before the first call: slot details go first, wherever they are, as a read shows them again.
         if (budget.overflow && turns === 1 && caps.contextWindowKnown) {
@@ -3604,6 +3604,8 @@ export class Orchestrator {
           const mutating = mutatingCall(call);
           // Page and selection tools work from the current project, so several can safely run in one turn.
           const revisionBound = REVISION_BOUND_TOOLS.has(call.name as never);
+          // What the call asks for, however it was encoded; the history keeps the text the model sent.
+          const args = decodedArguments(call);
           if (mutating && authorEdited && tools.some((t) => t.name === call.name)) {
             const skipped = stamp(
               toolError(
@@ -3615,13 +3617,13 @@ export class Orchestrator {
             learnResult(call, skipped);
             items.push(resultItem(call, skipped));
             // A page it would have made is still owed, whichever tool was to make it.
-            for (const p of call.name === 'apply_operations' ? pageCreatesIn(call.arguments) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(call.arguments, planned) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
+            for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, planned) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
             continue;
           }
           // After a History step, a change is refused for good, never sent again (see host.apply).
           if (revisionBound && stepped && tools.some((t) => t.name === call.name)) {
             // A page it would have made is still owed: the card names it.
-            if (call.name === 'apply_operations') for (const p of pageCreatesIn(call.arguments)) rememberPage(wanted, { ...p, reason: 'rejected' });
+            if (call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
             items.push(resultItem(call, stamp(toolError('CONFLICT', `Not applied: this request ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}, its one change, so it can change nothing more. Tell the user what was done; they can ask for more changes in a new message.`, { recoverable: false }), readRevision())));
             continue;
           }
@@ -3635,7 +3637,7 @@ export class Orchestrator {
             );
             learnResult(call, skipped);
             items.push(resultItem(call, skipped));
-            if (call.name === 'apply_operations' && tools.some((t) => t.name === call.name)) for (const p of pageCreatesIn(call.arguments)) rememberPage(wanted, { ...p, reason: 'skipped' });
+            if (call.name === 'apply_operations' && tools.some((t) => t.name === call.name)) for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'skipped' });
             continue;
           }
           // Only a change the step offered counts: one refused unoffered (a write in a question) leaves the next to its own refusal.
@@ -3650,11 +3652,11 @@ export class Orchestrator {
             await stopAtLimit(`the limit of ${LIMITS.toolCalls} tool calls`, 'tool limit');
             return;
           }
-          const activity = addActivity(activityLabel(call, { state: readState(), definitionId: startDefinition?.definitionId, shownPageId: host.shownPageId?.(), onlyShownPage: host.onlyShownPage?.() }), call.name);
+          const activity = addActivity(activityLabel({ name: call.name, arguments: args }, { state: readState(), definitionId: startDefinition?.definitionId, shownPageId: host.shownPageId?.(), onlyShownPage: host.onlyShownPage?.() }), call.name);
           // Only tools offered for this run can be called.
           const offered = tools.some((t) => t.name === call.name);
           // A component the update tool does not offer this run is refused, even from a model that ignored its choices.
-          const outside = offered && call.name === 'update_theme_component' ? outsideOffer(tools.find((t) => t.name === call.name), call.arguments) : null;
+          const outside = offered && call.name === 'update_theme_component' ? outsideOffer(tools.find((t) => t.name === call.name), args) : null;
           const reached: ResultOutcome = !offered
             ? // A question is never offered a change, so none can be made in it; elsewhere one may be offered once the scope widens.
               stamp(toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".`, { recoverable: !(ask && mutating) }), readRevision())
@@ -3705,7 +3707,7 @@ export class Orchestrator {
           // Once the author has answered a question, the answer from before it no longer fits what they asked for.
           if (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined) unlinked = '';
           if (outcome.ok && QUESTION_TOOLS.has(call.name) && Array.isArray((outcome.content as { authorEdits?: unknown }).authorEdits)) authorEdited = true;
-          const key = `${call.name}:${call.arguments}`;
+          const key = `${call.name}:${args}`;
           if (outcome.ok) failures.delete(key);
           else {
             // The author is told in their own words where the failure has some; the model's message is the model's.
@@ -3716,7 +3718,7 @@ export class Orchestrator {
             // After a History step every change is refused for good: that is no failure of the change itself.
             const counts = mutating && offered && !stepped;
             // A rejected batch is all or nothing: the pages it would have created are still owed.
-            if (mutating && offered && call.name === 'apply_operations') for (const p of pageCreatesIn(call.arguments)) rememberPage(wanted, { ...p, reason: 'rejected' });
+            if (mutating && offered && call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
             const n = counts ? (failures.get(key) ?? 0) + 1 : 0;
             if (counts) failures.set(key, n);
             if (n >= LIMITS.repeatedFailures) {
@@ -3731,14 +3733,14 @@ export class Orchestrator {
             // check replaces the earlier result instead of adding another line.
             // A check of chosen elements (refs) never stands for the page: it is left out of the card, passed or failed.
             const c = checked as { pageId?: string; viewport?: string };
-            inspections.record(c.pageId ?? `?${call.arguments}`, c.viewport ?? '', outcome.ok, checked, outcome.report, narrowedInspection(call.arguments));
+            inspections.record(c.pageId ?? `?${args}`, c.viewport ?? '', outcome.ok, checked, outcome.report, narrowedInspection(args));
           }
           if (call.name === 'inspect_component') {
             // Keyed by the component the tool resolved and its sample; each window of cases is kept apart, and a
             // repeated check of a window replaces the last.
             // Each palette apart (#2001): a component clean in light colors is not checked in dark ones.
             const c = checked as { definitionId?: string; placement?: unknown; offset?: number; scheme?: unknown };
-            inspections.recordComponent(c.definitionId ? JSON.stringify([c.definitionId, c.placement ?? null, ...(c.scheme === 'dark' ? ['dark'] : [])]) : `?${call.arguments}`, Number(c.offset) || 0, outcome.ok, checked);
+            inspections.recordComponent(c.definitionId ? JSON.stringify([c.definitionId, c.placement ?? null, ...(c.scheme === 'dark' ? ['dark'] : [])]) : `?${args}`, Number(c.offset) || 0, outcome.ok, checked);
           }
           this.emitMessage(msg, runId);
           items.push(resultItem(call, outcome));

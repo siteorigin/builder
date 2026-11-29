@@ -8,7 +8,7 @@ import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent, getTheme, listThemes } from '@catalogue/index';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefinition } from '@agent/types';
-import { executeTool, FOCUSED_PAGE_OPERATIONS, PAGE_OPERATIONS, toolsForRun } from '@agent/tools';
+import { decodedArguments, executeTool, FOCUSED_PAGE_OPERATIONS, PAGE_OPERATIONS, toolsForRun } from '@agent/tools';
 import { ASK_TOOLS } from '@agent/tools';
 import { inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from '@agent/component-inspection';
 import { InspectionLog } from '@agent/report';
@@ -224,6 +224,17 @@ describe('upsert_page_with_sections', () => {
     const schema = upsertToolSchema(session.state) as { properties: Record<string, { type?: string }>; required: string[] };
     expect(schema.properties.draft.type).toBe('boolean');
     expect(schema.required).not.toContain('draft');
+  });
+
+  it('builds a page whose sections arrive as a JSON string, without sending the call again (#2045)', async () => {
+    const { session, adapter, run } = await setup([() => [call('j1', 'upsert_page_with_sections', { ...services, sections: JSON.stringify(services.sections) })], () => finish()]);
+    await run('Add a services page');
+    expect(lastResult(adapter.requests[1]).ok).toBe(true);
+    expect(adapter.requests).toHaveLength(2);
+    expect(componentsOn(session.state, '/services/')).toEqual(['intro.page', 'features.grid', 'cta.banner']);
+    // The history keeps the call as the model sent it.
+    const sent = adapter.requests[1].items.flatMap((i) => (i.kind === 'assistant' ? i.toolCalls : []));
+    expect(JSON.parse(sent[0].arguments).sections).toBe(JSON.stringify(services.sections));
   });
 
   it('names the one form service that reads each of a contact form’s settings, and nothing else’s (#2018)', () => {
@@ -2282,6 +2293,16 @@ describe('context budget', () => {
       applyContextBudget(narrowed, optsWith(8000));
       expect(at(narrowed, 'n1')).toBe('[Superseded inspect_layout pg_a phone, 2 elements only. Measure it again if you need it.]');
       for (const id of ['w1', 'n2', 'n3', 'n4']) expect(at(narrowed, id), id).toBe(at(kept, id));
+      // Elements named in a JSON string are still chosen elements, never the whole page (#2045).
+      const encoded: CanonicalItem[] = [
+        ...read('w1', { pageId: 'pg_a', viewport: 'phone' }, layout('pg_a', 'phone'), 'inspect_layout'),
+        ...read('s1', { pageId: 'pg_a', viewport: 'phone', refs: JSON.stringify([hero]) }, layout('pg_a', 'phone'), 'inspect_layout'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
+      const whole1 = at(encoded, 'w1');
+      applyContextBudget(encoded, { ...optsWith(2000), argumentsOf: decodedArguments });
+      expect(at(encoded, 'w1')).toBe(whole1);
       // A whole-page check replaces every earlier check of that page at that width, narrowed or not.
       const whole: CanonicalItem[] = [
         ...read('w1', { pageId: 'pg_a', viewport: 'phone' }, layout('pg_a', 'phone'), 'inspect_layout'),
