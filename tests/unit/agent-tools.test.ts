@@ -876,6 +876,30 @@ describe('update_site_brand', () => {
     expect(shellProps(after, 'footer').tagline).toBe('Baked here.');
   });
 
+  it('takes a description too long for the tagline when a tagline of its own comes with it (#1882)', async () => {
+    const long = 'Fast, honest plumbing repairs across the whole harbour, day and night.';
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: long, tagline: 'Fast, honest repairs.' })], () => finish()], {}, 'business', (s) => {
+      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+      (s.components[footer.definitionId].properties.tagline as { maxLength?: number }).maxLength = 40;
+    });
+    await run('New description and tagline');
+    expect(session.state.site.description).toBe(long);
+    expect(shellProps(session.state, 'footer').tagline).toBe('Fast, honest repairs.');
+  });
+
+  it('keeps the mark on a tagline the footer shows from its design when the description comes to match it (#1882)', async () => {
+    let shown = '';
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Thoughtful design for homes and small workplaces.', tagline: 'Thoughtful design for homes and small workplaces.' })], () => finish()], {}, 'business', (s) => {
+      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+      delete footer.props.tagline;
+      shown = String(s.components[footer.definitionId].properties.tagline.default);
+    });
+    expect(shown).toBe('Thoughtful design for homes and small workplaces.');
+    await run('Use the footer’s words as the description');
+    const after = applyOperations(session.state, [{ type: 'site.update', description: 'Bread and pastries.' }]).state;
+    expect((after.site.shell.footer.nodes[after.site.shell.footer.rootIds[0]] as InstanceNode).props.tagline ?? shown).toBe(shown);
+  });
+
   it('carries a new description into the footer’s tagline that showed the old one (#1882)', async () => {
     const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Fast, honest repairs across the harbour.' })], () => finish()]);
     await run('New description');

@@ -521,7 +521,8 @@ export function PagesPanel() {
   const menuFull = !!room?.full;
   // A page at the top level joins the footer's links too, while they have room (#1882); one inside another doesn't.
   const footerRoom = parent ? null : footerMenuRoom(st);
-  const toHeader = !!headerMenu && !menuFull;
+  // A menu filled from somewhere else (a connected list) has no room: the engine adds no link to it.
+  const toHeader = !!room && !room.full;
   const toFooter = !!footerRoom && !footerRoom.full;
   const navLabel = toHeader ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}` : toFooter || !headerMenu ? 'Add to footer links' : 'Add to header menu';
   /** Select the shared header and land on its navigation list, ready to edit. */

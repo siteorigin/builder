@@ -225,6 +225,9 @@ describe('what the blog offers say about its menu links', () => {
     expect(blogMenuSaid({ addedToNavigation: true, addedToFooter: false }, both)).toBe('Added the Blog link to the header menu. It could not join the footer links, which are full or show links from somewhere else.');
     // A menu the site has none of is not said to have refused it.
     expect(blogMenuSaid({ addedToNavigation: false, addedToFooter: true }, { header: false, footer: true })).toBe('Added the Blog link to the footer links.');
-    expect(blogMenuSaid({ addedToNavigation: false, addedToFooter: false }, both)).toMatch(/^Its Blog link could not join the header menu/);
+    expect(blogMenuSaid({ addedToNavigation: false, addedToFooter: false }, both)).toBe('Its Blog link could not join the header menu or the footer links, which are full or show links from somewhere else: link one to the Posts index in the header’s menu.');
+    expect(blogMenuSaid({ addedToNavigation: false }, { header: true, footer: false })).toBe('Its Blog link could not join the header menu, which is full or shows links from somewhere else: link one to the Posts index in the header’s menu.');
+    // Offered the footer alone, a refusal points there, not at a header the site doesn't have.
+    expect(blogMenuSaid({ addedToNavigation: false, addedToFooter: false }, { header: false, footer: true })).toBe('Its Blog link could not join the footer links, which are full or show links from somewhere else: link one to the Posts index in the footer’s links.');
   });
 });

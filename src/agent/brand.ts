@@ -322,15 +322,19 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   }
   if (issues.length) return fieldError(issues, 'Nothing was applied. Send the call again with these fields fixed.');
 
-  const setProp = (shell: 'header' | 'footer', node: InstanceNode, prop: string, value: unknown) => {
-    if (Object.hasOwn(state.components[node.definitionId]?.properties ?? {}, prop) && node.props[prop] !== value) ops.push({ type: 'instance.setProp', owner: { kind: 'shell', id: shell }, nodeId: node.id, prop, value });
-  };
   // A line asked for goes in every footer that holds one. With a rename, the line is cleared first (an empty line names
   // no site, so the rename never grows a line about to be replaced) and set after it, so it wins as it was asked for.
   const footers = state.site.shell.footer.rootIds.map((id) => state.site.shell.footer.nodes[id]).filter((n): n is InstanceNode => n?.kind === 'instance' && state.components[n.definitionId]?.properties[COPYRIGHT_PROP]?.type === 'string');
   const copyright = (value: string): EditOperation[] => footers.filter((n) => args.siteName !== undefined || n.props[COPYRIGHT_PROP] !== value).map((n) => ({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: n.id, prop: COPYRIGHT_PROP, value }));
   if (args.copyright !== undefined && args.siteName !== undefined) ops.push(...copyright(''));
   const details = Object.keys(identity).length ? { identity } : {};
+  // A tagline asked for with a new description that it follows (shared/site-name.ts) is cleared first, as the copyright
+  // line is: an empty tagline follows nothing, so the description is never carried into a tagline about to be replaced
+  // (nor refused for one too short to hold it). It is set after, so it wins as it was asked for (#1882).
+  const taglineAt = shellInstance(state, 'footer');
+  const taglineSchema = taglineAt ? state.components[taglineAt.definitionId]?.properties[TAGLINE_PROP] : undefined;
+  const replacesTagline = args.tagline !== undefined && !!taglineAt && taglineSchema?.type === 'string' && args.description !== undefined && args.description !== state.site.description && followsSiteDescription(state, taglineAt, TAGLINE_PROP) === true;
+  if (replacesTagline && taglineSchema?.type === 'string' && !taglineSchema.required) ops.push({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: taglineAt!.id, prop: TAGLINE_PROP, value: '' });
   if (args.siteName !== undefined || args.description !== undefined || (args.tagline !== undefined && !state.site.description) || Object.keys(seo).length || details.identity) {
     const description = args.description ?? (!state.site.description ? args.tagline : undefined);
     ops.push({ type: 'site.update', ...(args.siteName !== undefined ? { name: args.siteName } : {}), ...(description !== undefined ? { description } : {}), ...seo, ...details });
@@ -346,13 +350,11 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   }
   if (footer) {
     if (args.tagline !== undefined) {
-      // A new description carries into a tagline that showed the old one (shared/site-name.ts), so the tagline asked
-      // for is set after it even when the footer already says it.
-      // Only a tagline that follows the description changes with it: forcing an edit of one of the author's own that
-      // already says the asked-for words would release its mark (InstanceNode.keepsText).
-      const carries = followsSiteDescription(state, footer, TAGLINE_PROP) === true && ops.some((o) => o.type === 'site.update' && o.description !== undefined && o.description !== state.site.description);
-      if (carries && Object.hasOwn(state.components[footer.definitionId]?.properties ?? {}, 'tagline')) ops.push({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.id, prop: 'tagline', value: args.tagline });
-      else setProp('footer', footer, 'tagline', args.tagline);
+      // Compared with what the footer shows (its own words, or its design's): writing the words it already shows would
+      // release the mark that keeps an author's tagline through description changes (InstanceNode.keepsText).
+      const def = state.components[footer.definitionId]?.properties[TAGLINE_PROP];
+      const shown = Object.hasOwn(footer.props, TAGLINE_PROP) ? footer.props[TAGLINE_PROP] : def?.default;
+      if (def && (replacesTagline || shown !== args.tagline)) ops.push({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.id, prop: TAGLINE_PROP, value: args.tagline });
     }
 
     const schema = state.components[footer.definitionId]?.properties.contact;

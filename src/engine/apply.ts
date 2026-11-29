@@ -1232,7 +1232,7 @@ function openMenu(state: ProjectState, part: 'header' | 'footer'): { node: Insta
   const room = shellMenuRoom(state, part);
   if (!menu || !room || room.full) return null;
   // A list still on its design's links starts from a copy of them: the design keeps its own.
-  return { node: menu.node, schema: menu.schema, list: menu.node.props.links === undefined ? structuredClone(room.links) : room.links };
+  return { node: menu.node, schema: menu.schema, list: menu.node.props.links == null ? structuredClone(room.links) : room.links };
 }
 
 /** A new row of a menu, normalized as its list's rows are; null when its rows can't hold it (a short label limit, say). */

@@ -227,7 +227,11 @@ export function blogMenuSaid(result: { addedToNavigation?: boolean; addedToFoote
   const { addedToNavigation: header, addedToFooter: footer } = result;
   if (header === undefined && footer === undefined) return '';
   const landed = [header && 'header menu', footer && 'footer links'].filter(Boolean);
-  if (!landed.length) return 'Its Blog link could not join the header menu, which is full or shows links from somewhere else: link one to the Posts index in the header’s menu.';
+  if (!landed.length) {
+    const tried = [offer.header && 'header menu', offer.footer && 'footer links'].filter(Boolean);
+    const many = tried.length !== 1 || !offer.header;
+    return `Its Blog link could not join the ${tried.join(' or the ') || 'header menu'}, which ${many ? 'are' : 'is'} full or ${many ? 'show' : 'shows'} links from somewhere else: link one to the Posts index in the ${offer.header ? 'header’s menu' : 'footer’s links'}.`;
+  }
   const missed = [offer.header && header === false && 'the header menu', offer.footer && footer === false && 'the footer links'].filter(Boolean);
   return `Added the Blog link to the ${landed.join(' and ')}.${missed.length ? ` It could not join ${missed.join(' or ')}, which ${missed.length > 1 || footer === false ? 'are' : 'is'} full or ${missed.length > 1 || footer === false ? 'show' : 'shows'} links from somewhere else.` : ''}`;
 }
