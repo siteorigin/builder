@@ -1861,8 +1861,9 @@ async function importPostsFromChat(o: Extract<EditorOpening, { kind: 'postImport
   if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open the import. See the note beside it.', 'error');
   // Loaded once asked for, so this module never loads the review's components.
   const { reviewPostImport } = await import('../panels/PostImportReview');
-  if (!still() || dialogInTheWay()) return;
-  await reviewPostImport(o.importKind);
+  const opening = getState().snapshot?.workspaceKey;
+  if (!still() || dialogInTheWay() || !opening) return;
+  await reviewPostImport(o.importKind, o.collectionId ?? null, opening);
 }
 
 /**

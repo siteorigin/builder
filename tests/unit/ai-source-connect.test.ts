@@ -27,7 +27,7 @@ const { createApprovalStore } = await import('../../src/main/sources/approvals')
 const { syncSource } = await import('../../src/main/sources/sync');
 const { createAgentSources } = await import('../../src/main/sources/agent');
 const { Orchestrator } = await import('@agent/orchestrator');
-const { toolsForRun, asksToRemoveSource } = await import('@agent/tools');
+const { executeTool, toolsForRun, asksToRemoveSource } = await import('@agent/tools');
 const { asksToOpenInEditor } = await import('@agent/editor-nav');
 const { findForbiddenShapes, toStrictSchema } = await import('@agent/strict-schema');
 const { sourceFingerprint } = await import('@shared/sources');
@@ -430,6 +430,19 @@ describe('what a model is offered', () => {
       expect(t.brief, t.name).toBeTruthy();
     }
     expect(names(small)).toEqual(expect.arrayContaining(['connect_external_source', 'sync_external_source', 'remove_external_source']));
+  });
+
+  it('opens the import of posts into a collection of articles only, Posts unless one is named, and never for a collaborator', async () => {
+    const p = await project();
+    const host = (delegated = false) => ({ state: () => p.s.state, revision: () => p.s.revision, delegated: () => delegated }) as unknown as Parameters<typeof executeTool>[2];
+    const open = (args: unknown, delegated = false) => executeTool('open_in_editor', JSON.stringify(args), host(delegated), 'call_open');
+    expect(await open({ view: 'import_posts', importKind: 'wordpress' })).toMatchObject({ ok: true, openEditor: { kind: 'postImport', importKind: 'wordpress' } });
+    // Team holds records, not articles: nothing opens, and the model is told why.
+    const records = await open({ view: 'import_posts', importKind: 'markdown', collection: 'Team' });
+    expect(records).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/holds records rather than articles/) } } });
+    expect(await open({ view: 'import_posts', importKind: 'markdown' }, true)).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/project's own computer/) } } });
+    expect(await open({ view: 'source_settings', collection: 'Team' })).toMatchObject({ ok: true, openEditor: { kind: 'sourceSettings', collectionId: 'team' } });
+    expect(await open({ view: 'source_settings', collection: 'Team', importKind: 'wordpress' })).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/takes no importKind/) } } });
   });
 
   it('opens the import of posts and source settings when asked for them, never for a question about how', () => {

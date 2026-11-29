@@ -1319,7 +1319,7 @@ export type EditorOpening =
   | { kind: 'layout'; collectionId: string; archive: boolean }
   | { kind: 'pageSettings'; pageId: string; section: 'settings' | 'seo' }
   | { kind: 'sourceSettings'; collectionId: string; draft?: SourceSettingsDraft }
-  | { kind: 'postImport'; importKind: PostImportKind }
+  | { kind: 'postImport'; importKind: PostImportKind; collectionId?: string }
   | { kind: 'view'; view: EditorView };
 
 /** One file in an import review: what it is, and what importing it would add to Assets. */
