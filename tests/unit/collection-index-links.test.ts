@@ -10,10 +10,11 @@ import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations, captureClipboard } from '@engine/apply';
 import { normalizeLink, normalizeRichText } from '@engine/values';
-import { headerMenu } from '@engine/tree';
+import { headerMenu, shellMenu } from '@engine/tree';
 import { validateState } from '@engine/validate';
 import { collectionLinkUses } from '@engine/page-links';
 import { resolveLink } from '@generator/index';
+import { visibleReach } from '@agent/preview-check';
 import { collectionIndexRoutes, linkableIndexes } from '@shared/archives';
 import { linkFromTarget, linkToTarget, richTextToMarkdown } from '@shared/richtext';
 import { blocksFromDom } from '@shared/richtext-tree';
@@ -181,6 +182,68 @@ describe('links to a collection index', () => {
     // Only the blog becomes "Blog": another collection called Posts keeps its name.
     const other = applyOperations(start, [{ type: 'collection.create', collectionId: 'case-studies', name: 'Posts', addToNavigation: true }]);
     expect(menuLinks(other.state).at(-1)).toMatchObject({ label: 'Posts', link: { type: 'collection', target: 'case-studies' } });
+  });
+
+  it('renames the menu link it added when the collection is renamed, and leaves one the author named (#1792)', () => {
+    const s = run(site(), { type: 'collection.create', collectionId: 'posts', addToNavigation: true });
+    expect(menuLinks(s).at(-1)).toMatchObject({ label: 'Blog', link: INDEX });
+    const renamed = run(s, { type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' });
+    expect(menuLinks(renamed).at(-1)).toMatchObject({ label: 'Voyage Dispatches', link: INDEX });
+    // Renamed again, it follows from the name it had.
+    const again = run(renamed, { type: 'collection.update', collectionId: 'posts', name: 'Logbook' });
+    expect(menuLinks(again).at(-1)).toMatchObject({ label: 'Logbook', link: INDEX });
+    // Back to the ready-made name, the blog's link is "Blog" again.
+    expect(menuLinks(run(again, { type: 'collection.update', collectionId: 'posts', name: 'Posts' })).at(-1)).toMatchObject({ label: 'Blog', link: INDEX });
+    // Every other link stays as it was.
+    expect(menuLinks(renamed).slice(0, -1)).toEqual(menuLinks(s).slice(0, -1));
+    // A link the author named themselves keeps its words.
+    const own = (menuLinks(s).at(-1) as unknown as { id: string }).id;
+    const named = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menuId(s), prop: 'links', itemId: own, field: 'label', value: 'Stories' });
+    expect(menuLinks(run(named, { type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' })).at(-1)).toMatchObject({ label: 'Stories', link: INDEX });
+    // Another collection's link follows its own name.
+    const cases = run(site(), { type: 'collection.create', collectionId: 'case-studies', name: 'Case studies', addToNavigation: true });
+    expect(menuLinks(run(cases, { type: 'collection.update', collectionId: 'case-studies', name: 'Projects' })).at(-1)).toMatchObject({ label: 'Projects', link: { type: 'collection', target: 'case-studies' } });
+    // A link with the same words to somewhere else keeps them.
+    const both = run(cases, { type: 'collection.create', collectionId: 'posts', name: 'Case studies', route: '/journal/', addToNavigation: true });
+    expect(menuLinks(run(both, { type: 'collection.update', collectionId: 'posts', name: 'Journal' })).slice(-2)).toMatchObject([
+      { label: 'Case studies', link: { type: 'collection', target: 'case-studies' } },
+      { label: 'Journal', link: INDEX }
+    ]);
+    // A name with a line break, which the menu shows as a space, still follows the next rename.
+    const broken = run(s, { type: 'collection.update', collectionId: 'posts', name: 'Field\nNotes' });
+    expect(menuLinks(run(broken, { type: 'collection.update', collectionId: 'posts', name: 'Logbook' })).at(-1)).toMatchObject({ label: 'Logbook', link: INDEX });
+  });
+
+  it('renames the footer’s copy of the link too, and keeps a link whose menu can’t hold the new name (#1792)', () => {
+    let s = run(site(), { type: 'collection.create', collectionId: 'posts', addToNavigation: true });
+    const footer = shellMenu(s, 'footer')!;
+    s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.node.id, prop: 'links', value: [{ label: 'Blog', link: INDEX }] });
+    const footerLinks = (x: ProjectState) => shellMenu(x, 'footer')!.node.props.links as Array<{ label: string; link: LinkValue }>;
+    const renamed = run(s, { type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' });
+    expect(footerLinks(renamed)).toMatchObject([{ label: 'Voyage Dispatches', link: INDEX }]);
+    // A header whose labels hold at most 8 characters keeps "Blog", and the rename still lands.
+    const short = structuredClone(s);
+    (headerMenu(short)!.schema.fields.label as { maxLength?: number }).maxLength = 8;
+    const r = applyOperations(short, [{ type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' }]);
+    expect(r.state.collections.posts.settings.name).toBe('Voyage Dispatches');
+    expect(menuLinks(r.state).at(-1)).toMatchObject({ label: 'Blog', link: INDEX });
+  });
+
+  it('counts a rename as reaching the shared parts while their menus link to its index (#1792)', () => {
+    const rename: EditOperation = { type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' };
+    expect(visibleReach([rename], run(site(), { type: 'collection.create', collectionId: 'posts', addToNavigation: true })).shared).toBe(true);
+    expect(visibleReach([rename], blog()).shared).toBe(false);
+    // A footer-only link counts too.
+    const plain = blog();
+    const footerId = shellMenu(plain, 'footer')!.node.id;
+    const setFooter = (x: ProjectState, label: string) => run(x, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footerId, prop: 'links', value: [{ label, link: INDEX }] });
+    const onlyFooter = setFooter(plain, 'Blog');
+    expect(visibleReach([rename], onlyFooter).shared).toBe(true);
+    // With the state it led to, only a rename that relabelled a link counts.
+    expect(visibleReach([rename], onlyFooter, applyOperations(onlyFooter, [rename]).state).shared).toBe(true);
+    const worded = setFooter(plain, 'Stories');
+    expect(visibleReach([rename], worded).shared).toBe(true);
+    expect(visibleReach([rename], worded, applyOperations(worded, [rename]).state).shared).toBe(false);
   });
 
   it('leaves a full menu as it is, and still starts the blog', () => {

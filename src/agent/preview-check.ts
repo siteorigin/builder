@@ -4,7 +4,7 @@ import { pageDirection, siteDirection } from '@shared/languages';
 import type { EditOperation, OperationType } from '@shared/ops';
 import { scopeForWidth } from '@shared/styles';
 import type { ProjectState } from '@shared/types';
-import { allTrees, placementCounts } from '@engine/tree';
+import { allTrees, placementCounts, shellMenu } from '@engine/tree';
 import { BUSINESS_DETAILS, changedDetailOwners } from '@engine/business-details';
 import { patchIdentity } from '@shared/site-identity';
 import { named } from './completeness';
@@ -214,6 +214,19 @@ const isPhoneScoped = (op: EditOperation) =>
       ? op.scope === 'phone' || op.scope === undefined
       : op.type.startsWith('component.') && LOOK[op.type] !== 'none' && phoneStyles(op);
 
+/** Whether the shared header's or footer's menu has a link to a collection's index. */
+function shellLinksIndex(state: ProjectState, collectionId: string): boolean {
+  return (['header', 'footer'] as const).some((part) => {
+    const links = shellMenu(state, part)?.node.props.links;
+    return Array.isArray(links) && links.some((it) => (it as { link?: { type?: unknown; target?: unknown } })?.link?.type === 'collection' && (it as { link: { target?: unknown } }).link.target === collectionId);
+  });
+}
+
+/** Whether the shared header's or footer's menu links differ between two states. */
+function shellMenusDiffer(a: ProjectState, b: ProjectState): boolean {
+  return (['header', 'footer'] as const).some((part) => JSON.stringify(shellMenu(a, part)?.node.props.links) !== JSON.stringify(shellMenu(b, part)?.node.props.links));
+}
+
 /**
  * What a batch changes of what pages show, judged against `before`, the project it applies to. With `after`, the
  * state it led to, pages it created count as changed and pages it removed do not.
@@ -230,6 +243,9 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
     if (isPhoneScoped(op)) reach.phone = true;
     // A collection's index given its own layout, in place of the ready-made cards, is unmeasured like a change to it (#1408).
     if (op.type === 'collection.update' && op.archiveTemplate !== undefined) reach.unreachable.add('index');
+    // A rename relabels the shared header's and footer's links to its index (#1792): with the state it led to, when
+    // their menus changed; without it, while they link to the index.
+    if (op.type === 'collection.update' && op.name !== undefined && (after ? shellMenusDiffer(before, after) : shellLinksIndex(before, op.collectionId))) reach.shared = true;
     switch (LOOK[op.type] ?? 'shared') {
       case 'none':
         break;
