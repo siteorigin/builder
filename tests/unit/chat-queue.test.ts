@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../../src/shared/api';
 import { createStarterState } from '../../src/catalogue/starters';
-import { heldReason, keptWithQueue, queuedContext, queuedFor, queuedStep, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../../src/renderer/src/lib/chatQueue';
+import { heldReason, keptWithQueue, queuedContext, queuedFor, queuedStep, queuedTarget, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../../src/renderer/src/lib/chatQueue';
 
 type Result = NonNullable<ChatMessage['result']>;
 const result = (r: Partial<Result> = {}): Result => ({ status: 'completed', summary: 'Done.', changes: [], validation: [], canUndo: true, ...r });
@@ -138,5 +138,15 @@ describe('queued follow-up messages (#1998)', () => {
     expect(over).toEqual({ drafts: { c1: 'Now the footer\n\nNext' }, images: { c1: ['d', 'e'] }, files: { c1: [file] } });
     // With nothing typed since, the box comes back with the queued message alone.
     expect(keptWithQueue({}, {}, {}, queue, 'w1').drafts).toEqual({ c1: 'Now the footer' });
+  });
+
+  it('says what a queued message goes with, Whole site from a post or layout included (#1961)', () => {
+    const page = queued().context;
+    expect(queuedTarget(page)).toBe('Edit · Home');
+    expect(queuedTarget({ ...page, scope: 'site' })).toBe('Edit · Whole site');
+    const post = { ...page, scope: undefined, post: { collectionId: 'blog', entryId: 'p1', title: 'Launch' } };
+    expect(queuedTarget(post)).toBe('Edit · Launch');
+    expect(queuedTarget({ ...post, scope: 'site', assetIds: ['a'] })).toBe('Edit · Whole site from Launch · 1 image');
+    expect(queuedTarget({ ...post, mode: 'ask' })).toBe('Question · Launch');
   });
 });
