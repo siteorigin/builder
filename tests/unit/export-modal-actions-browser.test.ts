@@ -57,7 +57,7 @@ const REVIEW_BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: () => any('')
   });
-  const edition = (id, createdAt) => ({ editionId: id, createdAt, siteName: 'Test Studio', revision: 1, basePath: '', routes: [{ route: '/', title: 'Home' }], widths: [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }], captures: [{ route: '/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 900, sha256: 'a' }, { route: '/', width: 390, status: 'unavailable', reason: 'fonts', detail: 'x' }], siteDigest: 'a', contentDigest: 'b' });
+  const edition = (id, createdAt) => ({ editionId: id, createdAt, siteName: 'Test Studio', revision: 1, basePath: '', routes: [{ route: '/', title: 'Home' }], widths: [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }], captures: [{ route: '/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 900, sha256: 'a' }, { route: '/', width: 390, status: 'unavailable', reason: 'fonts', detail: 'Some fonts failed to load: Inter.' }], siteDigest: 'a', contentDigest: 'b' });
   window.__editions = [edition('2026-11-20T09-00-00Z-0badc0de', '2026-11-20T09:00:00.000Z')];
   window.__calls = [];
   window.__settle = null;
@@ -365,9 +365,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await toggle.getAttribute('aria-expanded')).toBe('false');
     await toggle.click();
     // The earlier edition is listed with what it holds, and the home page is chosen to start with.
-    const rows = page.locator('.client-review-editions li');
+    const rows = page.locator('.client-review-editions > ul > li');
     await expect.poll(() => rows.count()).toBe(1);
     expect(await rows.first().innerText()).toContain('1 page · 1 of 2 pictures taken');
+    // The picture it is missing is named, with its width and why, before it is saved (#1849).
+    expect(await rows.first().getByRole('list', { name: 'The picture not taken' }).innerText()).toBe('Home (/) at Phone · 390 px: Some fonts failed to load: Inter.');
     expect(await rows.first().innerText()).toContain('2026-11-20T09-00-00Z-0badc0de');
     const home = page.getByRole('checkbox', { name: /^Home/ });
     expect(await home.isChecked()).toBe(true);
@@ -381,6 +383,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.evaluate(`window.__settle({ ok: true, path: '/Users/me/Documents/test-studio-review.html', message: 'Saved the review pages as one file.' })`);
     const outcome = page.locator('.client-review-outcome');
     await expect.poll(() => outcome.innerText()).toContain('Saved the review pages as one file.');
+    expect(await outcome.innerText()).toContain('Home (/) at Phone · 390 px: Some fonts failed to load: Inter.');
     expect(await outcome.innerText()).toContain('/Users/me/Documents/test-studio-review.html');
     await expect.poll(() => page.evaluate<boolean>(`document.activeElement === document.querySelector('.client-review-outcome')`)).toBe(true);
     expect(await outcome.getByRole('button', { name: 'Show in folder' }).count()).toBe(1);
@@ -411,12 +414,28 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await rows.first().innerText()).toContain('1 page · 2 pictures');
     expect(await rows.first().getAttribute('class')).toBe('is-latest');
     expect(await outcome.innerText()).toContain('Captured 2 pictures.');
+    // A whole edition names nothing missing, and is said as a success.
+    expect(await page.locator('.client-review-outcome .client-review-missing, .client-review-editions > ul > li.is-latest .client-review-missing').count()).toBe(0);
+    expect(await outcome.getAttribute('class')).toContain('shared');
+
+    // A partial one names the page, the width and why, where the author reads the outcome and in its row (#1849).
+    const asked = await page.evaluate<number>(`window.__calls.length`);
+    await capture.click();
+    await expect.poll(() => page.evaluate(`window.__calls.length`)).toBe(asked + 1);
+    const tall = 'The page is 17668 px tall at this width, more than the 16384 px a capture can hold.';
+    await page.evaluate(`window.__settle({ ok: true, path: '/p', message: 'Captured 1 of 2 pictures; 1 could not be taken.', edition: { ...window.__edition('2026-11-27T11-00-00Z-2badc0de', new Date().toISOString()), routes: [{ route: '/guide/', title: 'Visitor guide' }], captures: [{ route: '/guide/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 14576, sha256: 'a' }, { route: '/guide/', width: 390, status: 'unavailable', reason: 'too-tall', detail: ${JSON.stringify(tall)} }] } })`);
+    await expect.poll(() => rows.count()).toBe(3);
+    const said = `Visitor guide (/guide/) at Phone · 390 px: ${tall}`;
+    await expect.poll(() => outcome.innerText()).toContain('Captured 1 of 2 pictures; 1 could not be taken.');
+    expect(await outcome.getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(said);
+    expect(await outcome.getAttribute('class')).not.toContain('shared');
+    expect(await rows.first().getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(said);
   });
 
   it('says how far a capture has got and stops it, keeping the editions captured before (#1413)', async () => {
     await open(1100, 900, { bridge: REVIEW_BRIDGE });
     await page.getByRole('button', { name: 'Client review pages' }).click();
-    const rows = page.locator('.client-review-editions li');
+    const rows = page.locator('.client-review-editions > ul > li');
     await expect.poll(() => rows.count()).toBe(1);
     await page.locator('.client-review-pages label', { hasText: '/about/' }).getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Capture 2 pages' }).click();

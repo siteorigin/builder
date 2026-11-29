@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Camera, ChevronRight, CircleAlert, CircleCheck, CircleStop, Info } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { DEFAULT_REVIEW_WIDTHS, reviewPages, type ReviewCaptureStep, type ReviewEditionManifest } from '@shared/review-edition';
+import { DEFAULT_REVIEW_WIDTHS, reviewMissingPictures, reviewPages, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewMissingPicture } from '@shared/review-edition';
 import { publishedState } from '@generator/index';
 import { api, getState } from '../store';
 import { Spinner } from '../components/ui';
@@ -12,7 +12,7 @@ import { afterEditsSettle } from '../lib/pending';
 export type ReviewBusy = 'capture' | 'save';
 
 /** What the work came to; `stopped` (the author stopped a capture) is said as news, neither a success nor a failure. */
-type Outcome = { ok: boolean; message: string; path?: string; editionId?: string; stopped?: boolean };
+type Outcome = { ok: boolean; message: string; path?: string; editionId?: string; stopped?: boolean; missing?: ReviewMissingPicture[] };
 
 const STOPPED_EARLY = 'The capture was stopped before it began. No edition was kept.';
 
@@ -41,6 +41,27 @@ function editionSummary(m: ReviewEditionManifest): string {
   const taken = m.captures.filter((c) => c.status === 'captured').length;
   const shots = m.captures.length === taken ? `${taken} ${taken === 1 ? 'picture' : 'pictures'}` : `${taken} of ${m.captures.length} pictures taken`;
   return `${pages} · ${shots}`;
+}
+
+/** One missing picture as the author reads it (#1849): the page, the width, and what kept it from being taken. */
+export function missingPictureWords(p: ReviewMissingPicture): string {
+  const page = p.title && p.title !== p.route ? `${p.title} (${p.route})` : p.route;
+  return `${page} at ${p.label ? `${p.label} · ` : ''}${p.width} px: ${p.detail}`;
+}
+
+/** Every picture an edition does not hold, named, so a partial edition is never saved or shared unawares (#1849). */
+function MissingPictures({ missing }: { missing: readonly ReviewMissingPicture[] }) {
+  if (!missing.length) return null;
+  return (
+    <ul className="client-review-missing" aria-label={missing.length === 1 ? 'The picture not taken' : `The ${missing.length} pictures not taken`}>
+      {missing.map((p, i) => (
+        <li key={`${p.route} ${p.width} ${i}`}>
+          <CircleAlert size={12} aria-hidden />
+          <span>{missingPictureWords(p)}</span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /**
@@ -137,7 +158,7 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
       // Stopped, nothing was kept: the editions listed are those there were before.
       if (!r.ok) return say({ ok: false, message: r.message, stopped: !!r.stopped });
       await load(opening);
-      say({ ok: true, message: r.message, editionId: r.edition.editionId });
+      say({ ok: true, message: r.message, editionId: r.edition.editionId, missing: reviewMissingPictures(r.edition) });
     } catch (e) {
       say({ ok: false, message: `The pages were not captured: ${(e as Error).message}` });
     } finally {
@@ -164,9 +185,11 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
     const opening = workspaceKey;
     onBusy('save');
     try {
+      // A partial edition says again, once saved, which pictures its file shows in their place.
+      const kept = editions?.find((m) => m.editionId === id);
       const r = await api.project.exportReviewSheet(id);
       if (key.current !== opening) return;
-      if (r.ok) say({ ok: true, message: r.message, path: r.path, editionId: id });
+      if (r.ok) say({ ok: true, message: r.message, path: r.path, editionId: id, missing: kept ? reviewMissingPictures(kept) : undefined });
       else if (r.message) say({ ok: false, message: r.message, editionId: id });
       // The chooser was closed: back where the author was.
       else settle.current = button;
@@ -235,10 +258,12 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
               </span>
             </div>
             {outcome && (
-              <div ref={outcomeRef} tabIndex={-1} className={`scope-note ${outcome.stopped ? 'instance' : outcome.ok ? 'shared' : 'danger'} client-review-outcome`} role={outcome.ok || outcome.stopped ? 'status' : 'alert'}>
-                {outcome.stopped ? <Info /> : outcome.ok ? <CircleCheck /> : <CircleAlert />}
-                <span className="export-note-body">
+              // An edition kept with pictures missing is no plain success: it is said as news, with what is missing.
+              <div ref={outcomeRef} tabIndex={-1} className={`scope-note ${outcome.stopped || outcome.missing?.length ? 'instance' : outcome.ok ? 'shared' : 'danger'} client-review-outcome`} role={outcome.ok || outcome.stopped ? 'status' : 'alert'}>
+                {outcome.stopped ? <Info /> : outcome.missing?.length ? <CircleAlert /> : outcome.ok ? <CircleCheck /> : <CircleAlert />}
+                <div className="export-note-body">
                   <strong>{outcome.message}</strong>
+                  {outcome.missing && <MissingPictures missing={outcome.missing} />}
                   {outcome.path && <span className="client-review-path">{outcome.path}</span>}
                   {outcome.path && (
                     <span>
@@ -247,7 +272,7 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
                       </button>
                     </span>
                   )}
-                </span>
+                </div>
               </div>
             )}
             <div className="client-review-editions">
@@ -260,13 +285,14 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
                 <ul>
                   {editions.map((m) => (
                     <li key={m.editionId} className={outcome?.editionId === m.editionId ? 'is-latest' : undefined}>
-                      <span className="grow">
+                      <div className="grow">
                         <strong>
                           <time dateTime={m.createdAt}>{madeAt(m.createdAt)}</time>
                         </strong>
                         <span>{editionSummary(m)}</span>
+                        <MissingPictures missing={reviewMissingPictures(m)} />
                         <code>{m.editionId}</code>
-                      </span>
+                      </div>
                       <button type="button" className="btn btn-sm" aria-disabled={anyBusy || undefined} aria-label={`Save as one file: the edition of ${madeAt(m.createdAt)}, ${m.editionId}`} onClick={(e) => void save(m.editionId, e.currentTarget)}>
                         Save as one file
                       </button>

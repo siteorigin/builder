@@ -74,6 +74,42 @@ export interface ReviewEditionManifest {
   contentDigest: string;
 }
 
+/** Why a picture is missing, in a client's words: what the offline sheet says in its place. */
+export const REVIEW_REASON_WORDS: Record<ReviewCaptureReason, string> = {
+  navigation: 'The page did not open.',
+  fonts: 'A font did not load.',
+  assets: 'An image, stylesheet or other file did not load.',
+  'too-tall': 'The page is too tall to picture.',
+  timeout: 'The page took too long to load.',
+  failed: 'The page could not be pictured.'
+};
+
+/** One picture an edition does not hold: the page by its title and address, the width by its name, and why. */
+export interface ReviewMissingPicture {
+  route: string;
+  title: string;
+  label: string;
+  width: number;
+  reason: ReviewCaptureReason;
+  /** What capturing found, for the author: the page's height, the file that did not load. */
+  detail: string;
+}
+
+/**
+ * The pictures edition `m` could not take, in its order (#1849), so the author sees which page at which width is
+ * missing, and why, before the edition is saved or shared. A capture is matched to its page and width by address and
+ * width; one the edition no longer lists by those is named by its address and width alone.
+ */
+export function reviewMissingPictures(m: Pick<ReviewEditionManifest, 'routes' | 'widths' | 'captures'>): ReviewMissingPicture[] {
+  return m.captures.flatMap((c) => {
+    if (c.status === 'captured') return [];
+    const page = m.routes.find((p) => p.route === c.route);
+    const width = m.widths.find((w) => w.width === c.width);
+    const detail = typeof c.detail === 'string' && c.detail.trim() ? c.detail.trim() : (REVIEW_REASON_WORDS[c.reason] ?? REVIEW_REASON_WORDS.failed);
+    return [{ route: c.route, title: page?.title ?? '', label: width?.label ?? '', width: c.width, reason: c.reason, detail }];
+  });
+}
+
 /** What capturing an edition came to: the edition kept and where, or why there is none. */
 /** What capturing an edition came to; `stopped` when the author stopped it, so nothing was kept and nothing went wrong (#1413). */
 export type ReviewEditionResult = { ok: true; edition: ReviewEditionManifest; path: string; message: string } | { ok: false; message: string; details?: string; stopped?: true };
