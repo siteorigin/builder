@@ -123,7 +123,7 @@ import { createEndpoint, listEndpoints, readEndpoint, saveEndpoint, type Endpoin
 import { changeEndpointVariable, readEndpointEnvironment, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, type EndpointFile } from '@shared/endpoints';
-import type { EndpointEnvironment } from '@shared/endpoint-env';
+import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, type EndpointEnvironment } from '@shared/endpoint-env';
 import { newId } from '@shared/ids';
 import { packageFileName, type ComponentPackage } from '@shared/component-package';
 import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, type ImportPlacement } from '@engine/component-package';
@@ -2175,6 +2175,11 @@ export class Controller {
     // An outside edit of a code component refused for its errors, or one no longer refused, is told at once (#1533).
     session.on('refused-sources', () => {
       if (this.session === session) this.broadcast();
+    });
+    // An AI request's endpoint files taken back or put back with its step (#1974): the preview's server reads changed
+    // variable declarations only as it starts. The endpoints themselves reach it as any edit does.
+    session.on('run-files', (paths: string[]) => {
+      if (this.session === session && paths.some((p) => p === ENV_NAMES_FILE || p === ENV_DECLARATIONS_FILE)) this.restartForEnvironment(session);
     });
     await this.onSessionOpened?.(session);
     // Watching starts before the first look, so a file removed while it runs is seen too.

@@ -61,6 +61,7 @@ import { RSS_PATH } from '@generator/rss';
 import { HOST_REDIRECTS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, eachAtMost, ensureDir, ensureParents, inBatches, readBytesIfExists, readIfExists, readJson, removeDurable, removeEmptyDirs, safeJoin, safeJoinLooking, sha, stageWrites, syncDir, syncStaged, toJson, FolderPass, WRITES_AT_ONCE, type Looked, type StagedWrite } from './fsutil';
 import { designAt, relocateSource, textOfBytes } from './edited-design';
+import { isRunFile, putRunFile, readRunFile, runFileHash } from './run-files';
 import { collectionDocPath, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, isCanonicalPath, MANIFEST_FILE, newestStoredVersion, ProjectFormatError, readProject, shareUnchanged, sourcePathOf, sourcesFromDocs, stateToAuthoredSources, stateToDocs, type DocReader } from './documents';
 import { perf, timed } from '../perf';
 import { checkHeld, readFields, sameValue } from '../../renderer/src/lib/held';
@@ -292,7 +293,7 @@ function restoredName(name: string): string {
 }
 
 /** Every stored version a history entry restores or expects. */
-const entryBlobs = (e: HistoryEntry) => Object.values(e.docs).flatMap((d) => [d.before, d.after]).filter((x): x is string => !!x);
+const entryBlobs = (e: HistoryEntry) => [...Object.values(e.docs), ...Object.values(e.files ?? {})].flatMap((d) => [d.before, d.after]).filter((x): x is string => !!x);
 
 /**
  * History with a change folded into it rather than recorded as a step (a library image's copies arriving after the
@@ -421,6 +422,11 @@ export interface HistoryEntry {
   revision: number;
   /** Document path -> blob hash before and after (null = absent). */
   docs: Record<string, { before: string | null; after: string | null }>;
+  /**
+   * The project files an AI run wrote besides its documents (#1974, run-files.ts), path -> blob hash before and after:
+   * its API endpoints and variable declarations, taken back and put back with the documents.
+   */
+  files?: Record<string, { before: string | null; after: string | null }>;
   coalesceKey?: string;
   runId?: string;
   /**
@@ -470,6 +476,11 @@ interface ActiveRunInfo {
   stepped?: true;
   /** The collections the main process's own syncs wrote for this run (#1964), which its History step may then rewrite. */
   synced?: Set<string>;
+  /**
+   * The project files the run wrote besides its documents (writeRunFiles), by path: the text each held before the run
+   * (null: none), the text the run left (null: removed), and every version (by hash) it put there.
+   */
+  files: Map<string, { before: string | null; after: string | null; written: Set<string | null> }>;
 }
 
 /**
@@ -479,6 +490,8 @@ interface ActiveRunInfo {
 interface RunMarker {
   id: string;
   paths: Record<string, { before: string | null; after: string | null; written: Array<string | null> }>;
+  /** The same for the project files the run wrote besides its documents (ActiveRunInfo.files). */
+  files?: Record<string, { before: string | null; after: string | null; written: Array<string | null> }>;
 }
 
 /**
@@ -2383,11 +2396,19 @@ export class ProjectSession extends EventEmitter {
       const h = usableJournalHistory(journal.history) || older ? journal.history : null;
       const at = h ? h.entries.findIndex((e) => e?.runId === journal.finishRun) : -1;
       const docs = at >= 0 ? h!.entries[at].docs : null;
-      const blobs = docs && typeof docs === 'object' && Object.keys(docs).length ? Object.values(docs).flatMap((d) => (d && typeof d === 'object' ? [d.before, d.after] : [undefined])) : null;
+      // A step may change project files besides documents (#1974), which only an AI request's own may.
+      const files: unknown = at >= 0 ? (h!.entries[at].files ?? {}) : {};
+      const fileSteps = files && typeof files === 'object' && Object.keys(files).every(isRunFile) ? Object.values(files as Record<string, unknown>) : null;
+      const steps = docs && typeof docs === 'object' && fileSteps ? [...Object.values(docs), ...fileSteps] : [];
+      const blobs = steps.length ? steps.flatMap((d) => (d && typeof d === 'object' ? [(d as { before?: unknown }).before, (d as { after?: unknown }).after] : [undefined])) : null;
       let whole = at >= 0 && at < h!.cursor && !!blobs && (await Promise.all(blobs.map((b) => (b === null ? true : this.getBlob(String(b)).then(() => true, () => false))))).every(Boolean);
       // The step must cover every file the marked run changed, from its checkpoint to what it left.
       if (whole && run?.paths && typeof run.paths === 'object')
         for (const [path, d] of Object.entries(run.paths)) if (d && d.before !== d.after && (docs![path]?.before !== d.before || docs![path]?.after !== d.after)) whole = false;
+      const runFiles = (run as { files?: Record<string, { before?: unknown; after?: unknown }> } | null)?.files;
+      const stepFiles = files as Record<string, { before?: unknown; after?: unknown }>;
+      if (whole && runFiles && typeof runFiles === 'object')
+        for (const [path, d] of Object.entries(runFiles)) if (d && d.before !== d.after && (stepFiles[path]?.before !== d.before || stepFiles[path]?.after !== d.after)) whole = false;
       // A marker that is there must be this run's (one already cleared by an earlier recovery is fine).
       const sameRun = markerText === null || (readable && run?.id === journal.finishRun);
       if (!sameRun || !whole)
@@ -2529,13 +2550,23 @@ export class ProjectSession extends EventEmitter {
     const paths = marker!.paths;
     const hash = (h: unknown) => h === null || (typeof h === 'string' && /^[a-f0-9]{64}$/.test(h));
     for (const [path, d] of Object.entries(paths)) if (!isCanonicalPath(path) || !d || typeof d !== 'object' || !hash(d.before) || !hash(d.after) || !Array.isArray(d.written) || !d.written.every(hash)) return 'unfit';
+    // The project files the run wrote besides its documents (#1974), held to the same.
+    const files = marker!.files ?? {};
+    if (!files || typeof files !== 'object') return 'unfit';
+    for (const [path, d] of Object.entries(files)) if (!isRunFile(path) || !d || typeof d !== 'object' || !hash(d.before) || !hash(d.after) || !Array.isArray(d.written) || !d.written.every(hash)) return 'unfit';
+    const filesOnDisk = (onDisk as { files?: Record<string, { written?: unknown } | null> }).files;
+    for (const [path, d] of Object.entries(filesOnDisk && typeof filesOnDisk === 'object' ? filesOnDisk : {})) {
+      const now = Object.hasOwn(files, path) ? files[path] : undefined;
+      const had = Array.isArray(d?.written) ? (d.written as unknown[]) : [];
+      if (!now || had.some((h) => !now.written.includes(h as string | null))) return 'unfit';
+    }
     // It covers all the run has done: a file the marker on disk names, and a version it lists as the run's, are in it too.
     for (const [path, d] of Object.entries(onDisk.paths && typeof onDisk.paths === 'object' ? onDisk.paths : {})) {
       const now = Object.hasOwn(paths, path) ? paths[path] : undefined;
       const had = Array.isArray(d?.written) ? (d.written as unknown[]) : [];
       if (!now || had.some((h) => !now.written.includes(h as string | null))) return 'unfit';
     }
-    for (const d of Object.values(paths)) {
+    for (const d of [...Object.values(paths), ...Object.values(files)]) {
       if (d.before === null) continue;
       try {
         await this.getBlob(d.before);
@@ -2554,7 +2585,7 @@ export class ProjectSession extends EventEmitter {
   private async recoverInterruptedRun() {
     const marker = await readIfExists(this.local('sessions', 'active-run.json'));
     if (!marker) return;
-    let run: { id: string; paths: Record<string, { before: string | null; after: string | null; written?: Array<string | null> }>; deletedOutside?: unknown };
+    let run: { id: string; paths: Record<string, { before: string | null; after: string | null; written?: Array<string | null> }>; files?: RunMarker['files']; deletedOutside?: unknown };
     try {
       run = JSON.parse(marker);
     } catch {
@@ -2600,10 +2631,29 @@ export class ProjectSession extends EventEmitter {
       this.releaseConflict(path);
       restored++;
     }
+    // The project files it wrote besides its documents (#1974), each only while it holds a version the run put there.
+    const keptFiles: string[] = [];
+    for (const [path, d] of Object.entries(run.files && typeof run.files === 'object' ? run.files : {})) {
+      if (!isRunFile(path) || !d || typeof d !== 'object') continue;
+      let disk: string | null;
+      try {
+        disk = await readRunFile(this.dir, path);
+      } catch {
+        keptFiles.push(path);
+        continue;
+      }
+      const h = runFileHash(disk);
+      if (h === d.before) continue;
+      const before = d.before === null ? null : await this.getBlob(d.before).catch(() => undefined);
+      const runWrote = h === d.after || (Array.isArray(d.written) && d.written.includes(h));
+      if (runWrote && before !== undefined && (await putRunFile(this.dir, path, h, before))) restored++;
+      else keptFiles.push(path);
+    }
+    if (keptFiles.length) this.recoveryNotes.push(`An interrupted AI change left ${keptFiles.join(', ')} as ${keptFiles.length === 1 ? 'it is' : 'they are'}: changed outside the app since the AI wrote ${keptFiles.length === 1 ? 'it' : 'them'}.`);
     await this.saveConflicts();
     if (conflicts.length) {
       this.recoveryNotes.push(`An interrupted AI change was only partly reverted: ${conflicts.length} file(s) were changed outside the app. Choose which version to keep in Project health.`);
-    } else if (restored) {
+    } else if (restored && !keptFiles.length) {
       this.recoveryNotes.push('An AI change was interrupted before it finished. The project was restored to how it was before that request.');
     }
     // A file restored by an earlier, interrupted attempt may not have reached the disk for good yet.
@@ -4414,7 +4464,7 @@ export class ProjectSession extends EventEmitter {
    * The history after recording `docs` as one step at `revision`, built on a copy: nothing changes until it is
    * installed, so it can be journaled with the change it records. `entryId` is the entry that holds the step.
    */
-  private planHistory(docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[] }, revision: number): { history: HistoryFile; pruned: boolean; entryId: string } {
+  private planHistory(docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[] }, revision: number, files?: HistoryEntry['files']): { history: HistoryFile; pruned: boolean; entryId: string } {
     const h = structuredClone(this.history);
     noteDropped(h, h.entries.slice(h.cursor), 'undone');
     h.entries = h.entries.slice(0, h.cursor);
@@ -4440,6 +4490,7 @@ export class ProjectSession extends EventEmitter {
         time: new Date().toISOString(),
         revision,
         docs,
+        ...(files && Object.keys(files).length ? { files } : {}),
         coalesceKey: opts.coalesceKey,
         runId: opts.runId,
         ...(opts.revertsRunId ? { revertsRunId: opts.revertsRunId } : {}),
@@ -4593,6 +4644,7 @@ export class ProjectSession extends EventEmitter {
   private pinnedBlobs(): Set<string> {
     const pinned = new Set<string>();
     for (const c of this.activeRun?.before.values() ?? []) pinned.add(sha(c));
+    for (const f of this.activeRun?.files.values() ?? []) for (const t of [f.before, f.after]) if (t !== null) pinned.add(sha(t));
     for (const c of this.pending.values()) if (c !== null) pinned.add(sha(c));
     for (const a of this.attempts.values()) if (a.ref !== null) pinned.add(a.ref);
     return pinned;
@@ -5947,6 +5999,29 @@ export class ProjectSession extends EventEmitter {
         else docs.set(path, await this.getBlob(blob));
       }
     }
+    // The project files AI steps wrote besides their documents (#1974), from where the steps start to where they end.
+    const moves = new Map<string, { from: string | null; to: string | null }>();
+    for (const entry of steps)
+      for (const [path, f] of Object.entries(entry.files ?? {})) {
+        const at = moves.get(path);
+        if (!isRunFile(path) || (at && at.to !== f[expect])) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} "${entry.label}" because ${path} has changed since.`, recoverable: false } };
+        moves.set(path, { from: at ? at.from : f[expect], to: f[target] });
+      }
+    // Each holds where the steps start, or already where they end (one put there by a step a crash stopped before its
+    // documents and undo position moved, which this finishes); anything else was changed since, and nothing moves.
+    const fileWrites: Array<{ path: string; was: string | null; next: string | null }> = [];
+    for (const [path, m] of moves) {
+      let disk: string | null;
+      try {
+        disk = await readRunFile(this.dir, path);
+      } catch (e) {
+        return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${(e as Error).message}`, recoverable: false } };
+      }
+      const h = runFileHash(disk);
+      if (h === m.to) continue;
+      if (h !== m.from) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what} because ${path} has changed since.`, recoverable: false } };
+      fileWrites.push({ path, was: disk, next: m.to === null ? null : await this.getBlob(m.to) });
+    }
     // An entry is kept only with its collection: a restore that would leave one without it (its collection deleted
     // outside the app since) cannot be saved.
     // Nor beside another entry with its ID (one added to another collection outside the app since).
@@ -5977,14 +6052,32 @@ export class ProjectSession extends EventEmitter {
     const writes = new Set([...this.docs.keys(), ...docs.keys()].filter((p) => this.docs.get(p) !== docs.get(p)));
     const unloaded = await this.unloadedEdit(writes);
     if (unloaded) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what} yet: ${unloaded} changed outside the app. Try again in a moment.`, recoverable: true } };
+    // The files first, each only while it holds what was checked: a crash before the documents and undo position move
+    // leaves them where the steps end, which the same step finds and finishes. One changed meanwhile puts back the rest.
+    const moved: typeof fileWrites = [];
+    const putBack = async () => {
+      for (const w of moved.reverse()) await putRunFile(this.dir, w.path, runFileHash(w.next), w.was).catch(() => false);
+    };
+    for (const w of fileWrites) {
+      if (!(await putRunFile(this.dir, w.path, runFileHash(w.was), w.next))) {
+        await putBack();
+        return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what} because ${w.path} has changed since.`, recoverable: false } };
+      }
+      moved.push(w);
+    }
     let changed: string[];
     try {
       // The cursor moves in the same journaled change as the documents, so a crash never separates them.
       changed = (await this.persist(next, { label: `${direction === 'undo' ? 'Undo' : 'Redo'} ${steps.length === 1 ? steps[0].label : what}`, history: false, cursor: to, source: 'user', ...(checkpointRun ? { checkpointRun } : {}) })).changedDocs;
     } catch (e) {
-      if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
+      // Stopped before any document was replaced: the files go back too. Otherwise reopening finishes the change.
+      if (e instanceof DiskConflictError) {
+        await putBack();
+        return { ok: false, revision: this.revision, error: this.diskConflict(e) };
+      }
       throw e;
     }
+    if (moved.length) this.emit('run-files', moved.map((w) => w.path));
     this.emit('history');
     // What it changed and the step it took, so the editor can say so when that is not on the page it shows (#903).
     return { ok: true, revision: this.revision, changed, ...(steps.length === 1 ? { label: steps[0].label } : {}) };
@@ -6125,6 +6218,8 @@ export class ProjectSession extends EventEmitter {
       revision: this.revision,
       error: { code: 'CONFLICT', message: `Other changes came after “${entry.label}”${why ? `, so it can’t be undone on its own. ${why}` : '.'} Open History to undo it.`, recoverable: false }
     });
+    // A step that also changed the site's API endpoints (#1974) is taken back whole, from History.
+    if (entry.files && Object.keys(entry.files).length) return refuse('It also changed the site’s API endpoints.');
     const paths = Object.keys(entry.docs);
     const path = paths[0];
     const pageId = path?.match(PAGE_DOC)?.[1];
@@ -6480,7 +6575,7 @@ export class ProjectSession extends EventEmitter {
   /** A run `runId` holding the project as it is now, with nothing of its own written yet. */
   private runCheckpoint(runId: string): ActiveRunInfo {
     // A state is never changed in place (src/engine/draft.ts): the one the run starts from is kept as it is.
-    return { id: runId, before: new Map(this.docs), beforeState: this.state, startRevision: this.revision, written: new Map(), hashes: new Map() };
+    return { id: runId, before: new Map(this.docs), beforeState: this.state, startRevision: this.revision, written: new Map(), hashes: new Map(), files: new Map() };
   }
 
   /**
@@ -6520,9 +6615,12 @@ export class ProjectSession extends EventEmitter {
       if (written.size) kept.set(path, written);
       paths[path] = { before: b === undefined ? null : await this.putBlob(b), after, written: [...written] };
     }
+    // The project files it wrote besides its documents: each version it put there is stored as it writes it.
+    const files: NonNullable<RunMarker['files']> = {};
+    for (const [path, f] of run.files) files[path] = { before: f.before === null ? null : await this.putBlob(f.before), after: runFileHash(f.after), written: [...f.written] };
     // Building the marker: every document hashed, the run's versions stored. Its write is not in the span.
     marking({ paths: Object.keys(paths).length });
-    return { marker: { id: run.id, paths }, written: kept };
+    return { marker: { id: run.id, paths, ...(run.files.size ? { files } : {}) }, written: kept };
   }
 
   /** `text`'s SHA-256, worked out again only when the document at `path` holds other text than the run last hashed. */
@@ -6544,9 +6642,58 @@ export class ProjectSession extends EventEmitter {
   /** Did the active run change anything? */
   runChanged(): boolean {
     if (!this.activeRun) return false;
+    for (const f of this.activeRun.files.values()) if (f.before !== f.after) return true;
     if (this.activeRun.before.size !== this.docs.size) return true;
     for (const [p, c] of this.docs) if (this.activeRun.before.get(p) !== c) return true;
     return false;
+  }
+
+  /**
+   * Write project files besides the documents for the AI run `runId` (#1974, run-files.ts): its API endpoints and the
+   * declarations of the variables they read. Each change names the text its file holds now (`expected`, null for none)
+   * and the text it is to hold (`next`, null removes it). A file the run wrote already must still hold what it last
+   * wrote: one changed since (in the Endpoints panel, say) is the author's, and the run leaves it. The run's marker names
+   * every version before any is written, so a rollback or a crash takes them back with its documents, and its History
+   * step takes them back and puts them back with them. `conflict` names a file changed meanwhile: nothing more is written.
+   */
+  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }> {
+    return this.serialize(async () => {
+      const run = this.activeRun;
+      if (!run || run.id !== runId) return { ok: false, message: 'That AI request is no longer running.' };
+      if (this.readOnly) return { ok: false, message: this.readOnly.reason };
+      if (this.unsettled) return { ok: false, message: UNSETTLED };
+      if (!(await this.stillOwner())) return { ok: false, message: this.readOnly?.reason ?? LOCK_UNCHECKED };
+      if (!changes.length || new Set(changes.map((c) => c.path)).size !== changes.length) return { ok: false, message: 'Name each file to change once.' };
+      for (const c of changes) {
+        if (!isRunFile(c.path)) return { ok: false, message: `${String(c.path)} is not a file an AI request may change.` };
+        const kept = run.files.get(c.path);
+        if (kept && kept.after !== c.expected) return { ok: false, conflict: c.path, message: `${c.path} was changed outside this request since it wrote it, so this request leaves it as it is now.` };
+        let disk: string | null;
+        try {
+          disk = await readRunFile(this.dir, c.path);
+        } catch (e) {
+          return { ok: false, message: (e as Error).message };
+        }
+        if (disk !== c.expected) return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder since it was read. Read it again.` };
+      }
+      // Each new version stored and named in the marker as the run's before any file takes it.
+      const was = new Map(changes.map((c) => [c.path, run.files.get(c.path)?.after ?? c.expected]));
+      for (const c of changes) {
+        const f = run.files.get(c.path) ?? { before: c.expected, after: c.expected, written: new Set<string | null>() };
+        if (c.next !== null) await this.putBlob(c.next);
+        f.written.add(runFileHash(c.next));
+        f.after = c.next;
+        run.files.set(c.path, f);
+      }
+      await this.writeRunMarker();
+      for (const [i, c] of changes.entries()) {
+        if (await putRunFile(this.dir, c.path, runFileHash(c.expected), c.next)) continue;
+        // Changed in the moment before it was replaced: it keeps what it holds, as do the files after it, never written.
+        for (const left of changes.slice(i)) run.files.get(left.path)!.after = was.get(left.path)!;
+        return { ok: false, conflict: c.path, message: `${c.path} changed outside SiteOrigin Builder as it was being saved. Read it again.` };
+      }
+      return { ok: true };
+    });
   }
 
   /**
@@ -6606,7 +6753,10 @@ export class ProjectSession extends EventEmitter {
       }
       // Only a collection whose documents the run changed: one synced back to just what it was is no part of the step.
       const synced = [...(run.synced ?? [])].filter((c) => Object.keys(changed).some((p) => collectionPathOf(p)?.collectionId === c));
-      const planned = Object.keys(changed).length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, ...(guestName ? { guestName } : {}), ...(synced.length ? { synced } : {}) }, this.revision) : null;
+      // The project files it wrote besides its documents (#1974), each recorded once as the run leaves it.
+      const files: NonNullable<HistoryEntry['files']> = {};
+      for (const [p, f] of run.files) if (f.before !== f.after) files[p] = { before: f.before === null ? null : await this.putBlob(f.before), after: f.after === null ? null : await this.putBlob(f.after) };
+      const planned = Object.keys(changed).length || Object.keys(files).length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, ...(guestName ? { guestName } : {}), ...(synced.length ? { synced } : {}) }, this.revision, files) : null;
       if (stillWanted && !stillWanted()) throw new Error('Canceled');
       // From here a failure is settled by reopening: recovery either finishes the run or restores its checkpoint.
       this.activeRun = null;
@@ -6647,8 +6797,11 @@ export class ProjectSession extends EventEmitter {
     }
   }
 
-  /** Restore the pre-run state (failure or cancellation). */
-  abortRun(): Promise<{ restored: boolean; conflict?: string }> {
+  /**
+   * Restore the pre-run state (failure or cancellation). `kept`: the project files the run wrote besides its documents
+   * (#1974) that were changed outside it since, left as they are; every other is back as it was.
+   */
+  abortRun(): Promise<{ restored: boolean; conflict?: string; kept?: string[] }> {
     return this.serialize(async () => {
       const run = this.activeRun;
       if (!run) return { restored: false };
@@ -6662,6 +6815,7 @@ export class ProjectSession extends EventEmitter {
       }
       const touched = [...new Set([...run.before.keys(), ...this.docs.keys()])].filter((p) => run.before.get(p) !== this.docs.get(p));
       const changedOutside: string[] = [];
+      let kept: string[] = [];
       this.activeRun = null;
       try {
         // Verify, byte for byte, that every file the run touched still holds what the run wrote.
@@ -6680,6 +6834,7 @@ export class ProjectSession extends EventEmitter {
           }
         }
         if (changedOutside.length) await this.revertAroundConflicts(run, touched, changedOutside);
+        kept = await this.restoreRunFiles(run.files);
         await removeDurable(this.local('sessions', 'active-run.json'));
       } catch (e) {
         // The marker may still be on disk: reopening restores the checkpoint, and nothing is written until then.
@@ -6687,8 +6842,35 @@ export class ProjectSession extends EventEmitter {
         throw e;
       }
       this.emit('history');
-      return changedOutside.length ? { restored: false, conflict: changedOutside[0] } : { restored: true };
+      const files = kept.length ? { kept } : {};
+      return changedOutside.length ? { restored: false, conflict: changedOutside[0], ...files } : { restored: !kept.length, ...files };
     });
+  }
+
+  /**
+   * Put back the project files a run wrote besides its documents (#1974) as they were before it, each only while it
+   * still holds a version the run put there: one changed since is the author's, left as it is and named. Says which
+   * were left; any restored is announced (`run-files`), so the preview can read changed declarations again.
+   */
+  private async restoreRunFiles(files: ActiveRunInfo['files']): Promise<string[]> {
+    const kept: string[] = [];
+    const restored: string[] = [];
+    for (const [path, f] of files) {
+      if (f.before === f.after && f.written.size === 0) continue;
+      let disk: string | null;
+      try {
+        disk = await readRunFile(this.dir, path);
+      } catch {
+        kept.push(path);
+        continue;
+      }
+      if (disk === f.before) continue;
+      const h = runFileHash(disk);
+      if ((disk === f.after || f.written.has(h)) && (await putRunFile(this.dir, path, h, f.before))) restored.push(path);
+      else kept.push(path);
+    }
+    if (restored.length) this.emit('run-files', restored);
+    return kept;
   }
 
   /**

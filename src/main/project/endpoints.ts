@@ -174,15 +174,17 @@ export async function saveEndpoint(dir: string, file: string, text: string, expe
 }
 
 /**
- * Make a new endpoint at `route` (under /api/), in `language`, with a starter handler: refused where the route already
- * has an endpoint in either language, or anything else is at the file's path.
+ * Make a new endpoint at `route` (under /api/), in `language`, with a starter handler, or `initial` when given (the
+ * assistant's, #1974): refused where the route already has an endpoint in either language, or anything else is at the
+ * file's path.
  */
-export async function createEndpoint(dir: string, route: string, language: EndpointLanguage, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<EndpointWrite> {
+export async function createEndpoint(dir: string, route: string, language: EndpointLanguage, fence: (write: () => Promise<void>) => Promise<boolean>, initial?: string): Promise<EndpointWrite> {
   const problem = newEndpointProblem(route);
   if (problem) return { ok: false, message: problem };
+  if (initial !== undefined && Buffer.byteLength(initial) > MAX_ENDPOINT_BYTES) return { ok: false, message: `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
   const file = endpointFileFor(route, language);
   const other = endpointFileFor(route, language === 'ts' ? 'js' : 'ts');
-  const text = endpointStarter(route, language);
+  const text = initial ?? endpointStarter(route, language);
   let outcome = null as EndpointWrite | null;
   try {
     const wrote = await fence(async () => {
