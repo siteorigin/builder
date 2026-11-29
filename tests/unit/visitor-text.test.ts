@@ -17,6 +17,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { RUNTIME_DIR, STYLES_DIR, generateProject, routeId } from '@generator/index';
+import { GenerationCache } from '@generator/cache';
 import { languageDirection, pageDirection, siteDirection } from '@shared/languages';
 import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_KEYS, builtInVisitorText, resolveVisitorText, visitorTextFor } from '@shared/visitor-text';
 import { notFoundCopy } from '@shared/not-found';
@@ -690,5 +691,30 @@ describe.skipIf(!browserInstalled)('the site name on a translated page, in a bro
     } finally {
       await page.close();
     }
+  });
+});
+
+describe('Home in each language, as the export writes it (issue #1845)', () => {
+  const homes = (files: Map<string, string>) => JSON.parse(/\nconst HOME = (\{[\s\S]*?\});\n/.exec(files.get(`${RUNTIME_DIR}/visitor-text.js`)!)![1]) as Record<string, string>;
+
+  it('names a version of Home only while it is published and linked, an exact language at a time, in a cached run too', () => {
+    const cache = new GenerationCache();
+    const run = (s: ProjectState) => {
+      const out = generateProject(s, {}, cache);
+      expect(homes(out)).toEqual(homes(generateProject(s)));
+      return homes(out);
+    };
+    let s = fresh();
+    const res = applyOperations(s, [{ type: 'page.duplicate', pageId: s.site.homePageId, title: 'الرئيسية' }]);
+    const ar = (res.results[0] as { pageId: string }).pageId;
+    s = apply(res.state, { type: 'page.update', pageId: ar, route: '/ar/', language: 'ar' }, { type: 'page.update', pageId: byTitle(res.state, 'About').id, language: 'AR' }, { type: 'page.update', pageId: byTitle(res.state, 'Contact').id, language: 'ar-EG' });
+    // An Arabic page at /ar/ that is no translation of Home is not Home in Arabic.
+    expect(run(s)).toEqual({});
+    s = apply(s, { type: 'page.update', pageId: ar, linkTranslationTo: s.site.homePageId });
+    // Arabic however it is spelled; Egyptian Arabic has no Home of its own, so it keeps the default Home.
+    expect(run(s)).toEqual({ ar: '/ar/' });
+    expect(run(apply(s, { type: 'page.update', pageId: ar, draft: true }))).toEqual({});
+    expect(run(apply(s, { type: 'page.update', pageId: ar, linkTranslationTo: null }))).toEqual({});
+    expect(run(apply(s, { type: 'page.update', pageId: ar, route: '/arabic/' }))).toEqual({ ar: '/arabic/' });
   });
 });
