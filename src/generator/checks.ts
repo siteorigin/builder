@@ -733,7 +733,7 @@ const SHELL_STRUCTURED: Record<ShellPart, (state: ProjectState) => StructuredCon
 
 /**
  * What a page shows that search engines read as structured data: each question and answer of its FAQ sections, in
- * order, and the email addresses, telephone numbers and addresses of each contact section, in its own content and in
+ * order, but those of one whose placement turns `structuredData` off, and the email addresses, telephone numbers and addresses of each contact section, in its own content and in
  * the shared header and footer it shows. Read as the page renders them (conditions, list items, slot content and the
  * placement's values), from the theme's FAQ and Contact details and project copies of them whose design still has
  * those nodes; what is hidden at every size is left out, as visitors never see it.
@@ -801,6 +801,8 @@ function structuredIn(state: ProjectState, trees: NodeTree[]): StructuredContent
       outline: (def) => (isComponent(def, 'faq.list') || isComponent(def, 'contact.details') ? shippedOutline(state, def) : undefined),
       text: (n, scope, _reportId, inDef, def) => {
         if (!inDef || !def || !isComponent(def, 'faq.list') || (n.id !== 'question' && n.id !== 'answer') || !shown()) return;
+        // An FAQ whose drawers are not questions and answers (a syllabus, an itinerary, specifications) says nothing.
+        if (scope.props.structuredData === false) return;
         // One entry per item of each rendering: its question and answer render together.
         const byItem = faqIn.get(scope.props) ?? new Map<string, Partial<FaqEntry>>();
         faqIn.set(scope.props, byItem);

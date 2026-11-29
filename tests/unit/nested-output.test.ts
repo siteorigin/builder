@@ -1211,6 +1211,39 @@ describe('structured data on a page with contact details and an FAQ', () => {
     expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: i.answer } })));
   });
 
+  it('says nothing of an FAQ whose placement leaves it out of the structured data, still showing its drawers (#1943)', async () => {
+    for (const [label, site] of [['shipped', publishedRelease], ['editor-built', published]] as const) {
+      const s = site();
+      const contact = byTitle(s, 'Contact');
+      const faq = firstOf(s, contact, 'faq.list');
+      expect(s.components[faq.definitionId].properties.structuredData, label).toMatchObject({ type: 'boolean', default: true });
+      const items = faq.props.items as Array<{ question: string; answer: string }>;
+      // Unset, it takes the property's default: on.
+      expect(faq.props.structuredData, label).toBeUndefined();
+      expect(ofType((await renderPage(s, contact)).head, 'FAQPage'), label).toHaveLength(1);
+      faq.props.structuredData = true;
+      expect(ofType((await renderPage(s, contact)).head, 'FAQPage'), label).toHaveLength(1);
+      faq.props.structuredData = false;
+      const { head, body } = await renderPage(s, contact);
+      expect(ofType(head, 'FAQPage'), label).toEqual([]);
+      expect(ofType(head, 'Question'), label).toEqual([]);
+      expect(shownText(body), label).toContain(items[0].question);
+    }
+  });
+
+  it('keeps the FAQ structured data of one placement when another on the page leaves its own out', async () => {
+    const s = publishedRelease();
+    const contact = byTitle(s, 'Contact');
+    const faq = firstOf(s, contact, 'faq.list');
+    const items = faq.props.items as Array<{ question: string; answer: string }>;
+    const result = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'faq.list', index: 0 } as EditOperation]);
+    const t = result.state;
+    const syllabus = t.pages[contact.id].nodes[result.results[0].nodeId as string] as InstanceNode;
+    syllabus.props = { ...syllabus.props, structuredData: false, items: [{ id: 'm1', question: 'Week 1: Clay bodies', answer: 'Wedging, throwing and trimming.' }] };
+    const [faqPage] = ofType((await renderPage(t, t.pages[contact.id] as PageDoc)).head, 'FAQPage');
+    expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: i.answer } })));
+  });
+
   it('leaves out what the shipped theme’s FAQ and Contact details hide, and what a design around them hides', () => {
     const s = publishedRelease();
     const contact = byTitle(s, 'Contact');
