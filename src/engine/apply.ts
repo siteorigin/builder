@@ -1227,6 +1227,8 @@ function indexNavLabel(collectionId: string, name: string): string {
  */
 function relabelIndexLinks(state: ProjectState, collectionId: string, from: string, to: string) {
   if (from === to) return;
+  // A menu label keeps a line break in a name as a space, so labels are compared word for word.
+  const words = (t: string) => t.replace(/\s+/g, ' ').trim();
   for (const part of ['header', 'footer'] as const) {
     const menu = shellMenu(state, part);
     if (!menu) continue;
@@ -1237,7 +1239,7 @@ function relabelIndexLinks(state: ProjectState, collectionId: string, from: stri
     let changed = false;
     const next = list.map((item: Record<string, unknown>) => {
       const link = item?.link as { type?: unknown; target?: unknown } | undefined;
-      if (link?.type !== 'collection' || link.target !== collectionId || typeof item.label !== 'string' || item.label.trim() !== from) return item;
+      if (link?.type !== 'collection' || link.target !== collectionId || typeof item.label !== 'string' || words(item.label) !== words(from)) return item;
       let label: unknown;
       try {
         label = normalizeScalar(schema.fields.label, to, state, `${schema.label} → ${schema.fields.label.label}`, item.label);

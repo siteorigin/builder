@@ -203,6 +203,15 @@ describe('links to a collection index', () => {
     // Another collection's link follows its own name.
     const cases = run(site(), { type: 'collection.create', collectionId: 'case-studies', name: 'Case studies', addToNavigation: true });
     expect(menuLinks(run(cases, { type: 'collection.update', collectionId: 'case-studies', name: 'Projects' })).at(-1)).toMatchObject({ label: 'Projects', link: { type: 'collection', target: 'case-studies' } });
+    // A link with the same words to somewhere else keeps them.
+    const both = run(cases, { type: 'collection.create', collectionId: 'posts', name: 'Case studies', route: '/journal/', addToNavigation: true });
+    expect(menuLinks(run(both, { type: 'collection.update', collectionId: 'posts', name: 'Journal' })).slice(-2)).toMatchObject([
+      { label: 'Case studies', link: { type: 'collection', target: 'case-studies' } },
+      { label: 'Journal', link: INDEX }
+    ]);
+    // A name with a line break, which the menu shows as a space, still follows the next rename.
+    const broken = run(s, { type: 'collection.update', collectionId: 'posts', name: 'Field\nNotes' });
+    expect(menuLinks(run(broken, { type: 'collection.update', collectionId: 'posts', name: 'Logbook' })).at(-1)).toMatchObject({ label: 'Logbook', link: INDEX });
   });
 
   it('renames the footer’s copy of the link too, and keeps a link whose menu can’t hold the new name (#1792)', () => {
@@ -224,6 +233,17 @@ describe('links to a collection index', () => {
     const rename: EditOperation = { type: 'collection.update', collectionId: 'posts', name: 'Voyage Dispatches' };
     expect(visibleReach([rename], run(site(), { type: 'collection.create', collectionId: 'posts', addToNavigation: true })).shared).toBe(true);
     expect(visibleReach([rename], blog()).shared).toBe(false);
+    // A footer-only link counts too.
+    const plain = blog();
+    const footerId = shellMenu(plain, 'footer')!.node.id;
+    const setFooter = (x: ProjectState, label: string) => run(x, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footerId, prop: 'links', value: [{ label, link: INDEX }] });
+    const onlyFooter = setFooter(plain, 'Blog');
+    expect(visibleReach([rename], onlyFooter).shared).toBe(true);
+    // With the state it led to, only a rename that relabelled a link counts.
+    expect(visibleReach([rename], onlyFooter, applyOperations(onlyFooter, [rename]).state).shared).toBe(true);
+    const worded = setFooter(plain, 'Stories');
+    expect(visibleReach([rename], worded).shared).toBe(true);
+    expect(visibleReach([rename], worded, applyOperations(worded, [rename]).state).shared).toBe(false);
   });
 
   it('leaves a full menu as it is, and still starts the blog', () => {
