@@ -9,7 +9,7 @@ import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
-import { LIMITS } from '@agent/orchestrator';
+import { LIMITS, plainFailure } from '@agent/orchestrator';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
 import { asksToOpenInEditor, asksToSaveVersion, findSectionToOpen } from '@agent/editor-nav';
 import { findingsOf, inTurns, introducedProblems, MEASURE_AT_ONCE, requestedWidths } from '@agent/preview-check';
@@ -4532,6 +4532,22 @@ describe('a code component part reaches the text its code marks inside it (#1416
     expect(refused.error).not.toHaveProperty('author');
     const step = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities?.find((a) => a.tool === 'apply_operations');
     expect(step).toMatchObject({ status: 'error', detail: 'This would change more than the selection, so nothing was changed.' });
+  });
+
+  it('shows the author a plain line for a failed step with no wording of its own, never the model message (#1975)', async () => {
+    let session!: ProjectSession;
+    const env = await setup([
+      () => [call('c1', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.copy', owner: { kind: 'page', id: homeId(session.state) }, nodeId: 'notknown' }] })],
+      () => finish('Could not do that.')
+    ]);
+    session = env.session;
+    await env.run('copy a thing');
+    const refused = resultOf(env.adapter.requests[1]);
+    expect(refused.ok).toBe(false);
+    const step = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities?.find((a) => a.tool === 'apply_operations');
+    expect(step).toMatchObject({ status: 'error', detail: plainFailure(refused.error.code) });
+    expect(step?.detail).not.toBe(refused.error.message);
+    expect(step?.detail).not.toMatch(/notknown|node\.copy|repair|\.\./);
   });
 
   it('changes a button label inside the selected Panel of a Call to action', async () => {
