@@ -211,8 +211,9 @@ export function CommandMenu() {
       // Get started, once hidden, comes back from here (#951): only in a project that has the list.
       ...(getStartedHidden ? [{ id: 'getstarted', label: 'Show Get started', keywords: 'first steps checklist help onboarding start', action: 'Show the Get started list in Pages', group: 'View', icon: <ListChecks />, run: () => showGetStarted() }] : []),
       { id: 'styles', label: 'Site styles', keywords: 'colors colours fonts typography spacing theme', action: 'Open site styles', group: 'View', icon: <Palette />, run: () => openSiteStyles() },
-      // Redirects live in Site styles (#1809): its section opens at Add redirect, which a site with none still has.
-      { id: 'redirects', label: 'Redirects', keywords: 'redirect old addresses urls moved pages 301', action: 'Open Redirects in Site styles', group: 'View', icon: <ArrowRightLeft />, run: () => (openSiteStyles(), requestAnimationFrame(() => openSection('site-redirects', { focus: '#site-redirects-add' }))) },
+      // Redirects live in Site styles (#1809): its section opens at a redirect being written, else at Add redirect, which a
+      // site with none still has.
+      { id: 'redirects', label: 'Redirects', keywords: 'redirect old addresses urls moved pages 301', action: 'Open Redirects in Site styles', group: 'View', icon: <ArrowRightLeft />, run: () => (openSiteStyles(), requestAnimationFrame(() => openSection('site-redirects', { focus: '.so-redirect-form input, #site-redirects-add' }))) },
       { id: 'brief', label: 'Project brief', keywords: 'description notes client audience goals private', action: 'Open the Project tab', group: 'Project', icon: <NotebookPen />, run: () => setState({ rightTab: 'project', dockOpen: true }) },
       { id: 'find', kbd: '⇧⌘F', label: 'Find and replace…', keywords: 'search words site content', action: 'Open Find and replace', group: 'Edit', icon: <Replace />, run: () => setState({ modal: { kind: 'find' } }) },
       { id: 'copy', kbd: platformKeys('⌘C'), label: 'Copy the selected section or element', group: 'Edit', icon: <ClipboardCopy />, run: () => void copySelection() },

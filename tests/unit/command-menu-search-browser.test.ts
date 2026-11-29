@@ -22,16 +22,23 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { ExportModal } from ${renderer('panels/ExportModal')};`,
   `import { CommandMenu } from ${renderer('panels/CommandMenu')};`,
+  `import { ShareControl } from ${renderer('panels/SharePopover')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   'const state = window.__project;',
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, dockOpen: false, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   // The test reads the store, and opens the menu again for the next search.
   'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, shareOpen: s.shareOpen, rightTab: s.rightTab, dockOpen: s.dockOpen }; };',
-  "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, shareOpen: false, rightTab: 'inspect' }));",
+  "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, shareOpen: false, rightTab: 'inspect', dockOpen: false }));",
+  // The project open again under another key, which mounts Export's Client review afresh.
+  "window.__rekey = () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey: 'w2' } })));",
+  // The sections asked to open (Site styles' own sections take the request; it is not drawn here).
+  'window.__sections = [];',
+  "window.addEventListener('inspector-open-section', (e) => void window.__sections.push(e.detail));",
   "function Modals() { const kind = useStore((s) => s.modal?.kind); return kind === 'export' ? h(ExportModal) : kind === 'cmdk' ? h(CommandMenu) : null; }",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(Modals)));"
+  // The toolbar's Share button, at its compact size, with the popover it opens.
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(ShareControl, { compact: true }), h(Modals))));"
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */
@@ -101,18 +108,26 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
-  it.each(['Share', 'Live session'])('"%s" opens the Share popover', async (query) => {
+  it.each(['Share', 'Live session'])('"%s" opens the Share popover, with focus in it', async (query) => {
     const seen = await pick(query);
     expect(seen.modal).toBeNull();
     expect(seen.shareOpen).toBe(true);
+    await expect.poll(() => page.getByRole('heading', { name: 'Share a live session' }).isVisible()).toBe(true);
+    // Still open frames later, and holding focus: closing the menu did not close it again.
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100))))');
+    expect((await page.evaluate('window.__store()') as Seen).shareOpen).toBe(true);
+    expect(await page.evaluate('!!document.querySelector(".share-popover")?.contains(document.activeElement)')).toBe(true);
     expect(errors).toEqual([]);
   });
 
-  it('"Redirects" opens Site styles', async () => {
+  it('"Redirects" opens Site styles at its Redirects section, from a closed dock', async () => {
+    await page.evaluate('window.__sections.length = 0');
     const seen = await pick('Redirects');
     expect(seen.modal).toBeNull();
     expect(seen.rightTab).toBe('styles');
     expect(seen.dockOpen).toBe(true);
+    // A redirect being written takes focus, else Add redirect.
+    await expect.poll(() => page.evaluate('window.__sections')).toEqual([{ id: 'site-redirects', scroll: true, focus: '.so-redirect-form input, #site-redirects-add' }]);
     expect(errors).toEqual([]);
   });
 
@@ -121,6 +136,12 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     const toggle = page.locator('.client-review-toggle');
     await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('true');
     await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("client-review-toggle")')).toBe(true);
+    // Folded by the author, it stays folded when Client review is mounted again with the dialog still open.
+    await toggle.click();
+    await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('false');
+    await page.evaluate('window.__rekey()');
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))');
+    expect(await page.locator('.client-review-toggle').getAttribute('aria-expanded')).toBe('false');
     expect(errors).toEqual([]);
   });
 
