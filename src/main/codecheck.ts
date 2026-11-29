@@ -674,7 +674,9 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   };
   visit(ast.instance, 0, null, 'instance', []);
   visit(ast.fragment, 0, null, 'fragment', []);
-  if (opts.contract) for (const p of contractProblems(ast, opts.contract)) add(p.severity, p.message, p.node);
+  // Text markers are held to the properties the contract names, or else to the ones the manifest declares (the
+  // Source editor's check gives them there alone): whether a field is a list's or an object's says how it is marked.
+  if (opts.contract) for (const p of contractProblems(ast, { ...opts.contract, properties: opts.contract.properties ?? opts.manifest?.properties })) add(p.severity, p.message, p.node);
   if (opts.manifest) for (const p of manifestProblems(ast, opts.manifest, strict)) add(p.severity, p.message, p.node);
   if (opts.tokens) for (const p of unknownTokenProblems(source, opts.tokens, strict ? 'error' : 'warning')) add(p.severity, p.message, { type: 'Text', start: p.offset });
   return { problems, sinks };

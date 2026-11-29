@@ -2836,7 +2836,7 @@ export const labelKeyFor = (key: string) => (key.endsWith('Link') ? `${key.slice
  * shipped header (`which`) shows its notice's link only beside the notice's words, which a label alone does not show.
  */
 function codeLinks(def: ComponentDefinition, props: Record<string, unknown>, reportId: string, placement: string, out: RenderedLink[], which?: string) {
-  const take = (schemas: Record<string, PropSchema>, values: Record<string, unknown>, key: string, fallback: { text: string; shown: boolean }, at: string) => {
+  const take = (schemas: Record<string, PropSchema>, values: Record<string, unknown>, key: string, fallback: { text: string; shown: boolean }, at: string, inObject = false) => {
     const schema = schemas[key];
     // A list item without the field shows the field's default, as the site does.
     const v = Object.hasOwn(values, key) ? values[key] : (schema as { default?: unknown } | undefined)?.default;
@@ -2844,7 +2844,8 @@ function codeLinks(def: ComponentDefinition, props: Record<string, unknown>, rep
     if (schema?.type !== 'link' || !isLinkValue(v)) return;
     const labelKey = labelKeyFor(key);
     const paired = schemas[labelKey]?.type === 'string';
-    if (paired && !values[labelKey]) return;
+    // An object's button shows only with words beside it, more than spaces, as the release's `has()` reads them.
+    if (paired && (inObject ? !words(values[labelKey]) : !values[labelKey])) return;
     const label = String((paired ? values[labelKey] : undefined) ?? fallback.text).trim();
     out.push({ link: v, label, reportId, key: at, inText: false, ...(paired || fallback.shown ? {} : { unnamed: true }) });
   };
@@ -2857,7 +2858,7 @@ function codeLinks(def: ComponentDefinition, props: Record<string, unknown>, rep
       const obj = props[key];
       if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
       if (key === 'planThree' && def.componentId === 'pricing.compare' && rendersAsShipped(def) && !words((obj as { name?: unknown }).name)) continue;
-      for (const f of Object.keys(schema.fields)) take(schema.fields, obj as Record<string, unknown>, f, { text: schema.label, shown: false }, `${placement}:${key}:${f}`);
+      for (const f of Object.keys(schema.fields)) take(schema.fields, obj as Record<string, unknown>, f, { text: schema.label, shown: false }, `${placement}:${key}:${f}`, true);
       continue;
     }
     if (schema.type !== 'list' || !Array.isArray(props[key])) continue;

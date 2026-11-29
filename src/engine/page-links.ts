@@ -82,6 +82,15 @@ function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', ta
       const labelKey = labelKeyFor(key);
       const paired = Object.hasOwn(values, labelKey) ? values[labelKey] : Object.hasOwn(schemas, labelKey) ? schemas[labelKey].default : undefined;
       const name = text(paired) || schema?.label || key;
+      // An object's link is named by the label beside it in the object, else by the object's name.
+      if (schema?.type === 'object' && value && typeof value === 'object' && !Array.isArray(value)) {
+        const obj = value as Record<string, unknown>;
+        for (const [f, v] of Object.entries(obj)) {
+          const own = labelKeyFor(f);
+          collect(v, owner, where, text(Object.hasOwn(obj, own) ? obj[own] : Object.hasOwn(schema.fields, own) ? schema.fields[own].default : undefined) || name);
+        }
+        continue;
+      }
       if (schema?.type !== 'list' || !Array.isArray(value)) {
         collect(value, owner, where, name);
         continue;

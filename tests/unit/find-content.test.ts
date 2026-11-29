@@ -737,6 +737,10 @@ describe('the release’s own sections (#1341)', () => {
     bento.node.props.featured = { ...featured, linkLabel: '', link: going };
     expect(findContent(bento.s, 'example.org/featured')).toEqual([]);
     expect(siteLinks(bento.s).filter((l) => l.nodeId === bento.node.id)).toEqual([]);
+    // Nor is a label of spaces, which the release's `has()` reads as none.
+    bento.node.props.featured = { ...featured, linkLabel: '   ', link: going };
+    expect(findContent(bento.s, 'example.org/featured')).toEqual([]);
+    expect(siteLinks(bento.s).filter((l) => l.nodeId === bento.node.id)).toEqual([]);
     bento.node.props.featured = { ...featured, linkLabel: 'ORIONLINK', link: going };
     expect(labels(bento.s, 'ORIONLINK')).toEqual([['Featured card link label', undefined]]);
     expect(findContent(bento.s, 'example.org/featured').map((m) => [m.field.label, m.kind, m.blocked])).toEqual([['Featured card link', 'link', undefined]]);
@@ -754,6 +758,30 @@ describe('the release’s own sections (#1341)', () => {
     expect(findContent(compare.s, 'ORIONQUOTE')).toEqual([]);
     expect(findContent(compare.s, 'example.org/quote')).toEqual([]);
     expect(siteLinks(compare.s).filter((l) => l.nodeId === compare.node.id)).toEqual([]);
+  });
+
+  it('changes an object a design hands its section on that design’s placement, and nothing a design fixes (#1776)', () => {
+    const { s } = insert(fresh(), 'features.bento');
+    const bento = Object.values(s.components).find((d) => d.owner === 'theme' && d.componentId === 'features.bento')!;
+    const featured = (bento.properties.featured as { default: Record<string, unknown> }).default;
+    const design = projectDesign(s, {
+      componentId: 'project.highlight',
+      name: 'Highlight',
+      properties: { card: { type: 'object', label: 'Card', fields: (bento.properties.featured as { fields: Record<string, PropSchema> }).fields, default: { ...featured, title: 'ORIONCARD design' } } as PropSchema },
+      parts: { root: { nodeId: 'root', label: 'Highlight' } },
+      build: (b) => b.el('root', 'section', { name: 'Highlight' }, [])
+    });
+    design.tree!.nodes.whole = { id: 'whole', kind: 'instance', definitionId: bento.id, props: { featured: { $prop: 'card' } } } as InstanceNode;
+    design.tree!.nodes.fixed = { id: 'fixed', kind: 'instance', definitionId: bento.id, props: { featured: { ...featured, title: 'ORIONFIXED' } } } as InstanceNode;
+    (design.tree!.nodes.root as { children: string[] }).children.push('whole', 'fixed');
+    const placed = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: design.id }]);
+    const node = placed.results[0].nodeId as string;
+    const card = findContent(placed.state, 'ORIONCARD');
+    expect(card.map((m) => [m.field.source, m.blocked])).toEqual([[{ kind: 'prop', prop: 'card', field: 'title' }, undefined]]);
+    const { after } = apply(placed.state, card, 'Studio');
+    expect((after.pages[s.site.homePageId].nodes[node] as InstanceNode).props.card).toMatchObject({ title: 'Studio design', description: featured.description });
+    // Words the design itself writes into its section are no field of the placement.
+    expect(findContent(placed.state, 'ORIONFIXED').map((m) => m.field.source)).toEqual([undefined]);
   });
 
   it('vouches only for object text the release’s markup shows, as it shows it (#1776)', () => {

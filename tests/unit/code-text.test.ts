@@ -195,6 +195,8 @@ describe('the editor names the text a marked element shows', () => {
     const bound = structuredClone(s);
     (bound.pages[owner.id].nodes[node] as InstanceNode).props.heading = { $entry: 'title' } as never;
     none('heading', bound);
+    (bound.pages[owner.id].nodes[node] as InstanceNode).props.featured = { $entry: 'title' } as never;
+    none('featured.title', bound);
     // A list filled from a collection, or worked out from the site's pages.
     const connected = structuredClone(s);
     (connected.pages[owner.id].nodes[node] as InstanceNode).listSources = { features: { collection: 'posts' } } as never;
@@ -349,6 +351,11 @@ describe('the code check holds text markers to the hook and to the component’s
     expect(await errors(mark(`data-so-text={so_text?.('featured.count')}`))).toEqual([expect.stringContaining('is not text')]);
     for (const extra of [`feature.id, 2`, `null`, `undefined`]) expect(await errors(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title', ${extra})`)), extra).toEqual([expect.stringContaining("item's ID")]);
     expect(await errors(mark(`data-so-text={so_text?.(which)}`))).toEqual([expect.stringContaining('written out')]);
+    // The Source editor's check names the properties in the manifest alone: markers are held to them all the same.
+    const manifested = async (source: string) => (await checkSvelteSource(source, { contract: { parts: contract.parts }, manifest: { properties: PROPERTIES } })).filter((p) => p.severity === 'error').map((p) => p.message);
+    expect(await manifested(SOURCE)).toEqual([]);
+    expect(await manifested(SOURCE.replace(`so_text?.('features.title', feature.id)`, `so_text?.('features.title')`))).toEqual([expect.stringContaining("item's ID")]);
+    expect(await manifested(mark(`data-so-text={so_text?.('featured.title', 'x')}`))).toEqual([expect.stringContaining('is an object, not a list')]);
     // Without the component's properties, only how each marker is written is checked: a field with or without an item.
     expect(await errors(mark(`data-so-text={so_text?.('subtitle')}`), false)).toEqual([]);
     expect(await errors(mark(`data-so-text={so_text?.('extra.title')}`), false)).toEqual([]);
