@@ -208,7 +208,7 @@ export function Toolbar() {
     : phase === 'stopping' || stoppingForEdit
       ? { kind: 'ai', icon: ai, text: 'Stopping AI…', title: stoppingForEdit ? 'Your edit is applied once the AI’s changes are undone. Open the AI panel' : 'Anything the AI changed in this request is undone. Open the AI panel' }
       : phase === 'asking'
-        ? { kind: 'ask', icon: ai, text: 'AI is waiting for you', title: reviewing ? 'The AI asked to change where your forms send. Answer it in the review that is open' : 'The AI asked a question. Answer it in the AI panel' }
+        ? { kind: 'ask', icon: ai, text: 'AI is waiting for you', title: reviewing ? 'The AI asked for a change only you can allow. Answer it in the review that is open' : 'The AI asked a question. Answer it in the AI panel' }
         : handoff
           ? { kind: 'pending', icon: spin, text: 'Saving…', title: 'Checking and saving your edit' }
           : phase === 'checking'

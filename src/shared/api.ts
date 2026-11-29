@@ -1094,6 +1094,11 @@ export interface FormRoutingPrompt {
     /** Something the rows cannot say: that code decides where it sends. */
     note?: string;
   }>;
+  /**
+   * The site's head code, when the batch changes it (#2048, engine/head-code-review.ts): the markup exactly as it is
+   * stored before (empty when there was none) and after, which runs on every page of the published website.
+   */
+  headCode?: { before: string; after: string };
 }
 
 /** Plain affirmative answers that grant a scope-widening question (or the app's own) when typed instead of clicked. */
