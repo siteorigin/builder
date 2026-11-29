@@ -214,3 +214,17 @@ export function exportedCounts(pages: number, entries: SiteEntry[]): string {
 export function nothingToFix(result: { ok: boolean; warnings: string[]; fixesListed?: readonly unknown[] }): boolean {
   return result.ok && !result.warnings.length && !result.fixesListed?.length;
 }
+
+/**
+ * The page a failed website export names as the one it was building, the author's way back to fix it: the page the
+ * failure identified (`pageId`), while the project still has it, else the one page whose address the message names in
+ * brackets. The build names a page at its address on the website, under the site's public address path, so only the
+ * id finds it there (#1851).
+ */
+export function failedExportPage(result: { ok: boolean; message?: string; pageId?: string }, pages: Record<string, PageDoc>): PageDoc | null {
+  if (result.ok) return null;
+  if (result.pageId && Object.hasOwn(pages, result.pageId)) return pages[result.pageId];
+  const message = result.message ?? '';
+  const named = Object.values(pages).filter((p) => message.includes(`(${p.route})`));
+  return named.length === 1 ? named[0] : null;
+}

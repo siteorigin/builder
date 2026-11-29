@@ -9,9 +9,10 @@ import type { SeoFinding } from '@shared/seo';
 import type { EditOperation } from '@shared/ops';
 import { siteEntries, type SiteEntry } from '@shared/collections';
 import { createStarterState } from '@catalogue/starters';
+import { explainBuildFailure } from '../../src/main/export';
 import { applyOperations } from '@engine/apply';
 import { publicationPlan } from '@generator/checks';
-import { dialogFixes, dialogFixLines, draftEntriesSentence, entryCounts, exportedCounts, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText } from '../../src/renderer/src/lib/export-summary';
+import { dialogFixes, dialogFixLines, draftEntriesSentence, entryCounts, exportedCounts, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText } from '../../src/renderer/src/lib/export-summary';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const entry = (collectionId: string, id: string, draft: boolean): EditOperation => ({ type: 'entry.create', collectionId, entryId: id, title: `Entry ${id}`, publishedAt: '2026-01-12', draft });
@@ -244,5 +245,30 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
     expect(healthNotesText({ seo: 0, other: 1 })).toBe('1 note.');
     expect(healthNotesText({ seo: 0, other: 4 })).toBe('4 notes.');
     expect(healthNotesText({ seo: 1, other: 1 })).toBe('1 search and sharing suggestion and 1 more note.');
+  });
+});
+
+describe('the page a failed website export offers to open (#1851)', () => {
+  const failure = { error: 'Prerendering failed', failure: { message: 'Prerendering failed' } };
+  const contactOf = (s: ProjectState) => Object.values(s.pages).find((p) => p.route === '/contact/')!;
+
+  it('opens the page the build was working on at the domain root and under a subdirectory alike', () => {
+    for (const baseUrl of ['https://open-doors.example', 'https://open-doors.example/visit/']) {
+      const s = createStarterState('business', 'Open Doors', false);
+      s.site.baseUrl = baseUrl;
+      const at = baseUrl.endsWith('/visit/') ? '/visit/contact/' : '/contact/';
+      const r = explainBuildFailure(s, { ...failure, logs: ['Error: boom', `Failed to prerender \`${at}\``] });
+      expect(r.message).toBe(`The production build failed while building the Contact page (${at}).`);
+      expect(failedExportPage({ ok: false, ...r }, s.pages)?.id).toBe(contactOf(s).id);
+    }
+  });
+
+  it('falls back to the one page a message names, and offers none for a page since deleted', () => {
+    const s = createStarterState('business', 'Open Doors', false);
+    const contact = contactOf(s);
+    expect(failedExportPage({ ok: false, message: '“Contact” (/contact/) shows “Error” in place of its content.' }, s.pages)?.id).toBe(contact.id);
+    const { [contact.id]: _gone, ...rest } = s.pages;
+    expect(failedExportPage({ ok: false, message: 'The production build failed while building the Contact page (/visit/contact/).', pageId: contact.id }, rest)).toBeNull();
+    expect(failedExportPage({ ok: true, message: 'Exported (/contact/).', pageId: contact.id }, s.pages)).toBeNull();
   });
 });

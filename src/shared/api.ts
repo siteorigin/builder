@@ -680,6 +680,8 @@ export interface ExportResult {
   hosting?: string;
   /** The library image the export stopped for, so the author can open it in Assets. */
   assetId?: string;
+  /** The page a failed website build was working on, so the author can open it to fix it. */
+  pageId?: string;
   /** A review build's base path (the site's subfolder, or ''), from the snapshot it was built from: where to serve it. */
   basePath?: string;
   /** A review build's pages, with their titles, from the snapshot it was built from: what a review edition can capture. */
