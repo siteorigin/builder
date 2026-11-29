@@ -450,6 +450,12 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'token.replace': 'wider',
   'site.update': 'wider',
   'brief.update': 'wider',
+  'task.add': 'wider',
+  'task.update': 'wider',
+  'task.setDone': 'wider',
+  'task.move': 'wider',
+  'task.remove': 'wider',
+  'task.clearCompleted': 'wider',
   'component.create': 'wider',
   // A rebuild moves every placement to the new contract.
   'component.upsert': 'wider',
@@ -557,7 +563,10 @@ const CONTRACT_EDITS = new Set<OperationType>([
   'component.removeSlot',
   'component.containerToSlot',
   'component.setState',
-  'component.removeState'
+  'component.removeState',
+  // The order its properties are listed in, and its placement role (#1980).
+  'component.orderProperties',
+  'component.setInsertAs'
 ]);
 
 /** Returns null when every operation stays within one component's own design, otherwise a reason. */

@@ -19,7 +19,8 @@ import { installComponent, makeInstance } from '@engine/install';
 import { RUNTIME_DIR, STYLES_DIR, generateProject, routeId } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { languageDirection, pageDirection, siteDirection } from '@shared/languages';
-import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_KEYS, builtInVisitorText, resolveVisitorText, visitorTextFor } from '@shared/visitor-text';
+import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LANGUAGES, builtInVisitorText, resolveVisitorText, visitorTextFor } from '@shared/visitor-text';
+import { BUILT_IN_LANGUAGES, builtInLanguage } from '@shared/built-in-language';
 import { notFoundCopy } from '@shared/not-found';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
@@ -56,7 +57,7 @@ describe('visitor text', () => {
   it('has every piece in every built-in language, with the same names to fill', () => {
     const fields = VISITOR_TEXT_GROUPS.flatMap((g) => g.fields);
     expect(fields.map((f) => f.key).sort()).toEqual([...VISITOR_TEXT_KEYS].sort());
-    for (const code of ['en', 'ar', 'he']) {
+    for (const code of BUILT_IN_LANGUAGES) {
       const text = builtInVisitorText(code);
       for (const f of fields) {
         expect(text[f.key].trim(), `${code} ${f.key}`).not.toBe('');
@@ -66,14 +67,46 @@ describe('visitor text', () => {
     expect(builtInVisitorText('ar').menu).toBe('القائمة');
     expect(builtInVisitorText('iw')).toBe(builtInVisitorText('he'));
     // A language without wording of its own reads English.
-    expect(builtInVisitorText('fr-CA')).toBe(builtInVisitorText('en'));
+    expect(builtInVisitorText('sv-CA')).toBe(builtInVisitorText('en'));
+  });
+
+  it('ships wording for the major site languages, each with its own words and not English', () => {
+    expect([...VISITOR_TEXT_LANGUAGES]).toEqual(['en', 'ar', 'he', 'es', 'fr', 'de', 'pt', 'it', 'nl', 'ja', 'zh', 'zh-Hant', 'ko']);
+    const english = builtInVisitorText('en');
+    // Words that read the same in a language and in English ("Menu", "Tag", "Home").
+    const same = (code: string) => VISITOR_TEXT_KEYS.filter((k) => builtInVisitorText(code)[k] === english[k]);
+    for (const code of ['es', 'fr', 'de', 'pt', 'it', 'nl', 'ja', 'zh', 'zh-Hant', 'ko']) {
+      expect(builtInVisitorText(code)).not.toBe(english);
+      expect(same(code).length, `${code} says ${same(code).join(', ')} as English does`).toBeLessThan(10);
+    }
+    expect(builtInVisitorText('es').skipLink).toBe('Saltar al contenido');
+    expect(builtInVisitorText('fr-CA').skipLink).toBe('Aller au contenu');
+    expect(builtInVisitorText('de-AT').menu).toBe('Menü');
+    expect(builtInVisitorText('pt-PT')).toBe(builtInVisitorText('pt'));
+    expect(builtInVisitorText('ja').searchNone).toBe('「{query}」に一致するページはありません。');
+    expect(builtInVisitorText('ko').menu).toBe('메뉴');
+    // The two forms of Chinese: an explicit script wins over the region, and nothing after "x" counts.
+    for (const [code, form] of [['zh', 'zh'], ['zh-CN', 'zh'], ['zh-Hans', 'zh'], ['zh-Hans-HK', 'zh'], ['zh-x-hk', 'zh'], ['zh-Hant', 'zh-Hant'], ['ZH-hant-cn', 'zh-Hant'], ['zh-TW', 'zh-Hant'], ['zh-HK', 'zh-Hant'], ['zh-MO', 'zh-Hant']] as const) expect(builtInLanguage(code), code).toBe(form);
+    expect(builtInVisitorText('zh-TW').skipLink).toBe('跳至內容');
+    expect(builtInVisitorText('zh-CN').skipLink).toBe('跳到内容');
+    for (const code of ['sv', 'ur', 'pl', 'xx', 'zhx']) expect(builtInLanguage(code), code).toBeNull();
+  });
+
+  it('marks nothing as English on a page in a language with built-in wording, and uses the author’s override over it', () => {
+    const site = { visitorText: { fr: { menu: 'Ouvrir le menu' }, 'zh-hant': { menu: '選單按鈕' } } };
+    for (const code of ['es', 'fr-CA', 'de', 'pt-BR', 'it', 'nl', 'ja', 'zh-CN', 'zh-TW', 'ko']) expect(resolveVisitorText(site, code).english, code).toEqual([]);
+    expect(visitorTextFor(site, 'fr-CA')).toMatchObject({ menu: 'Ouvrir le menu', skipLink: 'Aller au contenu' });
+    // A "zh-hant" override is read for exactly that code, and the Simplified wording is untouched.
+    expect(visitorTextFor(site, 'zh-Hant').menu).toBe('選單按鈕');
+    expect(visitorTextFor(site, 'zh-TW').menu).toBe('選單');
+    expect(visitorTextFor(site, 'zh').menu).toBe('菜单');
   });
 
   it('takes the author’s wording for the exact language, then its primary language, then the built-in wording', () => {
-    const site = { visitorText: { ar: { menu: 'اعرض القائمة', skipLink: 'إلى المحتوى' }, 'ar-eg': { skipLink: 'على طول للمحتوى' }, fr: { menu: 'Ouvrir le menu' } } };
+    const site = { visitorText: { ar: { menu: 'اعرض القائمة', skipLink: 'إلى المحتوى' }, 'ar-eg': { skipLink: 'على طول للمحتوى' }, sv: { menu: 'Öppna menyn' } } };
     expect(visitorTextFor(site, 'ar')).toMatchObject({ menu: 'اعرض القائمة', skipLink: 'إلى المحتوى', mainNav: 'القائمة الرئيسية' });
     expect(visitorTextFor(site, 'ar-EG')).toMatchObject({ menu: 'اعرض القائمة', skipLink: 'على طول للمحتوى' });
-    expect(visitorTextFor(site, 'fr')).toMatchObject({ menu: 'Ouvrir le menu', mainNav: 'Main' });
+    expect(visitorTextFor(site, 'sv')).toMatchObject({ menu: 'Öppna menyn', mainNav: 'Main' });
     // Hebrew never takes Arabic wording.
     expect(visitorTextFor(site, 'he').menu).toBe('תפריט');
     // site.json edited by hand: anything but text, or text that shows nothing, is no wording.
@@ -82,16 +115,16 @@ describe('visitor text', () => {
   });
 
   it('names the pieces that fall back to English on a page in another language, and only those (issue #1464)', () => {
-    const site = { visitorText: { ar: { menu: 'اعرض القائمة' }, fr: { menu: 'Menu', skipLink: ' \u200b ' } } };
-    // French and Urdu have no built-in wording: every piece the author left is English. The author's own French
-    // "Menu" is French, even though it reads the same as the English.
-    const fr = resolveVisitorText(site, 'fr');
-    expect(fr.english).toEqual(VISITOR_TEXT_KEYS.filter((k) => k !== 'menu'));
-    expect(fr.english).toContain('skipLink');
-    expect(resolveVisitorText(site, 'fr-CA').english).toEqual(fr.english);
-    expect(resolveVisitorText({ visitorText: { 'fr-ca': { mainNav: 'Principal' }, ...site.visitorText } }, 'fr-CA').english).toEqual(fr.english.filter((k) => k !== 'mainNav'));
+    const site = { visitorText: { ar: { menu: 'اعرض القائمة' }, sv: { menu: 'Menu', skipLink: ' \u200b ' } } };
+    // Swedish and Urdu have no built-in wording: every piece the author left is English. The author's own Swedish
+    // "Menu" is Swedish, even though it reads the same as the English.
+    const sv = resolveVisitorText(site, 'sv');
+    expect(sv.english).toEqual(VISITOR_TEXT_KEYS.filter((k) => k !== 'menu'));
+    expect(sv.english).toContain('skipLink');
+    expect(resolveVisitorText(site, 'sv-CA').english).toEqual(sv.english);
+    expect(resolveVisitorText({ visitorText: { 'sv-ca': { mainNav: 'Principal' }, ...site.visitorText } }, 'sv-CA').english).toEqual(sv.english.filter((k) => k !== 'mainNav'));
     expect(resolveVisitorText(site, 'ur').english).toEqual([...VISITOR_TEXT_KEYS]);
-    expect(resolveVisitorText(site, 'fr').words).toMatchObject({ menu: 'Menu', skipLink: 'Skip to content', mainNav: 'Main' });
+    expect(resolveVisitorText(site, 'sv').words).toMatchObject({ menu: 'Menu', skipLink: 'Skip to content', mainNav: 'Main' });
     // English pages, and languages with built-in wording or the author's, have nothing to mark.
     for (const code of ['en', 'en-GB', 'EN-us', 'ar', 'ar-MA', 'he', 'iw']) expect(resolveVisitorText(site, code).english, code).toEqual([]);
   });
@@ -126,7 +159,8 @@ describe('visitor text', () => {
     expect(notFoundCopy({ language: 'ar' }).heading).toBe('الصفحة غير موجودة');
     expect(notFoundCopy({ language: 'he-IL' }).linkLabel).toBe('מעבר לדף הבית');
     expect(notFoundCopy({ language: 'ar', notFoundHeading: 'لا شيء هنا' }).heading).toBe('لا شيء هنا');
-    expect(notFoundCopy({ language: 'fr' }).heading).toBe('Page not found');
+    expect(notFoundCopy({ language: 'fr' }).heading).toBe('Page introuvable');
+    expect(notFoundCopy({ language: 'sv' }).heading).toBe('Page not found');
   });
 });
 
@@ -168,13 +202,19 @@ describe('the generated wording', () => {
 
   it('lists the pieces each language says in English, and only for languages without wording of their own (issue #1464)', () => {
     const english = (s: ProjectState) => JSON.parse(/const ENGLISH = (.*);/.exec(generateProject(s).get(`${RUNTIME_DIR}/visitor-text.js`)!)![1]) as Record<string, string[]>;
-    let s = apply(fresh(), { type: 'site.update', language: 'fr', visitorText: { language: 'fr', text: { menu: 'Menu' } } });
+    let s = apply(fresh(), { type: 'site.update', language: 'sv', visitorText: { language: 'sv', text: { menu: 'Menu' } } });
     s = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'ur' }, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en-GB' });
     const all = (drop: string[]) => VISITOR_TEXT_KEYS.filter((k) => !drop.includes(k));
     // No Light/Dark switch on this site, so its name goes nowhere, English or not.
-    expect(english(s)).toEqual({ fr: all(['menu', 'themeToggle']), ur: all(['themeToggle']) });
+    expect(english(s)).toEqual({ sv: all(['menu', 'themeToggle']), ur: all(['themeToggle']) });
     s = apply(s, { type: 'token.setColorScheme', mode: 'toggle' });
-    expect(english(s)).toEqual({ fr: all(['menu']), ur: all([]) });
+    expect(english(s)).toEqual({ sv: all(['menu']), ur: all([]) });
+    // Languages with wording of their own say none of it in English, and the export carries their words.
+    s = apply(s, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'es' }, { type: 'page.update', pageId: Object.values(s.pages).find((p) => !['About', 'Contact'].includes(p.title))!.id, language: 'zh-TW' });
+    expect(english(s)).toEqual({ sv: all(['menu']), ur: all([]) });
+    const js = generateProject(s).get(`${RUNTIME_DIR}/visitor-text.js`)!;
+    expect(js).toContain('Saltar al contenido');
+    expect(js).toContain('跳至內容');
   });
 });
 
@@ -421,13 +461,13 @@ describe.skipIf(!browserInstalled)('a site in Arabic, Hebrew and English in a br
 });
 
 /**
- * A site in French, with an About page in Urdu and a Contact page in British English, and no French or Urdu wording
+ * A site in Swedish, with an About page in Urdu and a Contact page in British English, and no Swedish or Urdu wording
  * of the site's own but the menu button's (the author's "Menu", which reads the same as the English). Contact sits
  * in the header's About submenu (issue #1464).
  */
 function englishFallbackSite() {
   let s = fresh();
-  s = apply(s, { type: 'site.update', language: 'fr', visitorText: { language: 'fr', text: { menu: 'Menu' } } });
+  s = apply(s, { type: 'site.update', language: 'sv', visitorText: { language: 'sv', text: { menu: 'Menu' } } });
   s = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'ur' });
   s = apply(s, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en-GB' });
   const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
@@ -459,7 +499,7 @@ const READ_LANGUAGES = `(() => {
   };
 })()`;
 
-describe.skipIf(!browserInstalled)('English wording on a page in French or Urdu, in a browser', () => {
+describe.skipIf(!browserInstalled)('English wording on a page in Swedish or Urdu, in a browser', () => {
   let browser: Browser;
   let script: string;
   let site: ReturnType<typeof englishFallbackSite>;
@@ -477,16 +517,16 @@ describe.skipIf(!browserInstalled)('English wording on a page in French or Urdu,
   it('marks the skip link, the menu, the navigation and the submenu as English where they fall back to it, without a reload', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
     try {
-      await page.setContent(`<!doctype html><html lang="fr" dir="ltr"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>`);
+      await page.setContent(`<!doctype html><html lang="sv" dir="ltr"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>`);
       await page.addScriptTag({ content: script });
       const english = (en: string | null, link: string, side: string) => ({ skip: en, skipSide: side, nav: null, name: en, submenu: [['About', null], [' submenu', en]], link: [link], nameHidden: true });
       const steps: Array<[string, string, string | null, ReturnType<typeof english>]> = [
-        // route, the page's language, the menu button's mark (the author's French "Menu" is French), the rest
-        [site.routes.home, 'fr', null, english('en', 'fr', 'left')],
+        // route, the page's language, the menu button's mark (the author's Swedish "Menu" is Swedish), the rest
+        [site.routes.home, 'sv', null, english('en', 'sv', 'left')],
         [site.routes.ur, 'ur', 'en', english('en', 'ur', 'right')],
         // English on an English page is the page's own language: nothing is marked.
         [site.routes.en, 'en-GB', null, english(null, 'en-GB', 'left')],
-        [site.routes.home, 'fr', null, english('en', 'fr', 'left')]
+        [site.routes.home, 'sv', null, english('en', 'sv', 'left')]
       ];
       for (const [route, lang, menu, rest] of steps) {
         await page.evaluate((id) => (globalThis as unknown as { go: (id: string) => void }).go(id), route);
@@ -566,7 +606,7 @@ async function prerender(files: Map<string, string>): Promise<(route: string) =>
   }
 }
 
-describe('English wording on a page in French or Urdu, as the export prerenders it', () => {
+describe('English wording on a page in Swedish or Urdu, as the export prerenders it', () => {
   mkdirSync(resolve('.tmp'), { recursive: true });
   const tag = (html: string, pattern: RegExp) => pattern.exec(html)?.[0] ?? '';
   const read = (html: string) => {
@@ -591,8 +631,8 @@ describe('English wording on a page in French or Urdu, as the export prerenders 
       name: '<span id="ID" hidden="" lang="en">Main</span>',
       submenu: '<span class="so-visually-hidden">About<span lang="en"> submenu</span></span>'
     };
-    const fr = read(page(site.routes.home));
-    expect({ ...fr, nav: fr.nav.replace(/"so-nav-name:[^"]+"/, '"ID"') }).toEqual({ ...marked, menu: '<span class="so-visually-hidden">Menu</span>' });
+    const sv = read(page(site.routes.home));
+    expect({ ...sv, nav: sv.nav.replace(/"so-nav-name:[^"]+"/, '"ID"') }).toEqual({ ...marked, menu: '<span class="so-visually-hidden">Menu</span>' });
     const ur = read(page(site.routes.ur));
     expect({ ...ur, nav: ur.nav.replace(/"so-nav-name:[^"]+"/, '"ID"') }).toEqual({ ...marked, menu: '<span class="so-visually-hidden" lang="en">Menu</span>' });
     const en = read(page(site.routes.en));
@@ -607,9 +647,9 @@ describe('English wording on a page in French or Urdu, as the export prerenders 
     expect(en.nav).toMatch(/aria-labelledby="so-nav-name:[^"]+"/);
   });
 
-  it('marks Home as English only where it names the brand link, on a site in French alone', async () => {
+  it('marks Home as English only where it names the brand link, on a site in Swedish alone', async () => {
     let s = fresh();
-    s = apply(s, { type: 'site.update', language: 'fr' });
+    s = apply(s, { type: 'site.update', language: 'sv' });
     const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
     const render = async (props: Record<string, unknown>) => {
       header.props = { ...header.props, ...props };
@@ -631,7 +671,7 @@ describe('English wording on a page in French or Urdu, as the export prerenders 
 
 /**
  * A site in English whose Home page has an Arabic and an Urdu translation, with an inner page in each of those
- * languages and one in French, which has no Home of its own (issue #1845).
+ * languages and one in Swedish, which has no Home of its own (issue #1845).
  */
 function translatedHomeSite() {
   let s = fresh();
@@ -643,19 +683,19 @@ function translatedHomeSite() {
   };
   const ar = copy('الرئيسية');
   const ur = copy('صفحہ اول');
-  const fr = copy('Équipe', byTitle(s, 'About').id);
+  const sv = copy('Équipe', byTitle(s, 'About').id);
   s = apply(
     s,
     { type: 'page.update', pageId: ar, route: '/ar/', language: 'ar', linkTranslationTo: home },
     { type: 'page.update', pageId: ur, route: '/ur/', language: 'ur', linkTranslationTo: home },
     { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'ar' },
     { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'ur' },
-    { type: 'page.update', pageId: fr, route: '/fr/equipe/', language: 'fr' }
+    { type: 'page.update', pageId: sv, route: '/sv/equipe/', language: 'sv' }
   );
   const files = generateProject(s);
   const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   const route = (title: string) => routeId(byTitle(s, title).route);
-  return { s, files, css, routes: { home: '/', ar: route('About'), ur: route('Contact'), fr: route('Équipe'), arHome: '/ar', urHome: '/ur' } };
+  return { s, files, css, routes: { home: '/', ar: route('About'), ur: route('Contact'), sv: route('Équipe'), arHome: '/ar', urHome: '/ur' } };
 }
 
 describe.skipIf(!browserInstalled)('the site name on a translated page, in a browser', () => {
@@ -684,8 +724,8 @@ describe.skipIf(!browserInstalled)('the site name on a translated page, in a bro
         [site.routes.ar, '/exchange/ar/'],
         [site.routes.ur, '/exchange/ur/'],
         [site.routes.arHome, '/exchange/ar/'],
-        // French has no Home of its own: the default Home it is.
-        [site.routes.fr, '/exchange/'],
+        // Swedish has no Home of its own: the default Home it is.
+        [site.routes.sv, '/exchange/'],
         [site.routes.home, '/exchange/']
       ];
       for (const [route, href] of steps) {

@@ -11,7 +11,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
-import { publicationPlan } from '@generator/checks';
+import { publicationIds, publicationPlan } from '@generator/checks';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://export-modal.test';
@@ -38,7 +38,12 @@ const ENTRY = [
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
   'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__rightTab = s.rightTab), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView })));',
   // What the main process reports later (the preview's state), for a test to send.
-  'window.__setRuntime = (runtime) => flushSync(() => useStore.setState({ runtime }));'
+  'window.__setRuntime = (runtime) => flushSync(() => useStore.setState({ runtime }));',
+  // An edit still being saved, held until the test lets it land: an export waits for it (#1891).
+  `import { registerFlush } from ${renderer('lib/pending')};`,
+  'window.__holdEdits = () => { let release; const held = new Promise((r) => (release = r)); const gone = registerFlush(() => held); return () => (release(), gone()); };',
+  // The project changed meanwhile (by a collaborator, say), for a test to send.
+  'window.__setProject = (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } })));'
 
 ].join('\n');
 
@@ -101,6 +106,53 @@ const MOUNT_BRIDGE = EXPORT_BRIDGE.replace(
   "{ ok: false, message: 'The production build failed.', warnings: ['Error: boom'], details: 'Error: boom' }",
   "{ ok: false, message: 'Head code links to /assets/a.svg, which is outside the website’s address /walk/, so the website cannot be built.', warnings: [], details: 'prerender_path_outside_base', pageId: window.__project.site.homePageId, fixes: [{ kind: 'site', field: 'headCode' }, { kind: 'site', field: 'baseUrl' }] }"
 );
+
+/**
+ * The bridge with the website export held until the test settles it (window.__settle), each export and stop recorded on
+ * window.__calls, and the export's stages sent by the test with window.__emit (#1891).
+ */
+const CANCEL_BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__calls = [];
+  window.__settle = null;
+  const project = new Proxy({}, { get: (_, key) =>
+    key === 'exportStatic' ? (...a) => new Promise((resolve) => { window.__calls.push(['export', ...a]); window.__settle = resolve; })
+    : key === 'stopExport' ? async (...a) => void window.__calls.push(['stop', ...a])
+    : key === 'reviewEditions' ? async () => []
+    : any('project.' + String(key)) });
+  const listeners = new Map();
+  const on = (channel, cb) => {
+    listeners.set(channel, [...(listeners.get(channel) ?? []), cb]);
+    return () => listeners.set(channel, (listeners.get(channel) ?? []).filter((f) => f !== cb));
+  };
+  window.__emit = (channel, payload) => (listeners.get(channel) ?? []).forEach((cb) => cb(payload));
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'on' ? on : key === 'then' ? undefined : any(String(key))) });
+`;
+
+/**
+ * The bridge with the website export answering in turn from window.__answers (#1892), each call's arguments recorded on
+ * window.__calls.
+ */
+const LATER_BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__calls = [];
+  window.__answers = [
+    { ok: true, path: '/exports/test-studio-site', message: 'Exported 1 page.', warnings: [], notes: [], revision: 4, laterEdits: true },
+    { ok: false, message: '', warnings: [] },
+    { ok: true, path: '/exports/test-studio-site-2', message: 'Exported 1 page.', warnings: [], notes: [], revision: 6 }
+  ];
+  const project = new Proxy({}, { get: (_, key) =>
+    key === 'exportStatic' ? async (...a) => (window.__calls.push(a), window.__answers.shift())
+    : key === 'reviewEditions' ? async () => []
+    : any('project.' + String(key)) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
+`;
 
 /** The search audit with nothing to say, for the dialog alone. */
 const QUIET_SEO = 'export const auditForHealth = () => ({ ok: true, findings: [] });';
@@ -438,6 +490,42 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.evaluate('window.__rightTab')).toBe('styles');
   });
 
+  it('says in the receipt that edits saved during the build are missing, and exports the updated website from it (#1892)', async () => {
+    const earlier = { kind: 'site', format: 'folder', path: '/exports/test-studio-site-0', exportedAt: '2026-01-01T00:00:00.000Z', revision: 2, notes: [], laterEdits: true };
+    const start = createStarterState('blank', 'Test Studio', false);
+    const published = applyOperations(start, [{ type: 'page.create', pageId: 'pg_later', title: 'Later page', route: '/later/' }]).state;
+    expect(publicationIds(publicationPlan(published))).toContain('pg_later');
+    await open(1100, 700, { quiet: true, bridge: LATER_BRIDGE, recent: [earlier], state: start });
+    // Recent exports keeps saying it of an export made earlier.
+    expect(await page.locator('.export-history-head').first().innerText()).toMatch(/revision 2 · later edits missing/);
+    await page.locator('.export-card:not(.secondary)').click();
+    const later = page.getByTestId('export-later-edits');
+    await later.waitFor();
+    // In the receipt itself, beside the headline, and never under "Nothing to fix."
+    expect(await page.locator('.export-result').innerText()).toMatch(/^Exported 1 page\.\s+Later edits are missing\. Changes saved while the website was being built aren’t in these files\./);
+    expect(await page.locator('.export-clean').count()).toBe(0);
+    // A folder picker cancelled keeps the receipt, with focus back on its button.
+    const again = page.getByRole('button', { name: 'Export updated website' });
+    await again.click();
+    await page.waitForFunction(`document.activeElement?.tagName === 'BUTTON' && document.activeElement.closest('[data-testid="export-later-edits"]') !== null`);
+    expect(await later.count()).toBe(1);
+    // A collaborator publishes a new page meanwhile, which the receipt does not show: the retry exports the pages the
+    // author was shown, and the main process stops on the difference rather than publishing it unseen.
+    await page.evaluate(`window.__setProject(${JSON.stringify(published).replace(/</g, '\\u003c')})`);
+    // Exported again, the new receipt has nothing missing.
+    await again.click();
+    await page.locator('.export-clean').waitFor();
+    expect(await later.count()).toBe(0);
+    // Each time the website export, in the format chosen and with the pages the dialog showed.
+    const calls = await page.evaluate<unknown[][]>('window.__calls');
+    expect(calls).toHaveLength(3);
+    expect(calls.map((c) => c[0])).toEqual(['folder', 'folder', 'folder']);
+    expect(calls[0][1]).toEqual(publicationIds(publicationPlan(start)));
+    expect(calls[0][1]).not.toContain('pg_later');
+    expect(calls[1][1]).toEqual(calls[0][1]);
+    expect(calls[2][1]).toEqual(calls[0][1]);
+  });
+
   it('opens on the format, not on a recent export below, when there is nothing to see to', async () => {
     await open(1100, 700, { quiet: true });
     expect(await page.locator('.export-history li').count()).toBe(6);
@@ -577,8 +665,114 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const second = await page.evaluate<string>(`window.__calls.at(-1)[1].id`);
     expect(second).not.toBe(id);
     await page.evaluate(`window.__emit('review:progress', ${JSON.stringify({ id: second, phase: 'build' })})`);
+    // The build itself is stopped (#1891), so the capture says it is stopping, not that it waits for the build.
     await page.getByRole('button', { name: 'Stop capture' }).click();
-    await expect.poll(() => hint.innerText()).toBe('Stopping once the website is built…');
+    await expect.poll(() => hint.innerText()).toBe('Stopping the capture…');
+  });
+
+  it('says each stage of a website export and calls it off with Escape or Cancel export, back on the options as they were (#1891)', async () => {
+    await open(1100, 900, { quiet: true, bridge: CANCEL_BRIDGE });
+    const site = page.locator('.export-card:not(.secondary)');
+    const progress = page.locator('.export-progress');
+    const cancelButton = page.locator('.modal-foot').getByRole('button', { name: 'Cancel export' });
+    const closeButton = page.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true });
+    const notice = page.getByTestId('export-cancelled');
+    const calls = () => page.evaluate<unknown[][]>('window.__calls');
+    // Sent, then drawn: the next frame shows whatever it changed.
+    const emit = (p: object) => page.evaluate(`window.__emit('export:progress', ${JSON.stringify(p)}); new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+    const focused = () => page.evaluate<string>(`document.activeElement?.closest('.export-card:not(.secondary)') ? 'website card' : document.activeElement?.closest('.export-result') ? 'result' : document.activeElement?.textContent?.trim() ?? ''`);
+    await page.getByRole('radio', { name: 'ZIP file' }).click();
+    // An earlier report: a build that failed.
+    await site.click();
+    await expect.poll(async () => (await calls()).length).toBe(1);
+    await page.evaluate(`window.__settle({ ok: false, message: 'The production build failed.', warnings: ['Error: boom'], details: 'Error: boom' })`);
+    const report = await page.locator('.export-result').getAttribute('data-report');
+    expect(report).toBeTruthy();
+    // Exported again from the keyboard: it says where it has got to, and Cancel export stands in Close's place.
+    await site.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await calls()).length).toBe(2);
+    const [, format, , id] = (await calls())[1] as [string, string, unknown, string];
+    expect(format).toBe('zip');
+    expect(id).toMatch(/\S/);
+    expect(await progress.innerText()).toContain('Preparing your website…');
+    expect(await closeButton.count()).toBe(0);
+    expect(await cancelButton.getAttribute('aria-disabled')).toBeNull();
+    // Another export's stage says nothing here.
+    await emit({ id: 'another', phase: 'save' });
+    expect(await progress.innerText()).toContain('Preparing your website…');
+    await emit({ id, phase: 'build' });
+    await expect.poll(() => progress.innerText()).toContain('Building your website…');
+    await emit({ id, phase: 'verify' });
+    await expect.poll(() => progress.innerText()).toContain('Checking the built files…');
+    await emit({ id, phase: 'browser', done: 3, total: 10 });
+    await expect.poll(() => progress.innerText()).toContain('Checking each page in a browser…');
+    expect(await progress.innerText()).toContain('3 of 10 pages done');
+    // The stage is announced as it starts; the count is read with the banner, never announced page by page.
+    const announced = progress.getByRole('status');
+    expect(await announced.innerText()).toContain('Checking each page in a browser…');
+    expect(await announced.innerText()).not.toContain('3 of 10');
+    expect(await progress.locator('.export-progress-count').getAttribute('aria-hidden')).toBeNull();
+    await emit({ id, phase: 'package' });
+    expect(await progress.innerText()).toContain('Putting the ZIP file together…');
+    // Focus stays on the card that started it; Escape calls it off, once, and the dialog stays open.
+    expect(await focused()).toBe('website card');
+    await page.keyboard.down('Escape');
+    await expect.poll(() => progress.innerText()).toContain('Canceling the export…');
+    expect((await calls()).filter((c) => c[0] === 'stop')).toEqual([['stop', id]]);
+    expect(await cancelButton.getAttribute('aria-disabled')).toBe('true');
+    expect(await page.getByRole('dialog').count()).toBe(1);
+    // Called off: said beside the options, which are as they were, focus back on the card. The earlier report goes,
+    // so it is never announced again as if it were this attempt's.
+    await page.evaluate(`window.__settle({ ok: false, cancelled: true, message: 'Website export canceled. Nothing was saved, and earlier exports are unchanged.', warnings: [] })`);
+    await expect.poll(() => notice.innerText()).toBe('Website export canceled. Nothing was saved, and earlier exports are unchanged.');
+    expect(await progress.innerText()).toBe('');
+    expect(await page.locator('.export-result').count()).toBe(0);
+    expect(await page.getByRole('radio', { name: 'ZIP file' }).getAttribute('aria-checked')).toBe('true');
+    await expect.poll(focused).toBe('website card');
+    expect(await cancelButton.count()).toBe(0);
+    expect(await closeButton.isDisabled()).toBe(false);
+    // Escape still held from the cancel: its repeats never close the dialog it left open.
+    await page.keyboard.down('Escape');
+    await page.keyboard.down('Escape');
+    await page.keyboard.up('Escape');
+    // (The dialog is drawn whatever the store says: what it handed over to is what tells.)
+    expect(await page.evaluate('window.__modal === null')).toBe(false);
+    // Exported again: the note goes, the export just called off says nothing, and once it is saving, it can no longer
+    // be called off.
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await calls()).length).toBe(4);
+    const again = ((await calls())[3] as string[])[3];
+    expect(again).not.toBe(id);
+    expect(await notice.innerText()).toBe('');
+    await emit({ id, phase: 'browser', done: 9, total: 10 });
+    expect(await progress.innerText()).toContain('Preparing your website…');
+    await emit({ id: again, phase: 'save' });
+    await expect.poll(() => progress.innerText()).toContain('Saving the export…');
+    expect(await cancelButton.getAttribute('aria-disabled')).toBe('true');
+    await page.keyboard.press('Escape');
+    await cancelButton.click({ force: true });
+    expect((await calls()).filter((c) => c[0] === 'stop')).toHaveLength(1);
+    // Done: focus on the receipt, as ever.
+    await page.evaluate(`window.__settle({ ok: true, path: '/exports/test-studio-site.zip', message: 'Exported 1 page as a ZIP file.', warnings: [], notes: [] })`);
+    await expect.poll(focused).toBe('result');
+    expect(await notice.innerText()).toBe('');
+  });
+
+  it('never asks for a website export called off while its edits are still being saved (#1891)', async () => {
+    await open(1100, 900, { quiet: true, bridge: CANCEL_BRIDGE });
+    const site = page.locator('.export-card:not(.secondary)');
+    const release = await page.evaluateHandle('window.__holdEdits()');
+    await site.click();
+    await expect.poll(() => page.locator('.export-progress').innerText()).toContain('Preparing your website…');
+    await page.locator('.modal-foot').getByRole('button', { name: 'Cancel export' }).click();
+    await expect.poll(() => page.locator('.export-progress').innerText()).toContain('Canceling the export…');
+    // Once the edits land, the export called off is never asked for.
+    await release.evaluate((f: () => void) => f());
+    await expect.poll(() => page.getByTestId('export-cancelled').innerText()).toBe('Website export canceled. Nothing was saved, and earlier exports are unchanged.');
+    expect(await page.evaluate('window.__calls')).toEqual([]);
+    expect(await page.locator('.export-progress').innerText()).toBe('');
+    await expect.poll(() => page.evaluate(`!!document.activeElement?.closest('.export-card:not(.secondary)')`)).toBe(true);
   });
 
   it('captures the pages chosen, not only the home page, and drops a page that is no longer published (#1134)', async () => {

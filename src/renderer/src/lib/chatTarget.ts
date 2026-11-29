@@ -94,8 +94,11 @@ export function composerScope(state: ProjectState, view: { pageId: string | null
   if (code) return { page, component: { id: code.id, name: code.name }, selection: null, selectionLabel: null };
   const def = editableDesign(state, view.definitionMode?.definitionId);
   if (def) {
-    // Only the design's own nodes: anything else (a pick the canvas has yet to convert) is not offered.
-    const selection = view.selection && inDefinition(view.selection, def.id) && resolves(state, view.selection) ? view.selection : null;
+    // Only the design's own nodes: anything else (a pick the canvas has yet to convert) is not offered. In Component
+    // Studio its root node is the component itself, which the studio selects on entry: the request is about all of the
+    // component, and only a node inside it narrows it (#1980).
+    const root = !!view.definitionMode?.studio && !view.selection?.instancePath.length && view.selection?.nodeId === def.tree?.rootIds[0];
+    const selection = view.selection && !root && inDefinition(view.selection, def.id) && resolves(state, view.selection) ? view.selection : null;
     return { page, component: { id: def.id, name: def.name }, selection, selectionLabel: selection ? refLabel(state, selection) : null };
   }
   // A collection's layout open on the canvas covers the page behind it: the layout is what the message is about.

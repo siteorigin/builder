@@ -1,8 +1,9 @@
+import type { PaletteScheme } from '@shared/color-scheme';
 import { installedFonts } from '@catalogue/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatMode, type Conversation, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
+import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatMode, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
@@ -30,7 +31,7 @@ import { openingInSite } from '@shared/editor-opening';
 import { libraryAttachment, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
-import { inTurns, MEASURE_AT_ONCE, PreviewCheck, slots } from './preview-check';
+import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
 import { outsideOffer, themeUpdateNote } from './theme-update';
@@ -60,6 +61,21 @@ import { planReplay, replayStart, summarizeEarlier, summaryText, type EarlierSum
  * Budgets for one run. They are sized for building a whole multi-page site in one request; a run that
  * reaches one with valid work keeps that work and ends partial (see stopAtLimit) so the user can say "continue".
  */
+
+/** What the author reads for a failed step with no wording of its own: the model's message speaks to the model (#1975). */
+export function plainFailure(code: ToolErrorCode): string {
+  switch (code) {
+    case 'STALE_REVISION':
+      return 'The site changed in the meantime, so this was not applied.';
+    case 'SAVE_FAILED':
+      return 'The change could not be saved to the project folder.';
+    case 'CANCELLED':
+      return 'This was cancelled.';
+    default:
+      return 'This step did not work.';
+  }
+}
+
 export const LIMITS = {
   modelTurns: 50,
   toolCalls: 100,
@@ -185,7 +201,7 @@ export interface OrchestratorDeps {
   /** What the last website export measured of each page's first visit (#1488), for audit_performance; without it the tool says nothing is measured. */
   performance?(): PerformanceStatus | null;
   /** Show and measure a component in isolated previews (see inspect_component); without it the tool says it cannot run. */
-  inspectComponent?(steps: ComponentPreviewStep[], signal?: AbortSignal): Promise<ComponentPreviewResult[]>;
+  inspectComponent?(steps: ComponentPreviewStep[], signal?: AbortSignal, scheme?: PaletteScheme): Promise<ComponentPreviewResult[]>;
   /** The open project's external sources as the source tools read and test them (#680), ended with `signal`; without it the tools say they cannot run. */
   sources?(signal: AbortSignal): SourceToolHost;
   onBusyChange(busy: boolean): void;
@@ -511,6 +527,7 @@ function focusedPrompt(state: ProjectState, mode: RunTools['mode'], images = fal
       return `You edit the design of one reusable component of a small business website: editingComponent in <editor_context>, and the node selected in it if there is one. Every placement of the component shows each change. Change only what allowedScope says; ask first with request_clarification (widenScope: true) when the request needs more.
 - read_component with structure lists the design's nodes with their IDs, its parts and its variant rules.
 - Add a property with manage_component_prop before you bind a node to it with bind_definition_field. A new element (insert_definition_node) returns its nodeId for the next step.
+- For the whole component, move properties in the Inspector with manage_component_prop action "order" and every property name in the new order (never remove and re-add one), and set whether Insert adds it as a section or an element with set_component_placement. With a node selected, ask first (widenScope: true).
 - style_definition_element without variant sets the base style; with variant, that option's rule only.${images ? ' An image is set by its assetId.' : ''}${abridged ? '\n- Content is replaced whole: read text shown shortened (ending in …) whole with inspect_element before you change it.' : ''}
 ${rules} Mention anything a tool found that the user needs to act on.`;
     // A selection run has no layout checks for the result card to list.
@@ -529,7 +546,7 @@ ${rules} The result card lists each layout and image check with its latest resul
 ${themeGuidance(theme)}`;
     return `You build and edit small business websites made of ready-made section components.
 - Build one page per upsert_page_with_sections call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action. Internal links use routes such as /contact/.
-- update_page_seo sets a page's search settings; update_site_seo the site's address, language, publisher identity, crawler policy and llms.txt${archiveSeoNote(state)}.
+- update_page_seo sets a page's search settings, and its structuredData (Event, Product, Service or How-to JSON-LD, built in: never custom head code) from dates, venues, prices or steps the author gave or the page already shows, never invented; update_site_seo the site's address, language, publisher identity, crawler policy and llms.txt${archiveSeoNote(state)}.
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- When the user asks for a new reusable component, build it whole with one upsert_managed_component call, following componentBlueprints in <editor_context>; placeOnPage also puts it on a page. For slots or columns: div root, insertAs "element".\n' : ''}- One request can take many replies; the user does not answer between them. Keep going until every page the user asked for is finished.
 - When the user wants advice or ideas in chat only, give them and change nothing.
@@ -555,7 +572,7 @@ ${shared}`;
     return `You edit the design of one reusable component of a small business website: editingComponent in <editor_context>, and the node selected in it if there is one. Every placement of the component shows each change.
 - read_component with structure: true lists the design's nodes with their IDs, its parts and its variant rules, a part at a time: call again with the offset it returns until next is null.
 - edit_definition_node changes a node's content, which every placement shows unless the node is bound to a property, or exposes the node as a part that authors can style on each placement.
-- manage_component_prop adds a property that authors fill in on each placement (for the whole component, it also sets a default or removes one). bind_definition_field then binds a node's text, image, link or condition (when / unless) to it, or, inside a repeat, to a field of each list item.
+- manage_component_prop adds a property that authors fill in on each placement (for the whole component, it also sets a default, removes one, or puts them in a new order with action "order": every name once, keeping each binding and value, so never remove and re-add a property to move it). For the whole component, set_component_placement sets whether Insert adds it as a page section or an element inside a layout. bind_definition_field then binds a node's text, image, link or condition (when / unless) to it, or, inside a repeat, to a field of each list item.
 - insert_definition_node adds an element inside one of its containers and returns its nodeId; remove_definition_node removes one.
 - style_definition_element styles a node or part: without variant, the base style every placement starts from; with variant { axis, option }, that option's rule only. Use scope "phone", "tablet" or "desktop" for one screen size, "base" for all; a card placed inside layouts adapts to the column it lands in with "cq-narrow", "cq-medium" or "cq-wide" rules (say, a stacked layout when narrow). add_definition_variant adds an option placements can choose.
 - request_clarification asks the user one question and waits for the answer. Ask with widenScope: true before changing anything outside allowedScope: the app rejects those changes until the user allows them.${abridged ? '\n- Content is replaced whole: read text shown shortened (ending in …) whole with inspect_element before you change it.' : ''}${
@@ -580,7 +597,7 @@ ${themeGuidance(theme)}`;
   return `You build and edit small business websites made of ready-made section components.
 - upsert_page_with_sections creates or updates a whole page in one call, with all its sections; addToHeaderNav / addToFooterNav ask for its menu links. Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action. ${PAGE_FROM_COPY} ${REPLACE_PLACEHOLDERS}
 - update_site_brand sets the site name, tagline, contact details, colors, fonts and type scale everywhere at once.
-- update_page_seo sets a page's search settings; update_site_seo the site's address, language, publisher identity, crawler policy and llms.txt${archiveSeoNote(state)}.
+- update_page_seo sets a page's search settings, and its structuredData (Event, Product, Service or How-to JSON-LD, built in: never custom head code) from dates, venues, prices or steps the author gave or the page already shows, never invented; update_site_seo the site's address, language, publisher identity, crawler policy and llms.txt${archiveSeoNote(state)}.
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- upsert_managed_component builds a new reusable component whole, or rebuilds one, in one call, when the user asks for a component: componentBlueprints in <editor_context> show the shape. placeOnPage also puts it on a page. A subcomponent meant for slots or columns has a div root and insertAs "element".\n' : ''}- read_project with sections ["catalogue"] lists every component with its properties. read_page shows a page.
 - Internal links use routes such as /contact/, even for pages you have not built yet.
@@ -680,8 +697,8 @@ ${theme.aiProfile.guidance.map((g) => `- ${g}`).join('\n')}`;
  */
 function entryPrompt(constrained: boolean): string {
   return `You write and edit one post of a small business website's blog (or another collection of entries): currentPost in <editor_context>, open in the author's Posts workspace.
-- read_collection_entry shows its title, date, excerpt, categories and text, the text as Markdown a part at a time, with blocks locating each block of the part.
-- upsert_collection_entry changes only the fields you send. To change a few paragraphs, headings, quotes or lists, send blockEdit for each one, with its block, hash and the revision from the read (or from your last block edit), once you have read that block to its end. Text after an edited block moves: read again for any part you have not read yet. Send body only to rewrite the whole text, after reading every part until next is null: one block per line, keeping each picture line as read.
+- read_collection_entry shows its title, date, excerpt, search title and meta description, categories and text, the text as Markdown a part at a time, with blocks locating each block of the part.
+- upsert_collection_entry changes only the fields you send. What search results show is seoTitle and seoDescription (its Search & sharing settings), which leave its title and excerpt as they are. To change a few paragraphs, headings, quotes or lists, send blockEdit for each one, with its block, hash and the revision from the read (or from your last block edit), once you have read that block to its end. Text after an edited block moves: read again for any part you have not read yet. Send body only to rewrite the whole text, after reading every part until next is null: one block per line, keeping each picture line as read.
 - A picture is a library image, set by its assetId: search_assets finds one by name and description (you cannot see images). When several fit and the choice is the author's, ask with request_clarification assetIds so they choose by sight. It goes in featuredImage, an image or gallery field in values, or the text, as a line of its own in body (not blockEdit): ![alt](asset:<assetId>).
 - To tighten or proofread, keep the author's meaning, facts, names, figures and links, and change only what the request asks for.
 - This request may change only this post, filed under categories its collection already has. Ask first with request_clarification (widenScope: true) for a new post, a new category, a new address, or anything on a page.
@@ -780,7 +797,7 @@ function editorGuidance(run: RunTools): string {
   const lines = [
     ...(preview
       ? [
-          `When the author asks to see the page at another width or device (desktop, tablet, phone, a number of pixels), in dark or light colors, or to switch between Edit and Preview, call set_preview with just those settings, then say what the preview now shows (and anything it refused). It changes the editor, not the site${run.mode === 'ask' ? ', so a question may do it' : ''}.`
+          `When the author asks to see the page at another width or device (desktop, tablet, phone, a number of pixels), in dark or light colors, or to switch between Edit and Preview, call set_preview with just those settings, then say what the preview now shows (and anything it refused). While Component Studio is open, its studio settings show the component with sample content (Starting content, Long copy, Empty fields), another variant option, or a UI state (a tab, an open drawer). It changes the editor, not the site${run.mode === 'ask' ? ', so a question may do it' : ''}.`
         ]
       : []),
     ...(history
@@ -800,7 +817,7 @@ function instructions(state: ProjectState, run: RunTools, constrained: boolean):
 
 /** Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the site. */
 const OPEN_EDITOR_GUIDANCE =
-  "\n\nWhen the author asks to open, go to, show or select an entry of a collection, a section on a page, or one of the editor's views (Site styles, the SEO view, Content, Pages, Layers, Assets, Settings, Project health, History, Versions, the Project brief, Export or Share), call open_in_editor for it, and confirm in one short sentence what is open. Asked for several, open each in the order they named them; asked for one or another, open the first that exists. The panel that lists a site's collections and their entries is called Content. Export and Share only open their controls: never say the site was exported, published or shared. If nothing matches, say so; if more than one could, ask which. Never call open_in_editor for a request that only asks to change something.";
+  "\n\nWhen the author asks to open, go to, show or select an entry of a collection, a section on a page, a page's outline of headings, Find and replace, one of the project's components in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, or one of the editor's views (Site styles, the SEO view, Content, Pages, Layers, Insert, Assets, Settings, Project health, History, Versions, the Project brief, Export, Client review pages, Share, Redirects or the code workspace), call open_in_editor for it, and confirm in one short sentence what is open. The page outline is view outline, never layers; Search & sharing for one page is page_seo, the SEO view is seo. Asked for several, open each in the order they named them; asked for one or another, open the first that exists. The panel that lists a site's collections and their entries is called Content. Export, Client review pages and Share only open their controls: never say the site was exported, published, captured or shared; Find and replace only opens, replacing nothing. If nothing matches, say so; if more than one could, ask which. Never call open_in_editor for a request that only asks to change something.";
 
 /** Saving a named version the author asked for (#1406): no change to the site, and nothing to undo. */
 const SAVE_VERSION_GUIDANCE =
@@ -849,7 +866,7 @@ How the website is modeled:
 
 Scope:
 - When the user sends a request with a selected element, this run may only change that element and the content inside it. The app rejects other changes with SCOPE_MISMATCH.
-- When <editor_context> has editingComponent, the user is editing that component everywhere: this run may change only its own design (nodes owned by { kind: "component", id }; new content goes inside its root, its one top-level node) and its contract (component.setPropSchema, setPropDefault, setPart, setVariant, setSlot and their removals, node.setBinding). Every change applies to every placement. To make content editable per placement, add a property and bind a node to it.
+- When <editor_context> has editingComponent, the user is editing that component everywhere: this run may change only its own design (nodes owned by { kind: "component", id }; new content goes inside its root, its one top-level node) and its contract (component.setPropSchema, setPropDefault, setPart, setVariant, setSlot and their removals, node.setBinding, component.orderProperties to reorder its properties, component.setInsertAs for whether Insert adds it as a section or an element). Every change applies to every placement. Reorder properties with component.orderProperties, never by removing and re-adding them. To make content editable per placement, add a property and bind a node to it.
 - When allowedScope names one page, this run may change only that page: add, replace, reorder and remove its sections (nodes owned by { kind: "page", id }, copies included) and change its own settings with page.update (not its route or translations). currentPage lists its sections, so read_page only for their full content. addToHeaderNav / addToFooterNav may add a menu link to it; the rest of the shared header and footer, other pages, site styles and components' designs are rejected with SCOPE_MISMATCH.
 - If the request clearly needs wider changes (other sections, other pages, site styles, navigation), call request_clarification with widenScope: true and a short question explaining what else you need to change. Continue only within what the user allows.${run.mode === 'page' ? `\n- ${newComponentAsk(!!run.code)}` : ''}
 - Without a selection, editingComponent or a page in allowedScope, the run may change the whole site.
@@ -1833,11 +1850,11 @@ export class Orchestrator {
     /** History as the request starts: whether each earlier turn's change is in the site it reads. */
     const steps = session.historyInfo();
     /** The project the run reads: as asked about for a question, as it is now for an edit. */
-    // A collaborator's request reads the project as guests are given it in this respect: without the author's brief
-    // and external sources (shared/live/snapshot.ts). Its changes are still checked against the project as it is.
+    // A collaborator's request reads the project as guests are given it in this respect: without the author's brief,
+    // to-do list and external sources (shared/live/snapshot.ts). Its changes are still checked against the project as it is.
     let guestRead: { from: ProjectState; view: ProjectState } | null = null;
     const guestView = (state: ProjectState): ProjectState => {
-      if (guestRead?.from !== state) guestRead = { from: state, view: { ...state, brief: undefined, sources: undefined } };
+      if (guestRead?.from !== state) guestRead = { from: state, view: { ...state, brief: undefined, tasks: undefined, sources: undefined } };
       return guestRead.view;
     };
     // A collaborator's question reads the site as it was asked about, as guests are given it (#1806).
@@ -2209,10 +2226,10 @@ export class Orchestrator {
      * final check's own deadline, as Date.now() reads it): an answer that comes later is ignored, and the check could
      * not run.
      */
-    const measureLive = async (pageId: string, viewport: Viewport, until?: number) => {
+    const measureLive = async (pageId: string, viewport: Viewport, until?: number, scheme?: PaletteScheme) => {
       const left = until !== undefined ? until - Date.now() : limitMs - (activeMs + Date.now() - lastResume);
       // Stopped, or out of time: the preview is not asked at all.
-      if (signal.aborted || left <= 0) return measurePage(() => Promise.reject(new Error(signal.aborted ? 'Stopped.' : 'The request reached its time limit.')), pageId, viewport, session.revision);
+      if (signal.aborted || left <= 0) return measurePage(() => Promise.reject(new Error(signal.aborted ? 'Stopped.' : 'The request reached its time limit.')), pageId, viewport, session.revision, scheme);
       let release = () => {};
       const cut = new Promise<never>((_, reject) => {
         const timer = setTimeout(() => reject(new Error('The request reached its time limit.')), left);
@@ -2226,7 +2243,8 @@ export class Orchestrator {
       // Never raced when the preview call throws at once: never an unhandled rejection.
       cut.catch(() => undefined);
       try {
-        return await measurePage((id, width) => Promise.race([this.deps.inspectLayout(id, width), cut]), pageId, viewport, session.revision);
+        // On a site with a dark palette, the palette is always named, never left to what the canvas shows (#2001).
+        return await measurePage((id, width) => Promise.race([scheme ? this.deps.inspectLayout(id, width, { scheme }) : this.deps.inspectLayout(id, width), cut]), pageId, viewport, session.revision, scheme);
       } finally {
         release();
       }
@@ -2347,6 +2365,8 @@ export class Orchestrator {
       // The page on screen when the request was sent, for a section it asks to go to; never the model's to read (#1406).
       onlyShownPage: () => asksForThisPage(userMsg.text),
       shownPageId: () => (typeof ctx?.shownPageId === 'string' && Object.hasOwn(readState().pages, ctx.shownPageId) ? ctx.shownPageId : (ctx?.pageId ?? readState().site.homePageId)),
+      // The code workspace and a code component open only with Developer mode on, never for a collaborator (#1937).
+      developerMode: () => codeEnabled,
       ...(versionAsked && !delegation && !ask && session.saveVersionForRun
         ? {
             saveVersion: async (name: string) => {
@@ -2446,7 +2466,12 @@ export class Orchestrator {
           return refused('SCOPE_MISMATCH', `${own} This call asked to change only ${authorityLabel(asked!.authority)}. Nothing in this batch was applied: send it with a scope that covers what it changes.`, true, 'This would change more than the assistant set out to change, so nothing was changed.');
         // The pages the batch will change are measured as they are, before this run reached them, for the preview check.
         const endBaselines = perf ? perf.span('ai.baselines') : NO_SPAN;
-        await preview.beforeApply(operations, session.state, measureLive, (pageId, viewport) => inspections.fresh(pageId, viewport));
+        await preview.beforeApply(
+          operations,
+          session.state,
+          (pageId, viewport, scheme) => measureLive(pageId, viewport, undefined, scheme),
+          (pageId, viewport, scheme) => inspections.fresh(pageId, viewport, scheme)
+        );
         endBaselines();
         // Stopped while the preview measured: the batch never lands.
         if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
@@ -2499,7 +2524,7 @@ export class Orchestrator {
       changedPageIds: () => [...new Set(preview.plan(session.state).targets.map((t) => t.pageId))],
       ...(this.deps.fileDiagnostics ? { fileDiagnostics: () => this.deps.fileDiagnostics!() } : {}),
       signal,
-      ...(this.deps.inspectComponent ? { inspectComponent: (steps: ComponentPreviewStep[]) => this.deps.inspectComponent!(steps, signal) } : {}),
+      ...(this.deps.inspectComponent ? { inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => this.deps.inspectComponent!(steps, signal, scheme) } : {}),
       // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
       ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal) } : {}),
       ask: (question, choices, widenScope, images) => askUser(question, choices, widenScope, images),
@@ -2608,14 +2633,14 @@ export class Orchestrator {
      */
     const previewCheck = async (until?: number) => {
       const { targets, unchecked } = preview.plan(session.state);
-      const unmeasured = targets.filter((t) => !inspections.fresh(t.pageId, t.viewport)?.ok);
+      const unmeasured = targets.filter((t) => !inspections.fresh(t.pageId, t.viewport, t.scheme)?.ok);
       if (unmeasured.length) {
         const endCheck = perf ? perf.span('ai.finalCheck', { targets: unmeasured.length }) : NO_SPAN;
         const p = addActivity('Checking the changed pages in the preview', 'inspect_layout');
         if (signal.aborted) throw new Error('Canceled');
         // The pages are measured together, a few at a time (none is asked once the run is stopped), and recorded in
         // the order the plan lists them.
-        const measured = await inTurns(unmeasured, MEASURE_AT_ONCE, (t) => measureLive(t.pageId, t.viewport, until));
+        const measured = await inTurns(unmeasured, MEASURE_AT_ONCE, (t) => measureLive(t.pageId, t.viewport, until, t.scheme));
         if (signal.aborted) throw new Error('Canceled');
         unmeasured.forEach((t, i) => {
           const m = measured[i];
@@ -2627,7 +2652,8 @@ export class Orchestrator {
       }
       // Every current check of a page in the set counts, the model's at other widths too.
       const checkedPages = [...new Set(targets.map((t) => t.pageId))];
-      const latest = checkedPages.flatMap((pageId) => (['phone', 'tablet', 'desktop'] as const).map((viewport) => ({ pageId, viewport, m: inspections.fresh(pageId, viewport) })));
+      const schemes = schemesOf(session.state);
+      const latest = checkedPages.flatMap((pageId) => (['phone', 'tablet', 'desktop'] as const).flatMap((viewport) => schemes.map((scheme) => ({ pageId, viewport, ...(scheme ? { scheme } : {}), m: inspections.fresh(pageId, viewport, scheme) }))));
       return { broke: preview.introduced(session.state, latest), unresolved: [...preview.unresolved(session.state, latest), ...unchecked] };
     };
 
@@ -3296,7 +3322,7 @@ export class Orchestrator {
             reached.ok && reached.openPage && !Object.hasOwn(session.state.pages, reached.openPage)
               ? stamp(toolError('INVALID_ARGUMENT', 'That page was deleted while you answered. Nothing was opened: tell the author so.'), readRevision())
               : reached.ok && reached.openEditor && !openingInSite(session.state, reached.openEditor)
-                ? stamp(toolError('INVALID_ARGUMENT', `That ${reached.openEditor.kind === 'entry' ? 'entry' : 'section'} was deleted while you answered. Nothing was opened: tell the author so.`), readRevision())
+                ? stamp(toolError('INVALID_ARGUMENT', `${STALE_OPENING[reached.openEditor.kind] ?? 'That was deleted'} while you answered. Nothing was opened: tell the author so.`), readRevision())
                 : reached;
           // Kept before a repeated failure can end the run with this result never sent. A call Stop cut short is not,
           // unless its change landed first: the outcome says whether it was rolled back.
@@ -3333,7 +3359,7 @@ export class Orchestrator {
           if (outcome.ok) failures.delete(key);
           else {
             // The author is told in their own words where the failure has some; the model's message is the model's.
-            activity.detail = outcome.content.ok ? undefined : (outcome.content.error.author ?? outcome.content.error.message);
+            activity.detail = outcome.content.ok ? undefined : (outcome.content.error.author ?? plainFailure(outcome.content.error.code));
             // Only a change that keeps failing ends the run; a read or check that fails (a preview that is
             // not running) costs a step but never throws away the work.
             // A tool this step did not offer never ran, so it says nothing about the change itself.
@@ -3360,8 +3386,9 @@ export class Orchestrator {
           if (call.name === 'inspect_component') {
             // Keyed by the component the tool resolved and its sample; each window of cases is kept apart, and a
             // repeated check of a window replaces the last.
-            const c = checked as { definitionId?: string; placement?: unknown; offset?: number };
-            inspections.recordComponent(c.definitionId ? JSON.stringify([c.definitionId, c.placement ?? null]) : `?${call.arguments}`, Number(c.offset) || 0, outcome.ok, checked);
+            // Each palette apart (#2001): a component clean in light colors is not checked in dark ones.
+            const c = checked as { definitionId?: string; placement?: unknown; offset?: number; scheme?: unknown };
+            inspections.recordComponent(c.definitionId ? JSON.stringify([c.definitionId, c.placement ?? null, ...(c.scheme === 'dark' ? ['dark'] : [])]) : `?${call.arguments}`, Number(c.offset) || 0, outcome.ok, checked);
           }
           this.emitMessage(msg, runId);
           items.push(resultItem(call, outcome));
@@ -3401,4 +3428,7 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
 const steppedName = (s: { steps: number; label?: string }) => (s.label ? `"${s.label}"` : `${s.steps} changes`);
 /** The step, said on the result card (#1405). */
 const steppedText = (s: { direction: 'undo' | 'redo'; steps: number; label?: string }) => `${s.direction === 'undo' ? 'Undid' : 'Redid'} ${steppedName(s)}`;
+
+/** What an opening found before the site changed under a question names, for the model (#1406, #1937). */
+const STALE_OPENING: Partial<Record<EditorOpening['kind'], string>> = { entry: 'That entry was deleted', section: 'That section was deleted', outline: 'That page was deleted', pageSettings: 'That page was deleted', component: 'That component was deleted', layout: "That collection's layout was turned off, or the collection deleted," };
 

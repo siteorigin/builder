@@ -519,8 +519,8 @@ describe('managing redirects', () => {
     expect(refusal(s, { type: 'redirect.add', from: 'https://example.com/x/', to: '/' })).toBe('The old address must be an address of this site starting with "/", such as /old-services/.');
     expect(refusal(s, { type: 'redirect.add', from: '/x/', to: '//evil.example/' })).toBe('Where it goes must be an address of this site starting with "/", such as /old-services/.');
     expect(refusal(s, { type: 'redirect.add', from: '/x/', to: '/x/' })).toBe('/x/ cannot send visitors to itself. Choose another address.');
-    expect(refusal(s, { type: 'redirect.add', from: '/x/' })).toBe('Choose where the old address sends visitors: a page, a post, or another address of the site.');
-    expect(refusal(s, { type: 'redirect.add', from: '/x/', pageId: 'pg_gone', to: '/' })).toBe('Choose where the old address sends visitors: a page, a post, or another address of the site.');
+    expect(refusal(s, { type: 'redirect.add', from: '/x/' })).toBe('Choose where the old address sends visitors: a page, a post, or an address (of the site, or another site’s https:// address).');
+    expect(refusal(s, { type: 'redirect.add', from: '/x/', pageId: 'pg_gone', to: '/' })).toBe('Choose where the old address sends visitors: a page, a post, or an address (of the site, or another site’s https:// address).');
     expect(refusal(s, { type: 'redirect.add', from: '/x/', pageId: 'pg_gone' })).toBe('The page to send visitors to does not exist.');
     expect(refusal(s, { type: 'redirect.add', from: '/x/', entryId: 'en_gone' })).toBe('The post to send visitors to does not exist.');
     expect(refusal(s, { type: 'redirect.add', from: '/b/', to: '/a/' }, { type: 'redirect.add', from: '/c/', to: '/b/' }, { type: 'redirect.update', from: '/a/', to: '/c/' })).toContain('would make a loop of old addresses (/a/ → /c/ → /b/ → /a/)');

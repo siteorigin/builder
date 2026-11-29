@@ -35,7 +35,7 @@ const CONTINUE = 'Call again with offset set to nextOffset for the next part.';
 const HOW = [
   'Bytes are uncompressed, as the website serves them before its host compresses them.',
   'These are download sizes and picture checks, not load times.',
-  'PERF_HERO_NOT_PRELOADED: the website preloads the first eagerly loaded library picture of a page\'s first section, so move the picture into the first section, or make it the first picture there. As a note (judged, not reported by the browser), check the page before acting on it.',
+  'PERF_HERO_NOT_PRELOADED: the website preloads the first eagerly loaded library picture of a page\'s first section (of its second, when the first is a Page introduction), so move the picture into that section, or make it the first picture there; keep the page\'s sections otherwise. As a note (judged, not reported by the browser), check the page before acting on it.',
   'PERF_SIZES_MISMATCH: the sizes the website writes for a picture come from its component\'s layout, so a picture shown narrower than that (by custom styles, or a code component\'s own sizes) downloads a copy for the wider space; fix the styles or code that narrow it, or the sizes a code component writes. PERF_IMAGE_OVERSIZED: a library picture far wider than its space and with no smaller copies; a smaller picture (search_assets) downloads less. PERF_IMAGE_UNDERSIZED: a larger picture shows sharply.',
   'PERF_OVER_BUDGET on images: fewer or smaller pictures above the fold; on scripts: fewer code components or interactive parts on the page.',
   'PERF_CACHE_*: the host\'s headers are set outside the editor, in a file of the project\'s; tell the user what to add.'

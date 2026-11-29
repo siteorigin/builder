@@ -827,7 +827,7 @@ describe('source export helpers', () => {
 
     const stage = async () => {
       const dest = join(temp(), 'copy');
-      await copyProjectSource(src, dest, { keepBrief: true });
+      await copyProjectSource(src, dest, { keepPrivate: true });
       // A source's converter, which the copy has written from the project's own settings before anything is left out.
       write(dest, 'siteorigin/sources/feed/converter.mjs', "export default (item) => ({ ...item, image: '/assets/feed-d6e7f809.png' });");
       return { dest, removed: await leaveOutRetiredAssets(dest, state) };
@@ -863,7 +863,7 @@ describe('source export helpers', () => {
     expect((await stage()).removed).toContain(retired.rel);
     if (process.platform !== 'win32' && process.getuid?.() !== 0) {
       const copied = join(temp(), 'copy');
-      await copyProjectSource(src, copied, { keepBrief: true });
+      await copyProjectSource(src, copied, { keepPrivate: true });
       for (const rel of ['siteorigin/assets.json', 'src/routes/visit/+page.svelte']) {
         chmodSync(join(copied, rel), 0o000);
         try {

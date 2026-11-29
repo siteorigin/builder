@@ -15,7 +15,7 @@ import type { Collection, EntryDoc, GraphNode, NodeTree, OwnerRef, ProjectState 
 import { slotChildren } from '@shared/types';
 import { isImageBlock, isRichBlock } from '@shared/richtext';
 import { archivePages } from '@shared/archives';
-import { isDraftEntry, siteEntries } from '@shared/collections';
+import { isDraftEntry, isSyncedCollection, siteEntries } from '@shared/collections';
 import { checkPublicUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
 import { crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
@@ -77,14 +77,15 @@ const ownerOf = (meta: EffectiveSeo): Owner => (meta.subject.kind === 'page' ? {
 
 /**
  * Where a document's title or description is changed: a page's own Search & sharing field; an entry's own search
- * title or description when it has one (it is what search engines are shown), else its title or excerpt. The AI can
- * set a page's (update_page_seo); collections and their entries are changed only in the editor for now.
+ * title or description when it has one (it is what search engines are shown), else its title or excerpt. The AI sets a
+ * page's (update_page_seo) and an entry's (upsert_collection_entry), but not a synced entry's.
  */
 function fieldFix(state: ProjectState, meta: EffectiveSeo, field: 'title' | 'description'): { destination: EditorDestination; aiFixable: boolean } {
   if (meta.subject.kind === 'page') return { destination: { kind: 'pageSeo', pageId: meta.subject.pageId, field }, aiFixable: true };
-  const seo = entryOf(state, meta)?.entry.seo;
+  const at = entryOf(state, meta);
+  const seo = at?.entry.seo;
   const own = seo && typeof seo === 'object' && seoText(field === 'title' ? seo.title : seo.description) !== '';
-  return { destination: { kind: 'entry', collectionId: meta.subject.collectionId, entryId: meta.subject.entryId, field: field === 'title' ? (own ? 'seoTitle' : 'title') : own ? 'seoDescription' : 'excerpt' }, aiFixable: false };
+  return { destination: { kind: 'entry', collectionId: meta.subject.collectionId, entryId: meta.subject.entryId, field: field === 'title' ? (own ? 'seoTitle' : 'title') : own ? 'seoDescription' : 'excerpt' }, aiFixable: !!at && !isSyncedCollection(at.collection.settings) };
 }
 
 const baseUrl: SeoAuditRule = {
@@ -331,8 +332,8 @@ const genericLinkText: SeoAuditRule = {
           code: 'SEO_LINK_TEXT_GENERIC',
           message: `A link says only “${seoText(l.label)}”${l.owner.kind === 'shell' ? ` in the shared ${l.owner.id}` : ''}.`,
           explanation: 'Search engines, screen readers and AI agents read a link’s words to learn where it goes; words that name the destination say so where “read more” cannot.',
-          // A page's or the shared header's or footer's link is the AI's to reword; an entry's text and a collection's layouts are the editor's for now.
-          aiFixable: l.owner.kind === 'page' || l.owner.kind === 'shell',
+          // A page's, the shared header's or footer's, or an entry's link is the AI's to reword (not a synced entry's); a collection's layouts are opened to be changed.
+          aiFixable: l.owner.kind === 'page' || l.owner.kind === 'shell' || (l.owner.kind === 'entry' && Object.values(state.collections).some((c) => Object.hasOwn(c.entries, l.owner.id) && !isSyncedCollection(c.settings))),
           ...linkFix(state, l)
         })
       );
@@ -469,8 +470,7 @@ const entryHeadings: SeoAuditRule = {
               owner: { kind: 'entry', id: entry.id },
               site: `body|heading|${i}`,
               explanation: 'Search engines, screen readers and AI agents read headings as the outline of the text; a skipped level makes that outline look like something is missing.',
-              // An entry's text is changed only in the editor for now.
-              aiFixable: false,
+              aiFixable: !isSyncedCollection(collection.settings),
               destination: { kind: 'entry', collectionId: collection.settings.id, entryId: entry.id, field: 'body' }
             })
           );
@@ -946,7 +946,7 @@ const collectionArchives: SeoAuditRule = {
           owner,
           site: 'incoming-links',
           explanation: 'Search engines and visitors find pages by following links; a collection nothing links to may never be found, beyond its line in the sitemap. Link to its index from a menu, or to its entries from a page.',
-          aiFixable: false
+          aiFixable: true
         })
       );
     }

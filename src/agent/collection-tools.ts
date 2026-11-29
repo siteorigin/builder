@@ -79,6 +79,8 @@ export const UPSERT_ENTRY_ARGS = z
     draft: z.boolean().optional().describe('false publishes it.'),
     author: z.string().max(80).optional().describe('The byline. "" removes it.'),
     excerpt: z.string().max(320).optional().describe('"" removes it.'),
+    seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe('Search title, used as written. "" goes back to the title.'),
+    seoDescription: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('Meta description for search results. "" goes back to the excerpt.'),
     categories: z.array(z.string().min(1).max(80)).max(20).optional().describe('Category names; replaces its categories, [] removes them. A name the collection lacks is added.'),
     terms: z
       .array(z.object({ taxonomyId: z.string().min(1).max(60).describe('A grouping other than categories, from read_project collections taxonomies ("tags", say).'), names: z.array(z.string().min(1).max(80)).max(20) }).strict())
@@ -130,9 +132,9 @@ const BODY_FORMAT =
 export const LIST_ENTRIES_DESCRIPTION = `List a collection's entries (blog posts, projects), ${ENTRY_LIST_PAGE} at a time in the collection's order, drafts included: each entry's ID, title, date and whether it is a draft. Call again with offset set to next for more.`;
 export const LIST_ENTRIES_BRIEF = `${ENTRY_LIST_PAGE} entries at a time: ID, title, date, draft. More: offset=next.`;
 export const READ_ENTRY_DESCRIPTION =
-  "Read one entry of a collection: its title, date, last-revised date and author when it has them, draft status, excerpt, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it.";
+  "Read one entry of a collection: its title, date, last-revised date and author when it has them, draft status, excerpt, search title and meta description when set, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it.";
 export const READ_ENTRY_BRIEF = 'Its details, and its text as Markdown a part at a time, with blocks (number, start, end, hash): offset=next until next is null, before rewriting it whole. A clipped value: field, the same way. editorOnly: leave it out.';
-export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} A collection synced from an external source (readOnly) cannot be written.`;
+export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture; seoTitle and seoDescription are what search results show. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} A collection synced from an external source (readOnly) cannot be written.`;
 export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone. Never for a readOnly collection.`;
 /** The same tool in a run limited to one post, which may not create an entry or add a category (scope.ts). */
 const PINNED_CATEGORIES = 'Category names the collection already has; replaces its categories, [] removes them. A new category is more than this request may change: ask to widen the scope first.';
@@ -396,6 +398,9 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             ...(entry.author ? { author: entry.author } : {}),
             draft: entry.draft !== false,
             ...(entry.excerpt ? { excerpt: entry.excerpt } : {}),
+            // Its own search settings, where it has them: without one, its title or excerpt is shown.
+            ...(entry.seo?.title ? { seoTitle: entry.seo.title } : {}),
+            ...(entry.seo?.description ? { seoDescription: entry.seo.description } : {}),
             ...(entry.featuredImage ? { featuredImage: entry.featuredImage } : {}),
             ...(entry.featuredImage && entry.featuredImageAlt ? { featuredImageAlt: entry.featuredImageAlt } : {}),
             slug: entry.slug,
@@ -685,7 +690,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   const { collection } = found;
   // A synced collection's entries are its source's: nothing is planned for them, and the author detaches it to edit them.
   if (isSyncedCollection(collection.settings)) return toolError('SCOPE_MISMATCH', `${syncedRefusal(collection.settings.name)} Nothing was applied.`, { details: { collectionId: collection.settings.id, sourceId: collection.settings.sourceId } });
-  const { collectionId: _c, entryId: id, categories, terms: groupings, values, body, blockEdit, title, ...rest } = args;
+  const { collectionId: _c, entryId: id, categories, terms: groupings, values, body, blockEdit, title, seoDescription, ...rest } = args;
   const issues: FieldIssue[] = [];
   let entry: EntryDoc | undefined;
   if (id !== undefined) {
@@ -709,6 +714,8 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   }
   const fields: Record<string, unknown> = given(rest);
   if (title !== undefined) fields.title = title.trim();
+  // The operation calls an entry's meta description its description.
+  if (seoDescription !== undefined) fields.description = seoDescription;
   if (fields.publishedAt !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(fields.publishedAt))) issues.push({ field: 'publishedAt', message: `"${String(fields.publishedAt)}" is not a date written YYYY-MM-DD` });
   if (fields.updatedAt !== undefined) {
     // "" removes the revision date: the operation's null.

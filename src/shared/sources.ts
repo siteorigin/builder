@@ -472,3 +472,28 @@ export interface SourceWriteGrant {
 /** How a source's records are put in shape, as one piece of text: its converter's code, or its mapping. */
 export const sourceConversionKey = (d: { converter?: unknown; mapping?: unknown }): string =>
   sourceFingerprint({ converter: typeof d.converter === 'string' ? d.converter : (d.converter as { code?: unknown } | undefined)?.code ?? null, mapping: d.mapping ?? null } as unknown as SourceDoc);
+
+/**
+ * Why a sync failed, in a sentence the collection's note keeps after the toast is gone (#1859), by the failure's code.
+ * Only these codes are kept on disk; any other is kept as `failed`.
+ */
+export const SOURCE_SYNC_FAILURES: Readonly<Record<string, string>> = {
+  network: 'The source could not be reached, or did not send its records.',
+  auth: 'The source refused its credentials.',
+  timeout: 'It took too long, so it was stopped.',
+  stale: 'The project changed while it was syncing.',
+  unapproved: 'Its settings need saving again in Source settings before it signs in.',
+  secrets: 'The secrets it signs in with could not be read.',
+  secret: 'What the source sent holds one of your secrets.',
+  converter: 'Its converter could not put the records in shape.',
+  invalid: 'What the source sent could not be read as entries of its collection.',
+  'too-large': 'The source holds more than one sync can bring.',
+  image: 'A picture could not be fetched.',
+  'adapter-unavailable': 'This kind of source cannot be read by this version of the app.',
+  crashed: 'The sync stopped unexpectedly.',
+  'not-started': 'The sync could not start.',
+  failed: 'The source could not be read.'
+};
+
+/** The code a failed sync is kept under: its own when SOURCE_SYNC_FAILURES has words for it, else `failed`. */
+export const sourceSyncFailureCode = (code: string | undefined): string => (code && Object.hasOwn(SOURCE_SYNC_FAILURES, code) ? code : 'failed');

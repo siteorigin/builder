@@ -400,6 +400,20 @@ export const INTERACTIONS: Interaction[] = [
     proof: [{ test: 'tests/unit/project-brief.test.ts', kind: 'unit', step: 'saves each edit, survives reopening, and undoes and redoes back to no brief at all' }],
     gaps: [{ missing: 'No e2e script opens the Project tab or writes a brief', owner: 'projects' }]
   },
+  {
+    id: 'projects.tasks',
+    area: 'projects',
+    intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
+    start: 'A project open',
+    routes: ['command:tasks', 'command:add-task', 'panel:Project › To-do list', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
+    outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out',
+    scenario: 'unit fixtures · browser harness',
+    proof: [
+      { test: 'tests/unit/project-tasks.test.ts', kind: 'unit', step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all' },
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' }
+    ],
+    gaps: [{ missing: 'No e2e script opens the Project tab or adds a task in the built app', owner: 'projects' }]
+  },
   // ---- pages ----
   {
     id: 'pages.add',
@@ -2366,7 +2380,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Have the assistant fix problems the checks found',
     start: 'A page with readability defects, or SEO findings in Project health or the Export dialog',
     routes: ['dialog:Project health › Fix with AI', 'dialog:Export › Fix with AI', 'chat:Message'],
-    outcome: 'The layout inspection the assistant runs reports each defect on the element to change, an operation given that reference fixes it, and the page then reports nothing; a finding the AI can fix becomes a request about that page or the whole site, and none is offered for what it cannot reach',
+    outcome: 'The layout inspection the assistant runs reports each defect on the element to change, an operation given that reference fixes it, and the page then reports nothing; a finding or warning the AI can fix becomes a request about that element, page, entry or the whole site, and none is offered for what it cannot reach',
     scenario: 'Blank starter · none; unit fixtures',
     proof: [
       { test: 'tests/unit/seo-handoff.test.ts', kind: 'unit', step: 'offers none for what the AI can’t fix, what it can’t reach, or what has gone' },

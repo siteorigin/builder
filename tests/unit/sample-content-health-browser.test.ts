@@ -120,9 +120,9 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     expect(await toggle('Home page').getAttribute('aria-expanded')).toBe('true');
     const heading = 'Calm, considered spaces for everyday life';
     const kept = found.find((d) => d.message.includes(heading))!;
-    await expect.poll(() => row(heading).getByRole('button').allTextContents()).toEqual(['Go to field', 'Keep as is']);
+    await expect.poll(() => row(heading).getByRole('button').allTextContents()).toEqual(['Go to field', ' Fix with AI', 'Keep as is']);
     expect(await row(heading).locator('.sample-what').textContent()).toBe('Heading');
-    expect(await row('Site description').getByRole('button').allTextContents()).toEqual(['Go to Default description', 'Keep as is']);
+    expect(await row('Site description').getByRole('button').allTextContents()).toEqual(['Go to Default description', ' Fix with AI', 'Keep as is']);
     await row(heading).getByRole('button', { name: 'Keep as is' }).click();
     expect(await page.evaluate('window.__saved')).toEqual([[{ keptSampleContent: [keptSampleKey(kept)] }, 'w1']]);
     expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(kept)]);

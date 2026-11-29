@@ -186,3 +186,71 @@ describe('the frame a page is measured in', () => {
     expect(probe).toEqual({ looks: [], waitedOn: [] });
   }, 30000);
 });
+
+/**
+ * A page of a site with a dark palette is measured in the palette the editor asks for (#2001): the frame's own color
+ * scheme is what the page's prefers-color-scheme reads, as on the canvas, and the report says which it read. Before,
+ * the measuring frame took no scheme, so a page previewed in dark colors was measured in light ones and passed.
+ */
+describe('the palette a page is measured in', () => {
+  /** What the real bridge reports for `body` measured in a frame styled `style`, as the editor asks. */
+  async function measured(body: string, style: Record<string, string>) {
+    const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+    try {
+      // No emulated device setting, which would reach into every frame: the frame's own color scheme decides, as in the editor.
+      const page = await browser.newPage({ colorScheme: null });
+      await page.route('http://editor.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>editor</title><body></body>' }));
+      await page.route('http://preview.test/**', (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
+        return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html>${body}<script type="module" src="/bridge.js"></script></html>` });
+      });
+      await page.goto('http://editor.test/');
+      return await page.evaluate<{ colorScheme?: string; error?: string; issues?: Array<{ kind: string }> }>(`new Promise((done, fail) => {
+        const frame = document.createElement('iframe');
+        frame.name = 'so-measure-palette';
+        Object.assign(frame.style, ${JSON.stringify(style)});
+        frame.src = 'http://preview.test/page';
+        frame.onload = () => frame.contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-measure-palette', type: 'inspect', payload: { requestId: 'r' } }, '*');
+        window.addEventListener('message', (e) => {
+          if (e.source === frame.contentWindow && e.data?.type === 'inspectResult') done(e.data.payload.report);
+        });
+        setTimeout(() => fail(new Error('No inspection result.')), 12000);
+        document.body.appendChild(frame);
+      })`);
+    } finally {
+      await browser.close();
+    }
+  }
+  const lowContrast = (r: { issues?: Array<{ kind: string }> }) => (r.issues ?? []).filter((i) => i.kind === 'low-contrast').length;
+
+  // tokens.css as the generator writes it for a site with a dark palette, and a card whose ground is fixed while its
+  // text follows the palette: readable in light colors, pale on cream in dark ones.
+  const card = `<head><style>
+    :root { color-scheme: light; --text: #222222; --bg: #ffffff; }
+    @media screen and (prefers-color-scheme: dark) { :root { color-scheme: dark; --text: #f2f2f2; --bg: #111111; } }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 sans-serif; }
+  </style></head><body><main data-so-node="s" data-so-ctx="page:p"><section data-so-node="c" style="background:#FAF8F3;padding:24px"><h2 data-so-node="h">Solar Savings Estimator</h2><p data-so-node="t">See what panels could save you each year.</p></section></main></body>`;
+
+  it.skipIf(!browserInstalled)('reads the dark palette when asked for it, and finds the text it leaves unreadable', async () => {
+    const dark = await measured(card, measuringFrameStyle(1280, 'dark'));
+    expect(dark.error).toBeUndefined();
+    expect(dark.colorScheme).toBe('dark');
+    expect(lowContrast(dark)).toBeGreaterThan(0);
+    const light = await measured(card, measuringFrameStyle(1280, 'light'));
+    expect(light.colorScheme).toBe('light');
+    expect(lowContrast(light)).toBe(0);
+  }, 30000);
+
+  it.skipIf(!browserInstalled)('reads text on a see-through ground in the dark palette against the dark canvas behind it', async () => {
+    // A dark palette whose page ground is transparent: visitors see the browser's dark canvas behind black text.
+    const clear = `<head><style>
+      :root { color-scheme: light dark; }
+      body { margin: 0; background: transparent; color: #000000; font: 16px/1.5 sans-serif; }
+    </style></head><body><main data-so-node="s" data-so-ctx="page:p"><p data-so-node="t">Black text on whatever is behind the page.</p></main></body>`;
+    const dark = await measured(clear, measuringFrameStyle(1280, 'dark'));
+    expect(dark.colorScheme).toBe('dark');
+    expect(lowContrast(dark)).toBeGreaterThan(0);
+    expect(lowContrast(await measured(clear, measuringFrameStyle(1280, 'light')))).toBe(0);
+  }, 30000);
+});
