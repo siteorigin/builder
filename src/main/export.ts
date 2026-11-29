@@ -91,7 +91,7 @@ function canonicalJson(v: unknown): string {
 }
 import { withoutCodeMarkers } from './codecheck';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
-import { pageTitle, readBuildFailure, type BuildFailureContext, type BuildReport, type ExplainedBuild } from './build-failure';
+import { maskSecrets, pageTitle, readBuildFailure, type BuildFailureContext, type BuildReport, type ExplainedBuild } from './build-failure';
 import { addCredits, cleanPhoto, hasCredits, photoMetadata, sniffImageType, type PhotoCredits } from './project/photo-metadata';
 import { fileTrouble, findMissingAssetFiles, IMPORTED_DOCUMENT_FILE, IMPORTED_MEDIA_FILE, libraryName } from './project/asset-files';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
@@ -2096,9 +2096,13 @@ function dynamicRoutesFailure(state: ProjectState, read: ExplainedBuild): { mess
 
 /**
  * SvelteKit's refusal of an address its prerender followed outside the site's sub-path (prerender_path_outside_base):
- * the address, as SvelteKit decoded it, and the page that linked to it, when it says.
+ * the address, as SvelteKit decoded it, how it was reached (linked or fetched) and from which page, when it says. Read
+ * as the whole sentence, which names the address twice, so a backtick in the address cannot end it early and no other
+ * text that mentions `base` is taken for it.
  */
-const OUTSIDE_BASE = /`([^`\n]+)`(?: \(\w+ from `([^`\n]*)`\))? does not begin with `base`/;
+const OUTSIDE_BASE = /`([^\n]+?)`(?: \((\w+) from `([^\n]*?)`\))? does not begin with `base`\. You can fix this by using `resolve\('\1'\)`/;
+/** Script and style elements, whose attributes and contents SvelteKit's crawler skips. */
+const SKIPPED_ELEMENTS = /<(script|style)(?=[\t\n\f\r />])[^>]*>[\s\S]*?(?:<\/\1[\t\n\f\r ]*>|$)/gi;
 /** A start tag in head markup, and each of its attributes, as SvelteKit's prerender crawler reads them. */
 const HEAD_TAG = /<([a-zA-Z][^\t\n\f\r />]*)((?:[\t\n\f\r /]+[^\t\n\f\r /=>"']+(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|[^\t\n\f\r >]*))?)*)[\t\n\f\r /]*>/g;
 const HEAD_ATTRIBUTE = /([^\t\n\f\r /=>"']+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]*)))?/g;
@@ -2151,15 +2155,22 @@ function crawledAddresses(tag: string, attrs: Map<string, string>): string[] {
  * the crawler follows.
  */
 export function headCodeAddress(site: ProjectState['site'], path: string): string | undefined {
-  const code = headCodeWithoutComments(siteHeadCode(site));
+  const code = headCodeWithoutComments(siteHeadCode(site)).replace(SKIPPED_ELEMENTS, '');
   for (const tag of code.matchAll(HEAD_TAG)) {
     const attrs = new Map<string, string>();
     // As the crawler reads them: names in lower case, values with their character references decoded, the last of a name kept.
     for (const a of tag[2].matchAll(HEAD_ATTRIBUTE)) attrs.set(a[1].toLowerCase(), decodeEntities(a[2] ?? a[3] ?? a[4] ?? ''));
-    for (const address of crawledAddresses(tag[1].toLowerCase(), attrs)) {
+    for (const typed of crawledAddresses(tag[1].toLowerCase(), attrs)) {
+      const address = typed.trim();
       if (!address.startsWith('/') || address.startsWith('//')) continue;
-      const pathname = address.split(/[?#]/)[0];
-      if (pathname === path || decodeAddress(pathname) === path) return address;
+      // Resolved as a browser resolves it, so /a/../b.svg is /b.svg.
+      let pathname: string;
+      try {
+        pathname = new URL(address, 'http://site.invalid').pathname;
+      } catch {
+        continue;
+      }
+      if (decodeAddress(pathname) === path) return address;
     }
   }
   return undefined;
@@ -2176,12 +2187,17 @@ function outsideMountFailure(state: ProjectState, read: ExplainedBuild): { messa
   if (!mount) return null;
   const hit = read.entries.map((e) => OUTSIDE_BASE.exec(e)).find(Boolean);
   if (!hit) return null;
-  const [, path, referrer] = hit;
+  const [, path, how, referrer] = hit;
   const typed = headCodeAddress(state.site, path);
-  const inside = `${mount}${typed ?? path}`;
-  const message = typed
-    ? `Head code links to ${typed}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside} in Head code, or change the Public URL, then export again.`
-    : `${referrer ? `A link on ${referrer}` : 'A link'} goes to ${path}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside}, or change the Public URL, then export again.`;
+  // SvelteKit names the address decoded: the one to use is spelled as an address again.
+  const inside = `${mount}${typed ?? encodeURI(path)}`;
+  const from = how === 'fetched' ? `A request from ${referrer}` : referrer ? `A link on ${referrer}` : 'A link';
+  // The author's own address is said as typed, so a credential in its query is hidden as the build's own lines are.
+  const message = maskSecrets(
+    typed
+      ? `Head code links to ${typed}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside} in Head code, or change the Public URL, then export again.`
+      : `${from} goes to ${path}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside}, or change the Public URL, then export again.`
+  );
   const warnings = typed ? ['Addresses in Head code are kept as you typed them. Custom CSS is the only custom code moved under the Public URL’s path.'] : [];
   const fixes: EditorDestination[] = [...(typed ? [{ kind: 'site', field: 'headCode' } as const] : []), { kind: 'site', field: 'baseUrl' }];
   return { message, warnings, details: read.report(message), fixes };

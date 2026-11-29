@@ -1501,10 +1501,10 @@ describe('copying a folder entry by entry', () => {
 
 describe('addresses outside the site’s mount (#1867)', () => {
   /** What SvelteKit 3's prerender prints when it follows an address outside paths.base, under the error the build ends with. */
-  const kit = (path: string, referrer?: string) => ({
+  const kit = (path: string, referrer?: string, how = 'linked') => ({
     error: 'Prerendering failed',
     failure: { message: 'Prerendering failed' },
-    logs: [`\nprerender_path_outside_base\n\`${path}\`${referrer ? ` (linked from \`${referrer}\`)` : ''} does not begin with \`base\`. You can fix this by using \`resolve('${path}')\` from \`$app/paths\`. The base path is configurable from \`paths.base\`\nhttps://svelte.dev/e/kit/prerender_path_outside_base\n`]
+    logs: [`\nprerender_path_outside_base\n\`${path}\`${referrer ? ` (${how} from \`${referrer}\`)` : ''} does not begin with \`base\`. You can fix this by using \`resolve('${path}')\` from \`$app/paths\`. The base path is configurable from \`paths.base\`\nhttps://svelte.dev/e/kit/prerender_path_outside_base\n`]
   });
   const mounted = (headCode?: string) => {
     const s = createStarterState('business', 'Studio', false);
@@ -1521,7 +1521,7 @@ describe('addresses outside the site’s mount (#1867)', () => {
       { kind: 'site', field: 'headCode' },
       { kind: 'site', field: 'baseUrl' }
     ]);
-    expect(r.warnings.join('\n')).not.toMatch(/did not say what went wrong/);
+    expect(r.warnings).toEqual(['Addresses in Head code are kept as you typed them. Custom CSS is the only custom code moved under the Public URL’s path.']);
     expect(r.details).toContain('prerender_path_outside_base');
     expect(r.details).toContain('/assets/audit-local-pattern.svg');
   });
@@ -1531,6 +1531,24 @@ describe('addresses outside the site’s mount (#1867)', () => {
     const r = explainBuildFailure(s, kit('/img/share.png', '/walk/'));
     expect(r.message).toContain('Head code links to /img/share.png?v=2&w=1200#top');
     expect(r.message).toContain('Change it to /walk/img/share.png?v=2&w=1200#top in Head code');
+  });
+
+  it('reads a social image named by name as well as by property, and an address resolved through ..', () => {
+    expect(explainBuildFailure(mounted('<meta name="twitter:image" content="/img/card.png">'), kit('/img/card.png')).message).toContain('Head code links to /img/card.png,');
+    expect(explainBuildFailure(mounted('<link rel="icon" href=" /assets/../icon.svg ">'), kit('/icon.svg')).message).toContain('Head code links to /assets/../icon.svg,');
+  });
+
+  it('splits a srcset only where the crawler does, keeping a comma inside an address', () => {
+    const s = mounted('<link rel="preload" as="image" imagesrcset="/x.png 1x" href="/y.png" srcset="/a,b.png 1x, /c.png 2x">');
+    expect(explainBuildFailure(s, kit('/a,b.png')).message).toContain('Head code links to /a,b.png,');
+    expect(explainBuildFailure(s, kit('/c.png')).message).toContain('Head code links to /c.png,');
+  });
+
+  it('hides a credential in the address’s query, in the alert and in the report', () => {
+    const r = explainBuildFailure(mounted('<link rel="stylesheet" href="/css/fonts.css?token=s3cr3tvalue123">'), kit('/css/fonts.css'));
+    expect(r.fixes?.[0]).toEqual({ kind: 'site', field: 'headCode' });
+    expect(r.message).not.toContain('s3cr3tvalue123');
+    expect(r.details).not.toContain('s3cr3tvalue123');
   });
 
   it('finds an address among a srcset’s candidates, spelled with escapes', () => {
@@ -1545,14 +1563,31 @@ describe('addresses outside the site’s mount (#1867)', () => {
     expect(r.fixes).toEqual([{ kind: 'site', field: 'baseUrl' }]);
   });
 
+  it('does not take a script’s contents or a style’s for links of the page', () => {
+    const s = mounted('<style>/* <link href="/assets/a.svg"> */</style><script>const tag = \'<link rel="preload" href="/assets/a.svg">\';</script>');
+    expect(explainBuildFailure(s, kit('/assets/a.svg', '/walk/')).fixes).toEqual([{ kind: 'site', field: 'baseUrl' }]);
+  });
+
+  it('spells an address SvelteKit decoded as an address again, a backtick in it and all', () => {
+    const r = explainBuildFailure(mounted(), kit('/files/a`b c.pdf', '/walk/', 'fetched'));
+    expect(r.message).toBe('A request from /walk/ goes to /files/a`b c.pdf, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/files/a%60b%20c.pdf, or change the Public URL, then export again.');
+  });
+
+  it('takes no other mention of base for the refusal', () => {
+    const r = explainBuildFailure(mounted(), { error: 'Error: `config` does not begin with `base`', logs: [] });
+    expect(r.fixes).toBeUndefined();
+    expect(r.message).toBe('The production build failed.');
+  });
+
   it('names the address and the mount when nothing says which page linked it', () => {
     const r = explainBuildFailure(mounted(), kit('/files/brochure.pdf'));
-    expect(r.message).toMatch(/^A link goes to \/files\/brochure\.pdf, which is outside the website’s address \/walk\//);
+    expect(r.message).toBe('A link goes to /files/brochure.pdf, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/files/brochure.pdf, or change the Public URL, then export again.');
     expect(r.fixes).toEqual([{ kind: 'site', field: 'baseUrl' }]);
   });
 
   it('leaves a site at the root of its domain to the general explanation', () => {
     const s = createStarterState('business', 'Studio', false);
+    s.site.baseUrl = 'https://ochre-walk.example/';
     expect(explainBuildFailure(s, kit('/assets/a.svg', '/')).fixes).toBeUndefined();
   });
 });

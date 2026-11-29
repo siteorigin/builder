@@ -36,7 +36,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(ExportModal)));",
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
-  'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView })));',
+  'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__rightTab = s.rightTab), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView })));',
   // What the main process reports later (the preview's state), for a test to send.
   'window.__setRuntime = (runtime) => flushSync(() => useStore.setState({ runtime }));'
 
@@ -99,7 +99,7 @@ const EXPORT_BRIDGE = `
 /** The bridge answering the website export as a build stopped by a Head code address outside the site's mount (#1867). */
 const MOUNT_BRIDGE = EXPORT_BRIDGE.replace(
   "{ ok: false, message: 'The production build failed.', warnings: ['Error: boom'], details: 'Error: boom' }",
-  "{ ok: false, message: 'Head code links to /assets/a.svg, which is outside the website’s address /walk/, so the website cannot be built.', warnings: [], details: 'prerender_path_outside_base', fixes: [{ kind: 'site', field: 'headCode' }, { kind: 'site', field: 'baseUrl' }] }"
+  "{ ok: false, message: 'Head code links to /assets/a.svg, which is outside the website’s address /walk/, so the website cannot be built.', warnings: [], details: 'prerender_path_outside_base', pageId: window.__project.site.homePageId, fixes: [{ kind: 'site', field: 'headCode' }, { kind: 'site', field: 'baseUrl' }] }"
 );
 
 /** The search audit with nothing to say, for the dialog alone. */
@@ -431,8 +431,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await fixes.first().getAttribute('class')).toContain('btn-primary');
     expect(await page.getByTestId('export-build-details-text').isVisible()).toBe(false);
     expect(await result.innerText()).not.toMatch(/named above/);
+    // The page the build named is where it stopped, not what to change: no button for it.
+    expect(await page.locator('.build-details').innerText()).not.toMatch(/Open the .* page/);
     await fixes.first().click();
     await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
+    expect(await page.evaluate('window.__rightTab')).toBe('styles');
   });
 
   it('opens on the format, not on a recent export below, when there is nothing to see to', async () => {
