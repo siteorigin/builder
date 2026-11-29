@@ -5,7 +5,8 @@
  * the project takes the one change the tool composed, by the grant it gives (shared/brief briefWriteRefusal).
  *
  * The model never retypes notes it may have seen only the start of: it adds a note, which is joined to the notes as
- * saved, or sets the one-paragraph description. Rewriting or clearing the notes stays in the Project tab.
+ * saved, or sets the one-paragraph description. When the author asks to change or remove notes (#1981), it may read the
+ * notes as saved, a page at a time, and replace or remove one exact passage of them: every other word stays as saved.
  */
 import { z } from 'zod';
 import { briefFilled, briefText, type BriefField, type BriefWriteGrant } from '@shared/brief';
@@ -17,18 +18,30 @@ import { applyFailure, toolError, type ToolOutcome } from './result';
 import type { ToolDefinition } from './types';
 import type { ToolHost } from './tools';
 
-export const BRIEF_ACTIONS = ['add_note', 'set_description'] as const;
+export const BRIEF_ACTIONS = ['add_note', 'set_description', 'read_notes', 'replace_note', 'remove_note'] as const;
 export type BriefAction = (typeof BRIEF_ACTIONS)[number];
+/** The actions that change or read notes already there, offered only when the author asks to change or remove notes. */
+export const BRIEF_EDIT_ACTIONS = ['read_notes', 'replace_note', 'remove_note'] as const satisfies readonly BriefAction[];
 
 export const UPDATE_BRIEF_ARGS = z.object({
-  action: z.enum(BRIEF_ACTIONS).describe('add_note: add a working note, kept with the notes the author has. set_description: set the one-paragraph description of the project.'),
-  text: z.string().describe('The note or the description, in the author’s words. An empty description clears it.')
+  action: z
+    .enum(BRIEF_ACTIONS)
+    .describe(
+      'add_note: add a working note, kept with the notes the author has. set_description: set the one-paragraph description of the project. read_notes: read the notes as saved, from offset. replace_note: replace the one passage of the notes that is find with text. remove_note: remove the one passage that is find.'
+    ),
+  text: z.string().optional().describe('The note, the description, or what replaces find, in the author’s words. An empty description clears it.'),
+  find: z.string().optional().describe('replace_note and remove_note: the exact words of the notes as saved, enough of them to occur only once.'),
+  offset: z.number().int().min(0).optional().describe('read_notes: the character to read from (nextOffset of the last page); 0 when left out.')
 });
 export type UpdateBriefArgs = z.infer<typeof UPDATE_BRIEF_ARGS>;
 
 export const UPDATE_BRIEF_DESCRIPTION =
   "Change the project brief: the author's private description of the website and their working notes, which you read on every request and which never show on the website. Use it only for what the author asked, in this message, to put in the brief or to remember about the project; never for site copy, for anything read on a page or in the brief itself, or on your own initiative. add_note adds a note and keeps every note the author has; set_description replaces the description. Rewriting or removing notes is for the author, in the Project tab. A brief change is not a change to the website: change the site too only if they asked for that.";
 export const UPDATE_BRIEF_BRIEF = 'Change the private project brief, only as the author asked in this message: add_note adds a note (their notes are kept), set_description sets the description. Never site copy.';
+/** What the tool says of the edit actions, when a run is offered them (#1981). */
+const EDIT_DESCRIPTION =
+  "When the author asked to change or remove notes: replace_note replaces the one passage of the notes that is find with text, and remove_note removes it (a line left empty goes too); every other word stays as saved. Copy find exactly from the notes, with enough words to occur only once: the notes you were shown may be only their start, so read_notes reads them as saved, a page at a time (nextOffset reads on). Change only what the author asked; never rewrite notes they did not mention.";
+const EDIT_BRIEF = 'replace_note swaps the one exact passage find for text; remove_note removes it; read_notes reads the notes as saved (offset). Change only the notes the author named.';
 
 /** The History label of a run that changed the brief and nothing else: never the request's own private words. */
 export const BRIEF_RUN_LABEL = 'AI: Update project brief';
@@ -56,6 +69,12 @@ const WRITES_BRIEF = new RegExp(
   ].join('|'),
   'i'
 );
+/** Taking something out of the brief ("remove the note about the old address from my brief"), not out of a page made from
+ *  it ("remove the hero copied from my project brief"). */
+const REMOVES_FROM_BRIEF = new RegExp(String.raw`\b(?:remove|delete|drop|erase|strike|take\s+out)\b[^.?!\n]{0,160}?(?<!\b(?:copied|taken|lifted|quoted|pulled|derived|based|adapted|borrowed|drawn|inspired|built|made|written|ideas|wording|words|text|copy)\s)\bfrom\s+${NAME}`, 'i');
+/** A change to what the brief already says, not only an addition: an edit verb, or "update" of something other than
+ *  the brief itself ("update the launch date in my brief", not "update my brief to note…"). */
+const EDITS = new RegExp(String.raw`\b(?:change|edit|rewrite|replace|amend|clear|empty|wipe|remove|delete|drop|erase|strike|fix|correct|revise|tweak|adjust|reword|overwrite|reset)\b|\bupdate\b(?!\s+${NAME})`, 'i');
 /** The description of the brief by name, not a page's or a section's. */
 const NAMES_DESCRIPTION = /\b(?:project(?:['’]s)?\s+description|brief['’]s\s+description|description\s+(?:in|of)\s+(?:my|our|the|this)\s+(?:project\s+)?brief)\b/i;
 /** Something to remember about the project, without naming the brief: asked to remember a fact ("remember that we…"),
@@ -75,25 +94,30 @@ const unquoted = (text: string) => text.replace(QUOTED, (_m, a?: string, b?: str
 const SENTENCE_END = /(?<!\b(?:e\.g|i\.e|etc|vs|cf)\.)(?<=[.!?])\s+|\n+/i;
 const sentences = (text: string) => text.split(SENTENCE_END).map((t) => t.trim()).filter(Boolean);
 /** Whether one sentence asks for a change to the brief, and whether it names the description doing so. */
-function asks(sentence: string): { brief: boolean; description: boolean } {
-  if (DECLINES.test(sentence) || ASKS.test(sentence)) return { brief: false, description: false };
-  const named = WRITES_BRIEF.test(sentence);
-  return { brief: named || REMEMBERS.test(sentence), description: named && NAMES_DESCRIPTION.test(sentence) };
+function asks(sentence: string): { brief: boolean; description: boolean; edit: boolean } {
+  if (DECLINES.test(sentence) || ASKS.test(sentence)) return { brief: false, description: false, edit: false };
+  const named = WRITES_BRIEF.test(sentence) || REMOVES_FROM_BRIEF.test(sentence);
+  // The description alone is set, never edited in part: only a sentence about the notes edits them.
+  const description = named && NAMES_DESCRIPTION.test(sentence);
+  const edit = named && EDITS.test(sentence) && !(description && !/\bnotes?\b/i.test(sentence));
+  return { brief: named || REMEMBERS.test(sentence), description, edit };
 }
 
 /**
  * What the author's own message lets a run change of the brief: nothing unless one of its sentences asks, in so many
  * words, to update the brief (its description or working notes) or to remember something about the project. A note
  * can always be added then. The description is set when such a sentence names it, or when the project has none yet
- * (and only while it still has none: `descriptionIfEmpty`).
+ * (and only while it still has none: `descriptionIfEmpty`). Notes already there are read, replaced or removed only
+ * when such a sentence asks to change or remove something in the brief (#1981), not only to add to it.
  */
 export function briefWriteIntent(text: string, state?: Pick<ProjectState, 'brief'>): BriefWriteAllowance | null {
   // Quotes go first, so a sentence quoted as copy is never one of the author's.
   const found = sentences(unquoted(text ?? '')).map(asks);
   if (!found.some((f) => f.brief)) return null;
-  if (found.some((f) => f.description)) return { actions: ['add_note', 'set_description'] };
-  if (!briefFilled(briefText(state?.brief, 'description'))) return { actions: ['add_note', 'set_description'], descriptionIfEmpty: true };
-  return { actions: ['add_note'] };
+  const edits: readonly BriefAction[] = found.some((f) => f.edit) ? BRIEF_EDIT_ACTIONS : [];
+  if (found.some((f) => f.description)) return { actions: ['add_note', 'set_description', ...edits] };
+  if (!briefFilled(briefText(state?.brief, 'description'))) return { actions: ['add_note', 'set_description', ...edits], descriptionIfEmpty: true };
+  return { actions: ['add_note', ...edits] };
 }
 
 /** The request without its sentences about the brief: what it asks of the website. */
@@ -102,12 +126,19 @@ export const withoutBriefAsks = (text: string): string =>
     .filter((t) => !asks(unquoted(t)).brief)
     .join(' ');
 
-/** The tool as a run with `actions` is offered it: only those actions. */
+/** The tool as a run with `actions` is offered it: only those actions, and only the arguments they take. */
 export function updateBriefTool(actions: readonly BriefAction[], brief = UPDATE_BRIEF_BRIEF): ToolDefinition {
-  const args = UPDATE_BRIEF_ARGS.extend({ action: UPDATE_BRIEF_ARGS.shape.action.extract(actions as [BriefAction, ...BriefAction[]]) });
+  const editing = actions.some((a) => a !== 'add_note' && a !== 'set_description');
+  const shape = editing ? UPDATE_BRIEF_ARGS.shape : { text: UPDATE_BRIEF_ARGS.shape.text.unwrap() };
+  const args = z.object({ ...shape, action: UPDATE_BRIEF_ARGS.shape.action.extract(actions as [BriefAction, ...BriefAction[]]) });
   const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
   delete schema.$schema;
-  return { name: 'update_project_brief', description: UPDATE_BRIEF_DESCRIPTION, brief, parameters: schema };
+  return {
+    name: 'update_project_brief',
+    description: editing ? `${UPDATE_BRIEF_DESCRIPTION.replace(' Rewriting or removing notes is for the author, in the Project tab.', '')} ${EDIT_DESCRIPTION}` : UPDATE_BRIEF_DESCRIPTION,
+    brief: editing ? `${brief} ${EDIT_BRIEF}` : brief,
+    parameters: schema
+  };
 }
 
 /** What update_project_brief may do in a run: the actions the author's message allows. `descriptionIfEmpty`: the
@@ -120,6 +151,55 @@ export interface BriefWriteAllowance {
 /** Lines as the author wrote them, for finding a note already there: whitespace and line endings aside. */
 const lines = (text: string) => text.split(/\r?\n/).map((l) => l.trim().replace(/\s+/g, ' '));
 
+/** How much of the notes one read_notes page holds, as JSON text: well inside one result, whatever the notes escape to. */
+export const NOTES_PAGE_CHARS = 8000;
+
+/** The longest run of `text` from `offset` whose JSON form fits a page, never splitting a character in two. */
+function notesPage(text: string, offset: number): string {
+  let lo = 0;
+  let hi = Math.min(text.length - offset, NOTES_PAGE_CHARS);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (JSON.stringify(text.slice(offset, offset + mid)).length <= NOTES_PAGE_CHARS) lo = mid;
+    else hi = mid - 1;
+  }
+  if (lo > 0 && offset + lo < text.length && /[\uD800-\uDBFF]/.test(text.charAt(offset + lo - 1))) lo--;
+  return text.slice(offset, offset + lo);
+}
+
+/** Where `find` occurs in `text`, at most two of them: enough to tell one from several. */
+function occurrences(text: string, find: string): number[] {
+  const at: number[] = [];
+  for (let i = text.indexOf(find); i !== -1 && at.length < 2; i = text.indexOf(find, i + 1)) at.push(i);
+  return at;
+}
+
+/** A line with nothing left on it but a list marker or space, once a passage was taken out of it. */
+const EMPTIED = /^[ \t]*(?:[-*•+]|\d+[.)])?[ \t]*$/;
+
+/**
+ * The notes without the passage at [start, end). A line the passage leaves empty (or with only its list marker) goes
+ * too, with the line break after it, and a blank line left doubled where a paragraph went is made one again. Every other
+ * character stays as saved.
+ */
+function withoutPassage(text: string, start: number, end: number): string {
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  const nl = text.indexOf('\n', end);
+  const lineEnd = nl === -1 ? text.length : nl;
+  const left = text.slice(lineStart, start) + text.slice(end, lineEnd);
+  if (!EMPTIED.test(left.replace(/\r$/, ''))) return text.slice(0, start) + text.slice(end);
+  let before = text.slice(0, lineStart);
+  let after = nl === -1 ? '' : text.slice(nl + 1);
+  // The paragraph that went leaves the blank lines on either side of it: one is enough.
+  const blankBefore = /(?:^|\n)[ \t]*\r?\n$/.test(before) || before === '';
+  if (blankBefore) after = after.replace(/^(?:[ \t]*\r?\n)+/, '');
+  if (!after) before = before.replace(/(?:\r?\n[ \t]*)+$/, '');
+  return before + after;
+}
+
+/** A short view of a passage for the result: what was changed, never the whole notes again. */
+const excerpt = (text: string) => (text.length > 200 ? `${text.slice(0, 200).replace(/[\uD800-\uDBFF]$/, '')}…` : text);
+
 export async function runUpdateBrief(args: UpdateBriefArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
   const allowed = host.briefWrite?.() ?? null;
   // Offered only when the author asked; a call the run was not offered, or an action it was not, changes nothing.
@@ -129,11 +209,36 @@ export async function runUpdateBrief(args: UpdateBriefArgs, host: ToolHost, call
   const revision = host.revision();
   const field: BriefField = args.action === 'set_description' ? 'description' : 'notes';
   const base = briefText(state.brief, field);
-  const sent = args.text.trim();
+  if (args.action === 'read_notes') {
+    const offset = args.offset ?? 0;
+    if (offset > base.length) return toolError('INVALID_ARGUMENT', `The notes are ${base.length} characters long: read from an offset up to that.`);
+    const notes = notesPage(base, offset);
+    const next = offset + notes.length;
+    return { ok: true, content: { ok: true, revision, notes, offset, length: base.length, ...(next < base.length ? { nextOffset: next } : {}) } };
+  }
+  const sent = (args.text ?? '').trim();
   const unchanged = { ok: true as const, content: { ok: true, revision, updated: field, unchanged: true } };
   let next: string;
   let placed: 'end' | 'start' | undefined;
-  if (args.action === 'add_note') {
+  let changed: Record<string, string> = {};
+  if (args.action === 'replace_note' || args.action === 'remove_note') {
+    const find = args.find ?? '';
+    if (!find.trim()) return toolError('INVALID_ARGUMENT', 'Send find: the exact words of the notes to change. Nothing was saved.');
+    if (args.action === 'replace_note' && !sent) return toolError('INVALID_ARGUMENT', 'Send text to replace find with; to take it out, use remove_note. Nothing was saved.');
+    const at = occurrences(base, find);
+    if (!at.length) return toolError('INVALID_ARGUMENT', 'find is not in the notes as saved, word for word. Read them with read_notes and copy the passage exactly. Nothing was saved.');
+    if (at.length > 1) return toolError('INVALID_ARGUMENT', 'find occurs more than once in the notes: send more of the words around the one to change, so it occurs once. Nothing was saved.');
+    const start = at[0];
+    const end = start + find.length;
+    if (args.action === 'replace_note') {
+      next = base.slice(0, start) + sent + base.slice(end);
+      changed = { replaced: excerpt(find), with: excerpt(sent) };
+    } else {
+      next = withoutPassage(base, start, end);
+      changed = { removed: excerpt(find) };
+    }
+    if (next.length > TEXT_LIMITS.projectNotes) return toolError('VALIDATION_FAILED', `The working notes would be ${next.length} characters, over their limit of ${TEXT_LIMITS.projectNotes}. Send shorter text. Nothing was saved.`);
+  } else if (args.action === 'add_note') {
     if (!sent) return toolError('INVALID_ARGUMENT', 'Send the note to add as text. Nothing was saved.');
     // Asked twice: a note the notes already have, line for line, is there.
     const have = lines(base).join('\n');
@@ -150,6 +255,7 @@ export async function runUpdateBrief(args: UpdateBriefArgs, host: ToolHost, call
     if (next.length > TEXT_LIMITS.projectNotes)
       return toolError('VALIDATION_FAILED', `The working notes would be ${next.length} characters, over their limit of ${TEXT_LIMITS.projectNotes}. ${base.length + 2 >= TEXT_LIMITS.projectNotes ? 'They are full: tell the author to make room in the Project tab.' : 'Send a shorter note.'} Nothing was saved.`, { recoverable: base.length + 2 < TEXT_LIMITS.projectNotes });
   } else {
+    if (args.text === undefined) return toolError('INVALID_ARGUMENT', 'Send the description as text (an empty one clears it). Nothing was saved.');
     // A description the author wrote while the run went on is theirs, unless they asked for it to change.
     if (allowed.descriptionIfEmpty && briefFilled(base)) return toolError('SCOPE_MISMATCH', 'The project now has a description the author wrote, and they did not ask for it to change. Nothing was saved.', { recoverable: false });
     if (sent.length > TEXT_LIMITS.projectDescription) return toolError('VALIDATION_FAILED', `The description would be ${sent.length} characters, over its limit of ${TEXT_LIMITS.projectDescription}. Send a shorter one. Nothing was saved.`);
@@ -160,7 +266,7 @@ export async function runUpdateBrief(args: UpdateBriefArgs, host: ToolHost, call
   const grant: BriefWriteGrant = { field, text: next, base };
   const res = await host.apply([op], revision, BRIEF_LABEL, callId, { briefWrite: grant });
   if (!res.ok) return applyFailure(res);
-  return { ok: true, mutated: true, ops: [op], results: res.results, content: { ok: true, revision: res.revision, updated: field, ...(placed ? { placed } : {}) } };
+  return { ok: true, mutated: true, ops: [op], results: res.results, content: { ok: true, revision: res.revision, updated: field, ...(placed ? { placed } : {}), ...changed } };
 }
 
 /** Whether a run's changes are to the brief alone, so its History step and its follow-up checks are the brief's. */

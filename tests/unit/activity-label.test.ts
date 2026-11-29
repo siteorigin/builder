@@ -80,6 +80,16 @@ describe('activity labels', () => {
       }
   });
 
+  it("names each project brief action, never with the note's own words (#1981)", () => {
+    const state = site();
+    const brief = (a: Record<string, unknown>) => label('update_project_brief', { ...a, find: 'PRIVATE', text: 'PRIVATE' }, { state });
+    expect(brief({ action: 'add_note' })).toBe('Adding a note to the project brief');
+    expect(brief({ action: 'set_description' })).toBe('Updating the project description');
+    expect(brief({ action: 'read_notes' })).toBe('Reading the project brief notes');
+    expect(brief({ action: 'replace_note' })).toBe('Changing a note in the project brief');
+    expect(brief({ action: 'remove_note' })).toBe('Removing a note from the project brief');
+  });
+
   it('never shows the name of a tool the run does not have', () => {
     expect(label('made_up_tool', {}, { state: site() })).toBe(UNKNOWN_TOOL_LABEL);
     expect(UNKNOWN_TOOL_LABEL).toBe('Trying a step that is not available');
