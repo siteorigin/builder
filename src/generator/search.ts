@@ -14,6 +14,7 @@
 import type { Collection, ComponentDefinition, EntryDoc, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState, ResponsiveStyles, TableValue } from '@shared/types';
 import { isBinding, isEntryBinding, slotChildren } from '@shared/types';
 import { richTextToPlain, toRichText } from '@shared/richtext';
+import { cellWords } from '@shared/table-cells';
 import { codePartsHidden, entryArticle, evaluate, hiddenInDesignEverywhere, renderedContent, shippedCode, walkRendered, type RenderedContent } from './checks';
 import { showsBody } from './entry-template';
 import { collectionKind, siteEntries } from '@shared/collections';
@@ -213,7 +214,8 @@ function tableWords(value: unknown): unknown[] {
   const columns = Array.isArray(table?.columns) ? table.columns.filter((c) => c && typeof c === 'object' && typeof c.id === 'string') : [];
   const rows = (Array.isArray(table?.rows) ? table.rows : []).filter((r) => r && typeof r === 'object' && r.cells && typeof r.cells === 'object');
   const out: unknown[] = columns.map((c) => c.label);
-  for (const r of rows) for (const c of columns) out.push(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : '');
+  // A cell's words, as visitors read them: never its marks or where its links go.
+  for (const r of rows) for (const c of columns) out.push(cellWords(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []));
   return out;
 }
 
