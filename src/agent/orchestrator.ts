@@ -51,7 +51,7 @@ import { sourceHash, walkChecks } from '@engine/apply';
 import { getTree } from '@engine/tree';
 import { selectionTarget } from './selection';
 import { definitionTarget } from './definition';
-import { applyContextBudget, contextVerdict, estimateRequestTokens, MIN_OUTPUT_TOKENS } from './budget';
+import { applyContextBudget, collapseOldestAttached, contextVerdict, estimateRequestTokens, MIN_OUTPUT_TOKENS } from './budget';
 import { completenessNudge, describePage, findStubPages, missingPages, pageCreatesIn, rememberPage, savedPage, upsertCreatesIn, type MissingPage, type WantedPage } from './completeness';
 import { blueprintSection, exampleSection, retrieveBlueprints, retrieveExamples } from './examples';
 import { changedComponents, introducedReusability, reusabilityNudge } from './reusability';
@@ -2943,7 +2943,8 @@ export class Orchestrator {
         let tools = current.tools;
         let system = systemPrompt(readState(), current, constrainedJson, briefShown);
         const caps = ad.adapter.capabilities();
-        const fit = () => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never), revision: readRevision() });
+        // Parts of attached files are kept until everything else that can go has gone (see below).
+        const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never), revision: readRevision(), evictAttached });
         let budget = fit();
         // Too long before the first call: slot details go first, wherever they are, as a read shows them again.
         if (budget.overflow && turns === 1 && caps.contextWindowKnown) {
@@ -3013,6 +3014,9 @@ export class Orchestrator {
           budget = fit();
           while (budget.overflow && foldHistory()) budget = fit();
         }
+        // Last, the older parts of files the user attached, which the model can read again (#1925): only once the
+        // earlier conversation is summarised as far as it goes, so parts that fit beside it are never given up.
+        if (budget.overflow && (turns > 1 || caps.contextWindowKnown)) budget = fit(true);
         // With only a guessed window the first request goes out regardless: only the server knows its exact count.
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown)) {
           if (session.runChanged() || !caps.contextWindowKnown) await stopAtLimit("the model's context limit", 'context limit');
@@ -3128,6 +3132,13 @@ export class Orchestrator {
           // Then the earlier conversation, summarised further and the same step asked again, as long as each refusal
           // leaves it smaller. Nothing has changed yet, so a refusal after that still loses no work.
           if (tooLong && foldForRefusal(system, tools, failed.context)) {
+            turns--;
+            msg.text = finalText;
+            this.emitText(msg, runId);
+            continue outer;
+          }
+          // Then an older part of a file the user attached, one per refusal, which the model can read again (#1925).
+          if (tooLong && collapseOldestAttached(items, readRevision())) {
             turns--;
             msg.text = finalText;
             this.emitText(msg, runId);

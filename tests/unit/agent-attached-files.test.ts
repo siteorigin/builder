@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
-import { applyContextBudget } from '@agent/budget';
+import { applyContextBudget, collapseOldestAttached } from '@agent/budget';
 import { summarizeEarlier, summaryText } from '@shared/earlier-summary';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[];
@@ -153,15 +153,15 @@ describe('text files attached to a request (#1925)', () => {
   });
 
   /** A run that has read `parts` of a file, each `size` characters, one per turn, in a 16,000-token window. */
-  const budgeted = (parts: Array<{ offset: number; size: number }>) => {
+  const budgeted = (parts: Array<{ offset: number; size: number }>, evictAttached?: boolean) => {
     const items: CanonicalItem[] = [{ kind: 'user', text: 'Read the CSV' }];
     parts.forEach(({ offset, size }, i) => {
       const id = `r${i}`;
       items.push({ kind: 'assistant', text: '', toolCalls: [{ id, name: 'read_attached_file', arguments: JSON.stringify({ fileId: prices.id, offset }) }] });
       items.push({ kind: 'tool_result', callId: id, name: 'read_attached_file', content: JSON.stringify({ ok: true, revision: 1, fileId: prices.id, name: 'prices.csv', chars: 60000, offset, nextOffset: offset + size, text: 'x'.repeat(size) }) });
     });
-    const r = applyContextBudget(items, { system: 'You edit websites.', tools: [], capabilities: { contextWindowTokens: 16000, maxOutputTokens: 2000 }, isMutation: () => false, revision: 1 });
-    return { r, bodies: items.filter((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result').map((i) => JSON.parse(i.content)) };
+    const r = applyContextBudget(items, { system: 'You edit websites.', tools: [], capabilities: { contextWindowTokens: 16000, maxOutputTokens: 2000 }, isMutation: () => false, revision: 1, ...(evictAttached === undefined ? {} : { evictAttached }) });
+    return { items, r, bodies: items.filter((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result').map((i) => JSON.parse(i.content)) };
   };
 
   it('lets older parts of a file go only when the request would not fit otherwise, keeping where to read them again', () => {
@@ -207,6 +207,38 @@ describe('text files attached to a request (#1925)', () => {
     const shown = env.adapter.requests.map((r) => editorContext(r).attachedFiles.files[0]);
     expect(shown.map((f) => f.text?.length ?? 0)).toEqual([24000, 6000, 0]);
     expect(shown[2].nextOffset).toBe(0);
+    expect(env.orch.conversation!.messages.at(-1)?.text).toBe('Read it.');
+  });
+
+  it('keeps every part while a run still has its earlier conversation to summarise, and gives one up per provider refusal', () => {
+    const six = [0, 1, 2, 3, 4, 5].map((i) => ({ offset: i * 10000, size: 10000 }));
+    // Asked to keep them, the request is reported as not fitting, so the earlier conversation is summarised first.
+    const kept = budgeted(six, false);
+    expect(kept.r.overflow).toBe(true);
+    expect(kept.bodies.every((b) => typeof b.text === 'string')).toBe(true);
+    // Refused by the provider's own count: the oldest part outside the latest turns goes, one at a time.
+    expect(collapseOldestAttached(kept.items, 1)).toBe(true);
+    const after = kept.items.filter((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result').map((i) => JSON.parse(i.content));
+    expect(after[0].superseded).toMatch(/characters 0–10000 of 60000/);
+    expect(after.slice(1).every((b) => typeof b.text === 'string')).toBe(true);
+    for (let n = 1; n < 4; n++) expect(collapseOldestAttached(kept.items, 1)).toBe(true);
+    // The latest two turns' parts are being worked from: never given up.
+    expect(collapseOldestAttached(kept.items, 1)).toBe(false);
+  });
+
+  it('asks again with an older part given up when the provider refuses a later step as too long', async () => {
+    const tooLong: ModelEvent = { type: 'error', code: 'invalid_request', message: 'This request exceeds the maximum context length.' };
+    const env = await setup([
+      () => call('r0', 'read_attached_file', { fileId: prices.id, offset: 0, limit: 10000 }),
+      () => call('r1', 'read_attached_file', { fileId: prices.id, offset: 10000, limit: 10000 }),
+      () => call('r2', 'read_attached_file', { fileId: prices.id, offset: 20000, limit: 10000 }),
+      () => [tooLong],
+      () => finish('Read it.')
+    ]);
+    await env.run('What does the last row say?', { mode: 'ask', textFiles: [prices] });
+    const last = env.adapter.requests.at(-1)!;
+    expect(resultOf(last, 'r0').superseded).toMatch(/characters 0–10000/);
+    expect(resultOf(last, 'r2').text).toHaveLength(10000);
     expect(env.orch.conversation!.messages.at(-1)?.text).toBe('Read it.');
   });
 });

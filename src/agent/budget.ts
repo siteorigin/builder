@@ -309,6 +309,11 @@ export function applyContextBudget(
     isMutation: (toolName: string) => boolean;
     /** The project's revision now. Some changes (links connected when a page is created) are not a tool's result. */
     revision?: number;
+    /**
+     * Whether parts of attached files may go when the request would not fit otherwise (default true). A run first sheds
+     * its earlier conversation, which can be summarised, and only then the parts, which the model has to read again.
+     */
+    evictAttached?: boolean;
   }
 ): BudgetResult {
   const { contextWindowTokens: window, maxOutputTokens } = opts.capabilities;
@@ -392,7 +397,7 @@ export function applyContextBudget(
       // last, oldest first, and only while the request would otherwise not fit: a small window can then still read a
       // long file through, and parts that fit together are never given up (#1925).
       for (const r of reads) {
-        if (collapsed.has(r) || r.index >= protectedFrom || window - estimate >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) continue;
+        if (opts.evictAttached === false || collapsed.has(r) || r.index >= protectedFrom || window - estimate >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) continue;
         if (r.name === 'read_attached_file') {
           collapse(r);
           collapsed.add(r);
@@ -403,6 +408,35 @@ export function applyContextBudget(
   // The compaction target leaves generous room; the hard limit is whether a useful answer still fits at all.
   const room = window - estimate;
   return { estimate, available, tombstoned, overflow: room < Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens), maxOutputTokens: Math.max(1, Math.min(maxOutputTokens, room)) };
+}
+
+/**
+ * After the provider refused a request as too long, by its own count: the oldest part of an attached file outside the
+ * latest turns, collapsed as the budget collapses one, so the request can be asked again smaller (#1925). False when
+ * there is none left to give up.
+ */
+export function collapseOldestAttached(items: CanonicalItem[], revision?: number): boolean {
+  const argsByCall = new Map<string, Record<string, any>>();
+  const assistants: number[] = [];
+  items.forEach((it, i) => {
+    if (it.kind !== 'assistant') return;
+    assistants.push(i);
+    for (const c of it.toolCalls) argsByCall.set(c.id, parse(c.arguments) ?? {});
+  });
+  const protectedFrom = assistants.length ? assistants[Math.max(0, assistants.length - PROTECTED_TURNS)] : 0;
+  for (let i = 0; i < protectedFrom; i++) {
+    const it = items[i];
+    if (it.kind !== 'tool_result' || it.name !== 'read_attached_file') continue;
+    const args = argsByCall.get(it.callId) ?? {};
+    const read = describeRead(it, i, args);
+    if (!read) continue;
+    const text = tombstoneFor(read, it.content, args).replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ');
+    const line = JSON.stringify({ ok: true, revision: read.revision ?? revision ?? 0, [SUPERSEDED]: text });
+    if (line.length >= it.content.length) continue;
+    it.content = line;
+    return true;
+  }
+  return false;
 }
 
 /** Room for a request's reads and edits as well as its first reply: the window the local default profile assumes. */
