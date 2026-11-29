@@ -1,4 +1,4 @@
-import type { EditorDestination } from '@shared/api';
+import type { ChatChangeView, EditorDestination, SiteStylesSection } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { getState, inspectorFocusRequest, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { openSection } from '../components/ui';
@@ -8,6 +8,7 @@ import { siteEntries } from '@generator/index';
 import { openComponentStudio, openLayout, openPost, openSiteStyles, selectPage, setMode, showArchiveLayout } from './actions';
 import { formDestinationField } from './destinations';
 import { treeFor } from './model';
+import { showAsset } from './place';
 
 /** The section of Site styles each site field is in, and the control it is reached by (see SiteStyles): a site image's card, by its first button. */
 const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'], { section: string; focus: string }> = {
@@ -133,6 +134,33 @@ export function openEditorDestination(dest: EditorDestination) {
   // The Inspector of the form takes the request: it opens Content (and a field's row) and focuses the setting once it shows.
   const at = field.itemId ? { itemId: field.itemId, field: field.field } : {};
   setState({ modal: null, selection: ref, rightTab: 'inspect', dockOpen: true, inspectorFocus: inspectorFocusRequest({ opening: snap.workspaceKey, owner, nodeId, prop: field.prop, ...at, label: field.label }) });
+}
+
+/** The control a style's row is reached by in each section of Site styles (as its jumpToToken has it). */
+const STYLE_FOCUS: Partial<Record<SiteStylesSection, string>> = {
+  'tok-buttons': ':is(select, input)',
+  'tok-basics': 'select',
+  'tok-text': '.ss-text-toggle',
+  'tok-layout': ':is(input, select, button:not(.reset-dot))',
+  'tok-custom': '.ss-custom-toggle'
+};
+
+/**
+ * Show where a site-level change from a result card is seen (see lib/result changeTarget), in the project it was
+ * offered in: Site styles at its section, a colour in its palette, or another style's row; Assets at a file; or the
+ * Project brief.
+ */
+export function openChangeView(view: ChatChangeView, opening: string) {
+  const snap = getState().snapshot;
+  if (snap?.workspaceKey !== opening) return;
+  if (view.kind === 'brief') return setState({ rightTab: 'project', dockOpen: true });
+  if (view.kind === 'assets') return view.assetId ? showAsset(opening, view.assetId) : setState({ leftTab: 'assets' });
+  // Colors shows one palette at a time: the change's own, at its colour.
+  if (view.section === 'tok-color') return openEditorDestination({ kind: 'colors', scheme: view.scheme ?? 'light', ...(view.tokenId ? { token: view.tokenId } : {}) });
+  openSiteStyles();
+  const control = STYLE_FOCUS[view.section];
+  const focus = view.tokenId && control ? `[data-token-id="${CSS.escape(view.tokenId)}"] ${control}` : undefined;
+  requestAnimationFrame(() => openSection(view.section, focus ? { focus } : {}));
 }
 
 /**

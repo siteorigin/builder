@@ -110,6 +110,33 @@ describe('AI result card', () => {
     expect(changeTarget(removed, home, { label: 'x', owner: LAYOUT, collectionId: 'journal' })).toEqual({ error: 'That collection is no longer in the site.' });
   });
 
+  it('opens site styles, site settings, redirects, library files and the brief, and says when a style or file is gone (#2046)', () => {
+    let state = createStarterState('business', 'Test', false);
+    const home = state.site.homePageId;
+    const asset = { id: 'as_office', name: 'Office photo', file: 'static/assets/office-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 1600, height: 900, hash: 'h', kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' };
+    state = applyOperations(state, [{ type: 'asset.add', asset }]).state;
+    const brand = { kind: 'siteStyles' as const, section: 'tok-color' as const, tokenId: 'color.brand' };
+    for (const view of [brand, { kind: 'siteStyles' as const, section: 'site-redirects' as const }, { kind: 'assets' as const, assetId: 'as_office' }, { kind: 'assets' as const }, { kind: 'brief' as const }]) {
+      expect(canOpen({ label: 'x', view })).toBe(true);
+      expect(changeTarget(state, home, { label: 'x', view })).toEqual({ view });
+    }
+    // A style opens where it is edited now, which a theme can have moved.
+    expect(changeTarget(state, home, { label: 'x', view: { kind: 'siteStyles', section: 'tok-layout', tokenId: 'font.body' } })).toEqual({ view: { kind: 'siteStyles', section: 'tok-basics', tokenId: 'font.body' } });
+    // A style gone since opens the section it was in, and says so; never another style.
+    expect(changeTarget(state, home, { label: 'x', view: { kind: 'siteStyles', section: 'tok-custom', tokenId: 'custom.gone' } })).toEqual({
+      view: { kind: 'siteStyles', section: 'tok-custom' },
+      note: 'That style is no longer in the site. Showing its section of Site styles instead.'
+    });
+    // A dark palette turned off since opens the colour as it is now.
+    const dark = { kind: 'siteStyles' as const, section: 'tok-color' as const, tokenId: 'color.background', scheme: 'dark' as const };
+    expect(changeTarget(state, home, { label: 'x', view: dark })).toEqual({ view: { kind: 'siteStyles', section: 'tok-color', tokenId: 'color.background' }, note: 'The site no longer has a dark palette.' });
+    const dual = applyOperations(state, [{ type: 'token.setColorScheme', mode: 'system' }]).state;
+    expect(changeTarget(dual, home, { label: 'x', view: dark })).toEqual({ view: dark });
+    // A file gone since opens the library.
+    const removed = applyOperations(state, [{ type: 'asset.remove', assetId: 'as_office' }]).state;
+    expect(changeTarget(removed, home, { label: 'x', view: { kind: 'assets', assetId: 'as_office' } })).toEqual({ view: { kind: 'assets' }, note: 'That file is no longer in Assets. Showing the library instead.' });
+  });
+
   it('shows a raw operation name stored by an older version as technical detail, not as the change', () => {
     expect(changeText({ label: 'node.setContent' })).toEqual({ label: 'Made a change', operations: ['node.setContent'] });
     expect(changeText({ label: 'Added image to Home', operations: ['node.insert'] })).toEqual({ label: 'Added image to Home', operations: ['node.insert'] });

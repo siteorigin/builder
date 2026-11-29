@@ -1,8 +1,10 @@
 /** Read-only helpers for the AI result card: the status of each check, and where a change's link goes. */
-import type { ChatChange, ChatContext, ChatMessage, FieldLocation, LocatedDestination } from '@shared/api';
+import type { ChatChange, ChatChangeView, ChatContext, ChatMessage, FieldLocation, LocatedDestination } from '@shared/api';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { hasArchivePages, hasDetailPages } from '@shared/collections';
 import { isLocatedDestination, locate, locateField } from '@engine/locate';
+import { styleSection } from '@engine/tokens';
+import { hasDarkPalette } from '@shared/color-scheme';
 import { refExists, resolveRef } from './model';
 import { pageShowing, partName } from '@shared/page-shell';
 import { layoutName, postTitle, requestComponentId, targetableDesign } from './chatTarget';
@@ -50,9 +52,10 @@ const isLayout = (o: OwnerRef | undefined): o is OwnerRef & { kind: 'template' |
 
 /**
  * A change can be shown when it names a page, an element of the shared header or footer, a collection's layout, a
- * project component, an entry or a collection.
+ * project component, an entry, a collection, or a view of the site's own (a section of Site styles, Assets, the brief).
  */
 export const canOpen = (c: ChatChange) =>
+  !!c.view ||
   !!c.pageId || (c.owner?.kind === 'shell' && !!c.nodeId) || isLayout(c.owner) || (c.owner?.kind === 'component' && !!c.definitionId) || !!c.collectionId;
 
 export type ChangeTarget =
@@ -64,7 +67,29 @@ export type ChangeTarget =
   /** An entry, in the post writer. */
   | { entry: { collectionId: string; entryId: string } }
   /** A collection's entries, listed in Content. */
-  | { collectionId: string };
+  | { collectionId: string }
+  /** A section of Site styles (at a style), Assets (at a file) or the Project brief. */
+  | { view: ChatChangeView; note?: string };
+
+/**
+ * Where a site-level change is seen now: a style at the section it is edited in today, in the dark palette while the
+ * site still has one, and a file while it is still in the library. One gone since opens its section or the library, and
+ * says so.
+ */
+function viewTarget(state: ProjectState, v: ChatChangeView): ChangeTarget {
+  if (v.kind === 'assets') {
+    if (!v.assetId || Object.hasOwn(state.assets.assets, v.assetId)) return { view: v };
+    return { view: { kind: 'assets' }, note: 'That file is no longer in Assets. Showing the library instead.' };
+  }
+  if (v.kind !== 'siteStyles') return { view: v };
+  const notes: string[] = [];
+  const at = v.tokenId ? styleSection(state, v.tokenId) : null;
+  if (v.tokenId && !at) notes.push('That style is no longer in the site. Showing its section of Site styles instead.');
+  const dark = v.scheme === 'dark' && hasDarkPalette(state.tokens);
+  if (v.scheme === 'dark' && !dark) notes.push('The site no longer has a dark palette.');
+  const view: ChatChangeView = { kind: 'siteStyles', section: at ?? v.section, ...(at ? { tokenId: v.tokenId } : {}), ...(dark ? { scheme: 'dark' as const } : {}) };
+  return notes.length ? { view, note: notes.join(' ') } : { view };
+}
 
 /** The element a change names, when it is still in that tree; else a note that it has gone. */
 function elementIn(state: ProjectState, owner: OwnerRef, nodeId: string | undefined, where: string): { selection: ElementRef | null; note?: string } {
@@ -80,12 +105,13 @@ function elementIn(state: ProjectState, owner: OwnerRef, nodeId: string | undefi
 }
 
 /**
- * Where showing a change goes: its page (for the shared header or footer, the page on screen when it shows
+ * Where showing a change goes: a view of the site's own (see viewTarget), its page (for the shared header or footer, the page on screen when it shows
  * it, or else the first page that does), a collection's layout or a project component (at the element when it is
  * still there), an entry, or a collection's list. Null when there is nothing to show. Each is checked against the
  * site as it is now: one gone since is said, and never swapped for another.
  */
 export function changeTarget(state: ProjectState, currentPageId: string | null, c: ChatChange): ChangeTarget | null {
+  if (c.view) return viewTarget(state, c.view);
   const collections = state.collections ?? {};
   const collection = (id: string) => (Object.hasOwn(collections, id) ? collections[id] : undefined);
   if (!c.pageId && isLayout(c.owner)) {

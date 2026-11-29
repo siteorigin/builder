@@ -965,7 +965,37 @@ export interface ChatChange {
   owner?: OwnerRef;
   /** The raw operation types behind this change: technical detail, shown only in Developer mode. */
   operations?: string[];
+  /** Where a change with no element, page or collection to show is seen: a section of Site styles, Assets or the Project brief. */
+  view?: ChatChangeView;
 }
+
+/** The sections of Site styles a change can open at (see SiteStyles). */
+export type SiteStylesSection =
+  | 'tok-basics'
+  | 'tok-color'
+  | 'tok-text'
+  | 'tok-buttons'
+  | 'tok-layout'
+  | 'tok-custom'
+  | 'site-settings'
+  | 'site-search'
+  | 'site-agents'
+  | 'site-crawlers'
+  | 'site-integrations'
+  | 'site-code'
+  | 'site-deployment'
+  | 'site-redirects'
+  | 'site-visitor-text'
+  | 'site-not-found';
+
+/**
+ * Where a site-level change is seen. Site styles opens at `section`, or at the style `tokenId` (in the `scheme`
+ * palette) while it is still in the site; Assets at the file `assetId` while it is still in the library.
+ */
+export type ChatChangeView =
+  | { kind: 'siteStyles'; section: SiteStylesSection; tokenId?: string; scheme?: PaletteScheme }
+  | { kind: 'assets'; assetId?: string }
+  | { kind: 'brief' };
 
 /** pass: the check ran and found nothing; issue: the site has a problem; unverified: the check itself could not tell. */
 export type CheckStatus = 'pass' | 'issue' | 'unverified';
