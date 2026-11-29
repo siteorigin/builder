@@ -91,6 +91,7 @@ type GuestRes = {
   headersSent?: boolean;
   setHeader(name: string, value: string): unknown;
   getHeader?(name: string): unknown;
+  removeHeader?(name: string): unknown;
   end(...args: unknown[]): unknown;
 };
 type Bypass = (this: unknown, req: GuestReq, res: GuestRes | undefined, options: unknown) => unknown;
@@ -134,10 +135,15 @@ function sendGuestClient(res: GuestRes, token: string) {
     const [chunk, ...rest] = args;
     const holds = (typeof chunk === 'string' || Buffer.isBuffer(chunk)) && chunk.includes(token);
     if (!holds || res.headersSent) return end.apply(this, args);
-    const script = /javascript/i.test(String(res.getHeader?.('content-type') ?? ''));
-    const body = guestViteClient(chunk.toString(), token, script);
-    if (res.getHeader?.('content-length') !== undefined) res.setHeader('Content-Length', String(Buffer.byteLength(body)));
-    return end.call(this, body, ...rest);
+    // Any script type the project's own headers may give it; only a source map or other JSON takes no socket.
+    const script = !/json/i.test(String(res.getHeader?.('content-type') ?? ''));
+    const text = typeof chunk === 'string' ? Buffer.from(chunk, typeof rest[0] === 'string' ? (rest[0] as BufferEncoding) : 'utf8').toString('utf8') : chunk.toString('utf8');
+    const body = Buffer.from(guestViteClient(text, token, script), 'utf8');
+    if (res.getHeader?.('content-length') !== undefined) res.setHeader('Content-Length', String(body.length));
+    // The editor's validator names the editor's client: kept, a guest could revalidate one body against the other.
+    res.removeHeader?.('etag');
+    const done = rest.find((arg) => typeof arg === 'function');
+    return done ? end.call(this, body, done) : end.call(this, body);
   };
 }
 
