@@ -18,13 +18,17 @@ import { childLists, displayName, enclosingRepeatProp, getTree, subtreeIds } fro
 import { slotDecl } from '@engine/slots';
 import { shownSlots } from '@engine/theme-updates';
 import { TABLE_LIMITS } from '@engine/table';
-import { effectiveTokens, isDraftPage, notFoundLanguageSections } from '@generator/index';
+import { effectiveTokens, isDraftPage, notFoundLanguageSections, publishedState } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict } from '@generator/static-pages';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { familyUses, projectFontFamilies } from '@shared/fonts';
 import { catalogueEntries, getTheme } from '@catalogue/index';
 import { hasCollections } from '@shared/entry-feed';
-import { collectionHasBody, collectionKind, hasArchivePages, hasDetailPages, inSiteFeed, isSyncedCollection, keptPublishedAddresses, pagesPrefix } from '@shared/collections';
+import { collectionHasBody, collectionKind, hasArchivePages, hasDetailPages, inSiteFeed, isDraftEntry, isSyncedCollection, keptPublishedAddresses, pagesPrefix, siteEntries } from '@shared/collections';
+import { loopText, redirectRecord, VIA_SHOWN, redirectSourceProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
+import { redirectHost } from '@generator/host-redirects';
+import { MAX_RESULT_CHARS } from './result';
+import { archivePages } from '@shared/archives';
 import { teaserFields } from '@shared/page-teasers';
 import { pageParents } from '@shared/page-tree';
 import { notFoundCopy } from '@shared/not-found';
@@ -227,12 +231,120 @@ export function visitorTextRead(state: ProjectState, language?: string, keys?: r
 const libraryHasImage = (state: ProjectState, id: unknown) => typeof id === 'string' && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id]?.kind === 'image';
 
 /**
- * The site's own sharing image and icon (whether it has them) and how many old addresses it keeps. What the audit
- * makes of them, and of everything else, is audit_seo's to say.
+ * The site's own sharing image and icon (whether it has them), how many old addresses it keeps, and the host their
+ * redirect rules are written for, once it keeps any or the author chose one (read_project sections ["redirects"] lists
+ * them). What the audit makes of them, and of everything else, is audit_seo's to say.
  */
 function siteSeoSummary(state: ProjectState) {
-  const redirects = (Array.isArray(state.site.redirects) ? state.site.redirects.length : 0) + keptPublishedAddresses(state).length;
-  return { socialImageSet: libraryHasImage(state, state.site.socialImage), faviconSet: libraryHasImage(state, state.site.favicon), ...(redirects ? { redirectCount: redirects } : {}) };
+  // Counted as the redirects section lists them: a damaged one is no redirect.
+  const redirects = (Array.isArray(state.site.redirects) ? state.site.redirects.filter((r) => redirectRecord(r)).length : 0) + keptPublishedAddresses(state).length;
+  const host = redirects || state.site.redirectHost !== undefined ? { redirectHost: redirectHost(state.site) } : {};
+  return { socialImageSet: libraryHasImage(state, state.site.socialImage), faviconSet: libraryHasImage(state, state.site.favicon), ...(redirects ? { redirectCount: redirects } : {}), ...host };
+}
+
+/** The most old addresses one read of read_project's redirects section lists; the next read goes on from nextOffset. */
+export const REDIRECTS_LISTED = 100;
+
+/** Why an old address sends visitors nowhere, in words. */
+function redirectProblemText(p: Exclude<RedirectProblem, { kind: 'chain' }>): string {
+  if (p.kind === 'loop') {
+    // A loop of however many old addresses takes as little room as a chain does: its first few are named.
+    const round = loopText(p.cycle, p.from).split(' → ');
+    return `goes round in a loop: ${round.length > VIA_SHOWN + 1 ? `${round.slice(0, VIA_SHOWN).join(' → ')} → … (${p.cycle.length} addresses in all)` : round.join(' → ')}`;
+  }
+  if (p.kind === 'missing') return `leads to ${p.to}, which the site does not have`;
+  if (p.kind === 'self') return 'leads to itself';
+  return 'leads to something that is not an address of the site';
+}
+
+/**
+ * Every old address the site keeps, as read_project's redirects section gives it: the author's and the ones moves
+ * recorded (site.redirects), then each address an export delivered for a page or entry that has left it since, each
+ * with what it names (pageId, entryId or to) and where it sends visitors on the website now, worked out as the website
+ * does (resolveRedirects, publishedState): a draft holds no address there, and a redirect ending at one is left out
+ * until it is published. One that sends visitors nowhere says why; one the website leaves out says that instead. Each
+ * is changed or removed by its from, whichever kind it is. A long list comes a part at a time, from `offset`, each part
+ * at most REDIRECTS_LISTED and as much as one result holds.
+ */
+export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT_CHARS - 1000) {
+  const stored = Array.isArray(state.site.redirects) ? state.site.redirects.flatMap((r) => redirectRecord(r) ?? []) : [];
+  const published = keptPublishedAddresses(state);
+  const { live, problems } = resolveRedirects(state, 'website');
+  const liveAt = new Map(live.map((l) => [l.from.toLowerCase(), l]));
+  const problemAt = new Map(problems.flatMap((p) => (p.kind === 'chain' ? [] : [[p.from.toLowerCase(), p] as const])));
+  // The places that hold their addresses on the website, as resolveRedirects has them there: no draft page among them.
+  const holders = Object.values(state.pages).filter((p) => !isDraftPage(state, p));
+  const pageAt = new Set(holders.map((p) => p.route.toLowerCase()));
+  const entries = siteEntries({ ...state, pages: Object.fromEntries(holders.map((p) => [p.id, p])) });
+  const entryAt = new Map(entries.map((e) => [e.route.toLowerCase(), e]));
+  const entryIds = new Set(entries.map((e) => e.entry.id));
+  // What an export serves when the site has drafts: publishedState works the redirects out again without them, and
+  // can leave out one the first pass kept (an archive page back at its address once a draft's redirect is gone).
+  const site = publishedState(state);
+  const exported = site === state ? null : new Set(resolveRedirects(site, 'website').live.map((l) => l.from.toLowerCase()));
+  const held = new Set<string>();
+  // A collection's archive pages, by address, worked out only when a redirect to another address might be at one.
+  let archiveAt: Set<string> | undefined;
+  const all = [...stored.map((rule) => ({ rule, kept: false })), ...published.map((rule) => ({ rule, kept: true }))];
+  const rows = all.map(({ rule, kept }) => {
+    const key = rule.from.toLowerCase();
+    const row: Record<string, unknown> = {
+      from: rule.from,
+      ...(rule.pageId !== undefined ? { pageId: rule.pageId } : rule.entryId !== undefined ? { entryId: rule.entryId } : { to: rule.to }),
+      source: kept ? 'published' : rule.custom ? 'author' : 'move',
+      ...(rule.archiveOf !== undefined ? { archiveOf: rule.archiveOf } : {})
+    };
+    // Left out as resolveRedirects leaves it out, in its order: the first one it keeps at an address wins it, so one
+    // before it that leads to nothing leaves the address to the next.
+    const bad = redirectSourceProblem(rule.from);
+    const inactive = bad
+      ? `not an old address the website can keep: ${bad}`
+      : pageAt.has(key)
+        ? 'a page has this address now, so visitors get the page'
+        : entryAt.has(key)
+          ? isDraftEntry(entryAt.get(key)!.entry)
+            ? 'a draft entry has this address, and the website leaves this redirect out with it'
+            : 'an entry has this address now, so visitors get the entry'
+          : held.has(key)
+            ? 'an earlier redirect has this address (update and remove change the first one kept at an address)'
+            : rule.pageId !== undefined && !Object.hasOwn(state.pages, rule.pageId)
+              ? 'the page it leads to is gone'
+              : rule.entryId !== undefined && !entryIds.has(rule.entryId)
+                ? 'the entry it leads to is gone or has no page of its own'
+                : rule.to !== undefined && (archiveAt ??= new Set(archivePages(state).map((p) => p.route.toLowerCase()))).has(key)
+                  ? "a collection's archive page has this address, so visitors get that page"
+                  : null;
+    if (inactive) row.inactive = inactive;
+    else {
+      held.add(key);
+      const at = liveAt.get(key);
+      const problem = problemAt.get(key);
+      if (at) {
+        Object.assign(row, { leadsTo: at.to, title: at.title, ...(at.hops ? { via: at.via } : {}) });
+        if ((at.page && isDraftPage(state, at.page)) || (at.entry && isDraftEntry(at.entry.entry))) row.inactive = 'it leads to a draft, so the website leaves it out until that is published';
+        else if (exported && !exported.has(key)) row.inactive = 'the published website has something else at this address, so it leaves this redirect out';
+      } else if (problem) row.problem = redirectProblemText(problem);
+    }
+    return row;
+  });
+  const start = Math.min(Math.max(0, Math.floor(offset)), rows.length);
+  const part: Array<Record<string, unknown>> = [];
+  let size = 0;
+  for (let i = start; i < rows.length && part.length < REDIRECTS_LISTED; i++) {
+    const len = JSON.stringify(rows[i]).length + 1;
+    // Always at least one, however long, so a read never stops short of where it was sent.
+    if (part.length && size + len > room) break;
+    size += len;
+    part.push(rows[i]);
+  }
+  const next = start + part.length;
+  return {
+    redirectHost: redirectHost(state.site),
+    count: rows.length,
+    ...(start ? { offset: start } : {}),
+    redirects: part,
+    ...(next < rows.length ? { nextOffset: next, note: `Shows ${start + 1}-${next} of ${rows.length}: read the rest with read_project sections ["redirects"] and offset ${next}.` } : {})
+  };
 }
 
 /**

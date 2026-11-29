@@ -17,7 +17,7 @@ import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { isLanguageCode } from '@shared/languages';
 import { VISITOR_TEXT_KEYS, type VisitorTextKey } from '@shared/visitor-text';
-import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, selectionAbridged, tokensSummary, visitorTextRead } from './context';
+import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, redirectsRead, selectionAbridged, tokensSummary, visitorTextRead } from './context';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
 import type { PerformanceStatus } from '@shared/performance';
@@ -87,7 +87,8 @@ export const TOOL_ARGS = {
       .array(z.string().refine((k) => (VISITOR_TEXT_KEYS as readonly string[]).includes(k), 'not a visitor text piece; name one a result lists'))
       .max(VISITOR_TEXT_KEYS.length)
       .optional()
-      .describe('visitorText: only these pieces, as moreKeys lists them.')
+      .describe('visitorText: only these pieces, as moreKeys lists them.'),
+    offset: z.number().int().min(0).optional().describe('redirects: the nextOffset a read returned.')
   }),
   read_page: z.object({ pageId: z.string(), nodeId: z.string().optional().describe('Optional subtree to read.') }),
   inspect_element: z.object({
@@ -282,7 +283,7 @@ export type ToolName = keyof typeof TOOL_ARGS;
 const CONTRACT_READ = 'Read a component contract: property schema, parts, variants, slots and examples. Use before inserting or editing an unfamiliar component.';
 
 const DESCRIPTIONS: Record<ToolName, string> = {
-  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names), the installed components, or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update), or the wording visitors see from the site itself (visitorText, read alone: the author\'s custom wording and the defaults, by language; read it before reviewing, translating or changing that wording with site.update visitorText).',
+  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names), the installed components, redirects (read alone: each old address, where it leads now or why not, and the host; offset continues from nextOffset), or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update), or the wording visitors see from the site itself (visitorText, read alone: the author\'s custom wording and the defaults, by language; read it before reviewing, translating or changing that wording with site.update visitorText).',
   read_page: 'Read a page: its sections and their component instances, props (with list item IDs), variants, style overrides and nested content.',
   inspect_element:
     'Inspect one node: full props, the component property schema, public parts with allowed style controls, variants, slots and its position in the tree. With prop, read one content field whole instead (long rich text as Markdown), a part at a time: call again with the offset each part returns until next is null.',
@@ -358,7 +359,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
  * the name and signature say it all. A tool missing here keeps its description.
  */
 const BRIEFS: Partial<Record<ToolName, string>> = {
-  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, siteCode alone (the site\'s head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one).',
+  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, redirects alone (each old address, where it leads now, and the redirect host; offset goes on from nextOffset), siteCode alone (the site\'s head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one).',
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
@@ -1793,6 +1794,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
   switch (name as ToolName) {
     case 'read_project': {
       const a = args as z.infer<(typeof TOOL_ARGS)['read_project']>;
+      // Each argument goes with the section it reads, never silently ignored.
+      if (a.offset !== undefined && !a.sections?.includes('redirects')) return toolError('INVALID_ARGUMENT', 'offset goes on reading redirects: send it with sections ["redirects"].');
+      if ((a.language !== undefined || a.keys !== undefined) && a.sections?.includes('redirects')) return toolError('INVALID_ARGUMENT', 'language and keys read visitorText: send them with sections ["visitorText"], not with redirects.');
       // The site's own code is read alone, so no summary beside it can push it past what one result holds.
       if (a.sections?.includes('siteCode')) {
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read siteCode on its own: sections ["siteCode"]. Read the other sections in another call.');
@@ -1803,6 +1807,11 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read visitorText on its own: sections ["visitorText"]. Read the other sections in another call.');
         if (a.language !== undefined && !isLanguageCode(a.language)) return toolError('INVALID_ARGUMENT', 'language must be a code such as "fr" or "pt-BR".');
         return { ok: true, content: { revision: host.revision(), visitorText: visitorTextRead(state, a.language, a.keys as VisitorTextKey[] | undefined) } };
+      }
+      // The old addresses the site keeps are read alone too, a part at a time: an imported site can keep thousands.
+      if (a.sections?.includes('redirects')) {
+        if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read redirects on its own: sections ["redirects"]. Read the other sections in another call.');
+        return { ok: true, content: { revision: host.revision(), redirects: redirectsRead(state, a.offset ?? 0) } };
       }
       const out: Record<string, unknown> = projectSummary(state, host.revision());
       if (a.sections?.includes('tokens')) {

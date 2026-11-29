@@ -92,7 +92,8 @@ export const SITE_SEO_ARGS = z
     llmsSummary: text(TEXT_LIMITS.siteDescription),
     webmcp: z.boolean().optional().describe('WebMCP: contact and signup forms and site search as tools AI agents in visitors\' browsers can use.'),
     identity: IDENTITY_ARG.nullable().optional().describe('The publisher, for search and AI answer engines. Its email, telephone, address and hours also show in every section, link and footer row that shows the old value or a sample.'),
-    crawlerPolicy: CRAWLER_POLICY_ARG.nullable().optional().describe('robots.txt.')
+    crawlerPolicy: CRAWLER_POLICY_ARG.nullable().optional().describe('robots.txt.'),
+    redirectHost: z.enum(['cloudflare', 'netlify', 'vercel']).optional().describe('Host the redirect rules are written for.')
   })
   .strict();
 export type SiteSeoArgs = z.infer<typeof SITE_SEO_ARGS>;
@@ -102,7 +103,7 @@ export const PAGE_SEO_DESCRIPTION =
 export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default. structuredData only from facts the author gave; type WebPage clears it; steps replaces the whole list.';
 
 export const SITE_SEO_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity and robots.txt crawler policy. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy and redirectHost. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
 export const SITE_SEO_BRIEF = '"" or [] clears; null resets identity or crawlerPolicy. Identity only from facts the user gave.';
 
 /** The page tool's schema; `onlyPageId` is the one page a run limited to it may change. */
