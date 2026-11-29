@@ -10,6 +10,7 @@ import { formDestinationField } from './destinations';
 import { treeFor } from './model';
 import { showAsset, showLibrary } from './place';
 import { runsOnNode } from '@shared/deploy-target';
+import { showProjectTasks } from './project-tasks';
 
 /** The section of Site styles each site field is in, and the control it is reached by (see SiteStyles): a site image's card, by its first button. */
 const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'], { section: string; focus: string }> = {
@@ -155,6 +156,8 @@ export function openChangeView(view: ChatChangeView, opening: string) {
   const snap = getState().snapshot;
   if (snap?.workspaceKey !== opening) return;
   if (view.kind === 'brief') return setState({ rightTab: 'project', dockOpen: true });
+  // The to-do list, scrolled into view in the Project tab (#1928).
+  if (view.kind === 'tasks') return showProjectTasks(false);
   if (view.kind === 'assets') return view.assetId ? showAsset(opening, view.assetId) : showLibrary(opening);
   // Colors shows one palette at a time: the change's own, at its colour.
   if (view.section === 'tok-color') return openEditorDestination({ kind: 'colors', scheme: view.scheme ?? 'light', ...(view.tokenId ? { token: view.tokenId } : {}) });

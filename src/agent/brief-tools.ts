@@ -110,10 +110,10 @@ const ASKS = /\b(?:(?:how|where)\s+(?:do|can|could|should|would)\s+(?:i|we)\b|(?
 const QUOTED = /“[^”\n]*”|"[^"\n]*"|(^|[\s:(\[])'[^'\n]*'(?=$|[\s.,!?;:)\]])|(^|[\s:(\[])‘[^’\n]*’(?=$|[\s.,!?;:)\]])/g;
 /** A line quoted as a block ("> …") is copy too. */
 const QUOTED_LINE = /^[ \t]*>.*$/gm;
-const unquoted = (text: string) => text.replace(QUOTED_LINE, 'QUOTE').replace(QUOTED, (_m, a?: string, b?: string) => `${a ?? b ?? ''}QUOTE`);
+export const unquoted = (text: string) => text.replace(QUOTED_LINE, 'QUOTE').replace(QUOTED, (_m, a?: string, b?: string) => `${a ?? b ?? ''}QUOTE`);
 /** A message's sentences, each judged on its own: a "don't" or a question in one never reaches another. "e.g." ends none. */
 const SENTENCE_END = /(?<!\b(?:e\.g|i\.e|etc|vs|cf)\.)(?<=[.!?])\s+|\n+/i;
-const sentences = (text: string) => text.split(SENTENCE_END).map((t) => t.trim()).filter(Boolean);
+export const sentences = (text: string) => text.split(SENTENCE_END).map((t) => t.trim()).filter(Boolean);
 /** Whether one sentence asks for a change to the brief, and whether it names the description doing so. */
 function asks(sentence: string): { brief: boolean; description: boolean; edit: boolean } {
   if (DECLINES.test(sentence) || ASKS.test(sentence)) return { brief: false, description: false, edit: false };

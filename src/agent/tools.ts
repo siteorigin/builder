@@ -41,6 +41,7 @@ import { CODE_OPERATIONS, developerModeReason } from '@engine/developer-mode';
 import { changedComponents, componentWarnings, introducedReusability } from './reusability';
 import { runValidateProject, VALIDATE_ARGS, VALIDATE_BRIEF, VALIDATE_DESCRIPTION, VALIDATE_FOCUSED_BRIEF } from './validation';
 import { runUpdateBrief, UPDATE_BRIEF_ARGS, UPDATE_BRIEF_BRIEF, UPDATE_BRIEF_DESCRIPTION, type BriefWriteAllowance } from './brief-tools';
+import { readTasks, runUpdateTasks, UPDATE_TASKS_ARGS, UPDATE_TASKS_BRIEF, UPDATE_TASKS_DESCRIPTION, type TaskWriteAllowance } from './task-tools';
 import { layoutLabel, OP_REACH, type AuthorityGrants, type RequestedScope } from './scope';
 import { collectionRouteOwner, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { digestComponentInspection, inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from './component-inspection';
@@ -83,6 +84,7 @@ const LAYOUT_OWNER = z.object({
 export const TOOL_ARGS = {
   read_project: z.object({
     sections: z.array(z.enum(PROJECT_SECTIONS)).optional(),
+    limit: z.number().int().min(1).max(50).optional().describe('tasks: read at most this many, when long notes would not fit your window.'),
     language: z.string().max(100).optional().describe('visitorText: one language ("fr", "pt-BR").'),
     // The pieces' names are checked, not listed: every tool signature a model reads carries this argument.
     keys: z
@@ -90,7 +92,7 @@ export const TOOL_ARGS = {
       .max(VISITOR_TEXT_KEYS.length)
       .optional()
       .describe('visitorText: only these pieces, as moreKeys lists them.'),
-    offset: z.number().int().min(0).optional().describe('redirects: the nextOffset a read returned.')
+    offset: z.number().int().min(0).optional().describe('redirects and tasks: the nextOffset a read returned.')
   }),
   read_page: z.object({ pageId: z.string(), nodeId: z.string().optional().describe('Optional subtree to read.') }),
   inspect_element: z.object({
@@ -232,6 +234,7 @@ export const TOOL_ARGS = {
   inspect_source_sample: INSPECT_SOURCE_ARGS,
   write_source_converter: WRITE_SOURCE_ARGS,
   update_project_brief: UPDATE_BRIEF_ARGS,
+  update_project_tasks: UPDATE_TASKS_ARGS,
   read_layout: z.object({ owner: LAYOUT_OWNER.optional().describe('The collection layout to read, in a request that may change the whole site.'), nodeId: z.string().optional().describe('Optional subtree to read.') }),
   edit_collection_layout: z.object({
     owner: LAYOUT_OWNER,
@@ -293,7 +296,7 @@ export type ToolName = keyof typeof TOOL_ARGS;
 const CONTRACT_READ = 'Read a component contract: property schema, parts, variants, slots and examples. Use before inserting or editing an unfamiliar component.';
 
 const DESCRIPTIONS: Record<ToolName, string> = {
-  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names), the installed components, redirects (read alone: each old address, where it leads now or why not, and the host; offset continues from nextOffset), or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update), or the wording visitors see from the site itself (visitorText, read alone: the author\'s custom wording and the defaults, by language; read it before reviewing, translating or changing that wording with site.update visitorText).',
+  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names), the installed components, redirects (read alone: each old address, where it leads now or why not, and the host; offset continues from nextOffset), or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update), or the wording visitors see from the site itself (visitorText, read alone: the author\'s custom wording and the defaults, by language; read it before reviewing, translating or changing that wording with site.update visitorText), or the author\'s private to-do list (tasks, read alone: every task with its ID, title, done state, note and link, in the author\'s order; offset goes on from nextOffset).',
   read_page: 'Read a page: its sections and their component instances, props (with list item IDs), variants, style overrides and nested content.',
   inspect_element:
     'Inspect one node: full props, the component property schema, public parts with allowed style controls, variants, slots and its position in the tree. With prop, read one content field whole instead (long rich text as Markdown), a part at a time: call again with the offset each part returns until next is null.',
@@ -353,6 +356,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   inspect_source_sample: INSPECT_SOURCE_DESCRIPTION,
   write_source_converter: WRITE_SOURCE_DESCRIPTION,
   update_project_brief: UPDATE_BRIEF_DESCRIPTION,
+  update_project_tasks: UPDATE_TASKS_DESCRIPTION,
   read_layout: "Read the collection layout this request may change, as it is now: its sections with their props, styles, bindings and nested content, or one node's subtree. Its owner is the layout's, for every operation.",
   edit_collection_layout:
     'Change a collection\'s own layout, which every one of its pages shows: its entry pages (owner kind "template") or its index at the collection\'s address, with the index\'s later pages and category pages (kind "archive"). Read it first with read_layout. action "start" begins the index\'s own layout in place of the ready-made cards (a collection loop of linked titles and excerpts) and returns its sections with their IDs; "edit" applies operations to the layout atomically, each naming no owner, and node.insert without parentId adds a section. In the entry layout an element shows the entry its page is for with node.setBinding { "$entry": field }; inside a collection loop, { "$item": field } shows each row\'s entry. connect_collection_list connects a list or a loop in it. Call it at most once per step.',
@@ -374,7 +378,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
  * the name and signature say it all. A tool missing here keeps its description.
  */
 const BRIEFS: Partial<Record<ToolName, string>> = {
-  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, redirects alone (each old address, where it leads now, and the redirect host; offset goes on from nextOffset), siteCode alone (the site\'s head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one).',
+  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, redirects alone (each old address, where it leads now, and the redirect host; offset goes on from nextOffset), siteCode alone (the site\'s head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one), or tasks alone (the private to-do list; offset from nextOffset).',
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
@@ -418,6 +422,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   inspect_source_sample: INSPECT_SOURCE_BRIEF,
   write_source_converter: WRITE_SOURCE_BRIEF,
   update_project_brief: UPDATE_BRIEF_BRIEF,
+  update_project_tasks: UPDATE_TASKS_BRIEF,
   read_layout: 'The layout this request may change, as it is now, or one node of it.',
   edit_collection_layout: 'Change a collection\'s entry layout (template) or index layout (archive), read first with read_layout. "start" begins the index\'s own layout in place of the ready-made cards; "edit" applies operations, each with no owner. { "$entry": field } binds the entry layout to its entry; { "$item": field } a loop\'s row. Once per step.',
   update_theme_component: UPDATE_THEME_COMPONENT_BRIEF,
@@ -461,7 +466,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   // The project brief is the author's own (#518): a run changes it only with update_project_brief, offered when the
   // author asks (#1407), and session.apply refuses any other brief change from a run.
   'brief.update',
-  // The project's to-do list is the author's alone (#1927): never offered, and session.apply refuses it from a run.
+  // The project's to-do list is the author's (#1927): a run changes it only with update_project_tasks, offered when the
+  // author asks (#1928), and session.apply refuses any other task change from a run.
   'task.add',
   'task.update',
   'task.setDone',
@@ -693,7 +699,7 @@ export const asksToFindText = (text: string): boolean =>
 
 /** A file the author asked for to save (#1926): offered by toolsForRun when the request asks for one. */
 const DOWNLOAD_TOOLS: ToolName[] = ['create_download'];
-const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief']);
+const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
  * health diagnostics and a build of its components in memory (validate_project), measurements of its pages in the
@@ -703,7 +709,7 @@ const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT
 export const ASK_TOOLS: readonly ToolName[] = ['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'search_site_content', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification'];
 /** inspect_layout as a small model's question has it: the whole page at a width, never chosen elements. */
 const ASK_FOCUSED_INSPECT_BRIEF = 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots.';
-export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'write_source_converter', 'update_project_brief', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS]);
+export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'write_source_converter', 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS]);
 
 /** Below this window a model only gets the focused tools: the general operation schema alone would crowd it out. */
 export { FOCUSED_WINDOW_TOKENS };
@@ -731,6 +737,18 @@ const usesAsset = (state: ProjectState, tools: ToolDefinition[]) =>
   JSON.stringify(tools[0].parameters).includes('"assetId"') ||
   // Any of its content tools (a list item's link too), while there is a document to link to.
   (Object.values(state.assets.assets).some((a) => a?.kind === 'document') && tools.some((t) => JSON.stringify(t.parameters).includes(LINK_HELP_MARK)));
+
+/**
+ * read_project as a run without it reads the to-do list (#1928): that section alone, a page at a time. Offered beside
+ * update_project_tasks to a small tool set that has no read_project, so a task the prompt does not list can be found.
+ */
+export function tasksReadTool(): ToolDefinition {
+  const args = z.object({ sections: z.array(z.enum(['tasks'])).min(1).max(1), offset: TOOL_ARGS.read_project.shape.offset, limit: TOOL_ARGS.read_project.shape.limit });
+  const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
+  delete schema.$schema;
+  const text = 'Read the author\'s private to-do list: every task with its ID, title, done state, note and link, in their order. sections is ["tasks"]; offset goes on from nextOffset.';
+  return { name: 'read_project', description: text, brief: text, parameters: schema };
+}
 
 /** The tools of a read-only question: the same small set for every model, with or without a selection. A project with
  *  collections can also have its posts read. */
@@ -1372,6 +1390,10 @@ export interface ToolHost {
   compileAll(): Promise<Diagnostic[]>;
   /** What update_project_brief may do in this run: what the author's own message asked of the brief (#1407), or null. */
   briefWrite?(): BriefWriteAllowance | null;
+  /** What update_project_tasks may do in this run: what the author's own message asked of the to-do list (#1928), or null. */
+  taskWrite?(): TaskWriteAllowance | null;
+  /** Whether this run may read the to-do list: never a live-session guest's (#1928). */
+  tasksReadable?(): boolean;
   /**
    * `targets`: measure only these elements and what is inside them (see layout-targets.ts); omitted, the whole page.
    * `focus`: list only the findings on these elements (validate_project narrowed to them).
@@ -1865,12 +1887,19 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
     case 'read_project': {
       const a = args as z.infer<(typeof TOOL_ARGS)['read_project']>;
       // Each argument goes with the section it reads, never silently ignored.
-      if (a.offset !== undefined && !a.sections?.includes('redirects')) return toolError('INVALID_ARGUMENT', 'offset goes on reading redirects: send it with sections ["redirects"].');
+      if (a.offset !== undefined && !a.sections?.includes('redirects') && !a.sections?.includes('tasks')) return toolError('INVALID_ARGUMENT', 'offset goes on reading redirects or the to-do list: send it with sections ["redirects"] or ["tasks"].');
+      if (a.limit !== undefined && !a.sections?.includes('tasks')) return toolError('INVALID_ARGUMENT', 'limit reads the to-do list: send it with sections ["tasks"].');
       if ((a.language !== undefined || a.keys !== undefined) && a.sections?.includes('redirects')) return toolError('INVALID_ARGUMENT', 'language and keys read visitorText: send them with sections ["visitorText"], not with redirects.');
       // The site's own code is read alone, so no summary beside it can push it past what one result holds.
       if (a.sections?.includes('siteCode')) {
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read siteCode on its own: sections ["siteCode"]. Read the other sections in another call.');
         return { ok: true, content: { revision: host.revision(), siteCode: siteCodeRead(state) } };
+      }
+      // The to-do list is read alone, a page at a time: the author's own, never a guest's to read (#1928).
+      if (a.sections?.includes('tasks')) {
+        if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read tasks on its own: sections ["tasks"]. Read the other sections in another call.');
+        if (host.tasksReadable && !host.tasksReadable()) return toolError('SCOPE_MISMATCH', 'The project\'s to-do list is the author\'s own: this request cannot read it.', { recoverable: false });
+        return { ok: true, content: { revision: host.revision(), tasks: readTasks(state, a.offset ?? 0, a.limit) } };
       }
       // The visitor wording is read alone as well: it is long, and each language is its own read.
       if (a.sections?.includes('visitorText')) {
@@ -2433,6 +2462,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       return runWriteSource(args as z.infer<typeof WRITE_SOURCE_ARGS>, host, callId);
     case 'update_project_brief':
       return runUpdateBrief(args as z.infer<typeof UPDATE_BRIEF_ARGS>, host, callId);
+    case 'update_project_tasks':
+      return runUpdateTasks(args as z.infer<typeof UPDATE_TASKS_ARGS>, host, callId);
     case 'update_theme_component':
       return runUpdateThemeComponent(args as z.infer<typeof UPDATE_THEME_COMPONENT_ARGS>, host, callId);
     case 'update_selected_props':

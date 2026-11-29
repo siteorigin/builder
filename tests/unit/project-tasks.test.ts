@@ -252,7 +252,7 @@ describe('the to-do list in a project session', () => {
     await again.close();
   });
 
-  it('is never changed by the AI, alone or beside another change', async () => {
+  it('is changed by a run only as its task tool composed the change, never alone or beside another change (#1928)', async () => {
     const { dir, s } = await session();
     for (const ops of [[add(A, 'Written by a model')], [{ type: 'site.update', name: 'Elsewhere' }, add(A, 'Slipped in')], [{ type: 'task.setDone', taskId: A, done: true }], [{ type: 'task.clearCompleted' }], [{ type: 'task.remove', taskId: A }]] as EditOperation[][]) {
       const r = await s.apply({ operations: ops }, { label: 'AI', source: 'ai' });
@@ -262,6 +262,20 @@ describe('the to-do list in a project session', () => {
     expect(s.state.tasks).toBeUndefined();
     expect(s.state.site.name).toBe('Harbour Pottery');
     expect(onDisk(dir)).toBeNull();
+    // With the tool's grant: exactly the batch it composed, in order, and nothing it never composes.
+    const granted = [add(A, 'Replace the quotes')] as EditOperation[];
+    const refusedWith = async (operations: EditOperation[], grant: EditOperation[]) => (await s.apply({ operations }, { label: 'AI', source: 'ai', taskWrite: { ops: grant } })).error?.message;
+    expect(await refusedWith([add(A, 'Something else')], granted)).toMatch(/only the changes it composed/);
+    expect(await refusedWith([...granted, add(B, 'Extra')], granted)).toMatch(/only the changes it composed/);
+    expect(await refusedWith([{ type: 'site.update', name: 'Elsewhere' }, ...granted] as EditOperation[], granted)).toMatch(/to-do list alone/);
+    expect(await refusedWith([{ type: 'task.clearCompleted' }], [{ type: 'task.clearCompleted' }] as EditOperation[])).toMatch(/only the changes it composed/);
+    expect(await refusedWith([{ type: 'task.move', taskId: A, anchorId: B, side: 'before' }] as EditOperation[], [{ type: 'task.move', taskId: A, anchorId: B, side: 'before' }] as EditOperation[])).toMatch(/only the changes it composed/);
+    const two = [add(A, 'One'), add(B, 'Two')];
+    expect(await refusedWith([...two].reverse(), two)).toMatch(/only the changes it composed/);
+    expect(s.state.tasks).toBeUndefined();
+    const r = await s.apply({ operations: granted }, { label: 'AI', source: 'ai', taskWrite: { ops: granted } });
+    expect(r.ok).toBe(true);
+    expect(s.state.tasks?.items.map((t) => t.title)).toEqual(['Replace the quotes']);
     await s.close();
   });
 

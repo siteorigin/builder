@@ -54,6 +54,7 @@ describe('activity labels', () => {
       inspect_source_sample: { sourceId: 'news' },
       write_source_converter: { sourceId: 'news' },
       update_project_brief: { action: 'add_note', text: 'x' },
+      update_project_tasks: { changes: [{ action: 'add', title: 'x' }] },
       edit_definition_node: { nodeId: 'n_title' },
       bind_definition_field: { nodeId: 'n_title', field: 'text', binding: { $prop: 'price' } },
       manage_component_state: { change: { action: 'on_click', nodeId: 'n_root', op: 'toggle' } },

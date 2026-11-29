@@ -28,11 +28,12 @@ import { describeOps, InspectionLog, pagesTouched, type Viewport } from './repor
 import { narrowedInspection } from './layout-targets';
 import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, readsBriefNotes, updateBriefTool, withoutBriefAsks } from './brief-tools';
 import type { BriefWriteGrant } from '@shared/brief';
+import type { TaskWriteGrant } from '@shared/tasks';
 import { activityLabel } from './activity-label';
 import { asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, asksForCollection, asksToFindText, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, tasksReadTool, asksForCollection, asksToFindText, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -62,6 +63,7 @@ import { blueprintSection, exampleSection, retrieveBlueprints, retrieveExamples 
 import { changedComponents, introducedReusability, reusabilityNudge } from './reusability';
 import { modelInfo } from './models';
 import { hasBrief, withBrief } from './brief';
+import { asksAboutTasks, ticksOff, hasOpenTasks, TASK_RUN_LABEL, taskWriteIntent, tasksOnly, updateTasksTool, withoutTaskAsks, withTasks } from './task-tools';
 import { MAX_REPLAYED_ANSWER, readRecipient, turnModelText, type Recipient } from '@shared/turn-model';
 import { planReplay, replayStart, summarizeEarlier, summaryText, type EarlierSummary } from '@shared/earlier-summary';
 
@@ -171,7 +173,7 @@ export interface RunSession {
    */
   apply(
     batch: { operations: EditOperation[]; expectedRevision?: number },
-    opts: { label: string; source: 'ai'; runId: string; history: boolean; idempotencyKey?: string; collectionWrite?: CollectionWriteGrant; sourceWrite?: SourceWriteGrant; briefWrite?: BriefWriteGrant; formRouting?: FormRoutingGrant; guard?: (next: ProjectState | null) => ToolError | null }
+    opts: { label: string; source: 'ai'; runId: string; history: boolean; idempotencyKey?: string; collectionWrite?: CollectionWriteGrant; sourceWrite?: SourceWriteGrant; briefWrite?: BriefWriteGrant; taskWrite?: TaskWriteGrant; formRouting?: FormRoutingGrant; guard?: (next: ProjectState | null) => ToolError | null }
   ): Promise<{ ok: boolean; revision: number; results?: unknown[]; error?: ToolError }>;
   /** The main process's single-use grant for a form routing review the user allowed when the app asked; null when it no longer holds. */
   grantFormRouting(reviewId: string): FormRoutingGrant | null;
@@ -861,13 +863,29 @@ function mutatingCall(call: { name: string; arguments: string }): boolean {
 
 /**
  * `constrained`: the model answers in grammar-constrained JSON, reading each tool's signature in the prompt. Every run,
- * a question included, reads the project brief after its instructions when the project has one (#519), unless `brief`
- * is false: a run whose first request fits its window only without the brief.
+ * a question included, reads the project brief after its instructions when the project has one (#519), and the open
+ * tasks of its to-do list (#1928), unless `brief` is false: a run whose first request fits its window only without that
+ * private background (and a collaborator's, which never reads it).
  */
 function systemPrompt(state: ProjectState, run: RunTools, constrained = false, brief = true, mentioned = false): string {
   const text = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '');
-  return brief ? withBrief(text, state, constrained) : text;
+  return brief ? withTasks(withBrief(text, state, constrained), state, constrained) : text;
 }
+
+/** Why a call of the to-do list's own read (tasksReadTool, offered for its one section) asks for more, or null. */
+function tasksReadOutside(tool: ToolDefinition | undefined, args: string): string | null {
+  if (!tool || tool.description !== tasksReadTool().description) return null;
+  let sections: unknown;
+  try {
+    sections = (JSON.parse(args) as { sections?: unknown } | null)?.sections;
+  } catch {
+    sections = undefined;
+  }
+  return Array.isArray(sections) && sections.length === 1 && sections[0] === 'tasks' ? null : 'This request may read only the to-do list: send sections ["tasks"].';
+}
+
+/** Whether the project has private background a prompt shows: the brief, or open tasks. */
+const hasPrivateContext = (state: ProjectState): boolean => hasBrief(state) || hasOpenTasks(state);
 
 /**
  * What a run hears about the editor's own controls (#1405), when it has them: the author asking for them is asking for
@@ -2200,6 +2218,11 @@ export class Orchestrator {
     // author lets it change more than the layout (withBriefTool).
     // An item the message names with `@` (#1999) is read as its kind alone: its name never asks for anything.
     const briefAllowance = !ask && !run.delegation ? briefWriteIntent(maskMentions(userMsg.text), session.state) : null;
+    // So is the to-do list (#1928): only the author's own message, asking in so many words, offers its tool, with only the
+    // actions it asks for.
+    const taskAllowance = !ask && !run.delegation ? taskWriteIntent(maskMentions(userMsg.text)) : null;
+    /** The author's request is about the to-do list: a run without read_project is given the list's own read. */
+    const tasksAsked = !run.delegation && asksAboutTasks(maskMentions(userMsg.text));
     /** The author asks to open an entry, a section or an editor view, or to save a version (#1406): the same, for those tools. */
     const openAsked = !run.delegation && asksToOpenInEditor(userMsg.text, session.state);
     const versionAsked = !run.delegation && asksToSaveVersion(maskMentions(userMsg.text));
@@ -2271,7 +2294,7 @@ export class Orchestrator {
      */
     const completeRun = (named: string) => {
       // A run that changed only the brief is named for that, never with the request's (or the reply's) private words.
-      const label = briefOnly(executedOps) ? BRIEF_RUN_LABEL : named;
+      const label = briefOnly(executedOps) ? BRIEF_RUN_LABEL : tasksOnly(executedOps) ? TASK_RUN_LABEL : named;
       if (delegation) return session.completeRun(guestRunLabel(label, delegation.guestName), delegation.guestName, () => !run.abort.signal.aborted && !delegation.check());
       // A request with a review edition to capture (#1984) is stopped, and undone, up to the moment its changes are kept.
       // So is one that stepped History (#2012): kept after a Stop, its changes would take away the step's Redo.
@@ -2321,7 +2344,16 @@ export class Orchestrator {
     const attachedFiles = attachedFileMap([...earlier, userMsg]);
     /** The run's tools, with update_project_brief when the author's message asked to change the brief. A narrower scope
      *  keeps it: the project's scope check asks the author to widen before it changes anything. */
-    const withBriefTool = (t: RunTools): RunTools => (briefAllowance && t.mode !== 'ask' && t.mode !== 'layout' ? { ...t, tools: [...t.tools, updateBriefTool(briefAllowance.actions)] } : t);
+    const withBriefTool = (t: RunTools): RunTools => {
+      if (t.mode === 'layout' || (!briefAllowance && !taskAllowance && !tasksAsked)) return t;
+      const tools = [...t.tools, ...(briefAllowance && t.mode !== 'ask' ? [updateBriefTool(briefAllowance.actions)] : [])];
+      // A read of the whole list for a set without read_project (a post's, a small model's selection), when the author's
+      // request is about it, so a task the prompt does not list (a done one, or one past its first few) can be found.
+      if ((taskAllowance || tasksAsked) && !tools.some((x) => x.name === 'read_project')) tools.push(tasksReadTool());
+      // The to-do list's tool, with the actions the author asked for.
+      if (taskAllowance && t.mode !== 'ask') tools.push(updateTasksTool(taskAllowance.actions));
+      return tools.length === t.tools.length ? t : { ...t, tools };
+    };
     /**
      * The library's own tools (#1970), when the author's message is about it: saving a component to it, and inserting one
      * from it, which a run limited to less than the site asks to widen for. Never a question's, a guest's, or a run
@@ -2685,10 +2717,10 @@ export class Orchestrator {
     // A change that worked landed, this time or the first time it was sent: a cut report of it never asks for it again.
     const resultItem = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => {
       // (#1984) Every change to the site the model sends ends here, refused before it ran or not; only one that lands clears it.
-      if (MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief') editRefused = outcome.ok ? editRefused && !outcome.mutated : true;
+      if (MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief' && call.name !== 'update_project_tasks') editRefused = outcome.ok ? editRefused && !outcome.mutated : true;
       // A change after the History step (#2012): one refused and never made leaves the request partly done. A second
       // step, refused, is not one of them.
-      if (stepped && MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief' && call.name !== 'step_history') followUpRefused = outcome.ok ? followUpRefused && !outcome.mutated : true;
+      if (stepped && MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief' && call.name !== 'update_project_tasks' && call.name !== 'step_history') followUpRefused = outcome.ok ? followUpRefused && !outcome.mutated : true;
       return resultItemOf(call, outcome);
     };
     const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && mutatingCall(call)), isError: !outcome.ok });
@@ -2906,6 +2938,9 @@ export class Orchestrator {
       // The author's own exports: a collaborator's request never reads them.
       performance: () => (delegation ? null : (this.deps.performance?.() ?? null)),
       briefWrite: () => briefAllowance,
+      taskWrite: () => taskAllowance,
+      // The to-do list is the author's own: a collaborator's request never reads it (#1928).
+      tasksReadable: () => !delegation,
       apply: async (operations, expectedRevision, label, key, grants, requested) => {
         // A question is offered no tool that changes the site; anything that tries anyway is refused here.
         // Nothing in this run can get past these: no corrected call would be applied.
@@ -3004,7 +3039,7 @@ export class Orchestrator {
           const send = (formRouting?: FormRoutingGrant) =>
             session.apply(
               { operations, expectedRevision },
-              { label, source: 'ai', runId, history: false, idempotencyKey: `${runId}:${key}`, ...(collectionWrite ? { collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(formRouting ? { formRouting } : {}), ...(guard ? { guard } : {}) }
+              { label, source: 'ai', runId, history: false, idempotencyKey: `${runId}:${key}`, ...(collectionWrite ? { collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}), ...(formRouting ? { formRouting } : {}), ...(guard ? { guard } : {}) }
             );
           res = await send();
           // Asked once: a batch refused again, with the user's say, changes something they were not shown. Never asked of
@@ -3448,7 +3483,7 @@ export class Orchestrator {
         // The brief is background the author can read for themselves: a request that fits only without it goes out
         // without it, for the rest of the run, before any tool is given up or the run stops. No call names it, so
         // unlike the tools it can go on any step.
-        if (budget.overflow && (turns > 1 || caps.contextWindowKnown) && briefShown && hasBrief(readState())) {
+        if (budget.overflow && (turns > 1 || caps.contextWindowKnown) && briefShown && hasPrivateContext(readState())) {
           briefShown = false;
           system = systemPrompt(readState(), current, constrainedJson, briefShown, mentioned);
           budget = fit();
@@ -3569,7 +3604,7 @@ export class Orchestrator {
             this.emitText(msg, runId);
             continue outer;
           }
-          if (tooLong && briefShown && hasBrief(readState())) {
+          if (tooLong && briefShown && hasPrivateContext(readState())) {
             briefShown = false;
             turns--;
             msg.text = finalText;
@@ -3728,8 +3763,9 @@ export class Orchestrator {
             // A run may not call itself finished with requested pages left as stubs. It is told once.
             // A run limited to one page is held to that page.
             const limitedTo = authority.kind === 'page' ? authority.pageId : null;
-            // What the request asks of the brief is no page work: a note about pages to build later never asks for them now.
-            const pageRequest = briefAllowance ? withoutBriefAsks(requestText) : requestText;
+            // What the request asks of the brief or the to-do list is no page work: a note or a task about pages to build
+            // later never asks for them now.
+            const pageRequest = taskAllowance ? withoutTaskAsks(briefAllowance ? withoutBriefAsks(requestText) : requestText) : briefAllowance ? withoutBriefAsks(requestText) : requestText;
             const stubs = authority.kind === 'site' || limitedTo ? findStubPages(startState, session.state, pageRequest).filter((p) => !limitedTo || p.pageId === limitedTo) : [];
             const rejected = [...macros.drafts.keys()];
             const absent = missing();
@@ -3837,6 +3873,9 @@ export class Orchestrator {
         let mutationTried = false;
         /** The History step landed in this response: every change after it here was planned before it (#2012). */
         let steppedNow = false;
+        // A change in this response that was refused: a task ticked off after it in the same response was planned as if
+        // its work had landed (#1928).
+        let changeRefused = false;
         // An answer that says the author saved edits of their own while it waited (#1281): every change after it in this
         // response was planned before the model knew of them.
         let authorEdited = false;
@@ -3894,6 +3933,7 @@ export class Orchestrator {
             );
             learnResult(call, skipped);
             items.push(resultItem(call, skipped));
+            changeRefused = true;
             // A page it would have made is still owed, whichever tool was to make it.
             for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, planned) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
             continue;
@@ -3910,6 +3950,7 @@ export class Orchestrator {
             );
             learnResult(call, skipped);
             items.push(resultItem(call, skipped));
+            changeRefused = true;
             // Which pages it would create is read from the project the step left, as its retry will be.
             for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, readState()) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
             continue;
@@ -3924,7 +3965,14 @@ export class Orchestrator {
             );
             learnResult(call, skipped);
             items.push(resultItem(call, skipped));
+            changeRefused = true;
             if (call.name === 'apply_operations' && tools.some((t) => t.name === call.name)) for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'skipped' });
+            continue;
+          }
+          if (call.name === 'update_project_tasks' && changeRefused && ticksOff(args)) {
+            const skipped = stamp(toolError('CONFLICT', 'Skipped, not applied: an earlier change in this response was refused, so the work this ticks off may not be done. Fix it first, then tick the task off in a later step.'), readRevision());
+            learnResult(call, skipped);
+            items.push(resultItem(call, skipped));
             continue;
           }
           // Only a change the step offered counts: one refused unoffered (a write in a question) leaves the next to its own refusal.
@@ -3943,7 +3991,7 @@ export class Orchestrator {
           // Only tools offered for this run can be called.
           const offered = tools.some((t) => t.name === call.name);
           // A component the update tool does not offer this run is refused, even from a model that ignored its choices.
-          const outside = offered && call.name === 'update_theme_component' ? outsideOffer(tools.find((t) => t.name === call.name), args) : null;
+          const outside = offered && call.name === 'update_theme_component' ? outsideOffer(tools.find((t) => t.name === call.name), args) : offered && call.name === 'read_project' ? tasksReadOutside(tools.find((t) => t.name === call.name), args) : null;
           const reached: ResultOutcome = !offered
             ? // A question is never offered a change, so none can be made in it; elsewhere one may be offered once the scope widens.
               stamp(toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".`, { recoverable: !(ask && mutating) }), readRevision())
@@ -3961,6 +4009,7 @@ export class Orchestrator {
           // Kept before a repeated failure can end the run with this result never sent. A call Stop cut short is not,
           // unless its change landed first: the outcome says whether it was rolled back.
           if (!signal.aborted || outcome.mutated) learnResult(call, outcome);
+          if (!outcome.ok && mutatingCall(call)) changeRefused = true;
           // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully.
           if (outcome.ok && outcome.mutated) {
             // Whatever comes later in this turn was planned against the revision this just moved.

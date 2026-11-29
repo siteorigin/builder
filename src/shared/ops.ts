@@ -908,8 +908,8 @@ export const OPERATION_SCHEMAS = {
     description: limited(TEXT_LIMITS.projectDescription).optional(),
     notes: limited(TEXT_LIMITS.projectNotes).optional()
   }),
-  // Editor only: the project's private to-do list (#1927), which never reaches the website or the AI. Tasks are named
-  // by their IDs, which the editor makes when it adds one.
+  // The project's private to-do list (#1927), which never reaches the website. Tasks are named by their IDs, which the
+  // editor, or the assistant's update_project_tasks (#1928), makes when it adds one; never offered to a run as operations.
   'task.add': z
     .object({
       type: z.literal('task.add'),

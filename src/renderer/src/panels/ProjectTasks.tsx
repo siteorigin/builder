@@ -2,7 +2,8 @@ import './ProjectTasks.css';
 /**
  * The project's to-do list in the Project tab (#1927): the follow-up work the author keeps track of while building the
  * site, each task optionally leading to the page, section, entry or site setting it is about. It is the project's own,
- * edited like everything else (undo, History) and never reaching visitors, an export or the AI.
+ * edited like everything else (undo, History) and never reaching visitors, an export or a collaborator. The author's
+ * own AI requests read its open tasks, and change it when asked (#1928).
  *
  * Typing a task and pressing Enter adds it and leaves the field ready for the next. A task's title and note are edited
  * where they show; ticking, moving (its menu, or Alt+Up and Alt+Down), linking and removing are gestures, which wait
