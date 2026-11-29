@@ -4493,7 +4493,9 @@ export class Controller {
           if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
           // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.
           if (run && formRoutingReview(r.error)) return { ok: false, message: `“${name}” would change where a contact form sends its messages, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.` };
-          return { ok: false, rejected: true, message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+          // Refused for what it is or where it goes; a conflict with the files on disk is no fault of the place.
+          const rejected = r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT';
+          return { ok: false, ...(rejected ? { rejected: true } : {}), message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
         }
         const last = r.results?.at(-1);
         const definitionId = last?.definitionId;

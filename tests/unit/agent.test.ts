@@ -595,11 +595,11 @@ describe('the personal component library from Chat (#1970)', () => {
     for (const yes of ['Save the Solar Savings Estimator to my personal component library for reuse across projects', 'save it to my library', 'Add the pricing card to the library so I can use it in other projects', 'put this section in my component library'])
       expect(asksToSaveToLibrary(yes), yes).toBe(true);
     // Reading or using the library is not saving to it.
-    for (const no of ['What is in my component library?', 'Insert the estimator from my component library', 'Use a photo from my library', 'Save a version called Launch', 'Write a post about the local library opening'])
+    for (const no of ['What is in my component library?', 'Insert the estimator from my component library', 'Use a photo from my library', 'Save a version called Launch', 'Write a post about the local library opening', 'How do I save this to my library?'])
       expect(asksToSaveToLibrary(no), no).toBe(false);
     for (const yes of ['Insert the estimator from my component library on the About page', 'What saved components do I have?', 'Insert my saved pricing card', 'use the hero I saved in my library', 'add the components I saved'])
       expect(asksToUseLibrary(yes), yes).toBe(true);
-    for (const no of ['Make the hero background blue', 'Add a pricing section to the About page', 'Write a post about the local library opening', 'Save a version called Launch']) expect(asksToUseLibrary(no), no).toBe(false);
+    for (const no of ['Make the hero background blue', 'Add a pricing section to the About page', 'Write a post about the local library opening', 'Save a version called Launch', 'Restore my saved version']) expect(asksToUseLibrary(no), no).toBe(false);
   });
 
   it('lists saved components in search beside the theme and project ones, without code when Developer mode is off', async () => {

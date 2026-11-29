@@ -172,6 +172,8 @@ export function asksToCaptureReviewEdition(text: string): boolean {
  * then is the tool that writes to it offered.
  */
 export function asksToSaveToLibrary(text: string): boolean {
+  // Asking how to save one is a question, never a request to save it.
+  if (HOW_TO.test(text)) return false;
   return new RegExp(String.raw`\b(?:save|add|put|keep|store|copy)\b[^.?!\n]{0,60}?\b(?:to|in|into)\s+` + LIBRARY, 'iu').test(text);
 }
 
@@ -182,7 +184,7 @@ export function asksToSaveToLibrary(text: string): boolean {
  */
 export function asksToUseLibrary(text: string): boolean {
   return (
-    /\b(?:my|personal|component|components)\s+librar(?:y|ies)\b|\bsaved\s+components?\b|\b(?:my|our)\s+saved\b|\bcomponents?\s+(?:i|we)(?:'ve|\s+have)?\s+saved\b/iu.test(text) ||
+    /\b(?:my|personal|component|components)\s+librar(?:y|ies)\b|\bsaved\s+components?\b|\b(?:my|our)\s+saved\s+(?!versions?\b|snapshots?\b)\w|\bcomponents?\s+(?:i|we)(?:'ve|\s+have)?\s+saved\b/iu.test(text) ||
     new RegExp(String.raw`\b(?:from|in)\s+` + LIBRARY, 'iu').test(text)
   );
 }

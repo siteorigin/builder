@@ -210,6 +210,8 @@ export function saveToLibrary(root: string, input: SaveInput, stillWanted?: () =
     };
     const cardText = `${JSON.stringify(card, null, 2)}\n`;
     if (Buffer.byteLength(cardText) > MAX_CARD_BYTES || !readCard(cardText, id)) throw new Error('it needs more components than one saved component can list.');
+    // Asked again as the first file is written: the earlier copy was read meanwhile.
+    if (stillWanted && !stillWanted()) throw new SaveCanceled();
     await atomicWrite(savedPackagePath(root, card), input.text);
     await atomicWrite(cardPath(root, id), cardText);
     await sweep(root, id, card.digest);

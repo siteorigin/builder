@@ -527,6 +527,11 @@ describe('the library through the app (#372)', () => {
     const kept = await a.savedComponents(a.openingKey!);
     expect(await fromA.save(estimatorId, () => false)).toMatchObject({ ok: false, message: 'Canceled' });
     expect(await a.savedComponents(a.openingKey!)).toEqual(kept);
+    // Or stopped while it read the earlier copy, before anything is written.
+    let asks = 0;
+    expect(await fromA.save(estimatorId, () => ++asks < 2)).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(asks).toBe(2);
+    expect(await a.savedComponents(a.openingKey!)).toEqual(kept);
     await a.close();
 
     const b = await opened(await projectFolder(blank('Studio B')));
