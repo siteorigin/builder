@@ -18,7 +18,7 @@ function rowFlag(r: OutlineRow): string | null {
 
 /** Why a heading's level is not offered for change here. */
 function fixedWhy(h: OutlineHeading): string {
-  if (h.rich) return 'A subheading inside rich text: change its level in the text.';
+  if (h.rich) return 'A subheading inside rich text: its level is set in the text.';
   if (h.levelSource) return '';
   return h.owner.kind === 'shell' ? 'Its level is part of the shared header’s or footer’s design.' : 'Its level is part of the component’s design. Edit the component everywhere to change it.';
 }
@@ -35,14 +35,11 @@ function flagHint(r: OutlineRow): string | null {
   if (r.fix || !(r.extraTitle || r.skip)) return null;
   if (r.extraTitle && h.repeated) return 'It repeats on this page, so each copy counts as another title. Give it a lower level, and the page a title shown once.';
   const n = wanted(r);
-  // Rich text writes a subheading's level as the hashes that start its line ("### " is Heading 3, "#### " Heading 4);
-  // it has no Heading 1, 5 or 6, and Heading 2 only in an article's text.
+  // Rich text has Heading 3 and 4 subheadings only (Heading 2 in an article's text), set with the buttons above it.
   if (h.rich) {
-    if (n === 3 || n === 4) return `In the Inspector, change the “${'#'.repeat(h.level)}” at the start of its line in the text to “${'#'.repeat(n)}”.`;
-    // Text can't reach Heading 2 itself: a Heading 2 above it settles the skip, with this one moved up to 3 if it is deeper.
-    return h.level > 3
-      ? `Text holds only Heading 3 and 4 subheadings: add a Heading ${n} above it, then change its “${'#'.repeat(h.level)}” to “###”.`
-      : `Text holds only Heading 3 and 4 subheadings: add a Heading ${n} above this one instead.`;
+    if (n === 3) return r.sharedLevel ? 'This text is shown more than once here, so choosing Heading 3 for its line changes every copy.' : 'Where this text is edited, put the cursor in its line and press Heading 3.';
+    // Text can't reach Heading 2 itself: a Heading 2 above it settles the skip, with this one made 3 if it is deeper.
+    return h.level > 3 ? `Text holds only Heading 3 and 4 subheadings: add a Heading ${n} above it, then make it Heading 3.` : `Text holds only Heading 3 and 4 subheadings: add a Heading ${n} above this one instead.`;
   }
   if (!h.levelSource) return fixedWhy(h);
   if (!offered(r)) return `Its design doesn’t offer Heading ${n} here. Edit the component everywhere to allow it.`;
@@ -191,7 +188,8 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(null);
   };
 
-  const promise = held ? '' : 'Changing a level never changes how a heading looks.';
+  // A subheading in text is styled by its level, so the promise is made only where no flagged heading is one.
+  const promise = held ? '' : flaggedRows.some((r) => r.heading.rich) ? 'A subheading in text takes the look of its new level.' : 'Changing a level never changes how a heading looks.';
   const goTo =
     flagged > 0 ? (
       <button className="btn btn-sm outline-summary-action" onClick={goToFirst}>
@@ -333,7 +331,7 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
                         </span>
                       )}
                       {r.fix && (
-                        <button className="btn btn-sm" tabIndex={fixTab} aria-label={`Make Heading ${r.fix}: ${words}`} title="Changes the heading’s level in the page outline; it looks the same" onClick={() => setLevel(r, r.fix!)}>
+                        <button className="btn btn-sm" tabIndex={fixTab} aria-label={`Make Heading ${r.fix}: ${words}`} title={h.rich ? 'Changes the subheading in its text, which takes that level’s look' : 'Changes the heading’s level in the page outline; it looks the same'} onClick={() => setLevel(r, r.fix!)}>
                           Make Heading {r.fix}
                         </button>
                       )}

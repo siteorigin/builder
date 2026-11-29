@@ -45,6 +45,8 @@ describe('the Blog header-menu checkbox in the Add a collection starters (#1314)
     const open = src.indexOf('<ul className="content-starters">');
     const end = src.indexOf('</ul>', open);
     expect(src.slice(open, end)).toMatch(/c\.id === POSTS_COLLECTION_ID && offersBlog && \(\s*<label className="content-check content-starter-option">/);
-    expect(src.match(/Add a Blog link to the header menu/g)).toHaveLength(1);
+    // Its words name the menus that take the link (#1882), written once, inside that item.
+    expect(src.match(/blogMenuLabel\(menus\)/g)).toHaveLength(1);
+    expect(src.slice(open, end)).toContain('{blogMenuLabel(menus)}');
   });
 });

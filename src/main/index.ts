@@ -581,6 +581,7 @@ const orchestrator = new Orchestrator({
     if (!busy) controller.aiEnded();
   },
   codeEnabled: async () => (await loadSettings()).settings.developerMode,
+  library: () => controller.agentLibrary(),
   perf
 });
 // Only a request that may change the site holds it: a read-only question leaves the author editing, exporting

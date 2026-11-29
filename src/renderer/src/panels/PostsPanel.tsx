@@ -1,9 +1,9 @@
 import './PostsPanel.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Tags, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
-import { headerMenu as findHeaderMenu } from '@engine/tree';
+import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
 import { reviewPostImport } from './PostImportReview';
@@ -17,7 +17,7 @@ import { SourceSyncNote } from './SourceSyncNote';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
 import { sourceFingerprint } from '@shared/sources';
 import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
-import { noteContentChoice, openLayout } from '../lib/actions';
+import { noteContentChoice, openLayout, openSeoChat } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
 import type { CollectionKind, ProjectState } from '@shared/types';
@@ -312,11 +312,15 @@ function AddCollection({ state, onMade, onCancel }: { state: ProjectState; onMad
     if (!r?.ok) return;
     const asked = plan.ops.some((o) => o.type === 'collection.create' && o.addToNavigation);
     const made = r.results?.find((x, i) => plan.ops[i]?.type === 'collection.create');
-    if (asked && made?.addedToNavigation === false) toast('Added the blog. Its link could not join the header menu, which is full or shows links from somewhere else: link one to the Posts index in the header’s menu.', 'info');
+    // Said only when a menu offered didn't take it: otherwise the link is where the offer said.
+    const offered = blogMenuOffer(state);
+    if (asked && made && ((offered.header && made.addedToNavigation === false) || (offered.footer && made.addedToFooter === false))) toast(`Added the blog. ${blogMenuSaid(made, offered)}`, 'info');
     onMade(plan.collectionId);
   };
   const starters = STARTER_COLLECTIONS.filter((c) => c.id !== POSTS_COLLECTION_ID || !Object.hasOwn(state.collections, POSTS_COLLECTION_ID));
-  const offersBlog = starters.some((c) => c.id === POSTS_COLLECTION_ID) && !!findHeaderMenu(state);
+  // The header menu and the footer's links take the blog's link while they can (#1882).
+  const menus = blogMenuOffer(state);
+  const offersBlog = starters.some((c) => c.id === POSTS_COLLECTION_ID) && (menus.header || menus.footer);
   /** The starter's operations, the blog's with the header link when it is asked for. */
   const starterPlan = (id: string) => {
     const plan = starterCollectionOps(getState().snapshot!.state, id);
@@ -378,7 +382,7 @@ function AddCollection({ state, onMade, onCancel }: { state: ProjectState; onMad
             </button>
             {c.id === POSTS_COLLECTION_ID && offersBlog && (
               <label className="content-check content-starter-option">
-                <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} /> Add a Blog link to the header menu
+                <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} /> {blogMenuLabel(menus)}
               </label>
             )}
           </li>
@@ -665,6 +669,15 @@ export function PostsPanel() {
     if (!(await openSaved())) return;
     if (seq !== navigation.current || getState().snapshot?.workspaceKey !== workspaceKey) return;
     setState({ post: { collectionId: collection.settings.id, entryId }, postView: 'write', postReveal: null });
+  };
+
+  /** Edit with AI…: the entry opens as Open does (the one being written is saved first, or kept), then the chat takes it. */
+  const editWithAi = async (entryId: string) => {
+    if (!collection) return;
+    const collectionId = collection.settings.id;
+    await open(entryId);
+    const now = getState().post;
+    if (now?.collectionId === collectionId && now.entryId === entryId) void openSeoChat({ mode: 'edit', scope: 'entry', collectionId, entryId, text: '' });
   };
 
   const create = async () => {
@@ -1187,6 +1200,8 @@ export function PostsPanel() {
       ...(readOnly
         ? []
         : [
+            // The entry opens in the writer and the chat becomes an edit of it alone, the message box ready.
+            { label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void editWithAi(r.id) },
             { label: 'Duplicate as draft', icon: <Copy />, onSelect: () => void duplicate(r.id) },
             { separator: true },
             { label: `Delete ${noun}…`, icon: <Trash2 />, danger: true, onSelect: () => void remove(r.id) }

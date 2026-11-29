@@ -1033,7 +1033,7 @@ function pageHeadingDiagnostics(state: ProjectState, id: string, page: PageDoc):
     out.push({
       severity: 'warning',
       code: 'HEADING_LEVEL_SKIP',
-      message: `${page.title}: ${headingQuote(h.text)} is a Heading ${h.level} right after a Heading ${skip.after}, so the outline skips a level. Make it Heading ${skip.suggest}.`,
+      message: `${page.title}: ${headingQuote(h.text)} is a Heading ${h.level} right after a Heading ${skip.after}, so the outline skips a level. ${h.rich && skip.suggest < 3 ? `Text holds only Heading 3 and 4 subheadings, so add a Heading ${skip.suggest} above it${h.level > 3 ? ', then make it Heading 3' : ''}.` : `Make it Heading ${skip.suggest}.`}`,
       owner,
       nodeId: h.nodeId
     });

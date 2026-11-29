@@ -681,8 +681,9 @@ export type ExportFormat = 'folder' | 'zip';
 export type EditorDestination =
   | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
   | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' }
-  | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' }
-  | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'body'; picture?: number }
+  /** A page's own setting, shown when the page itself is selected: Search & sharing, Structured data, Page, or Header & footer. */
+  | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' | 'route' | 'draft' | 'showHeader' | 'showFooter' }
+  | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body'; picture?: number }
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
   /** Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one. */
   | { kind: 'colors'; scheme: 'light' | 'dark'; token?: string }
@@ -889,16 +890,13 @@ export interface ChatContext {
   task?: 'component';
 }
 
-/** A content field the AI located while answering a question, opened from the answer with "Open in inspector". */
+/** What the AI can point an author to while answering a question: a site setting, a colour, a page's setting, an entry's field, or a placement's content field. */
+export type LocatedDestination = Extract<EditorDestination, { kind: 'site' | 'colors' | 'pageSeo' | 'entry' | 'prop' }>;
+
+/** A place in the editor the AI located while answering a question, opened from the answer with its own button. */
 export interface FieldLocation {
-  owner: OwnerRef;
-  /** The placed component the field belongs to. */
-  nodeId: string;
-  prop: string;
-  /** For a field of one list item: the item, and its field. */
-  itemId?: string;
-  field?: string;
-  /** The Inspector labels that led to it when it was located: page, component, Content, group or list, item, field. */
+  destination: LocatedDestination;
+  /** The labels that led to it when it was located, as the editor shows them: for a placement, page, component, Content, group or list, item, field. */
   path: string[];
 }
 
@@ -1412,6 +1410,8 @@ export interface PostImportResult {
   firstEntryId?: string;
   /** Whether the new blog's link joined the header menu; absent when none was asked for. */
   addedToNavigation?: boolean;
+  /** Whether it joined the footer's links (#1882); absent when none was asked for. */
+  addedToFooter?: boolean;
   /** The pictures that did not come through (the library refused them): the file, the posts that show it, and why. */
   notes?: Array<{ file: string; posts: string[]; reason: string }>;
   message?: string;
@@ -2234,6 +2234,8 @@ export interface BuilderApi {
   on(channel: 'remote:notes', cb: (notes: { joinId: string; notes: LiveNotes }) => void): () => void;
   /** The shown project's pinned notes changed, or whether guests may leave them (#770). */
   on(channel: 'notes:changed', cb: (notes: LiveNotes) => void): () => void;
+  /** The personal component library changed outside the editor's own controls: an AI request saved to it (#1970). */
+  on(channel: 'library:changed', cb: () => void): () => void;
   inspectResult(requestId: string, report: unknown): void;
   componentPreviewResult(requestId: string, results: ComponentPreviewResult[]): void;
   previewControlResult(requestId: string, result: PreviewControlResult): void;

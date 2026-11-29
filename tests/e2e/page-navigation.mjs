@@ -51,16 +51,19 @@ assert.match(await offer.innerText(), /The page was renamed, but these still say
 assert.match(await offer.innerText(), /The address stays \/lookbook\//);
 const heading1 = offer.getByRole('checkbox', { name: 'Page introduction heading' });
 const headerLink = offer.getByRole('checkbox', { name: 'Header menu link' });
+// The page joined the footer's links too when it was added (#1882).
+const footerLink = offer.getByRole('checkbox', { name: 'Footer link' });
 assert.equal(await heading1.isChecked(), true);
 assert.equal(await headerLink.isChecked(), true);
-assert.equal(await offer.getByRole('checkbox').count(), 2, 'only the labels that still say Lookbook are offered');
+assert.equal(await footerLink.isChecked(), true);
+assert.equal(await offer.getByRole('checkbox').count(), 3, 'only the labels that still say Lookbook are offered');
 // Nothing changes until the author answers.
 assert.equal(await heading(), 'Lookbook');
 assert.equal((await menu())[3], 'Lookbook');
 assert.equal(await win.evaluate(() => document.activeElement?.closest('.toast') ?? null), null, 'the offer takes no focus');
 
-step('update both: the heading and header link follow, the address stays');
-await offer.getByRole('button', { name: 'Update 2 labels' }).click();
+step('update all three: the heading and menu links follow, the address stays');
+await offer.getByRole('button', { name: 'Update 3 labels' }).click();
 await offer.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal(await heading(), 'Portfolio'), 30000);
 await eventually(async () => assert.deepEqual(await menu(), ['Home', 'About', 'Contact', 'Portfolio']), 30000);
@@ -87,6 +90,7 @@ await titleField.press('Tab');
 await offer.waitFor();
 assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'About Address', 'focus moved to the address explanation');
 await offer.getByRole('checkbox', { name: 'Header menu link' }).uncheck();
+await offer.getByRole('checkbox', { name: 'Footer link' }).uncheck();
 await offer.getByRole('button', { name: 'Update label' }).click();
 await offer.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal(await heading(), 'Gallery'), 30000);

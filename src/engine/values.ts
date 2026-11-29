@@ -5,7 +5,7 @@ import { collectionRoutes, findEntry } from '@shared/collections';
 import { collectionIndexRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
 import { newId } from '@shared/ids';
-import { fail } from './tree';
+import { fail, topLevelCount } from './tree';
 import { ICONS } from '@shared/icons';
 import { normalizeTable, TABLE_LIMITS, type CellReader } from './table';
 import { declaredTokens } from './tokens';
@@ -421,6 +421,19 @@ const wasEmpty = (schema: PropSchema, stored: unknown): boolean => stored !== un
  * value that was empty already (`stored`: a property made required after it was left empty, or an empty default) may
  * stay empty, so an edit of something else beside it still goes through: the project reports it until it is filled.
  */
+/**
+ * Refuses a menu list (`after`) showing more top-level links than its `maxTopLevel` allows, when it shows more than it
+ * did (`before`): a list over the limit can still be edited down to it (#1931).
+ */
+export function refuseTopLevelGrowth(schema: Extract<PropSchema, { type: 'list' }>, before: unknown, after: ReadonlyArray<unknown>, label: string): void {
+  const most = schema.maxTopLevel;
+  if (most === undefined) return;
+  const now = topLevelCount(schema, after);
+  if (now <= most || now <= (Array.isArray(before) ? topLevelCount(schema, before) : 0)) return;
+  const sub = schema.fields.sub?.type === 'boolean' ? ' Show the rest under a link above (sub: true).' : '';
+  fail(`${label}: at most ${most} items at the top level.${sub}`);
+}
+
 export function requireValue<T>(schema: PropSchema, v: T, label: string, stored?: unknown): T {
   if (schema.required && isEmptyPropValue(schema, v) && !wasEmpty(schema, stored)) fail(requiredMessage(schema, label), REQUIRED_REFUSAL);
   return v;
@@ -543,6 +556,7 @@ export function normalizeProp(schema: PropSchema, v: unknown, state: ProjectStat
       seen.add(n.id);
       return n;
     });
+    refuseTopLevelGrowth(schema, stored, items, label);
     return requireValue(schema, items, label, stored);
   }
   return normalizeScalar(schema, v, state, label, stored);

@@ -174,6 +174,8 @@ export function App() {
       }),
       // Each assistant event timed with the render it sets off, while marks are on (scripts/perf: the chat scenario).
       api.on('ai:event', perfOn ? (e) => perfWork('chat.aiEvent', () => applyAiEvent(e), { kind: e.kind }) : applyAiEvent),
+      // An AI request saved a component to the personal library (#1970): an Insert panel open now lists it.
+      api.on('library:changed', () => setState({ libraryVersion: getState().libraryVersion + 1 })),
       // Asked for only while a project is open, so the editor's code is loaded or on its way (in order: a cancel follows
       // the request it cancels). Answered whatever happens: an editor whose code could not be loaded says so, rather
       // than leave the assistant waiting for an answer.
