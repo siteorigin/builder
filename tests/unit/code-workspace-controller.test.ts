@@ -3,20 +3,20 @@
  * in the opening that asked, saves it as an outside editor would (no History step, no new revision), hands files to
  * the developer's editor only from inside the project, and runs the Svelte check and the project's tests.
  */
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectCheckRun } from '@shared/code-workspace';
 
-const env = vi.hoisted(() => ({ userData: '', trusted: true, toolsReady: true }));
+const env = vi.hoisted(() => ({ userData: '', trusted: true, toolsReady: true, trashed: [] as string[] }));
 // The project's setup trusted and its website tools set up, unless a test says otherwise: what a test run waits on.
 vi.mock('../../src/main/settings', async (original) => ({ ...(await original<typeof import('../../src/main/settings')>()), isTrusted: async () => env.trusted }));
 vi.mock('../../src/main/runtime/manager', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/manager')>()), dependenciesReady: async () => env.toolsReady }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
-  shell: { showItemInFolder: () => undefined, openPath: async () => '' },
+  shell: { showItemInFolder: () => undefined, openPath: async () => '', trashItem: async (p: string) => (env.trashed.push(p), (await import('node:fs')).rmSync(p)) },
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
   dialog: {},
   utilityProcess: {}
@@ -42,6 +42,7 @@ beforeEach(() => {
   env.userData = temp('userdata');
   env.trusted = true;
   env.toolsReady = true;
+  env.trashed = [];
 });
 afterEach(async () => {
   setEditorHandOff(null);
@@ -104,6 +105,46 @@ describe('the code workspace in the controller', () => {
     expect(await c.codeFiles(opening)).toMatchObject({ ok: false, message: expect.stringContaining('Developer mode') });
     expect(await c.saveCodeFile(opening, 'src/lib/util.js', 'x', sha(Buffer.from('export const a = 2;\n')))).toMatchObject({ ok: false });
     expect(readFileSync(join(dir, 'src/lib/util.js'), 'utf8')).toBe('export const a = 2;\n');
+  });
+
+  it('creates, renames and deletes the project’s own code, outside History, the generated server hook giving way to its own (#1873)', async () => {
+    const { c, dir, session, opening, sent } = await opened();
+    const revision = session.revision;
+    const generatedHook = join(dir, 'src/hooks.server.js');
+    expect(existsSync(generatedHook)).toBe(true);
+    // A helper: made, listed and read; nothing generated changes.
+    expect(await c.createCodeFile(opening, 'src/lib/format.ts')).toEqual({ ok: true, path: 'src/lib/format.ts' });
+    const listed = await c.codeFiles(opening);
+    expect(listed.ok && listed.files.map((f) => f.path)).toContain('src/lib/format.ts');
+    expect(await c.createCodeFile(opening, 'src/lib/format.ts')).toMatchObject({ ok: false, reason: 'exists' });
+    expect(await c.createCodeFile(opening, 'src/hooks.server.js')).toMatchObject({ ok: false, reason: 'claimed' });
+    expect(await c.createCodeFile(opening, 'src/lib/siteorigin/x.ts')).toMatchObject({ ok: false, reason: 'refused' });
+    expect(await c.createCodeFile('another-opening', 'src/lib/other.ts')).toMatchObject({ ok: false, reason: 'closed' });
+    // The project's own server hook takes the generated one's place before the call returns.
+    sent.length = 0;
+    expect(await c.createCodeFile(opening, 'src/hooks.server.ts')).toEqual({ ok: true, path: 'src/hooks.server.ts' });
+    expect(readFileSync(join(dir, 'src/hooks.server.ts'), 'utf8')).toContain('sequence(siteoriginHandle, yourHandle)');
+    expect(existsSync(generatedHook)).toBe(false);
+    expect(session.appWrites()('src/hooks.server.ts')).toBe(false);
+    // Renamed away, the generated hook comes back; renamed back, it goes again.
+    const hook = sha(readFileSync(join(dir, 'src/hooks.server.ts')));
+    expect(await c.renameCodeFile(opening, 'src/hooks.server.ts', 'src/lib/hook-draft.ts', hook)).toEqual({ ok: true, path: 'src/lib/hook-draft.ts' });
+    expect(existsSync(generatedHook)).toBe(true);
+    expect(await c.renameCodeFile(opening, 'src/lib/hook-draft.ts', 'src/hooks.server.ts', hook)).toEqual({ ok: true, path: 'src/hooks.server.ts' });
+    expect(existsSync(generatedHook)).toBe(false);
+    // Deleted (to the Trash), the generated hook is back.
+    expect(await c.deleteCodeFile(opening, 'src/hooks.server.ts', 'not-what-was-read')).toMatchObject({ ok: false, reason: 'changed' });
+    expect(await c.deleteCodeFile(opening, 'src/hooks.server.ts', hook)).toEqual({ ok: true });
+    expect(env.trashed).toEqual([join(dir, 'src/hooks.server.ts')]);
+    expect(existsSync(join(dir, 'src/hooks.server.ts'))).toBe(false);
+    expect(existsSync(generatedHook)).toBe(true);
+    // The editor is told, so the preview and Project health follow.
+    expect(sent.some(([ch]) => ch === 'project:changed')).toBe(true);
+    expect(session.revision).toBe(revision);
+    // Developer mode off: nothing is made.
+    await updateSettings({ developerMode: false });
+    expect(await c.createCodeFile(opening, 'src/lib/late.ts')).toMatchObject({ ok: false, reason: 'read-only' });
+    expect(existsSync(join(dir, 'src/lib/late.ts'))).toBe(false);
   });
 
   it('hands only files inside the project to the developer’s editor', async () => {
