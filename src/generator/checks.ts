@@ -721,13 +721,6 @@ export function firstSectionImages(
 }
 
 /**
- * What a page shows that search engines read as structured data: each question and answer of its FAQ sections, in
- * order, and the email addresses, telephone numbers and addresses of each contact section, in its own content and in
- * the shared header and footer it shows. Read as the page renders them (conditions, list items, slot content and the
- * placement's values), from the theme's FAQ and Contact details and project copies of them whose design still has
- * those nodes; what is hidden at every size is left out, as visitors never see it.
- */
-/**
  * What the shared header and footer show as structured data, each worked out by a function of its own: one made inside
  * structuredContent would share its scope (the state and the page it was asked about), which the cache keeps.
  */
@@ -736,10 +729,20 @@ const SHELL_STRUCTURED: Record<ShellPart, (state: ProjectState) => StructuredCon
   footer: (s) => structuredIn(s, [s.site.shell.footer])
 };
 
-export function structuredContent(state: ProjectState, page: PageDoc): StructuredContent {
+/**
+ * What a page shows that search engines read as structured data: each question and answer of its FAQ sections, in
+ * order, and the email addresses, telephone numbers and addresses of each contact section, in its own content and in
+ * the shared header and footer it shows. Read as the page renders them (conditions, list items, slot content and the
+ * placement's values), from the theme's FAQ and Contact details and project copies of them whose design still has
+ * those nodes; what is hidden at every size is left out, as visitors never see it.
+ *
+ * `tree` is a page, an entry's page as its collection's layout shows it (`entryArticle`), or a collection's archive
+ * layout (`archiveLayout`); `shows` says which shared parts it shows, every one for a collection's pages.
+ */
+export function structuredContent(state: ProjectState, tree: NodeTree, shows: (part: ShellPart) => boolean = () => true): StructuredContent {
   // The shared header and footer are read once per run, and a page depends on what they show, not on every edit to them.
-  const shell = (part: ShellPart): StructuredContent => (showsPart(page, part) ? derived(state, `structured:${part}`, SHELL_STRUCTURED[part]) : { faq: [], businesses: [] });
-  const parts = [shell('header'), structuredIn(state, [page]), shell('footer')];
+  const shell = (part: ShellPart): StructuredContent => (shows(part) ? derived(state, `structured:${part}`, SHELL_STRUCTURED[part]) : { faq: [], businesses: [] });
+  const parts = [shell('header'), structuredIn(state, [tree]), shell('footer')];
   return { faq: parts.flatMap((p) => p.faq), businesses: parts.flatMap((p) => p.businesses) };
 }
 
@@ -950,12 +953,18 @@ export function siteShowsCode(state: ProjectState, test: (def: ComponentDefiniti
  */
 export function shownArchiveLayouts(state: ProjectState, archives = archivePages(state)): Array<{ collectionId: string; tree: NodeTree }> {
   return [...new Set(archives.map((p) => p.collectionId))].flatMap((collectionId) => {
-    const settings = state.collections[collectionId]?.settings;
-    if (!settings || !hasArchiveLayout(settings)) return [];
-    const tree = settings.archiveTemplate!;
-    if (!archiveTrees.has(tree)) archiveTrees.set(tree, { collectionId });
-    return [{ collectionId, tree }];
+    const tree = archiveLayout(state, collectionId);
+    return tree ? [{ collectionId, tree }] : [];
   });
+}
+
+/** A collection's archive layout, when its archive pages show one in place of the ready-made cards, read as its own. */
+export function archiveLayout(state: ProjectState, collectionId: string): NodeTree | undefined {
+  const settings = state.collections[collectionId]?.settings;
+  if (!settings || !hasArchiveLayout(settings)) return undefined;
+  const tree = settings.archiveTemplate!;
+  if (!archiveTrees.has(tree)) archiveTrees.set(tree, { collectionId });
+  return tree;
 }
 
 /** The collection whose archive pages each archive layout read by these checks is, so its lists read it as theirs. */

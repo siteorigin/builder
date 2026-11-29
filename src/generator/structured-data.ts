@@ -15,17 +15,17 @@
 import type { NodeTree, ProjectState } from '@shared/types';
 import type { SeoSubject } from '@shared/seo';
 import { isArticleDate } from '@shared/articles';
-import { partsShown } from '@shared/page-shell';
+import { partsShown, showsPart } from '@shared/page-shell';
 import { isHomeVersion } from '@shared/languages';
 import { seoText } from '@shared/seo';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
-import { buildArchiveGraph, buildSeoGraph, graphScriptText, type GraphContribution, type GraphContributor, type JsonValue, type SeoGraph } from './seo-graph';
+import { buildArchiveGraph, buildSeoGraph, graphScriptText, type GraphContext, type GraphContribution, type GraphContributor, type JsonValue, type SeoGraph } from './seo-graph';
 import { derived } from './cache';
 import { archiveMetadata, createSeoResolver, type SeoResolver } from './seo-metadata';
 import { siteArchives } from './archive';
 import type { ArchivePage } from '@shared/archives';
 import { publicUrl } from '@shared/public-url';
-import { structuredContent } from './checks';
+import { archiveLayout, entryArticle as entryPageTree, structuredContent } from './checks';
 import { searchesFromAddress } from './search';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
 
@@ -75,14 +75,32 @@ const entryArticle: GraphContributor = ({ state, meta, ids }) => {
 };
 
 /**
- * A page's FAQ and contact sections, as the page shows them (`structuredContent`). Its questions make the page an FAQ
- * page too, with each question and its answer in the order shown. Each contact section is a part of the page
- * (`#contact`, `#contact-2`, …) about the contact point and places it shows.
+ * What a document shows of FAQ and contact sections (`structuredContent`): a page's content; an entry's page, its
+ * collection's layout as it is shown for the entry; a page of a collection's index or category archive, the archive
+ * layout it shows (the ready-made cards show neither); each with the shared header and footer it shows.
+ */
+function contentShown(state: ProjectState, subject: GraphContext['meta']['subject']) {
+  if (subject.kind === 'page') {
+    const page = Object.hasOwn(state.pages, subject.pageId) ? state.pages[subject.pageId] : undefined;
+    return page ? structuredContent(state, page, (part) => showsPart(page, part)) : null;
+  }
+  const collection = state.collections[subject.collectionId];
+  if (!collection) return null;
+  if (subject.kind === 'entry') {
+    const entry = collection.entries[subject.entryId];
+    return entry ? structuredContent(state, entryPageTree(state, collection, entry)) : null;
+  }
+  return structuredContent(state, archiveLayout(state, subject.collectionId) ?? { rootIds: [], nodes: {} });
+}
+
+/**
+ * A document's FAQ and contact sections, as it shows them (contentShown). Its questions make the page an FAQ page too,
+ * with each question and its answer in the order shown. Each contact section is a part of the page (`#contact`,
+ * `#contact-2`, …) about the contact point and places it shows.
  */
 const pageContent: GraphContributor = ({ state, meta, ids }) => {
-  if (meta.subject.kind !== 'page') return null;
-  const page = state.pages[meta.subject.pageId];
-  const found = structuredContent(state, page);
+  const found = contentShown(state, meta.subject);
+  if (!found) return null;
   const extend: NonNullable<GraphContribution['extend']> = [];
   if (found.faq.length)
     extend.push({
