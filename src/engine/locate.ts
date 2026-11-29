@@ -96,7 +96,7 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
   const name = displayName(state, node);
   // A contact form's Content leaves out the settings of the services it is not using, and a header without a logo
   // leaves out the logo's size.
-  const groups = fieldsOf(def.properties, [...(formServiceSetup(def, node.props)?.hidden ?? []), ...headerHiddenProps(state, def, node.props)]);
+  const groups = fieldsOf(def.properties, [...(formServiceSetup(def, node.props, state.site)?.hidden ?? []), ...headerHiddenProps(state, def, node.props)]);
   const group = groups.find((g) => g.items.some((i) => i.key === prop));
   const entry = group?.items.find((i) => i.key === prop);
   const keys = (gs: typeof groups) => gs.flatMap((g) => g.items.map((i) => i.key)).join(', ');

@@ -14,6 +14,7 @@ import { checkCrawlerPath, checkCrawlerToken, CRAWLER_LIMITS, CRAWLER_PRESETS, F
 import { MAX_BROWSE_KEYS } from './collection-browse';
 import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
 import { FATHOM_ID_MAX } from './integrations';
+import { TASK_ID, TASK_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
 
 /**
  * The single, versioned operation union used by manual editing and by the AI agent.
@@ -113,7 +114,7 @@ const uiStateDecl = z.object({
 });
 /** How a divider's shape is offered: the same words wherever one can be set. */
 export const DIVIDER_SHAPE_TEXT =
-  'How the divider is drawn: "line" (default) is a plain rule; "angle" and "wave" are decorative section-edge bands and "icon" a hairline either side of an icon, drawn in the divider\'s text color (its "color" style) and hidden from screen readers.';
+  'How the divider is drawn: "line" (default) is a plain rule, which screen readers announce as a separator. The others are decorative rules inside content, drawn in the divider\'s text color (its "color" style) and hidden from screen readers: "wave" a fine wavy line, "angle" a fine zigzag line, "icon" a hairline either side of an icon. None is a full-width edge between two sections.';
 const link = z.object({
   type: z.enum(['none', 'page', 'url', 'email', 'tel', 'anchor', 'document', 'collection']),
   target: z.string().describe('Page ID for page links, https URL, email address, phone number, anchor ID, a document asset ID, or a collection ID for a link to that collection\'s index (such as the blog\'s list of posts).'),
@@ -329,22 +330,29 @@ const COLLECTION_SETTINGS = {
  * decides what is saved, so nothing it takes is refused first.
  */
 const loose = (limit: number) => z.string().max(limit * 2 + 40);
-const STRUCTURED_DATA_PATCH = z
+const structuredDataPatch = (described: boolean) => {
+  /** The fact's own words are left out where the tool's description already lists the facts. */
+  const note = <T extends z.ZodType>(schema: T, text: string): T => (described ? schema.describe(text) : schema);
+  return z
   .object({
-    type: z.enum(PAGE_STRUCTURED_TYPES).optional().describe('What the page is. "WebPage" removes the type and its facts; another type drops the facts of the one before.'),
-    serviceType: loose(STRUCTURED_LIMITS.text).optional().describe('Service: what kind of service, e.g. "Pottery classes".'),
-    areaServed: loose(STRUCTURED_LIMITS.text).optional().describe('Service: where it is offered, e.g. "Cape Town".'),
-    price: loose(STRUCTURED_LIMITS.price).optional().describe('Product: a number, e.g. "129.50".'),
-    currency: loose(3).optional().describe('Product: ISO 4217 code, e.g. "ZAR".'),
-    availability: z.enum(['', ...PRODUCT_AVAILABILITY] as const).optional().describe('Product.'),
-    offerUrl: loose(STRUCTURED_LIMITS.url).optional().describe('Product: where to buy it (https://…).'),
-    startDate: loose(25).optional().describe('Event: YYYY-MM-DD, or YYYY-MM-DDThh:mm with an optional +hh:mm offset.'),
-    endDate: loose(25).optional().describe('Event: as startDate.'),
-    venue: loose(STRUCTURED_LIMITS.text).optional().describe('Event: the venue\'s name.'),
-    address: loose(STRUCTURED_LIMITS.address).optional().describe('Event: the venue\'s address on one line.'),
-    steps: z.array(loose(STRUCTURED_LIMITS.step)).max(STRUCTURED_LIMITS.steps * 4).optional().describe('HowTo: every step in order. Replaces the list.')
+    type: note(z.enum(PAGE_STRUCTURED_TYPES), 'What the page is. "WebPage" removes the type and its facts; another type drops the facts of the one before.').optional(),
+    serviceType: note(loose(STRUCTURED_LIMITS.text), 'Service: what kind of service, e.g. "Pottery classes".').optional(),
+    areaServed: note(loose(STRUCTURED_LIMITS.text), 'Service: where it is offered, e.g. "Cape Town".').optional(),
+    price: note(loose(STRUCTURED_LIMITS.price), 'Product: a number, e.g. "129.50".').optional(),
+    currency: note(loose(3), 'Product: ISO 4217 code, e.g. "ZAR".').optional(),
+    availability: note(z.enum(['', ...PRODUCT_AVAILABILITY] as const), 'Product.').optional(),
+    offerUrl: note(loose(STRUCTURED_LIMITS.url), 'Product: where to buy it (https://…).').optional(),
+    startDate: note(loose(25), 'Event: YYYY-MM-DD, or YYYY-MM-DDThh:mm with an optional +hh:mm offset.').optional(),
+    endDate: note(loose(25), 'Event: as startDate.').optional(),
+    venue: note(loose(STRUCTURED_LIMITS.text), 'Event: the venue\'s name.').optional(),
+    address: note(loose(STRUCTURED_LIMITS.address), 'Event: the venue\'s address on one line.').optional(),
+    steps: note(z.array(loose(STRUCTURED_LIMITS.step)).max(STRUCTURED_LIMITS.steps * 4), 'HowTo: every step in order. Replaces the list.').optional()
   })
   .strict();
+};
+export const STRUCTURED_DATA_PATCH = structuredDataPatch(true);
+/** The same patch without a description for each fact, for tools whose description lists them. */
+export const STRUCTURED_DATA_PATCH_BRIEF = structuredDataPatch(false);
 
 const CANONICAL_DESCRIPTION = 'The full address (https://…) search engines are told is the original, when it is published elsewhere first. "" uses its own public URL.';
 
@@ -382,7 +390,7 @@ const REDIRECT_PATH_MAX = 2000;
 const REDIRECT_TARGET = {
   pageId: z.string().optional().describe('A page, by ID: the redirect follows it to wherever it moves.'),
   entryId: z.string().optional().describe('A collection entry (a post), by ID: the redirect follows it to wherever it moves.'),
-  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then.')
+  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
 };
 
 export const OPERATION_SCHEMAS = {
@@ -398,7 +406,7 @@ export const OPERATION_SCHEMAS = {
       .describe(
         'What the page starts with, from the sections the theme has. Omitted or "empty": no sections. "intro": a page introduction showing the title. "services": the introduction, service cards and a text section. "about": the introduction, a story beside an image and the team. "contact": the introduction, contact details and a contact form. "pricing": the introduction, pricing plans and questions about pricing. "faq": the introduction and expandable questions and answers. Each fills in the theme\'s sample text, to be replaced. "article" makes a dated article (news, an announcement): it adds an Article header showing the title, date, byline and excerpt, and a text section for the body.'
       ),
-    addToNavigation: z.boolean().optional().describe('Also add a link to the new page to the shared header navigation (a child page\'s link goes under its parent\'s).'),
+    addToNavigation: z.boolean().optional().describe('Also add a link to the new page to the shared header navigation (a child page\'s link goes under its parent\'s) and, for a page at the top level, to the end of the shared footer\'s links. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter).'),
     draft: z.boolean().optional().describe('true makes the new page a draft: editable and previewed, but left out of the exported website. An old address kept working at its route keeps sending visitors on until it is published.'),
     ...ARTICLE_FIELDS,
     newsHidden: z.boolean().optional().describe('Articles only. true keeps the new article out of every News list while the page is published.')
@@ -428,7 +436,7 @@ export const OPERATION_SCHEMAS = {
     ...ARTICLE_FIELDS,
     article: z.literal(false).optional().describe('false makes a dated article an ordinary page again: its date, byline and excerpt are removed and News lists no longer show it.'),
     newsHidden: z.boolean().optional().describe('Articles only. true leaves this article out of every News list while the page stays published; false lists it again.'),
-    structuredData: STRUCTURED_DATA_PATCH.optional().describe('What the page is for search engines: one of the publisher\'s own services, products, events or guides, with its facts. Only the fields given change; "" (or [] for steps) clears one.')
+    structuredData: STRUCTURED_DATA_PATCH.optional().describe('What the page is for search engines: one of the publisher\'s own services, products, events or guides, with its facts. Only from facts the author gave or the page shows, never invented. Only the fields given change; "" (or [] for steps) clears one.')
   }),
   'page.duplicate': z.object({ type: z.literal('page.duplicate'), pageId: z.string(), title: z.string().optional(), draft: z.boolean().optional() }),
   'page.reorder': z.object({ type: z.literal('page.reorder'), pageIds: z.array(z.string()) }),
@@ -648,11 +656,14 @@ export const OPERATION_SCHEMAS = {
       owner,
       nodeId: z.string().describe('Instance node ID.'),
       prop: z.string().describe('The table property.'),
-      action: z.enum(['setCell', 'renameColumn', 'insertRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn']),
+      action: z.enum(['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn']),
       rowId: z.string().optional().describe('The row to change (setCell, removeRow, moveRow).'),
-      columnId: z.string().optional().describe('The column to change (setCell, renameColumn, removeColumn, moveColumn).'),
+      columnId: z.string().optional().describe('The column to change (setCell, renameColumn, alignColumn, removeColumn, moveColumn).'),
       index: z.number().int().min(0).optional().describe('Position for insert or move. Inserts default to the end.'),
-      value: z.string().optional().describe("setCell: the cell's text. renameColumn and insertColumn: the column's name."),
+      value: z
+        .union([z.string(), z.array(z.unknown())])
+        .optional()
+        .describe("setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links (or its spans). renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."),
       cells: z.array(z.string()).optional().describe("insertRow: the new row's cells in column order.")
     })
     .describe('Change one cell, row or column of a table property by its ID. Other cells stay where they are. Replace a whole table with instance.setProp.'),
@@ -718,7 +729,7 @@ export const OPERATION_SCHEMAS = {
     name: z.string().min(1).max(80).optional(),
     language: z.string().max(20).optional(),
     direction: z.enum(['auto', 'ltr', 'rtl']).optional().describe('Which way the site\'s text runs. "auto" (the default) follows the language: right to left for Arabic, Hebrew, Persian or Urdu, left to right otherwise.'),
-    description: limited(TEXT_LIMITS.siteDescription).optional(),
+    description: limited(TEXT_LIMITS.siteDescription).optional().describe('The site\'s default search description. The shared footer\'s tagline that says the old description says the new one; a tagline of the author\'s own stays.'),
     baseUrl: z.string().max(200).optional(),
     favicon: z.string().nullable().optional(),
     socialImage: z.string().nullable().optional(),
@@ -814,7 +825,7 @@ export const OPERATION_SCHEMAS = {
         text: z.record(z.string(), z.string().max(VISITOR_TEXT_LIMIT)).describe(`Wording by key (${VISITOR_TEXT_KEYS.join(', ')}). "" goes back to the wording used without it. {braced} names are filled in.`)
       })
       .optional()
-      .describe('What the site says on its own (skip link, menu button, form progress, search, image viewer) in one language. Built in for en, ar, he.'),
+      .describe('What the site says on its own (skip link, menu button, form progress, search, image viewer) in one language. Built in for en, ar, he, es, fr, de, pt, it, nl, ja, zh (Simplified and Traditional) and ko; read_project sections ["visitorText"] shows the wording now.'),
     identity: z
       .object({
         kind: z.enum(['Organization', 'LocalBusiness', 'Person']).nullable().optional().describe('Who publishes the site. Unset: described as an organization named after the site.'),
@@ -861,6 +872,29 @@ export const OPERATION_SCHEMAS = {
     description: limited(TEXT_LIMITS.projectDescription).optional(),
     notes: limited(TEXT_LIMITS.projectNotes).optional()
   }),
+  // Editor only: the project's private to-do list (#1927), which never reaches the website or the AI. Tasks are named
+  // by their IDs, which the editor makes when it adds one.
+  'task.add': z
+    .object({
+      type: z.literal('task.add'),
+      taskId: TASK_ID,
+      title: TASK_TITLE,
+      note: TASK_NOTE.optional(),
+      target: TASK_TARGET.optional(),
+      beforeId: TASK_ID.optional().describe('The task the new one goes before; the end of the list without one.')
+    }),
+  'task.update': z
+    .object({
+      type: z.literal('task.update'),
+      taskId: TASK_ID,
+      title: TASK_TITLE.optional(),
+      note: TASK_NOTE.nullable().optional().describe('null or "" takes the note away.'),
+      target: TASK_TARGET.nullable().optional().describe('null takes the link away.')
+    }),
+  'task.setDone': z.object({ type: z.literal('task.setDone'), taskId: TASK_ID, done: z.boolean() }),
+  'task.move': z.object({ type: z.literal('task.move'), taskId: TASK_ID, anchorId: TASK_ID, side: z.enum(['before', 'after']) }),
+  'task.remove': z.object({ type: z.literal('task.remove'), taskId: TASK_ID }),
+  'task.clearCompleted': z.object({ type: z.literal('task.clearCompleted') }),
 
   'component.create': z
     .object({
@@ -937,7 +971,7 @@ export const OPERATION_SCHEMAS = {
     ),
   'component.duplicate': z.object({ type: z.literal('component.duplicate'), definitionId: z.string(), name: z.string().min(1).max(60) }),
   'component.rename': z.object({ type: z.literal('component.rename'), definitionId: z.string(), name: z.string().min(1).max(60), description: z.string().max(300).optional() }),
-  // Editor only: where Insert and quick-add put a new placement of a project component (#661).
+  // Where Insert and quick-add put a new placement of a project component (#661), chosen in Component Studio or by a run on its design (#1980).
   'component.setInsertAs': z
     .object({ type: z.literal('component.setInsertAs'), definitionId: z.string(), insertAs: z.enum(['section', 'element']).nullable() })
     .describe('Where Insert puts a new placement: one of a page\'s sections, or an element inside a layout; null lets the editor tell from the design.'),
@@ -989,11 +1023,11 @@ export const OPERATION_SCHEMAS = {
     schema: z.record(z.string(), z.unknown()).describe('{ type, label, default, ... } as in component.createCode.')
   }),
   'component.removePropSchema': z.object({ type: z.literal('component.removePropSchema'), definitionId: z.string(), prop: z.string() }),
-  // The editor's property list in Edit everywhere. Not offered to the model.
+  // The editor's property list in Edit everywhere, or a run on the component's design (#1980).
   'component.orderProperties': z.object({
     type: z.literal('component.orderProperties'),
     definitionId: z.string(),
-    order: z.array(z.string()).describe('Every property name of the component, each once, in the order placements list them.')
+    order: z.array(z.string()).describe('Every property name of the component, each once, in the order placements list them. Only the order changes: every binding and placement value stays, so never remove and re-add a property to move it.')
   }),
   'component.setPropDefault': z.object({
     type: z.literal('component.setPropDefault'),
@@ -1084,7 +1118,7 @@ export const OPERATION_SCHEMAS = {
       type: z.literal('collection.create'),
       collectionId: z.string().max(60).describe('Stable lowercase ID and folder name, such as "posts" or "case-studies". "posts" is the ready-made blog: Posts at /blog/, with categories and tags.'),
       ...COLLECTION_SETTINGS,
-      addToNavigation: z.boolean().optional().describe('Also add a link to the collection\'s index (its list of entries) to the shared header navigation, while the menu has room.')
+      addToNavigation: z.boolean().optional().describe('Also add a link to the collection\'s index (its list of entries) to the shared header navigation and the shared footer\'s links, each while it has room; the result says which did (addedToNavigation, addedToFooter).')
     })
     .describe('Add a collection of entries kept apart from the pages, such as blog posts or projects.'),
   'collection.update': z.object({

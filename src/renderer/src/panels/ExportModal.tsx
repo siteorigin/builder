@@ -4,7 +4,7 @@ import { ChevronRight, CircleAlert, CircleCheck, Cloud, Copy, FolderCode, Globe,
 import { describeDraftLink, publicationIds, publicationPlan, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
-import { BUILD_FAILED_UNPLACED, type Diagnostic, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportResult, type RecentExport } from '@shared/api';
+import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportProgress, type ExportResult, type ExportStage, type RecentExport } from '@shared/api';
 import { api, editRunStatus, getState, keepSamples, setState, toast, useStore } from '../store';
 import { Modal, Segmented, Spinner, openSection } from '../components/ui';
 import { goToShellPart, openAsset, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
@@ -18,7 +18,7 @@ import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees }
 import { publishedState } from '@generator/index';
 import { destinationLabel, entryTextDestination, noteState } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
-import { dialogFixLines, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, type FixLine, type HealthNotes } from '../lib/export-summary';
+import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { ClientReview, type ReviewBusy } from './ClientReview';
@@ -39,6 +39,31 @@ const NOT_STARTED = 'The export didn’t start, because a change isn’t saved y
 let reports = 0;
 /** A new export report's id: unique for this editor's lifetime, across every opening of the dialog. */
 const newReportId = () => `${Date.now().toString(36)}-${++reports}`;
+/** A new website export's ID (#1891): its stages are said with it, and it is called off by it. */
+const newRunId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+/**
+ * What the dialog says a website export is doing (#1891): the stage the main process last said it reached (before it
+ * says any, its edits are saved and the folder chosen), and once Cancel export was used, that it is being called off.
+ * Saving wins over that: a word to stop that crossed it on the way comes too late. `count` is the pages whose check has
+ * ended so far, whatever it found (a page that could not be opened is named once the export ends).
+ */
+export function exportStageText(stage: ExportStage | null, zip: boolean, stopping: boolean): { title: string; hint: string; count?: string } {
+  if (stage?.phase === 'save') return { title: 'Saving the export…', hint: 'Almost done. It can no longer be canceled.' };
+  if (stopping) return { title: 'Canceling the export…', hint: 'Nothing is saved, and earlier exports stay as they are.' };
+  switch (stage?.phase) {
+    case 'build':
+      return { title: 'Building your website…', hint: 'Every page is made from the project. This can take a few minutes for a large site.' };
+    case 'verify':
+      return { title: 'Checking the built files…', hint: 'Every page must be there, with nothing of the editor left in.' };
+    case 'browser':
+      return { title: 'Checking each page in a browser…', hint: 'Each page is opened as a visitor’s browser opens it.', count: `${stage.done} of ${stage.total} ${stage.total === 1 ? 'page' : 'pages'} done` };
+    case 'package':
+      return { title: zip ? 'Putting the ZIP file together…' : 'Putting the export folder together…', hint: 'Almost done.' };
+    default:
+      return { title: 'Preparing your website…', hint: 'Copying the project and its images to build from. This can take a few minutes for a large site.' };
+  }
+}
 
 /** A window too short to spare the room folds even a short list of links to drafts, so the choices stay in view. */
 const SHORT_WINDOW = '(max-height: 720px)';
@@ -422,6 +447,83 @@ function NoteLine({ note, project, forms, trees, disabled }: { note: ExportNote;
   );
 }
 
+/** More pages than this a browser check left to do are listed behind a disclosure. */
+const FEW_PAGES = 3;
+
+/**
+ * The pages a delivered website's browser check left to do (#1890), every one of them with why: those it could not
+ * open, which can be copied as addresses and, from a folder's preview, checked again, and those a later check found
+ * showing the site's error page. Without a preview, it says how to check them by hand.
+ */
+function BrowserCheckPages({ check, record, disabled }: { check: ExportBrowserCheck; record?: RecentExport; disabled: boolean }) {
+  const listId = useId();
+  const pages = [...check.failed.map((p) => ({ ...p, failed: true })), ...check.unchecked.map((p) => ({ ...p, failed: false }))];
+  const [open, setOpen] = useState(pages.length <= FEW_PAGES);
+  const [said, setSaid] = useState('');
+  const [checking, setChecking] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(uncheckedAddresses(check));
+      setSaid(`Copied ${check.unchecked.length === 1 ? 'the page path' : `${check.unchecked.length} page paths`} to the clipboard.`);
+    } catch {
+      setOpen(true);
+      setSaid('Could not copy. Select the page paths and copy them.');
+    }
+  };
+  const again = async () => {
+    setChecking(true);
+    setSaid('Opening the pages in a browser…');
+    try {
+      const r = await api.project.recheckExportPages(check.id);
+      if (!r.ok) return setSaid(r.message);
+      const left = r.check.unchecked.length;
+      // Its button goes with the last page to check: focus that was on it stays with what the check said.
+      const at = document.activeElement;
+      if (!left && (at === document.body || rootRef.current?.contains(at))) rootRef.current?.focus();
+      setSaid(`${r.passed === 1 ? '1 page opened as it should' : `${r.passed} pages opened as they should`}.${left ? ` ${left === 1 ? '1 page is' : `${left} pages are`} still to check.` : ''}`);
+    } catch (e) {
+      setSaid((e as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  };
+  const fromPreview = !!record?.previewUrl;
+  return (
+    <div className="export-browser-check" data-testid="export-browser-check" ref={rootRef} tabIndex={-1}>
+      <div className="row wrap" style={{ gap: 6 }}>
+        {pages.length > 0 && (
+          <button type="button" className="btn btn-sm btn-ghost export-details-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+            <ChevronRight size={14} /> {`${open ? 'Hide' : 'Show'} ${pages.length === 1 ? 'the page' : `the ${pages.length} pages`}`}
+          </button>
+        )}
+        {check.unchecked.length > 0 && fromPreview && (
+          <button type="button" className="btn btn-sm btn-primary" disabled={disabled || checking} onClick={() => void again()}>
+            {checking ? 'Checking…' : check.unchecked.length === 1 ? 'Check it again' : 'Check these pages again'}
+          </button>
+        )}
+        {check.unchecked.length > 0 && (
+          <button type="button" className="btn btn-sm" onClick={() => void copy()}>
+            <Copy size={13} /> {check.unchecked.length === 1 ? 'Copy page path' : 'Copy page paths'}
+          </button>
+        )}
+        <span className="faint" role="status" style={{ fontSize: 12 }}>
+          {said}
+        </span>
+      </div>
+      {check.unchecked.length > 0 && !fromPreview && record && <p className="export-browser-check-how">{browserCheckByHand(check, record.format)}</p>}
+      {/* A stop of its own while open, so a long list scrolls from the keyboard. */}
+      <ul id={listId} hidden={!open || !pages.length} className="export-browser-check-list" tabIndex={open ? 0 : -1} aria-label="Pages to check">
+        {pages.map((p) => (
+          <li key={`${p.failed ? 'failed' : 'unchecked'}${p.route}`} className={p.failed ? 'is-failed' : undefined}>
+            <code>{`${check.basePath}${p.route}`}</code> {p.title && <span>{p.title}</span>} <span className="faint">({p.failed ? p.detail : `not checked: ${p.detail}`})</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /**
  * What a failed build said, for the author to read and copy into a support request. Copying works with the details
  * closed; a clipboard that is unavailable or refuses says so, and the text can still be selected.
@@ -528,6 +630,15 @@ export function ExportModal() {
   // What the website shows now, read once for every note about an earlier export.
   const liveTrees = useMemo(() => (state ? websiteTrees(publishedState(state)) : []), [state]);
   const [busy, setBusy] = useState<ExportKind | null>(null);
+  // The website export under way (#1891): its ID, whether the main process has been asked for it yet (its edits are
+  // saved first), and whether the author called it off. The stage it last said it reached, and that it is being called off.
+  const siteRun = useRef<{ id: string; asked: boolean; stopAsked: boolean } | null>(null);
+  const [stage, setStage] = useState<ExportStage | null>(null);
+  const [stopping, setStopping] = useState(false);
+  // What a website export the author called off said, until the next export or the options are shown again.
+  const [cancelled, setCancelled] = useState('');
+  // Only the export under way's stages: one that has ended, or another editor's, says nothing here.
+  useEffect(() => api.on('export:progress', ({ id, ...p }: ExportProgress) => void (id && id === siteRun.current?.id && setStage(p as ExportStage))), []);
   // Client review pages (#1134) work on their own, in their own section; nothing else starts while they do.
   const [reviewBusy, setReviewBusy] = useState<ReviewBusy | null>(null);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
@@ -555,6 +666,9 @@ export function ExportModal() {
   const foldNotes = rowNotes.length > MANY_NOTES;
   const notesId = useId();
   const hostingId = useId();
+  // What the shown export's browser check left to do (#1890), as it is now: checking its pages again updates its record.
+  const shownRecord = succeeded && shown!.browserCheck ? recent.find((e) => e.browserCheck?.id === shown!.browserCheck!.id) : undefined;
+  const shownCheck = succeeded ? (shownRecord?.browserCheck ?? shown!.browserCheck) : undefined;
   // The page a failed build was working on: the author's way back to fix it.
   const failedPage = useMemo(() => {
     if (!shown || shown.ok || !state) return null;
@@ -639,27 +753,54 @@ export function ExportModal() {
   const buttons = useRef<Record<ExportKind, HTMLButtonElement | null>>({ static: null, source: null });
   // Where focus goes once the job ends: the result when there is one to read, else back on the button used.
   // Going back to the options lands on the first control, never on a card that would start an export.
-  const settle = useRef<ExportKind | 'result' | 'setup' | 'contacts' | null>(null);
+  const settle = useRef<ExportKind | 'result' | 'setup' | 'contacts' | 'later' | null>(null);
+  // A receipt's Export updated website (#1892): where focus goes back to when its folder picker is cancelled.
+  const laterButton = useRef<HTMLButtonElement>(null);
+  // The pages and entries the last website export was started on, as the dialog showed them: the receipt's retry exports
+  // those, so a page published meanwhile (which the receipt does not show) stops it rather than going out unseen.
+  const shownPublication = useRef<string[] | undefined>(undefined);
   useEffect(() => {
     if (busy || !settle.current) return;
     // From a result's sample contact details: their review, open, at its first choice.
     const contacts = settle.current === 'contacts' ? rootRef.current?.querySelector<HTMLElement>('.export-samples-list .btn:not(:disabled)') : null;
-    const target = settle.current === 'result' ? resultRef.current : settle.current === 'contacts' ? (contacts ?? firstControl()) : settle.current === 'setup' ? firstControl() : buttons.current[settle.current];
+    const target = settle.current === 'result' ? resultRef.current : settle.current === 'contacts' ? (contacts ?? firstControl()) : settle.current === 'setup' ? firstControl() : settle.current === 'later' ? (laterButton.current && !laterButton.current.disabled ? laterButton.current : resultRef.current) : buttons.current[settle.current];
     settle.current = null;
     target?.focus();
   }, [busy, result]);
-  const run = async (kind: ExportKind) => {
+  /** `from`: the receipt's Export updated website, which the receipt keeps when its picker is cancelled. */
+  const run = async (kind: ExportKind, from?: 'later') => {
     if (busy || reviewBusy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp))) return;
     setBusy(kind);
+    setCancelled('');
+    const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false } : null;
+    siteRun.current = job;
+    setStage(null);
+    setStopping(false);
     const opening = getState().snapshot?.workspaceKey;
     try {
       // What is still being typed (an edit on the canvas, a field) is saved first, so the export holds what is on
-      // screen. Something that can't be saved stops it before anything is asked or written, and is said here.
+      // screen. Something that can't be saved stops it before anything is asked or written, and is said here. Called off
+      // while they are saved, the main process is never asked for it.
       const started = await afterEditsSettle(
         () => settleEdits(),
-        // The website is built only if it still publishes the pages and entries counted here.
-        async () => (getState().snapshot?.workspaceKey !== opening ? null : kind === 'static' ? await api.project.exportStatic(format, plan ? publicationIds(plan) : undefined) : await api.project.exportSource(format))
+        async (): Promise<ExportResult | null> => {
+          if (getState().snapshot?.workspaceKey !== opening) return null;
+          if (!job) return await api.project.exportSource(format);
+          if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
+          job.asked = true;
+          // The website is built only if it still publishes the pages and entries counted here.
+          const listed = from === 'later' ? shownPublication.current : plan ? publicationIds(plan) : undefined;
+          shownPublication.current = listed;
+          return await api.project.exportStatic(format, listed, job.id);
+        }
       );
+      // Called off while a change that could not be saved held it: said as called off, with what was not saved.
+      if (!started.ok && job?.stopAsked) {
+        setResult(null);
+        setCancelled(`${EXPORT_CANCELLED} A change isn’t saved yet. ${started.problems.join(' ')}`.trim());
+        settle.current = kind;
+        return;
+      }
       if (!started.ok) {
         settle.current = 'result';
         setResult({ ok: false, message: NOT_STARTED, warnings: started.problems, report: newReportId() });
@@ -668,19 +809,48 @@ export function ExportModal() {
       const r = started.value;
       // The project closed while its edits were being saved: nothing was exported.
       if (!r) return;
+      // Called off: said beside the options, which are as they were, with the website card focused to export again. An
+      // earlier report goes: shown again, it would be announced as if it were this attempt's.
+      if (r.cancelled) {
+        setResult(null);
+        setNotesOpen(false);
+        setCancelled(r.message || EXPORT_CANCELLED);
+        settle.current = kind;
+        return;
+      }
       // What the dialog lists to fix beside the export's own notes, said with its result in the dialog's words. It is
       // read once the export returns, from the project as it is then, so an edit made while the folder was being chosen
       // or the edits were saving (which the export carries) is never contradicted.
       const now = getState();
       if (r.message) setResult({ ...r, report: newReportId(), fixesListed: r.ok && now.snapshot ? listedFixes(now.snapshot.state, now.keptSamples, now.snapshot.diagnostics) : undefined });
-      settle.current = r.message ? 'result' : kind;
+      settle.current = r.message ? 'result' : (from ?? kind);
     } catch (e) {
       settle.current = 'result';
       setResult({ ok: false, message: UNEXPECTED_FAILURE, warnings: [], details: (e as Error).message, report: newReportId() });
     } finally {
+      if (siteRun.current === job) siteRun.current = null;
+      setStage(null);
+      setStopping(false);
       setBusy(null);
     }
   };
+  // Cancel export, or Escape (#1891): the website export stops where it is, unless it is already saving. Asked of the
+  // main process once, by its ID; one whose edits are still being saved has not been asked for yet, and never will be.
+  const cancel = () => {
+    const job = siteRun.current;
+    if (busy !== 'static' || !job || job.stopAsked || stage?.phase === 'save') return;
+    job.stopAsked = true;
+    setStopping(true);
+    // Not asked for yet (its edits are being saved): it never will be.
+    if (!job.asked) return;
+    void api.project.stopExport(job.id).catch(() => {
+      // Not heard: Cancel export can be used again, while this is still the export under way.
+      if (siteRun.current !== job) return;
+      job.stopAsked = false;
+      setStopping(false);
+    });
+  };
+  const said = busy === 'static' ? exportStageText(stage, format === 'zip', stopping) : null;
   // Back to the options from a result's sample contact details: their review opens there, with its choices.
   const [contactsFirst, setContactsFirst] = useState(false);
   const backToOptions = (contacts = false) => {
@@ -688,6 +858,7 @@ export function ExportModal() {
     setContactsFirst(contacts);
     setNotesOpen(false);
     setResult(null);
+    setCancelled('');
   };
   const blockedBy = [readOnly && 'export-blocked-read-only', aiBusy && !readOnly && 'export-blocked-ai', heldBack && 'export-blocked-conflict'].filter(Boolean) as string[];
   const websiteBlockedBy = [...blockedBy, ...(draftLinks.length ? ['export-draft-links-summary'] : []), ...(toolsSettingUp ? ['export-blocked-tools'] : [])];
@@ -726,6 +897,7 @@ export function ExportModal() {
                 </strong>
                 <span>
                   <time dateTime={e.exportedAt}>{finishedAt(e.exportedAt)}</time> · revision {e.revision}
+                  {e.laterEdits && ' · later edits missing'}
                 </span>
               </div>
               <ExportPath path={e.path} id={`export-history-path-${i}`} compact={!latest} />
@@ -745,6 +917,13 @@ export function ExportModal() {
                   </>
                 )}
               </div>
+              {/* An earlier export's browser check, still to finish: the shown result already lists its own. */}
+              {e.browserCheck && e.browserCheck.id !== shownCheck?.id && (
+                <div className="export-row-notes-wrap">
+                  <h4 className="export-row-notes-title">{browserCheckHeadline(e.browserCheck)}</h4>
+                  <BrowserCheckPages key={e.browserCheck.id} check={e.browserCheck} record={e} disabled={locked} />
+                </div>
+              )}
               {i === 0 && rowNotes.length > 0 && (
                 <div className="export-row-notes-wrap">
                   {foldNotes ? (
@@ -844,6 +1023,7 @@ export function ExportModal() {
       describedBy={succeeded ? undefined : readOnly ? 'export-blocked-read-only' : aiBusy ? 'export-blocked-ai' : heldBack ? 'export-blocked-conflict' : draftLinks.length ? 'export-draft-links-summary' : toolsSettingUp ? 'export-blocked-tools' : undefined}
       onClose={close}
       busy={!!busy || !!reviewBusy}
+      onBusyEscape={busy === 'static' ? cancel : undefined}
       footer={
         <>
           {!succeeded && choice}
@@ -858,9 +1038,17 @@ export function ExportModal() {
               Back to export options
             </button>
           )}
-          <button ref={closeButtonRef} className="btn" onClick={close} disabled={!!busy || !!reviewBusy}>
-            Close
-          </button>
+          {/* In Close's place while the website is exported, and still there (unavailable) as it is called off or saved,
+              so the focus on it stays put. Escape does the same. */}
+          {busy === 'static' ? (
+            <button className="btn export-cancel" aria-disabled={stopping || stage?.phase === 'save' || undefined} title="Cancel export (Esc)" onClick={cancel}>
+              Cancel export
+            </button>
+          ) : (
+            <button ref={closeButtonRef} className="btn" onClick={close} disabled={!!busy || !!reviewBusy}>
+              Close
+            </button>
+          )}
         </>
       }
     >
@@ -870,17 +1058,30 @@ export function ExportModal() {
           {announced}
         </div>
         {/* The report kept, by its id, while it is hidden by a running export: what a test compares a new report with. */}
-        <div className="export-progress" role="status" data-kept-report={result?.report}>
-          {busy && (
+        <div className={`export-progress${busy ? '' : ' is-idle'}`} data-kept-report={result?.report}>
+          {busy && <Spinner decorative />}
+          <span className="export-progress-text">
+            {/* Always mounted, so each stage is announced as it starts. */}
+            <span role="status">
+              {busy && (
+                <>
+                  <strong>{said ? said.title : 'Copying the editable project…'}</strong>
+                  <span>{said ? said.hint : 'The dialog stays open until it finishes.'}</span>
+                </>
+              )}
+            </span>
+            {/* Outside the announcements, which would otherwise come page by page: read when the banner is read. */}
+            {busy && said?.count && <span className="export-progress-count">{said.count}</span>}
+          </span>
+        </div>
+        {/* Always mounted, so a canceled export is announced (#1891); the options below are as they were, to export again. */}
+        <p className="export-cancelled" role="status" data-testid="export-cancelled">
+          {!busy && !!cancelled && (
             <>
-              <Spinner decorative />
-              <span>
-                <strong>{busy === 'static' ? 'Building your website and checking every page…' : 'Copying the editable project…'}</strong>
-                <span>{busy === 'static' ? 'This can take a few minutes. The dialog stays open until it finishes.' : 'The dialog stays open until it finishes.'}</span>
-              </span>
+              <Info aria-hidden /> <span>{cancelled}</span>
             </>
           )}
-        </div>
+        </p>
         {shown && (
           // A failure and its report read as one card; the report stays outside the alert itself.
           <div className={shown.ok ? 'export-outcome' : 'export-outcome export-failure'}>
@@ -888,8 +1089,27 @@ export function ExportModal() {
               {shown.ok ? <CircleCheck /> : <CircleAlert />}
               <div className="export-note-body">
                 <strong>{shown.message}</strong>
+                {/* The export holds the project as it was when it started: an edit saved since, by the author or a
+                    collaborator, is said here, before anything else, with the way to an export that has it (#1892). */}
+                {shown.ok && shown.laterEdits && (
+                  <span className="export-note-line warn" data-testid="export-later-edits">
+                    <TriangleAlert aria-hidden />
+                    <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t in these files.{' '}
+                    <button ref={laterButton} type="button" className="link-btn export-health-go" disabled={locked || websiteUnavailable} onClick={() => void run('static', 'later')}>
+                      Export updated website
+                      <ChevronRight size={13} aria-hidden />
+                    </button>
+                  </span>
+                )}
                 {/* On success the newest recent export, directly below, already shows this path. */}
                 {shown.path && recent[0]?.path !== shown.path && <ExportPath path={shown.path} />}
+                {/* What the browser check left to do, apart from what was delivered (#1890). */}
+                {shownCheck && (
+                  <span className={`export-note-line export-browser-check-line${browserCheckOpen(shownCheck) ? ' warn' : ''}`} data-testid="export-browser-check-status">
+                    {browserCheckOpen(shownCheck) && <TriangleAlert aria-hidden />}
+                    <strong>{browserCheckHeadline(shownCheck)}</strong>
+                  </span>
+                )}
                 {/* What is still to check, in Project health's words and weights: the sample contact details keep their
                     warning glyph, and each line in Project health leads there. */}
                 {shown.ok &&
@@ -914,7 +1134,7 @@ export function ExportModal() {
                   ))}
                 {notesInRow ? (
                   <span>{shown.warnings.length === 1 ? '1 note to review below.' : `${shown.warnings.length} notes to review below.`}</span>
-                ) : nothingToFix(shown) ? (
+                ) : nothingToFix({ ...shown, browserCheck: shownCheck }) ? (
                   <span className="export-clean">Nothing to fix.</span>
                 ) : (
                   shown.warnings.map((w, i) => (
@@ -926,6 +1146,8 @@ export function ExportModal() {
                 {!shown.ok && shown.details && <span className="export-note-next">{shown.message === UNEXPECTED_FAILURE || shown.message === BUILD_FAILED_UNPLACED ? 'Try exporting again. If it keeps failing, use Copy details and send the report to your developer or support.' : shown.fixes?.length ? 'If you can’t fix it, use Copy details and send the report to your developer or support.' : 'Check the page or component named above in the editor, then export again. If you can’t fix it, use Copy details and send the report to your developer or support.'}</span>}
               </div>
             </div>
+            {/* Outside the status: what the check left to do, to copy or check again, without the result announcing itself again. */}
+            {shownCheck && <BrowserCheckPages key={shownCheck.id} check={shownCheck} record={shownRecord} disabled={locked} />}
             {/* Guidance for the host, not a note about the website: it is never counted among the notes to review. */}
             {shown.ok && shown.hosting && (
               <div className="scope-note info export-hosting-guide" id={hostingId} data-testid="export-hosting">

@@ -5,20 +5,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext, ChatMessage, Conversation } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
-import { Orchestrator } from '@agent/orchestrator';
+import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
-import { LIMITS, pointsThroughEditor } from '@agent/orchestrator';
+import { LIMITS, plainFailure, pointsThroughEditor } from '@agent/orchestrator';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
-import { asksToOpenInEditor, asksToSaveVersion, findSectionToOpen } from '@agent/editor-nav';
+import { asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
+import { openingInSite } from '@shared/editor-opening';
+import { answerOnly } from '../../src/renderer/src/lib/result';
+import type { ReviewEditionManifest, ReviewEditionResult, ReviewWidth } from '@shared/review-edition';
 import { findingsOf, inTurns, introducedProblems, MEASURE_AT_ONCE, requestedWidths } from '@agent/preview-check';
 import { authorityFor, canEditContracts, checkAuthority, OP_REACH, partReach, requestAuthority, requestedAuthority, widenChoices, type Authority } from '@agent/scope';
 import { OPERATION_SCHEMAS, type EditOperation, type OperationType } from '@shared/ops';
 import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { displayName, subtreeIds } from '@engine/tree';
 import { catalogueIndex, compactNode, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars } from '@agent/context';
-import { applyOperations } from '@engine/apply';
+import { applyOperations, assetUsages } from '@engine/apply';
 import { developerModeReason } from '@engine/developer-mode';
 import { drafts } from '@engine/draft';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
@@ -92,6 +95,10 @@ interface SetupOptions {
   prepare?: (s: ProjectState) => void;
   /** What the last website export measured, as the main process keeps it (#1488). */
   performance?: () => PerformanceStatus | null;
+  /** The main process's client review editions (#1984): those listed, and the capture a run asks for once its changes are kept. */
+  review?: Pick<ConstructorParameters<typeof Orchestrator>[0], 'reviewEditions' | 'captureReviewEdition'>;
+  /** The personal component library, as the main process lets a request reach it (#1970). */
+  library?: AgentLibrary;
 }
 
 async function setup(turns: Turn[], opts: SetupOptions = {}) {
@@ -111,7 +118,9 @@ async function setup(turns: Turn[], opts: SetupOptions = {}) {
     inspectLayout: opts.inspectLayout ?? (async () => ({ issues: [] })),
     onBusyChange: (b) => (busy = b),
     ...(opts.codeEnabled !== undefined ? { codeEnabled: async () => opts.codeEnabled! } : {}),
-    ...(opts.performance ? { performance: opts.performance } : {})
+    ...(opts.performance ? { performance: opts.performance } : {}),
+    ...opts.review,
+    ...(opts.library ? { library: () => opts.library! } : {})
   });
   const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
   const run = async (text: string, extra: Partial<ChatContext> = {}) => {
@@ -229,7 +238,10 @@ describe('agent orchestrator', () => {
       () => [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id: 'u3', name: 'update_site_brand', arguments: JSON.stringify({ brandColor: '#1f4e79', headingFont: 'Georgia' }) }] }],
       () => [step('u4', 'upsert_page_with_sections', { slug: 'visits', title: 'Visits', sections: [{ componentId: 'hero.split' }, { componentId: 'features.grid' }] }, used(42_600, 42_300, 300))],
       () => [{ type: 'text', delta: 'Done.' }, { type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [], usage: { inputTokens: 43_000, outputTokens: 5, cachedInputTokens: 42_600, cacheWriteTokens: 400 } }]
-    ]);
+    ],
+      // Room enough that the budget never collapses a read: this is about what stays the same, not about the budget.
+      { capabilities: { contextWindowTokens: 130_000 } }
+    );
     session = env.session;
     const { result } = await env.run('Change the hero heading and the brand, and add a Visits page');
     expect(result?.status).toBe('completed');
@@ -546,6 +558,165 @@ describe('asksToOpenPage', () => {
   });
 });
 
+describe('the personal component library from Chat (#1970)', () => {
+  const lastResult = (adapter: FakeAdapter, i: number) => JSON.parse((adapter.requests[i].items.at(-1) as { content: string }).content);
+  const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
+  const DIGEST = 'b'.repeat(24);
+  /** A library holding a managed estimator and a code badge, recording what each request asked of it. */
+  const libraryWith = () => {
+    const seen = { listed: 0, saved: [] as string[], inserted: [] as Array<{ runId: string; id: string; place: unknown; revision: number }> };
+    const library: AgentLibrary = {
+      list: async () => {
+        seen.listed++;
+        return [
+          { id: 'saved_est', digest: DIGEST, name: 'Solar Savings Estimator', description: 'Monthly savings from panel size', role: 'section', code: false, savedAt: '2026-11-01T00:00:00.000Z', from: 'Sunny Roofs' },
+          { id: 'saved_badge', digest: DIGEST, name: 'Solar badge', role: 'element', code: true, savedAt: '2026-11-01T00:00:00.000Z', from: 'Sunny Roofs' }
+        ];
+      },
+      save: async (definitionId) => {
+        seen.saved.push(definitionId);
+        return { ok: true, id: 'saved_new', name: 'Solar Savings Estimator', replaced: seen.saved.length > 1, notes: ['Links to this site’s pages were left out.'] };
+      },
+      insert: async (runId, id, _digest, place, revision) => {
+        seen.inserted.push({ runId, id, place, revision });
+        return { ok: true, name: 'Solar Savings Estimator', definitionId: 'def_x', nodeId: 'n_x', revision };
+      }
+    };
+    return { library, seen };
+  };
+  /** A project component made by hand before the request. */
+  const ownComponent = async (session: ProjectSession) => {
+    const owner = { kind: 'page' as const, id: session.state.site.homePageId };
+    const section = (await session.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
+    return (await session.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Solar Savings Estimator' }] }, { label: 'Create' })).results![0].definitionId as string;
+  };
+
+  it('knows a request to save to the library, or to use it, from one about anything else', () => {
+    for (const yes of ['Save the Solar Savings Estimator to my personal component library for reuse across projects', 'save it to my library', 'Add the pricing card to the library so I can use it in other projects', 'put this section in my component library'])
+      expect(asksToSaveToLibrary(yes), yes).toBe(true);
+    // Reading or using the library is not saving to it.
+    for (const no of ['What is in my component library?', 'Insert the estimator from my component library', 'Use a photo from my library', 'Save a version called Launch', 'Write a post about the local library opening', 'How do I save this to my library?'])
+      expect(asksToSaveToLibrary(no), no).toBe(false);
+    for (const yes of ['Insert the estimator from my component library on the About page', 'What saved components do I have?', 'Insert my saved pricing card', 'use the hero I saved in my library', 'add the components I saved'])
+      expect(asksToUseLibrary(yes), yes).toBe(true);
+    for (const no of ['Make the hero background blue', 'Add a pricing section to the About page', 'Write a post about the local library opening', 'Save a version called Launch', 'Restore my saved version']) expect(asksToUseLibrary(no), no).toBe(false);
+  });
+
+  it('lists saved components in search beside the theme and project ones, without code when Developer mode is off', async () => {
+    const { library, seen } = libraryWith();
+    const { run, adapter } = await setup([() => [call('s', 'search_components', { query: 'solar' })], () => finish('Found it.')], { library, codeEnabled: false });
+    await run('Find something for solar savings');
+    const found = lastResult(adapter, 1).results;
+    expect(found).toEqual([{ savedId: 'saved_est', digest: DIGEST, name: 'Solar Savings Estimator', description: 'Monthly savings from panel size', role: 'section', savedFrom: 'Sunny Roofs', savedComponent: true }]);
+    expect(seen.listed).toBe(1);
+    // A request that never mentions the library is offered nothing that writes to it.
+    expect(offered(adapter)).not.toContain('save_component_to_library');
+    expect(offered(adapter)).not.toContain('insert_saved_component');
+
+    const dev = libraryWith();
+    const withCode = await setup([() => [call('s', 'search_components', { query: 'solar' })], () => finish('Found them.')], { library: dev.library, codeEnabled: true });
+    await withCode.run('Find something for solar savings');
+    expect(lastResult(withCode.adapter, 1).results.map((r: { savedId: string; code?: boolean }) => [r.savedId, r.code ?? false])).toEqual([
+      ['saved_est', false],
+      ['saved_badge', true]
+    ]);
+  });
+
+  it('saves a project component to the library when asked, with no change to the site, and says what it left out', async () => {
+    const { library, seen } = libraryWith();
+    let id = '';
+    const { session, run, adapter } = await setup([() => [call('v', 'save_component_to_library', { definitionId: id })], () => [call('v2', 'save_component_to_library', { definitionId: id })], () => finish('Saved it to your library.')], { library });
+    id = await ownComponent(session);
+    const revision = session.revision;
+    const entries = session.historyInfo().entries.length;
+    const { result } = await run('Save the Solar Savings Estimator to my personal library so I can reuse it across projects');
+    expect(offered(adapter)).toContain('save_component_to_library');
+    expect(seen.saved).toEqual([id, id]);
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, saved: { savedId: 'saved_new', name: 'Solar Savings Estimator' }, replaced: false, notes: ['Links to this site’s pages were left out.'] });
+    expect(lastResult(adapter, 2)).toMatchObject({ ok: true, replaced: true, notes: ['Links to this site’s pages were left out.'], note: expect.stringMatching(/replaced the copy saved/) });
+    expect(session.revision).toBe(revision);
+    expect(session.historyInfo().entries).toHaveLength(entries);
+    expect(result?.status).toBe('no-changes');
+  });
+
+  it('offers a request that only asks what the library holds nothing that saves to it, and says when it cannot be read', async () => {
+    const { library } = libraryWith();
+    const { run, adapter } = await setup([() => [call('s', 'search_components', { query: 'saved' })], () => finish('I could not read it.')], { library: { ...library, list: async () => Promise.reject(new Error('EACCES')) } });
+    await run('What is in my component library?');
+    expect(offered(adapter)).toContain('insert_saved_component');
+    expect(offered(adapter)).not.toContain('save_component_to_library');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, libraryNote: expect.stringMatching(/could not be read/) });
+  });
+
+  it('lists what Developer mode allows as it is set when the search runs', async () => {
+    const { library } = libraryWith();
+    let dev = false;
+    const { run, adapter, orch } = await setup(
+      [
+        () => [call('s1', 'search_components', { query: 'solar' })],
+        () => {
+          // The author turns Developer mode on while the request runs.
+          dev = true;
+          return [call('s2', 'search_components', { query: 'solar' })];
+        },
+        () => finish('Found them.')
+      ],
+      { library }
+    );
+    (orch as unknown as { deps: { codeEnabled: () => Promise<boolean> } }).deps.codeEnabled = async () => dev;
+    await run('Find something for solar savings');
+    expect(lastResult(adapter, 1).results.map((r: { savedId: string }) => r.savedId)).toEqual(['saved_est']);
+    expect(lastResult(adapter, 2).results.map((r: { savedId: string }) => r.savedId)).toEqual(['saved_est', 'saved_badge']);
+  });
+
+  it('saves only a component of the project’s own', async () => {
+    const { library, seen } = libraryWith();
+    const { run, adapter } = await setup([() => [call('v', 'save_component_to_library', { definitionId: 'foundation.layout.section' })], () => finish('That one is the theme’s.')], { library });
+    await run('Save the section to my library');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(seen.saved).toEqual([]);
+  });
+
+  it('inserts a saved component on a page as the run’s own change, and asks to widen a request limited to a page first', async () => {
+    const { library, seen } = libraryWith();
+    let session!: ProjectSession;
+    const insert = () => [call('i', 'insert_saved_component', { savedId: 'saved_est', digest: DIGEST, expectedRevision: session.revision, pageId: '/about/' })];
+    const site = await setup([insert, () => finish('Inserted it.')], { library });
+    session = site.session;
+    await site.run('Insert the Solar Savings Estimator from my library on the About page');
+    const about = Object.values(session.state.pages).find((p) => p.route === '/about/')!;
+    expect(seen.inserted).toEqual([{ runId: expect.any(String), id: 'saved_est', place: { owner: { kind: 'page', id: about.id }, parentId: null }, revision: session.revision }]);
+    expect(lastResult(site.adapter, 1)).toMatchObject({ ok: true, definitionId: 'def_x', nodeId: 'n_x', pageId: about.id });
+
+    const limited = libraryWith();
+    const page = await setup([insert, () => finish('I need to change more than this page.')], { library: limited.library });
+    session = page.session;
+    await page.run('Insert the Solar Savings Estimator from my library on this page', { scope: 'page' });
+    expect(lastResult(page.adapter, 1)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', recoverable: true, message: expect.stringMatching(/widenScope|request_wider_scope/) } });
+    expect(limited.seen.inserted).toEqual([]);
+  });
+
+  it('never lets a question or a guest write to the library, nor a guest read it', async () => {
+    const { library, seen } = libraryWith();
+    const asked = await setup([() => [call('s', 'search_components', { query: 'solar' })], () => finish('You have a Solar Savings Estimator saved.')], { library });
+    await asked.run('What is in my component library?', { mode: 'ask' });
+    expect(offered(asked.adapter)).not.toContain('save_component_to_library');
+    expect(offered(asked.adapter)).not.toContain('insert_saved_component');
+    expect(lastResult(asked.adapter, 1).results.map((r: { savedId?: string }) => r.savedId)).toContain('saved_est');
+
+    const guest = libraryWith();
+    const g = await setup([() => [call('s', 'search_components', { query: 'solar' })], () => finish('Nothing saved.')], { library: guest.library });
+    const r = await g.orch.send('Insert the estimator from my library', { pageId: g.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, mode: 'edit', scope: 'site' }, undefined, undefined, { guestName: 'Ana', grantId: 'g1', accept: () => null, check: () => null });
+    expect(r.ok).toBe(true);
+    while (g.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(offered(g.adapter)).not.toContain('insert_saved_component');
+    expect(offered(g.adapter)).not.toContain('save_component_to_library');
+    expect(lastResult(g.adapter, 1).results.some((x: { savedId?: string }) => x.savedId)).toBe(false);
+    expect(guest.seen.listed).toBe(0);
+    expect(seen.saved).toEqual([]);
+  });
+});
+
 describe('opening entries, sections and editor views, and saving versions, from Chat (#1406)', () => {
   const openings = (events: AiEvent[]) => events.filter((e) => e.kind === 'open-editor').map((e) => e.opening);
   const lastResult = (adapter: FakeAdapter, i: number) => JSON.parse((adapter.requests[i].items.at(-1) as { content: string }).content);
@@ -772,6 +943,164 @@ describe('opening entries, sections and editor views, and saving versions, from 
     expect(lastResult(adapter, 1).error.message).toMatch(/takes no target/);
     expect(openings(events)).toEqual([]);
   });
+
+  describe('the places #1937 added', () => {
+    const pageId = (session: ProjectSession, title: string) => Object.values(session.state.pages).find((p) => p.title === title)!.id;
+    /** A Journal with entry pages and an index of its own, a Notes collection whose index still shows the ready-made cards, and a Team with no pages at all. */
+    const withCollections = async (session: ProjectSession) => {
+      const r = await session.apply(
+        {
+          operations: [
+            { type: 'collection.create', collectionId: 'journal', name: 'Journal', singularName: 'Post', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
+            { type: 'collection.update', collectionId: 'journal', archiveTemplate: 'start' },
+            { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } },
+            { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: false, archive: false } }
+          ] as EditOperation[]
+        },
+        { label: 'Collections', source: 'user' }
+      );
+      expect(r.ok, JSON.stringify(r.error)).toBe(true);
+    };
+    const withComponents = async (session: ProjectSession) => {
+      const r = await session.apply({ operations: [{ type: 'component.create', definitionId: 'proj.pricing-a1b2c', name: 'Pricing table' }, { type: 'component.createCode', name: 'Greeting', source: '<p>Hi</p>\n', properties: {} }] as EditOperation[] }, { label: 'Components', source: 'user' });
+      expect(r.ok, JSON.stringify(r.error)).toBe(true);
+    };
+
+    it("opens the page outline, not Layers, on the page named or the one on screen (the issue's first request)", async () => {
+      const { session, run, adapter, events } = await setup([() => [calls(['a', 'open_in_editor', { view: 'outline' }], ['b', 'open_in_editor', { view: 'outline', page: 'About' }])], () => finish('The outline is open.')]);
+      const revision = session.revision;
+      const { result } = await run('Open the page outline so I can check our heading hierarchy', { mode: 'ask' });
+      expect(offered(adapter)).toContain('open_in_editor');
+      expect(adapter.requests[0].system).toContain('The page outline is view outline, never layers');
+      expect(openings(events)).toEqual([{ kind: 'outline' }, { kind: 'outline', pageId: pageId(session, 'About') }]);
+      expect(result).toMatchObject({ status: 'no-changes', changes: [] });
+      expect(session.revision).toBe(revision);
+    });
+
+    it('opens Find and replace with what to look for, Insert, Redirects and Client review pages', async () => {
+      const { run, adapter, events } = await setup([
+        () => [calls(['a', 'open_in_editor', { view: 'find_replace', query: ' Acme Ltd ' }], ['b', 'open_in_editor', { view: 'insert' }], ['c', 'open_in_editor', { view: 'redirects' }], ['d', 'open_in_editor', { view: 'client_review' }])],
+        () => finish('All open.')
+      ]);
+      await run('Open find and replace for "Acme Ltd", then the Insert panel, Redirects and client review pages', { mode: 'ask' });
+      expect(openings(events)).toEqual([{ kind: 'find', query: 'Acme Ltd' }, { kind: 'view', view: 'insert' }, { kind: 'view', view: 'redirects' }, { kind: 'view', view: 'client_review' }]);
+      expect(JSON.stringify(adapter.requests[1].items)).toMatch(/Nothing was replaced/);
+    });
+
+    it('opens the code workspace only with Developer mode on', async () => {
+      const off = await setup([() => [call('a', 'open_in_editor', { view: 'code_workspace' })], () => finish('It needs Developer mode.')], { codeEnabled: false });
+      await off.run('Open the code workspace', { mode: 'ask' });
+      expect(lastResult(off.adapter, 1).error.message).toMatch(/only with Developer mode on/);
+      expect(openings(off.events)).toEqual([]);
+      const on = await setup([() => [call('a', 'open_in_editor', { view: 'code_workspace' })], () => finish('Open.')], { codeEnabled: true });
+      await on.run('Open the code workspace', { mode: 'ask' });
+      expect(openings(on.events)).toEqual([{ kind: 'view', view: 'code_workspace' }]);
+    });
+
+    it("opens a project component in Component Studio by name, and a code one only with Developer mode on", async () => {
+      const { session, run, adapter, events } = await setup([() => [call('a', 'open_in_editor', { view: 'component_studio', target: 'the pricing table component' })], () => [call('b', 'open_in_editor', { view: 'component_studio', target: 'Greeting' })], () => finish('Done.')], { codeEnabled: false });
+      await withComponents(session);
+      await run('Open the Pricing table component in Component Studio, then Greeting', { mode: 'ask' });
+      expect(openings(events)).toEqual([{ kind: 'component', definitionId: 'proj.pricing-a1b2c' }]);
+      expect(lastResult(adapter, 2).error.message).toMatch(/code component, which opens in Component Studio only with Developer mode on/);
+    });
+
+    it('says which components it knows when none has the name', async () => {
+      const { session, run, adapter, events } = await setup([() => [call('a', 'open_in_editor', { view: 'component_studio', target: 'Hero' })], () => finish('None.')]);
+      await withComponents(session);
+      await run('Open the Hero component in Component Studio', { mode: 'ask' });
+      expect(lastResult(adapter, 1).error.message).toMatch(/No component of the project's own is called "Hero".*"Pricing table" \(proj\.pricing-a1b2c\)/);
+      expect(openings(events)).toEqual([]);
+    });
+
+    it("opens a collection's entry and index layouts, never starting one or opening one it has no pages for", async () => {
+      const { session, run, adapter, events } = await setup([
+        () => [calls(['a', 'open_in_editor', { view: 'entry_layout', collection: 'post' }], ['b', 'open_in_editor', { view: 'archive_layout', collection: 'Journal' }])],
+        () => [calls(['c', 'open_in_editor', { view: 'archive_layout', collection: 'notes' }], ['d', 'open_in_editor', { view: 'entry_layout', collection: 'Team' }])],
+        () => finish('Done.')
+      ]);
+      await withCollections(session);
+      const revision = session.revision;
+      await run('Open the blog post layout and the Journal index layout, then the Notes index layout and the Team layout', { mode: 'ask' });
+      expect(openings(events)).toEqual([
+        { kind: 'layout', collectionId: 'journal', archive: false },
+        { kind: 'layout', collectionId: 'journal', archive: true }
+      ]);
+      const [notes, team] = (adapter.requests[2].items.slice(-2) as { content: string }[]).map((i) => JSON.parse(i.content).error.message);
+      expect(notes).toMatch(/still shows the ready-made cards/);
+      expect(team).toMatch(/entries have no pages/);
+      expect(session.state.collections.notes.settings.archiveTemplate).toBeUndefined();
+      expect(session.revision).toBe(revision);
+    });
+
+    it("opens a page's settings and its Search & sharing in the Inspector", async () => {
+      const { session, run, events } = await setup([() => [calls(['a', 'open_in_editor', { view: 'page_seo', page: 'about' }], ['b', 'open_in_editor', { view: 'page_settings', page: '/contact/' }])], () => finish('Open.')]);
+      await run('Open Search & sharing for About, then Page settings for Contact', { mode: 'ask' });
+      expect(openings(events)).toEqual([
+        { kind: 'pageSettings', pageId: pageId(session, 'About'), section: 'seo' },
+        { kind: 'pageSettings', pageId: pageId(session, 'Contact'), section: 'settings' }
+      ]);
+    });
+
+    it('refuses arguments the new views do not take, and asks for those they need', async () => {
+      const { run, adapter, events } = await setup([() => [calls(['a', 'open_in_editor', { view: 'outline', target: 'Intro' }], ['b', 'open_in_editor', { view: 'page_seo' }], ['c', 'open_in_editor', { view: 'insert', query: 'x' }])], () => finish('Done.')]);
+      await run('Open the page outline', { mode: 'ask' });
+      const messages = (adapter.requests[1].items.slice(-3) as { content: string }[]).map((i) => JSON.parse(i.content).error.message);
+      expect(messages).toEqual(['view "outline" takes no target. It takes only page.', 'view "page_seo" needs page: the page\'s ID, route or title.', 'view "insert" takes no query. It takes nothing but view.']);
+      expect(openings(events)).toEqual([]);
+    });
+
+    it("finds a component by its whole name before the name without \"component\", and a code one with Developer mode on", () => {
+      const state = applyOperations(createStarterState('business', 'Test', false), [
+        { type: 'component.create', definitionId: 'proj.pricing-a1b2c', name: 'Pricing' },
+        { type: 'component.create', definitionId: 'proj.pricingc-a1b2c', name: 'Pricing component' },
+        { type: 'component.createCode', name: 'Greeting', source: '<p>Hi</p>\n', properties: {} }
+      ] as EditOperation[]).state;
+      expect(findComponentToOpen(state, 'Pricing component', false)).toEqual({ ok: true, value: { definitionId: 'proj.pricingc-a1b2c' } });
+      expect(findComponentToOpen(state, 'the pricing', false)).toEqual({ ok: true, value: { definitionId: 'proj.pricing-a1b2c' } });
+      const greeting = Object.values(state.components).find((d) => d.name === 'Greeting')!;
+      expect(findComponentToOpen(state, 'greeting component', true)).toEqual({ ok: true, value: { definitionId: greeting.id } });
+      expect(findComponentToOpen(state, 'greeting', false).ok).toBe(false);
+      // A built-in component has no Studio of its own here.
+      const builtIn = Object.values(state.components).find((d) => d.owner !== 'project')!;
+      expect(findComponentToOpen(state, builtIn.id, true).ok).toBe(false);
+    });
+
+    it('never opens a page, component or layout gone or turned off since it was found', () => {
+      const state = applyOperations(createStarterState('business', 'Test', false), [
+        { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
+        { type: 'collection.update', collectionId: 'journal', archiveTemplate: 'start' },
+        { type: 'component.create', definitionId: 'proj.pricing-a1b2c', name: 'Pricing' }
+      ] as EditOperation[]).state;
+      const about = Object.values(state.pages).find((p) => p.title === 'About')!.id;
+      const open = [{ kind: 'outline' }, { kind: 'outline', pageId: about }, { kind: 'pageSettings', pageId: about, section: 'seo' }, { kind: 'component', definitionId: 'proj.pricing-a1b2c' }, { kind: 'layout', collectionId: 'journal', archive: true }, { kind: 'layout', collectionId: 'journal', archive: false }, { kind: 'find' }] as const;
+      for (const o of open) expect(openingInSite(state, o), JSON.stringify(o)).toBe(true);
+      const gone = structuredClone(state);
+      delete gone.pages[about];
+      delete gone.components['proj.pricing-a1b2c'];
+      delete gone.collections.journal.settings.archiveTemplate;
+      expect(open.map((o) => openingInSite(gone, o))).toEqual([true, false, false, false, false, true, true]);
+      gone.collections.journal.settings.pages = { detail: false, archive: false };
+      expect(openingInSite(gone, { kind: 'layout', collectionId: 'journal', archive: false })).toBe(false);
+      expect(openingInSite(state, { kind: 'component', definitionId: Object.values(state.components).find((d) => d.owner !== 'project')!.id })).toBe(false);
+    });
+
+    it("tells the model an index layout turned off while a question was answered was not opened", async () => {
+      let session!: ProjectSession;
+      const { session: s, run, adapter, events } = await setup([
+        async () => {
+          expect((await session.apply({ operations: [{ type: 'collection.update', collectionId: 'journal', pages: { detail: true, archive: false } }] as EditOperation[] }, { label: 'Index off', source: 'user' })).ok).toBe(true);
+          return [call('nav', 'open_in_editor', { view: 'archive_layout', collection: 'Journal' })];
+        },
+        () => finish('It has gone.')
+      ]);
+      session = s;
+      await withCollections(session);
+      await run('Open the Journal index layout', { mode: 'ask' });
+      expect(lastResult(adapter, 1)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/layout was turned off, or the collection deleted, while you answered/) } });
+      expect(openings(events)).toEqual([]);
+    });
+  });
 });
 
 /** The name a placed section shows (its own, else its component's), as the editor and open_in_editor call it. */
@@ -779,6 +1108,310 @@ function lastName(state: ProjectState, pageId: string, nodeId: string): string {
   const n = state.pages[pageId].nodes[nodeId];
   return n.name ?? state.components[(n as InstanceNode).definitionId].name;
 }
+
+describe('listing and capturing client review editions from Chat (#1984)', () => {
+  const lastResult = (adapter: FakeAdapter, i: number) => JSON.parse((adapter.requests[i].items.at(-1) as { content: string }).content);
+  const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
+  const edition = (routes: string[], widths: ReviewWidth[], missing = 0): ReviewEditionManifest => ({
+    editionId: '2026-11-29T10-00-00Z-0a1b2c3d',
+    createdAt: '2026-11-29T10:00:00.000Z',
+    siteName: 'Test',
+    revision: 1,
+    basePath: '',
+    routes: routes.map((route) => ({ route, title: route === '/' ? 'Home' : 'About' })),
+    widths,
+    captures: routes.flatMap((route) => widths.map((w, i) => (i < missing ? { route, width: w.width, status: 'unavailable' as const, reason: 'fonts' as const, detail: 'A font did not load.' } : { route, width: w.width, status: 'captured' as const, file: 'x.png', height: 900, sha256: 'a'.repeat(64) }))),
+    siteDigest: 'b'.repeat(64),
+    contentDigest: 'c'.repeat(64)
+  });
+  /** A main process that records each capture it is asked for, with the project as it stood then, and captures it. */
+  const capturer = (session: () => ProjectSession, opts: { result?: (signal: AbortSignal) => Promise<ReviewEditionResult> } = {}) => {
+    const asked: Array<{ runId: string; routes: string[]; widths: ReviewWidth[]; homeTitle: string; runOpen: boolean; history: number }> = [];
+    const review = {
+      reviewEditions: async () => [edition(['/'], [{ label: 'Desktop', width: 1440 }])],
+      captureReviewEdition: async (runId: string, request: { routes: string[]; widths: ReviewWidth[] }, signal: AbortSignal): Promise<ReviewEditionResult> => {
+        const s = session();
+        asked.push({ runId, ...request, homeTitle: s.state.pages[s.state.site.homePageId].title, runOpen: !!s.activeRun, history: s.historyInfo().entries.length });
+        return opts.result ? opts.result(signal) : { ok: true, edition: edition(request.routes, request.widths), path: '/p', message: `Captured ${request.routes.length * request.widths.length} pictures.` };
+      }
+    };
+    return { asked, review };
+  };
+  const aboutRoute = (s: ProjectState) => Object.values(s.pages).find((p) => p.title === 'About')!.route;
+
+  it('captures the edition once the request’s changes are kept, and offers it on the card (the issue’s request)', async () => {
+    let session!: ProjectSession;
+    let orchestrator!: Orchestrator;
+    let busyWhileCapturing = false;
+    let undoWhileCapturing: { ok: boolean } | null = null;
+    const cap = capturer(() => session, {
+      result: async () => {
+        busyWhileCapturing = orchestrator.busy;
+        // Its changes are kept, but the request still holds the project: its turn cannot be undone under the capture.
+        undoWhileCapturing = await orchestrator.undoTurn(orchestrator.runId!);
+        const routes = ['/', aboutRoute(session.state)];
+        const widths = [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }];
+        return { ok: true, edition: edition(routes, widths), path: '/p', message: 'Captured 4 pictures.' };
+      }
+    });
+    const { session: s, run, adapter, orch, events } = await setup(
+      [
+        () => [call('q', 'capture_review_edition', { routes: ['/', aboutRoute(session.state)] })],
+        () => [call('e1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] })],
+        () => finish('Renamed Home. The client review edition will be captured once the changes are kept.')
+      ],
+      { review: cap.review }
+    );
+    session = s;
+    orchestrator = orch;
+    const { result, runId } = await run('Rename Home to Welcome, then capture a client review edition of Home and About at desktop and mobile');
+    expect(offered(adapter)).toEqual(expect.arrayContaining(['list_review_editions', 'capture_review_edition']));
+    expect(adapter.requests[0].system).toContain('call capture_review_edition once');
+    // Queued, not captured, while the model still works.
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, queued: { pages: ['Home (/)', `About (${aboutRoute(session.state)})`], widths: ['Desktop 1440px', 'Phone 390px'] } });
+    expect(lastResult(adapter, 1).note).toMatch(/never say it was/);
+    // Captured once, after the rename was kept as its History step, while the request still holds the app.
+    expect(cap.asked).toEqual([{ runId, routes: ['/', aboutRoute(session.state)], widths: [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }], homeTitle: 'Welcome', runOpen: false, history: 1 }]);
+    expect(busyWhileCapturing).toBe(true);
+    expect(undoWhileCapturing).toMatchObject({ ok: false });
+    expect(session.state.pages[session.state.site.homePageId].title).toBe('Welcome');
+    // The editor heard the request was capturing, so its Stop says it stops only that.
+    expect(events.some((e) => e.kind === 'status' && e.runId === runId && e.capturing === true)).toBe(true);
+    expect(result).toMatchObject({ status: 'completed', canUndo: true, reviewEdition: { editionId: '2026-11-29T10-00-00Z-0a1b2c3d', captured: 4, total: 4 } });
+    expect(result?.checks).toContainEqual({ status: 'pass', text: 'Captured a client review edition of Home, About at Desktop and Phone. Captured 4 pictures.' });
+  });
+
+  it('shows a capture-only request as a card with the edition, and names the pictures it could not take', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session, { result: async () => ({ ok: true, edition: edition(['/'], [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }], 1), path: '/p', message: 'Captured 1 of 2 pictures; 1 could not be taken.' }) });
+    const { session: s, run } = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => finish('It will be captured now.')], { review: cap.review });
+    session = s;
+    const { result } = await run('Prepare client sign-off snapshots of the home page');
+    expect(cap.asked).toHaveLength(1);
+    expect(result).toMatchObject({ status: 'no-changes', changes: [], canUndo: false, reviewEdition: { captured: 1, total: 2 } });
+    expect(result?.checks).toContainEqual({ status: 'issue', text: 'Not pictured in the review edition: Home (/) at Desktop · 1440 px: A font did not load.' });
+    expect(answerOnly(result!, false)).toBe(false);
+    // A sign-off snapshot is no saved version.
+    expect(session.versionsInfo().list).toHaveLength(0);
+  });
+
+  it('lists the editions the project has, changing nothing', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const { session: s, run, adapter } = await setup([() => [call('l', 'list_review_editions', {})], () => finish('There is one edition.')], { review: cap.review });
+    session = s;
+    const { result } = await run('Which client review editions do I have?');
+    expect(offered(adapter)).toContain('list_review_editions');
+    expect(offered(adapter)).not.toContain('capture_review_edition');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, editions: [{ editionId: '2026-11-29T10-00-00Z-0a1b2c3d', pages: ['Home (/)'], widths: ['Desktop 1440px'], pictures: '1 of 1 taken' }] });
+    expect(cap.asked).toEqual([]);
+    expect(result).toMatchObject({ status: 'no-changes' });
+    expect(result?.reviewEdition).toBeUndefined();
+    // Asking which there are never makes one, whatever the model calls.
+    const listed = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => finish('Captured.')], { review: cap.review });
+    session = listed.session;
+    await listed.run('What review editions do I have?');
+    expect(lastResult(listed.adapter, 1)).toMatchObject({ ok: false });
+    expect(cap.asked).toEqual([]);
+  });
+
+  it('captures nothing after a change the request tried was refused, and says so', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const { session: s, run } = await setup(
+      [
+        () => [call('q', 'capture_review_edition', { routes: ['/'] })],
+        () => [call('e1', 'apply_operations', { expectedRevision: 9999, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] })],
+        () => finish('The rename failed.')
+      ],
+      { review: cap.review }
+    );
+    session = s;
+    const { result } = await run('Rename Home to Welcome and capture a client review edition of it');
+    expect(cap.asked).toEqual([]);
+    expect(result?.reviewEdition).toBeUndefined();
+    expect(result?.summary).toMatch(/The client review edition was not captured: a change this request tried was not made/);
+  });
+
+  it('stops the capture with the request, keeping the changes already kept', async () => {
+    let session!: ProjectSession;
+    let orchestrator!: Orchestrator;
+    const cap = capturer(() => session, {
+      result: (signal) =>
+        new Promise((resolve) => {
+          signal.addEventListener('abort', () => resolve({ ok: false, stopped: true, message: 'The capture was stopped.' }), { once: true });
+          void orchestrator.stopRun(orchestrator.runId!);
+        })
+    });
+    const { session: s, run, orch } = await setup(
+      [
+        () => [call('q', 'capture_review_edition', { routes: ['/'] })],
+        () => [call('e1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] })],
+        () => finish('Done.')
+      ],
+      { review: cap.review }
+    );
+    session = s;
+    orchestrator = orch;
+    const { result } = await run('Rename Home to Welcome and capture a client review edition of it');
+    expect(cap.asked).toHaveLength(1);
+    expect(session.state.pages[session.state.site.homePageId].title).toBe('Welcome');
+    expect(result).toMatchObject({ status: 'completed', canUndo: true });
+    expect(result?.reviewEdition).toBeUndefined();
+    expect(result?.checks).toContainEqual({ status: 'issue', text: 'The client review edition was stopped: nothing of it was kept.' });
+    expect(result?.summary).toBe('Done. The client review edition was stopped: nothing of it was kept.');
+  });
+
+  it('captures nothing after a second change in one response is skipped, and still captures after a correction lands', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const rename = (title: string) => ({ expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title }] });
+    const skipped = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => [calls(['e1', 'apply_operations', rename('Welcome')], ['e2', 'apply_operations', rename('Hello')])], () => finish('Done.')], { review: cap.review });
+    session = skipped.session;
+    const first = await skipped.run('Rename Home to Welcome, then to Hello, and capture a client review edition of it');
+    expect(cap.asked).toEqual([]);
+    expect(first.result?.checks).toContainEqual({ status: 'issue', text: 'The client review edition was not captured: a change this request tried was not made. Ask for it again once the pages are as the client should see them.' });
+    const fixed = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => [call('e1', 'apply_operations', { ...rename('Welcome'), expectedRevision: 9999 })], () => [call('e2', 'apply_operations', rename('Welcome'))], () => finish('Done.')], { review: cap.review });
+    session = fixed.session;
+    const second = await fixed.run('Rename Home to Welcome and capture a client review edition of it');
+    expect(cap.asked.map((x) => x.homeTitle)).toEqual(['Welcome']);
+    expect(second.result?.reviewEdition).toBeDefined();
+  });
+
+  it('undoes the changes of a request with an edition queued when Stop comes as they are being kept', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const { session: s, run, orch } = await setup(
+      [
+        () => [call('q', 'capture_review_edition', { routes: ['/'] })],
+        () => [call('e1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] })],
+        () => finish('Done.')
+      ],
+      { review: cap.review }
+    );
+    session = s;
+    const keep = session.completeRun.bind(session);
+    session.completeRun = (label, guest, stillWanted) => {
+      orch.stop();
+      return keep(label, guest, stillWanted);
+    };
+    const { result } = await run('Rename Home to Welcome and capture a client review edition of it');
+    expect(session.state.pages[session.state.site.homePageId].title).not.toBe('Welcome');
+    expect(result?.status).toBe('cancelled');
+    expect(cap.asked).toEqual([]);
+  });
+
+  it('says a capture-only request that was stopped or refused was not captured', async () => {
+    let session!: ProjectSession;
+    const refused = capturer(() => session, { result: async () => ({ ok: false, message: 'Resolve file conflicts before exporting.' }) });
+    const a = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => finish('Queued.')], { review: refused.review });
+    session = a.session;
+    const { result } = await a.run('Capture a client review edition of Home');
+    expect(result).toMatchObject({ status: 'failed', summary: 'The client review edition was not captured: Resolve file conflicts before exporting.' });
+    expect(result?.reviewEdition).toBeUndefined();
+    let orchestrator!: Orchestrator;
+    const stopped = capturer(() => session, {
+      result: (signal) =>
+        new Promise((resolve) => {
+          signal.addEventListener('abort', () => resolve({ ok: false, stopped: true, message: 'The capture was stopped.' }), { once: true });
+          void orchestrator.stopRun(orchestrator.runId!);
+        })
+    });
+    const b = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => finish('It will be captured.')], { review: stopped.review });
+    session = b.session;
+    orchestrator = b.orch;
+    const out = await b.run('Capture a client review edition of Home');
+    expect(out.result).toMatchObject({ status: 'cancelled', summary: 'The client review edition was stopped: nothing of it was kept.' });
+  });
+
+  it('captures nothing when the request fails or is refused a second, different edition', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const failed = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => [{ type: 'error', code: 'unknown', message: 'The provider failed.' }]], { review: cap.review });
+    session = failed.session;
+    const lost = (await failed.run('Capture a client review edition of Home')).result;
+    expect(lost?.status).toBe('failed');
+    expect(lost?.checks).toContainEqual({ status: 'issue', text: 'The client review edition was not captured, because this request did not finish. Ask for it again.' });
+    expect(cap.asked).toEqual([]);
+    const twice = await setup([() => [call('q1', 'capture_review_edition', { routes: ['/'] })], () => [call('q2', 'capture_review_edition', { routes: ['/'] })], () => [call('q3', 'capture_review_edition', { routes: [aboutRoute(session.state)] })], () => finish('Queued.')], { review: cap.review });
+    session = twice.session;
+    await twice.run('Capture a client review edition of Home');
+    expect(lastResult(twice.adapter, 2)).toMatchObject({ ok: true });
+    expect(lastResult(twice.adapter, 3)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/one edition per request/) } });
+    expect(cap.asked.map((x) => x.routes)).toEqual([['/']]);
+    // A page the website does not have is refused before anything is queued.
+    const missing = await setup([() => [call('q', 'capture_review_edition', { routes: ['/nowhere/'] })], () => finish('No such page.')], { review: cap.review });
+    session = missing.session;
+    await missing.run('Capture a client review edition of the Nowhere page');
+    expect(lastResult(missing.adapter, 1)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/no page at \/nowhere\//) } });
+    expect(cap.asked.map((x) => x.routes)).toEqual([['/']]);
+  });
+
+  it('never offers or runs the review tools for a question or an edit that does not ask for them', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const asked = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => finish('Switch to Edit.')], { review: cap.review });
+    session = asked.session;
+    await asked.run('Capture a client review edition of Home', { mode: 'ask' });
+    expect(offered(asked.adapter)).not.toContain('capture_review_edition');
+    expect(offered(asked.adapter)).not.toContain('list_review_editions');
+    expect(lastResult(asked.adapter, 1)).toMatchObject({ ok: false });
+    const edit = await setup([() => [call('q', 'capture_review_edition', { routes: ['/'] })], () => finish('Done.')], { review: cap.review });
+    session = edit.session;
+    await edit.run('Change the SEO title of the About page to Our story');
+    expect(offered(edit.adapter)).not.toContain('capture_review_edition');
+    expect(lastResult(edit.adapter, 1)).toMatchObject({ ok: false });
+    expect(cap.asked).toEqual([]);
+  });
+});
+
+describe('asksForReviewEdition (#1984)', () => {
+  it.each([
+    'Capture a client review edition of Home and Solar Calculator at desktop and mobile',
+    'Prepare client sign-off snapshots of the home page',
+    'Which review editions do I have?',
+    'list the client review editions',
+    'take screenshots of the pricing page for the client',
+    'Take a client sign-off snapshot',
+    'Take a client review snapshot called Launch',
+    'Capture screenshots of the home page and about page for the client',
+    'Save a client sign-off snapshot of Home',
+    'Keep approval screenshots of the pricing page'
+  ])('asks about review editions: %s', (text) => {
+    expect(asksForReviewEdition(text)).toBe(true);
+    expect(asksToSaveVersion(text)).toBe(false);
+  });
+  it.each([
+    'Save a version called Launch',
+    'Review the hero copy',
+    'Add a client testimonials section',
+    'Add a client reviews section to Home',
+    'How do I capture a review edition?',
+    'Where can I view a review edition?',
+    'Before updating the client logo, save a snapshot of the site called Launch'
+  ])('does not: %s', (text) => expect(asksForReviewEdition(text)).toBe(false));
+  it('captures only when asked to make one, never for a list', () => {
+    expect(asksToCaptureReviewEdition('Capture a client review edition of Home and Solar Calculator at desktop and mobile')).toBe(true);
+    expect(asksToCaptureReviewEdition('Prepare client sign-off snapshots of the home page')).toBe(true);
+    expect(asksToCaptureReviewEdition('Which review editions do I have?')).toBe(false);
+    expect(asksToCaptureReviewEdition('list the client review editions')).toBe(false);
+    expect(asksToCaptureReviewEdition('Capture screenshots of the home page and about page for the client')).toBe(true);
+    expect(asksToCaptureReviewEdition('Save a client sign-off snapshot of Home')).toBe(true);
+    expect(asksToCaptureReviewEdition('List the review editions, then take me to About')).toBe(false);
+    expect(asksToCaptureReviewEdition('List the review editions. Do not create a new review edition')).toBe(false);
+    expect(asksToCaptureReviewEdition('Take screenshots of Home, About and Contact for the client')).toBe(true);
+    expect(asksToCaptureReviewEdition('Take screenshots of Home but not Contact for the client')).toBe(true);
+    expect(asksToCaptureReviewEdition('List the new review editions')).toBe(false);
+    expect(asksToSaveVersion('Save some snapshots, for the client')).toBe(false);
+  });
+  it('leaves a version asked for beside an edition to save_version, in either order', () => {
+    expect(asksToSaveVersion('Save a version called Launch and capture a client review edition')).toBe(true);
+    expect(asksToSaveVersion('Capture a client review edition, then save a version called Launch')).toBe(true);
+    expect(asksToSaveVersion('Take a snapshot of the site, then capture client sign-off snapshots')).toBe(true);
+    expect(asksToSaveVersion('Before updating the client logo, save a snapshot of the site called Launch')).toBe(true);
+    expect(asksToSaveVersion('After we notify the client save a snapshot of the site called Launch')).toBe(true);
+  });
+});
 
 describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
   const state = createStarterState('business', 'Test', false);
@@ -819,6 +1452,27 @@ describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
     damaged.collections = { odd: { settings: { id: 'odd', name: 7, singularName: { x: 1 } }, entries: { en_x: { id: 'en_x', title: null } } } } as never;
     expect(() => asksToOpenInEditor('open Pricing', damaged)).not.toThrow();
     expect(asksToOpenInEditor('pull up Pricing', damaged)).toBe(false);
+  });
+  it.each([
+    'Open the page outline so I can check our heading hierarchy',
+    'Show me the headings on the About page',
+    'Open Find and replace',
+    'Open find and replace for "Acme Ltd"',
+    'Open Redirects',
+    'Open the Insert panel',
+    'Open client review pages',
+    'Open the code workspace',
+    'Open the Hero component in Component Studio',
+    'Open the blog post layout',
+    'Open the Journal index layout',
+    'Open Search & sharing for Pricing',
+    'Open Page settings for About',
+    'Open Insert'
+  ])('hears "%s" as opening one of the surfaces #1937 added', (text) => {
+    expect(asksToOpenInEditor(text, state)).toBe(true);
+  });
+  it.each(['Add a redirect from /old to /new', 'Insert a hero section', 'Find the phone number and replace it with 555 0100', 'Change the layout of the hero', 'Make the headings bigger', 'Insert a testimonials block on the About page', 'Change the page settings for About to hide it from search'])('hears "%s" as an edit, not opening anything', (text) => {
+    expect(asksToOpenInEditor(text, state)).toBe(false);
   });
   it.each(['Save a version snapshot called Before spring launch and export my website', 'take a snapshot', 'Create a checkpoint named v1', 'save a version', 'Save a version of the site called Launch', 'Create a version of the website named Draft 2', 'Create a version called Launch', 'Make a backup of my website', 'Create a named version called Launch'])('hears "%s" as saving a version', (text) => {
     expect(asksToSaveVersion(text)).toBe(true);
@@ -1263,13 +1917,13 @@ describe('read-only questions (#203)', () => {
       const props = (name: string) => Object.keys((tool(name).parameters as { properties: Record<string, unknown> }).properties).sort();
       const profiles = (tool('validate_project').parameters as { properties: { profile: { enum: string[] } } }).properties.profile.enum;
       if (focused) {
-        expect(props('inspect_layout'), label).toEqual(['pageId', 'viewport']);
+        expect(props('inspect_layout'), label).toEqual(['pageId', 'scheme', 'viewport']);
         // Whichever a model reads, signature brief or native description, it never says to pass refs.
         for (const text of [tool('inspect_layout').brief, tool('inspect_layout').description]) expect(text, label).not.toMatch(/refs/);
         expect(props('validate_project'), label).toEqual(['profile']);
         expect(profiles, label).toEqual(['schema', 'component']);
       } else {
-        expect(props('inspect_layout'), label).toEqual(['pageId', 'refs', 'viewport']);
+        expect(props('inspect_layout'), label).toEqual(['pageId', 'refs', 'scheme', 'viewport']);
         expect([...profiles].sort(), label).toEqual(['component', 'preview', 'project', 'schema']);
       }
     }
@@ -2537,14 +3191,36 @@ describe('library images in the chat (#12)', () => {
     await env.run('Which files can I link to?');
     const all = toolResult(env.adapter.requests[1], 's1');
     expect(all.assets).toEqual([
-      { kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF' },
-      { kind: 'image', assetId: first.id, name: 'hero', width: 1536, height: 1024, description: 'Reading nook by the window', altSuggestion: 'An armchair by a sunny window' },
-      { kind: 'document', assetId: prices.id, name: 'Prices', format: 'Excel spreadsheet' }
+      { kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF', uses: 0 },
+      { kind: 'image', assetId: first.id, name: 'hero', width: 1536, height: 1024, description: 'Reading nook by the window', altSuggestion: 'An armchair by a sunny window', uses: 0 },
+      { kind: 'document', assetId: prices.id, name: 'Prices', format: 'Excel spreadsheet', uses: 0 }
     ]);
     expect(all.note).toContain('{ type: "document", target: assetId }');
     // The name of the file it was added from finds it, and so does what kind of document it is.
     expect(toolResult(env.adapter.requests[2], 's2').assets.map((a: { assetId: string }) => a.assetId)).toEqual([guide.id]);
     expect(toolResult(env.adapter.requests[3], 's3').assets.map((a: { assetId: string }) => a.assetId)).toEqual([prices.id]);
+  });
+
+  it('counts each asset\'s uses across the project and lists only the unused ones on request (#2022)', async () => {
+    const env = await setup([
+      () => [call('s1', 'search_assets', {})],
+      () => [call('s2', 'search_assets', { unusedOnly: true, limit: 1 })],
+      () => finish('Found them.')
+    ]);
+    await withLibrary(env);
+    const shared = await env.session.apply({ operations: [{ type: 'site.update', socialImage: first.id }] }, { label: 'Share', source: 'user' });
+    expect(shared.ok).toBe(true);
+    const counts = assetUsages(env.session.state);
+    await env.run('Which images are unused?');
+    const all = toolResult(env.adapter.requests[1], 's1').assets as Array<{ assetId: string; uses: number }>;
+    for (const a of all) expect(a.uses).toBe(counts[a.assetId] ?? 0);
+    expect(counts[first.id]).toBeGreaterThan(0);
+    expect(all.find((a) => a.assetId === first.id)!.uses).toBe(counts[first.id]);
+    const unused = toolResult(env.adapter.requests[2], 's2').assets as Array<{ assetId: string; uses: number }>;
+    expect(unused).toHaveLength(1);
+    expect(unused.every((a) => a.uses === 0)).toBe(true);
+    // The unused ones past the limit are counted, not silently dropped.
+    expect(toolResult(env.adapter.requests[2], 's2').note).toMatch(/\d+ more matched beyond the limit/);
   });
 
   it('lists as many whole assets as fit one result, and says how many more matched (#1924)', async () => {
@@ -2561,7 +3237,7 @@ describe('library images in the chat (#12)', () => {
     expect(Array.isArray(found.assets)).toBe(true);
     expect(found.assets.length).toBeGreaterThan(0);
     expect(found.assets.length).toBeLessThan(50);
-    for (const a of found.assets) expect(Object.keys(a).sort()).toEqual(['assetId', 'format', 'kind', 'name', 'originalName']);
+    for (const a of found.assets) expect(Object.keys(a).sort()).toEqual(['assetId', 'format', 'kind', 'name', 'originalName', 'uses']);
     expect(found.note).toContain(`${50 - found.assets.length} more matched but did not fit`);
   });
 
@@ -3053,8 +3729,9 @@ describe('tool definitions', () => {
     expect(withCode.types).not.toContain('node.paste');
     // A component package is read and checked by the editor's import, never sent as an operation (#371).
     expect(withCode.types).not.toContain('component.import');
-    // A component's placement role is chosen in Component Studio (#661).
-    expect(withCode.types).not.toContain('component.setInsertAs');
+    // A component's placement role and property order are a run's to change on its design (#1980).
+    expect(withCode.types).toContain('component.setInsertAs');
+    expect(withCode.types).toContain('component.orderProperties');
     expect(withCode.required).not.toContain('scope');
     const noCode = applySchema(toolDefinitions({ codeEnabled: false }));
     for (const t of ['component.createCode', 'component.updateSource', 'component.convertToCode', 'node.paste', 'asset.relink', 'component.import']) expect(noCode.types).not.toContain(t);
@@ -4665,6 +5342,23 @@ describe('a code component part reaches the text its code marks inside it (#1416
     expect(refused.error).not.toHaveProperty('author');
     const step = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities?.find((a) => a.tool === 'apply_operations');
     expect(step).toMatchObject({ status: 'error', detail: 'This would change more than the selection, so nothing was changed.' });
+  });
+
+  it('shows the author a plain line for a failed step with no wording of its own, never the model message (#1975)', async () => {
+    let session!: ProjectSession;
+    const env = await setup([
+      () => [call('c1', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.copy', owner: { kind: 'page', id: homeId(session.state) }, nodeId: 'notknown', toOwner: { kind: 'page', id: homeId(session.state) }, toParentId: 'root', toIndex: 0 }] })],
+      () => finish('Could not do that.')
+    ]);
+    session = env.session;
+    await env.run('copy a thing');
+    const refused = resultOf(env.adapter.requests[1]);
+    expect(refused.ok).toBe(false);
+    const step = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities?.find((a) => a.tool === 'apply_operations');
+    expect(step).toMatchObject({ status: 'error', detail: plainFailure(refused.error.code) });
+    expect(refused.error.message).toMatch(/notknown/);
+    expect(step?.detail).not.toBe(refused.error.message);
+    expect(step?.detail).not.toMatch(/notknown|node\.copy|repair|\.\./);
   });
 
   it('changes a button label inside the selected Panel of a Call to action', async () => {

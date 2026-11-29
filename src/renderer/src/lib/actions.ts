@@ -40,8 +40,10 @@ import { editLabel, fieldLabel, placeWords, subjectWords } from './edit-label';
 import { listEditLabel } from './list-editor';
 import { heldContent, removalKey, type HeldContent } from './delete-content';
 import { dropRefusal, savingProblems } from './insert-drop';
-import { draftFor, imagesFor, withDraft } from './chatDrafts';
-import { previewHandoff, type SeoHandoff } from './seoHandoff';
+import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
+import { compactSidePanels } from './layout';
+import { draftPending } from './chat-drop';
+import { guestCanSend, previewHandoff, type SeoHandoff } from './seoHandoff';
 import { admittedRemote, aiHandoffOffered, guestAiWaits, isRemoteShell } from './remote-session';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
@@ -1336,12 +1338,13 @@ let seoOpening = false;
 /**
  * Open the AI chat with an SEO request in the message box (#599: Fix with AI in Project health and the export dialog,
  * Optimize with AI in Search & sharing; see lib/seoHandoff), closing the dialog it came from. An edit of one page opens
- * that page, as Write with AI does; an edit of the whole site leaves the page on screen, out of a component edited
- * everywhere or a layout; a question leaves everything where it is. Nothing is sent: the author reads the request,
+ * that page, as Write with AI does, and an edit of one element selects it there; an edit of an entry keeps it on screen,
+ * or opens it in the writer; an edit of the whole site leaves the page on screen, out of a component edited everywhere
+ * or a layout; a question leaves everything where it is. Nothing is sent: the author reads the request,
  * changes it if they like, and sends it. A message already being written is never replaced: the request goes to a new
  * conversation, and the message stays with its own (offered under Not sent yet). True once the chat shows the request.
  */
-export async function openSeoChat(h: SeoHandoff): Promise<boolean> {
+export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean> {
   const s = getState();
   const snap = s.snapshot;
   if (!snap || seoOpening) return false;
@@ -1351,11 +1354,32 @@ export async function openSeoChat(h: SeoHandoff): Promise<boolean> {
   // The run's status says so: its ID stays on the last run once that has ended.
   if (s.runStatus) return (toast(aiRunning(s.runStatus, 'try again'), 'info'), false);
   if (!s.conversation) return (toast('The AI conversation is still loading. Try again in a moment.', 'info'), false);
-  const pageGone = (st: ProjectState) => h.mode === 'edit' && h.scope === 'page' && !Object.hasOwn(st.pages, h.pageId);
+  const pageGone = (st: ProjectState) => h.mode === 'edit' && (h.scope === 'page' || h.scope === 'selection') && !Object.hasOwn(st.pages, h.pageId);
   if (pageGone(snap.state)) return (toast('That page is no longer on the site.', 'info'), false);
+  if (h.mode === 'edit' && h.scope === 'entry') {
+    if (!postAt(snap.state, h)) return (toast('That entry is no longer on the site.', 'info'), false);
+    // The chat is about the entry on screen, and a window with room for one panel would put it away to show the chat.
+    if (typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) return (toast('There isn’t room to show the entry beside the AI panel. Zoom out or widen the window, then try again.', 'info'), false);
+  }
   const opening = snap.workspaceKey;
+  // Another entry open in the writer saves what it holds first, as leaving it does. Nothing moves until it has, and
+  // then everything is checked again: a dialog or project opened meanwhile is the author's latest choice.
+  if (!saved && h.mode === 'edit' && h.scope === 'entry' && !showsEntry(s, h) && s.post && s.post.entryId !== h.entryId) {
+    seoOpening = true;
+    let flushed = false;
+    try {
+      flushed = await flushOpenPost();
+    } finally {
+      seoOpening = false;
+    }
+    const after = getState();
+    if (after.snapshot?.workspaceKey !== opening || after.modal !== s.modal || after.post?.entryId !== s.post.entryId) return false;
+    if (!flushed) return (toast('The post you are writing has text that is not saved yet. See the note above its text.', 'error'), false);
+    return openSeoChat(h, true);
+  }
   let conversation = s.conversation;
-  if (draftFor(s.chatDrafts, conversation.id).trim() || imagesFor(s.chatImages, conversation.id).length) {
+  // Files still being added to it make it the author's message too: the request never joins them.
+  if (draftFor(s.chatDrafts, conversation.id).trim() || imagesFor(s.chatImages, conversation.id).length || textFilesFor(s.chatTextFiles, conversation.id).length || draftPending(conversation.id)) {
     seoOpening = true;
     try {
       conversation = await api.ai.newConversation();
@@ -1372,23 +1396,32 @@ export async function openSeoChat(h: SeoHandoff): Promise<boolean> {
     setState({ conversation });
     // A dialog opened meanwhile is the author's latest choice: the request doesn't close it to open the chat.
     if (getState().modal !== s.modal) return false;
+    // Checked again from the start: what the writer holds may have changed meanwhile, and is saved before it is left.
+    return openSeoChat(h);
   }
   const now = getState();
   const st = now.snapshot!.state;
-  if (h.mode === 'edit' && h.scope === 'page') {
+  if (h.mode === 'edit' && h.scope === 'entry') {
+    // Removed while the conversation opened.
+    if (!postAt(st, h)) return (toast('That entry is no longer on the site.', 'info'), false);
+    if (!showsEntry(now, h)) setState({ leftTab: 'posts', postView: 'write', post: { collectionId: h.collectionId, entryId: h.entryId }, postReveal: null });
+  } else if (h.mode === 'edit' && (h.scope === 'page' || h.scope === 'selection')) {
     // Removed while the conversation opened.
     if (pageGone(st)) return (toast('That page is no longer on the site.', 'info'), false);
+    if (h.scope === 'selection' && !refExists(st, h.ref)) return (toast('That element is no longer on the page.', 'info'), false);
     if (now.mode !== 'edit') setMode('edit');
-    // The page itself, so the request is about the whole page; also out of a component edited everywhere or a layout,
-    // and out of the SEO view that chose it (#701), so the request stays with that page whatever the view shows next.
-    selectPage(h.pageId, null);
+    // The page itself, so the request is about the whole page (or the one element); also out of a component edited
+    // everywhere or a layout, and out of the SEO view that chose it (#701), so the request stays with that page whatever
+    // the view shows next.
+    selectPage(h.pageId, h.scope === 'selection' ? h.ref : null);
   } else if (h.mode === 'edit' && (now.definitionMode || now.templateMode || activeWorkspace(now))) {
     // A component edited everywhere or a layout would make the request about that design, and the Posts workspace or the
     // SEO view about the post or document it shows (#700): the page goes back on screen.
     selectPage(keepPagesValid(st, now.definitionMode?.returnPageId ?? now.pageId, null).pageId ?? st.site.homePageId, null);
   }
   const after = getState();
-  const scope = h.mode === 'edit' ? { chatContextEnabled: { page: true, scope: h.scope } } : {};
+  // An entry is the one thing its request is about: no reach to choose.
+  const scope = h.mode === 'edit' && h.scope !== 'entry' ? { chatContextEnabled: { page: true, scope: h.scope } } : {};
   setState({
     modal: null,
     rightTab: 'chat',
@@ -1402,8 +1435,16 @@ export async function openSeoChat(h: SeoHandoff): Promise<boolean> {
   return true;
 }
 
+/** Whether the editor shows this entry, as the chat's target reads it: chosen in the SEO view, or in the writer. */
+function showsEntry(s: State, h: { collectionId: string; entryId: string }): boolean {
+  const here = activeWorkspace(s);
+  if (here === 'seo') return sameSubject(s.seoSubject, { kind: 'entry', collectionId: h.collectionId, entryId: h.entryId });
+  return here === 'write' && s.post?.collectionId === h.collectionId && s.post.entryId === h.entryId;
+}
+
 /**
- * Optimize with AI on a post's Search & sharing previews (#599, #701): the question about the post, from `from`, the
+ * Optimize with AI on a post's Search & sharing previews (#599, #701): the request about the post (a question, from a
+ * live session's guest), from `from`, the
  * previews in the post writer or in the SEO view (on the post chosen there). The writer holding this post saves what it
  * holds first, so the question quotes it as typed, whether it is in front or out of sight under the SEO view; a writer
  * holding another post is never saved. `typed` is the text typed into the previews' own fields, laid over the project
@@ -1432,7 +1473,7 @@ export async function postPreviewHandoff(subject: Extract<SeoSubject, { kind: 'e
   const now = getState();
   if (left || !now.snapshot || now.snapshot.workspaceKey !== opening || now.modal || !here(now)) return null;
   const st = now.snapshot.state;
-  return previewHandoff(st, subject, withTypedSeo(st, subject, typed));
+  return previewHandoff(st, subject, withTypedSeo(st, subject, typed), isRemoteShell(now));
 }
 
 /**
@@ -1608,6 +1649,7 @@ function openRemoteSeoChat(h: SeoHandoff): boolean {
   if (waits) return (toast(waits, 'info'), false);
   const draft = s.remoteAiDraft?.joinId === remote.joinId ? s.remoteAiDraft : null;
   if (draft?.sending || draft?.text.trim()) return (toast('Send or clear the request you are writing to the host’s AI first.', 'info'), false);
+  if (!guestCanSend(h)) return (toast('Only the host can ask the AI for that change.', 'info'), false);
   const st = s.snapshot!.state;
   if (h.mode === 'edit' && h.scope === 'page') {
     if (!Object.hasOwn(st.pages, h.pageId)) return (toast('That page is no longer on the site.', 'info'), false);
@@ -1702,11 +1744,20 @@ export function revealSection(pageId: string, ref: ElementRef) {
  * not open instead.
  */
 export function openFromChat(opening: EditorOpening, still: () => boolean) {
+  // What this computer cannot open now is said before anything moves (#1937): the code workspace and a code component
+  // need Developer mode, and the code workspace and Client review pages are the host's, never a guest's.
+  const unavailable = chatUnavailable(opening);
+  if (unavailable) return toast(unavailable, 'info');
   if (dialogInTheWay()) return toast(`Close the open dialog to see ${chatOpeningName(opening)}.`, 'info');
   // A dialog Chat opened that holds nothing typed gives way to what Chat opens next, which it would otherwise cover.
   if (getState().modal) setState({ modal: null });
   if (opening.kind === 'entry') return void openEntryFromChat(opening, still);
   if (opening.kind === 'section') return revealSection(opening.pageId, opening.ref);
+  if (opening.kind === 'outline') return openOutline(opening.pageId);
+  if (opening.kind === 'find') return chatDialog({ kind: 'find', ...(opening.query ? { query: opening.query } : {}) });
+  if (opening.kind === 'component') return void (openComponentStudio(opening.definitionId) || toast('That component can no longer be opened in Component Studio.', 'info'));
+  if (opening.kind === 'layout') return void openLayoutFromChat(opening, still);
+  if (opening.kind === 'pageSettings') return void opensLater(still, (m) => m.openEditorDestination({ kind: 'pageSeo', pageId: opening.pageId, field: opening.section === 'seo' ? 'title' : 'pageTitle' }));
   switch (opening.view) {
     case 'site_styles':
       return openSiteStyles();
@@ -1718,6 +1769,8 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
       return setState({ leftTab: 'pages' });
     case 'layers':
       return setState({ leftTab: 'layers' });
+    case 'insert':
+      return setState({ leftTab: 'insert' });
     case 'assets':
       return setState({ leftTab: 'assets' });
     case 'settings':
@@ -1732,11 +1785,52 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
       return setState({ rightTab: 'project', dockOpen: true });
     case 'export':
       return chatDialog({ kind: 'export' });
+    case 'client_review':
+      return chatDialog({ kind: 'export', section: 'review' });
     case 'share':
       return setState({ shareOpen: true });
+    case 'redirects':
+      // Site styles' sections open through the Inspector's own event, kept out of this module (components/ui).
+      return void opensLater(still, (m) => m.openRedirects());
+    case 'code_workspace':
+      return chatDialog({ kind: 'code-workspace' });
   }
 }
 setEditorOpener(openFromChat);
+
+/**
+ * What Chat opens through open-destination (Site styles' sections, a page's Inspector), loaded once asked for so this
+ * module never loads the Inspector's components. The request, and the dialogs, are asked about again once it has.
+ */
+async function opensLater(still: () => boolean, open: (m: typeof import('./open-destination')) => void) {
+  const m = await import('./open-destination');
+  if (still() && !dialogInTheWay()) open(m);
+}
+
+/** Why what Chat asks to open cannot open on this computer now, or null when it can (see openFromChat). */
+function chatUnavailable(o: EditorOpening): string | null {
+  const s = getState();
+  const guest = s.remote.phase !== 'idle';
+  const developer = !!s.settings?.developerMode;
+  if (o.kind === 'view' && (o.view === 'code_workspace' || o.view === 'client_review') && guest) return `${o.view === 'code_workspace' ? 'The code workspace' : 'Client review pages'} belong to the project's own computer, not a live session.`;
+  if (o.kind === 'view' && o.view === 'code_workspace' && !developer) return 'The code workspace opens with Developer mode on, in Settings > General.';
+  if (o.kind === 'component' && s.snapshot?.state.components[o.definitionId]?.kind === 'code' && !developer) return 'A code component opens in Component Studio with Developer mode on, in Settings > General.';
+  return null;
+}
+
+/**
+ * A collection's layout Chat opens on the canvas (#1937), as Content's Edit layout does: the entry open in the writer is
+ * saved first, and stays when it could not be. Its index layout opens only while it has one: Chat never starts one.
+ */
+async function openLayoutFromChat(o: Extract<EditorOpening, { kind: 'layout' }>, still: () => boolean) {
+  const open = getState().post;
+  // Asked again only after the save: before it, a dialog Chat itself just closed may still be on its way out.
+  const saved = !open || (await saveOpenPost());
+  if (!still() || (open && dialogInTheWay())) return;
+  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open the layout. See the note beside it.', 'error');
+  if (!o.archive) return openLayout(o.collectionId, open?.collectionId === o.collectionId ? open.entryId : undefined);
+  if (!showArchiveLayout(o.collectionId)) toast('That collection no longer has an index layout of its own.', 'info');
+}
 
 /**
  * The dialog Chat itself opened last, when it holds nothing the author could type (Project health, the History list):
@@ -1763,7 +1857,13 @@ function dialogInTheWay(): boolean {
 function chatOpeningName(o: EditorOpening): string {
   if (o.kind === 'entry') return 'the entry Chat opened';
   if (o.kind === 'section') return 'the section Chat found';
-  return o.view === 'export' ? 'Export' : o.view === 'share' ? 'Share' : 'what Chat opened';
+  if (o.kind === 'outline') return 'the page outline';
+  if (o.kind === 'find') return 'Find and replace';
+  if (o.kind === 'component') return 'the component in Component Studio';
+  if (o.kind === 'layout') return o.archive ? 'the index layout' : 'the layout';
+  if (o.kind === 'pageSettings') return o.section === 'seo' ? 'Search & sharing' : "the page's settings";
+  const named: Partial<Record<typeof o.view, string>> = { export: 'Export', share: 'Share', client_review: 'Client review pages', code_workspace: 'the code workspace' };
+  return named[o.view] ?? 'what Chat opened';
 }
 
 /** Choices made in Content (a collection, an entry, reselecting the one open): a change Chat is still opening gives way to one made since. */

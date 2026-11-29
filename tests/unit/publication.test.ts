@@ -234,7 +234,7 @@ describe('the published state', () => {
     state.site.redirects = [{ from: '/old-shop/', pageId: state.site.homePageId, custom: true }];
     state.sources = { catalogue: { schemaVersion: 1, id: 'catalogue', name: 'Catalogue', adapter: 'json' } as never };
     state.brief = { schemaVersion: 1, description: 'Our secret plans', notes: '' } as never;
-    state.published = { pages: { '/launch-plans/': 'pg_secret1' } };
+    state.published = { pages: { '/launch-plans/': 'pg_secret1' }, entries: {} };
     state.manifest.workingCopyName = 'Greg’s laptop copy';
     return state;
   }

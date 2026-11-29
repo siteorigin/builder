@@ -325,8 +325,9 @@ async function main() {
     }
     const dir = join(runDir, name);
     const project = join(dir, 'project');
-    // A second copy of the fixture, for the scenarios that open another project over the first (switch).
-    const other = opts.chain.some((s) => s.name === 'switch') ? join(dir, 'other') : null;
+    // A second copy of the fixture, for the scenarios that open another project over the first (switch) or in turn with
+    // it (welcomeReopens).
+    const other = opts.chain.some((s) => s.name === 'switch' || s.name === 'welcomeReopens') ? join(dir, 'other') : null;
     const profile = join(dir, 'profile');
     // The scenarios that make a project install its website tools from the profile's npm cache, as a packaged app does
     // from the cache it ships: the fixtures' own, which every package the starter installs went through.

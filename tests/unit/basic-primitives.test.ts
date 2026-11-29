@@ -2,7 +2,7 @@
  * Badges, figures and decorative divider shapes (#356): basic elements Insert, node.insert and component authoring
  * make from the existing node kinds, which undo as one change and export as clean, accessible markup. A badge is an
  * inline pill holding an optional icon and its label, a figure an image with its figcaption, and a divider can be
- * drawn as an angled or wavy band, or as hairlines around an icon: inline SVG in the divider's text color, hidden
+ * drawn as a fine zigzag or wavy rule, or as hairlines around an icon: inline SVG in the divider's text color, hidden
  * from screen readers, with no file or script of its own.
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
@@ -311,7 +311,8 @@ describe('decorative divider shapes', () => {
     ]);
     const def = made.state.components[made.results[0].definitionId as string];
     const source = generateStandaloneComponent(made.state, def);
-    expect(source).toContain(':global(:where(.so-band)) { display: block; width: 100%; height: 3rem; }');
+    expect(source).toContain(':global(:where(.so-band)) { display: block; width: 100%; height: 0.875rem; color: color-mix(in srgb, currentColor 35%, transparent); }');
+    expect(source).toContain(':global(.so-band > path)');
     expect(source).toContain(':global(.so-band-icon > .so-band-icon__rule)');
     expect(source).toContain(':global(:where(.so-band-icon > .so-icon))');
     const css = compile(source, { filename: 'Edge.svelte', generate: 'server', runes: true }).css?.code ?? '';
@@ -425,11 +426,11 @@ describe('the exported site', () => {
     for (const band of bands) {
       expect(band).toContain('aria-hidden="true"');
       expect(band).toContain('focusable="false"');
-      expect(band).toContain('viewBox="0 0 100 24" preserveAspectRatio="none"');
+      expect(band).toContain('viewBox="0 0 3584 14" preserveAspectRatio="xMidYMid slice"');
     }
-    // Each band draws its own shape, in the order the page has them.
-    expect(bands[0]).toMatch(/class="[^"]*so-band--angle[^"]*"[\s\S]*<path d="M0 24 L100 0 V24 Z" fill="currentColor"/);
-    expect(bands[1]).toMatch(/class="[^"]*so-band--wave[^"]*"[\s\S]*<path d="M0 12 Q25 0 50 12 T100 12 V24 H0 Z" fill="currentColor"/);
+    // Each band draws its own shape as a line, not a fill, in the order the page has them.
+    expect(bands[0]).toMatch(/class="[^"]*so-band--angle[^"]*"[\s\S]*<path d="M-16 10L0 4l16 6 16-6[^"]*" fill="none" stroke="currentColor"/);
+    expect(bands[1]).toMatch(/class="[^"]*so-band--wave[^"]*"[\s\S]*<path d="M-14 7Q0 1 14 7t28 0[^"]*" fill="none" stroke="currentColor"/);
     const ornament = html.match(/<div class="[^"]*so-band-icon[^"]*"[^>]*>[\s\S]*?<\/div>/)?.[0] ?? '';
     expect(ornament).toContain('aria-hidden="true"');
     // A hairline either side of the icon, and no more.
@@ -446,10 +447,10 @@ describe('the exported site', () => {
     const { s, wave } = site();
     const files = generateProject(s);
     const css = files.get(`${STYLES_DIR}/components.css`)!;
-    // At no specificity, so a node's own size and color win; with none, a band takes the text color around it.
-    expect(css).toContain(':where(.so-band) { display: block; width: 100%; height: 3rem; }');
+    // At no specificity, so a node's own size and color win; with none, a band takes the text color around it, faded.
+    expect(css).toContain(':where(.so-band) { display: block; width: 100%; height: 0.875rem; color: color-mix(in srgb, currentColor 35%, transparent); }');
     expect(css).toContain(':where(.so-band-icon) { display: flex; align-items: center; gap: 0.75rem; width: 100%; }');
-    expect(css).not.toMatch(/so-band[^{]*\{[^}]*\bcolor:/);
+    expect([...css.matchAll(/([^\n{}]*so-band[^{]*)\{[^}]*\bcolor:\s*([^;]+);/g)].map((m) => [m[1].trim(), m[2]])).toEqual([[':where(.so-band)', 'color-mix(in srgb, currentColor 35%, transparent)']]);
     // The hairlines outweigh a theme's reset of plain spans.
     expect(css).toContain('.so-band-icon > .so-band-icon__rule { display: block; flex: 1 1 0; min-width: 0; height: 0; border: 0; border-top: 1px solid currentColor; opacity: 0.35; }');
     // The wave's own color is its token's custom property, on the class its svg carries.
@@ -457,7 +458,7 @@ describe('the exported site', () => {
     expect(files.get(`${STYLES_DIR}/site.css`)).toContain(`.so-n-${wave} {\n\tcolor: var(--so-color-accent);`);
     // The page's source names the shapes' drawings itself; no asset file holds one.
     const page = files.get(pageFile(s.pages[s.site.homePageId]))!;
-    expect(page).toContain('viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"');
+    expect(page).toContain('viewBox="0 0 3584 14" preserveAspectRatio="xMidYMid slice" aria-hidden="true"');
     expect([...files.keys()].some((k) => /band|divider/i.test(k))).toBe(false);
     // A site with only plain lines carries none of it.
     const { s: plain, owner } = blank();

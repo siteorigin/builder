@@ -95,7 +95,12 @@ export function openEditorDestination(dest: EditorDestination) {
     selectPage(dest.pageId, null);
     setState({ modal: null, rightTab: 'inspect', dockOpen: true });
     const section = PAGE_SECTIONS[dest.field] ?? 'page-seo';
-    return revealWhenShown(section, PAGE_SEO_FIELDS[dest.field]);
+    // Every page's settings have the same controls: once another page or an element is chosen, its field is not this one.
+    const stillShown = () => {
+      const now = getState();
+      return now.pageId === dest.pageId && !now.selection;
+    };
+    return revealWhenShown(section, PAGE_SEO_FIELDS[dest.field], stillShown);
   }
   if (dest.kind === 'entry') {
     const collection = Object.hasOwn(snap.state.collections ?? {}, dest.collectionId) ? snap.state.collections[dest.collectionId] : undefined;
@@ -128,6 +133,15 @@ export function openEditorDestination(dest: EditorDestination) {
   // The Inspector of the form takes the request: it opens Content (and a field's row) and focuses the setting once it shows.
   const at = field.itemId ? { itemId: field.itemId, field: field.field } : {};
   setState({ modal: null, selection: ref, rightTab: 'inspect', dockOpen: true, inspectorFocus: inspectorFocusRequest({ opening: snap.workspaceKey, owner, nodeId, prop: field.prop, ...at, label: field.label }) });
+}
+
+/**
+ * Redirects in Site styles, as the command menu opens it (#1809): its section expanded, at a redirect being written,
+ * else at Add redirect, which a site with none still has. For Chat (#1937).
+ */
+export function openRedirects() {
+  openSiteStyles();
+  requestAnimationFrame(() => openSection('site-redirects', { focus: '.so-redirect-form input, #site-redirects-add' }));
 }
 
 /**
@@ -236,9 +250,10 @@ function revealInWriter(control: string) {
  * Open a section of the Inspector once the new selection's Inspector shows it, then scroll to and focus one control
  * in it. Nothing happens when it never shows (the selection changed again, say).
  */
-function revealWhenShown(section: string, control: string) {
+function revealWhenShown(section: string, control: string, still: () => boolean = () => true) {
   let frames = 0;
   const step = () => {
+    if (!still()) return;
     if (document.querySelector(`#dock-panel-inspect ${control}`)) return openSection(section, { focus: control });
     // Opened while waiting: a section closed before shows its controls only once it is open.
     openSection(section, { scroll: false });

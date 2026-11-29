@@ -126,7 +126,7 @@ const sampleProperties = () => ({
   searchLabel: P.str('Search label', 'Search'),
   samplePlans: P.sample(P.list('Plans', 'Plan', { name: P.sample(P.str('Name', 'New plan')), period: P.str('Period', 'Monthly') }, [{ name: 'Starter', period: 'Monthly' }])),
   sampleAction: P.object('Action', { label: P.sample(P.str('Label', 'Book a visit')), link: P.link('Link') }),
-  sampleSpecs: P.sample({ type: 'table' as const, label: 'Specs', default: { columns: [{ id: 'col_a', label: 'Size' }], rows: [{ id: 'row_a', cells: { col_a: 'Large' } }] } })
+  sampleSpecs: P.sample({ type: 'table' as const, label: 'Specs', default: { columns: [{ id: 'col_a', label: 'Size' }], rows: [{ id: 'row_a', cells: { col_a: [{ text: 'Large' }] } }] } })
 });
 /** A computed list of the site's articles (or the page it is on), with fields the feed fills and none marked. */
 const computedList = (feed: 'articles' | 'currentPage'): Record<string, unknown> => ({

@@ -18,8 +18,9 @@
 import type { ComponentDefinition, EntryDoc, GraphNode, InstanceNode, LinkValue, PageDoc, ProjectState, TableValue } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
-import { asParagraphList, isImageBlock, isListBlock, toRichText, type RichBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
+import { asParagraphList, isImageBlock, isListBlock, isTableBlock, toRichText, type RichBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
 import { findEntry } from '@shared/collections';
+import { cellSpans, columnAlign } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
 import { hiddenLayers } from './search';
 import { resolveLink, sortedBrokenCards } from './index';
@@ -119,6 +120,13 @@ export function markdownHref(ctx: MarkdownContext, link: LinkValue | null | unde
   return href.startsWith('/') ? ctx.href(href) : href;
 }
 
+/** Code within a line: between runs of backticks longer than any it holds, padded when it starts or ends with one. */
+function inlineCode(text: string): string {
+  const fence = '`'.repeat(Math.max(0, ...(text.match(/`+/g) ?? []).map((r) => r.length)) + 1);
+  const pad = /^`|`$/.test(text) ? ' ' : '';
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
 /** Spans as Markdown lines: marks and links inline, a line for each line break, empty lines left out. */
 function spansMarkdown(ctx: MarkdownContext, spans: RichSpan[]): string[] {
   return spans
@@ -128,7 +136,7 @@ function spansMarkdown(ctx: MarkdownContext, spans: RichSpan[]): string[] {
       // Marks hold to the words: spaces around them stay outside, where Markdown needs them.
       const [lead, words, trail] = aroundSpace(text);
       const mark = s.strong && s.em ? '***' : s.strong ? '**' : s.em ? '*' : '';
-      const body = words ? `${mark}${escapeInline(words)}${mark}` : '';
+      const body = words ? `${mark}${s.code ? inlineCode(words) : escapeInline(words)}${mark}` : '';
       return lead + (s.link ? linked(body, markdownHref(ctx, s.link)) : body) + trail;
     })
     .join('')
@@ -140,23 +148,57 @@ function spansMarkdown(ctx: MarkdownContext, spans: RichSpan[]): string[] {
 /** A heading's level in Markdown: `shift` levels below the one it has, at most six. */
 const headingMark = (level: number, shift: number) => '#'.repeat(Math.min(6, Math.max(1, level + shift)));
 
-/** One block of rich text: a heading, a paragraph, a list, a quote, or a picture's caption. */
-function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock): { heading?: number; text: string } | null {
+/** A block of code, fenced by more backticks than any line of it starts with. */
+function fenced(text: string): string {
+  const fence = '`'.repeat(Math.max(2, ...(text.match(/^ {0,3}`+/gm) ?? []).map((r) => r.trim().length)) + 1);
+  return `${fence}\n${text}\n${fence}`;
+}
+
+/** A table of an article's text: its heading row (empty when it has none), a line of dashes, then its rows. */
+function richTableMarkdown(ctx: MarkdownContext, rows: RichSpan[][][], head: boolean): string {
+  const width = rows[0]?.length ?? 0;
+  if (!width) return '';
+  const cell = (spans: RichSpan[]) => spansMarkdown(ctx, spans).join('<br>').replace(/\|/g, '\\|');
+  const row = (cells: string[]) => `| ${cells.map((c) => c || ' ').join(' | ')} |`;
+  const body = rows.map((r) => row(r.map(cell)));
+  return [head ? body[0] : row(Array(width).fill('')), row(Array(width).fill('---')), ...(head ? body.slice(1) : body)].join('\n');
+}
+
+/**
+ * Where a list's items start, by depth: a list inside a list item is indented to its item's words. Kept across the
+ * blocks of one text, since a list inside an item is a block of its own (see RichListBlock).
+ */
+type ListColumns = number[];
+
+/** One block of rich text: a heading, a paragraph, a list, a quote, code, a table, a rule, or a picture's caption. */
+function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock, columns: ListColumns = []): { heading?: number; text: string } | null {
+  // Anything but a list ends the lists before it.
+  if (!isListBlock(b)) columns.length = 0;
   if (isImageBlock(b)) {
     const caption = typeof b.caption === 'string' ? b.caption.trim() : '';
     return caption ? { text: `*${inline(caption)}*` } : null;
   }
+  if (b.type === 'hr') return { text: '---' };
+  if (b.type === 'pre') return { text: fenced(b.spans.map((s) => s.text).join('')) };
+  if (isTableBlock(b)) return { text: richTableMarkdown(ctx, b.rows, !!b.head) };
   if (isListBlock(b)) {
-    const items = b.items.map((it) => spansMarkdown(ctx, it)).filter((lines) => lines.length);
+    const depth = Math.min(b.depth ?? 0, columns.length);
+    const indent = ' '.repeat(depth ? columns[depth - 1] : 0);
+    // An item with no words is kept where it holds the list after it.
+    const items = b.items.map((it) => spansMarkdown(ctx, it)).filter((lines, i) => lines.length || i === b.items.length - 1);
     if (!items.length) return null;
-    return {
-      text: items
-        .map((lines, i) => {
-          const marker = b.type === 'ol' ? `${i + 1}. ` : b.type === 'check' ? '- [x] ' : '- ';
-          return marker + brokenLines(lines, ' '.repeat(b.type === 'check' ? 2 : marker.length));
-        })
-        .join('\n')
-    };
+    let last = indent.length;
+    const text = items
+      .map((lines, i) => {
+        const marker = b.type === 'ol' ? `${i + 1}. ` : b.type === 'check' ? '- [x] ' : '- ';
+        const width = b.type === 'check' ? 2 : marker.length;
+        last = indent.length + width;
+        return indent + marker + brokenLines(lines, ' '.repeat(last));
+      })
+      .join('\n');
+    columns.length = depth;
+    columns.push(last);
+    return { text };
   }
   const lines = spansMarkdown(ctx, b.spans);
   if (!lines.length) return null;
@@ -168,22 +210,29 @@ function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock): { heading?: numb
 
 /** Rich text as Markdown blocks, its headings `shift` levels below their own. */
 export function richTextMarkdown(ctx: MarkdownContext, blocks: RichText, shift = 0): string {
+  const columns: ListColumns = [];
   return blocks
-    .map((b) => richBlockMarkdown(ctx, b))
+    .map((b) => richBlockMarkdown(ctx, b, columns))
     .filter((b): b is { heading?: number; text: string } => !!b)
     .map((b) => (b.heading ? `${headingMark(b.heading, shift)} ${b.text}` : b.text))
     .join('\n\n');
 }
 
-/** A table as Markdown: its column names, then each row's cells in the columns' order. */
-export function tableMarkdown(value: unknown): string {
+/**
+ * A table as Markdown: its column names, each column's alignment, then each row's cells in the columns' order, with
+ * their marks and the links agents are told of.
+ */
+export function tableMarkdown(ctx: MarkdownContext, value: unknown): string {
   const table = value as Partial<TableValue> | null;
   const columns = Array.isArray(table?.columns) ? table.columns.filter((c) => c && typeof c === 'object' && typeof c.id === 'string') : [];
   if (!columns.length) return '';
-  const cell = (v: unknown) => (typeof v === 'string' ? inline(v).replace(/\|/g, '\\|') : '');
+  const pipes = (s: string) => s.replace(/\|/g, '\\|');
+  const label = (v: unknown) => (typeof v === 'string' ? pipes(inline(v)) : '');
+  const cell = (v: unknown) => pipes(spansMarkdown(ctx, cellSpans(v)).join(' '));
   const row = (cells: string[]) => `| ${cells.map((c) => c || ' ').join(' | ')} |`;
+  const rule = (c: unknown) => ({ start: '---', center: ':---:', end: '---:' })[columnAlign(c)];
   const rows = (Array.isArray(table?.rows) ? table.rows : []).filter((r) => r && typeof r === 'object' && r.cells && typeof r.cells === 'object');
-  return [row(columns.map((c) => cell(c.label))), row(columns.map(() => '---')), ...rows.map((r) => row(columns.map((c) => cell(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : ''))))].join('\n');
+  return [row(columns.map((c) => label(c.label))), row(columns.map(rule)), ...rows.map((r) => row(columns.map((c) => cell(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []))))].join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -258,11 +307,12 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
   const addRich = (value: unknown, paragraphList?: unknown, plainAs?: RichListType) => {
     let blocks = toRichText(value, plainAs);
     if (paragraphList === 'ul' || paragraphList === 'check') blocks = asParagraphList(blocks, paragraphList);
+    const columns: ListColumns = [];
     for (const b of blocks) {
-      const md = richBlockMarkdown(ctx, b);
+      const md = richBlockMarkdown(ctx, b, columns);
       if (!md) continue;
       // A card's link goes on its first words: a heading's, or a paragraph's without a link of its own.
-      const plain = md.heading !== undefined || (!isListBlock(b) && !isImageBlock(b) && b.type !== 'blockquote' && !md.text.includes(']('));
+      const plain = md.heading !== undefined || (b.type === 'p' && !md.text.includes(']('));
       add(plain ? linked(md.text, cardLink()) : md.text, md.heading);
     }
   };
@@ -433,7 +483,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
     if (which !== 'data.table') return;
     const caption = typeof props.caption === 'string' ? inline(props.caption) : '';
     if (caption) add(`**${caption}**`);
-    const table = tableMarkdown(props.table);
+    const table = tableMarkdown(ctx, props.table);
     if (table) add(table);
   };
 

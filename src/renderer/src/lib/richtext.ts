@@ -7,7 +7,7 @@
  * at once, and an asterisk is just a character. Links are read back by destination, so a page link keeps its ID.
  */
 import type { GraphNode, RichBlock, RichListBlock, RichSpan, RichText } from '@shared/types';
-import { asParagraphList, isImageBlock, isListBlock, sameRichText, toRichText } from '@shared/richtext';
+import { asParagraphList, isImageBlock, isListBlock, isTextBlock, sameRichText, toRichText } from '@shared/richtext';
 import type { RichDomNode } from '@shared/richtext-tree';
 
 export { blocksFromDom, type ArticleRead, type RichDomImage, type RichDomNode } from '@shared/richtext-tree';
@@ -67,7 +67,7 @@ export function storedEdit(node: GraphNode | undefined, current: unknown, next: 
   if (sameRichText(asParagraphList(shown, kind), shown)) return next;
   if (!next.length || !next.every((b) => b.type === kind && isListBlock(b))) return next;
   const items = next.flatMap((b) => (b as RichListBlock).items);
-  const before = shown.flatMap((b) => (isListBlock(b) ? b.items.map((spans) => ({ spans, item: true })) : isImageBlock(b) ? [] : [{ spans: b.spans, item: false }]));
+  const before = shown.flatMap((b) => (isListBlock(b) ? b.items.map((spans) => ({ spans, item: true })) : isTextBlock(b) ? [{ spans: b.spans, item: false }] : []));
   const keys = before.map((b) => JSON.stringify(b.spans));
   const itemKeys = items.map((spans) => JSON.stringify(spans));
   const matched = alignItems(keys, itemKeys);

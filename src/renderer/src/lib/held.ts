@@ -1,7 +1,9 @@
 import type { EditOperation } from '@shared/ops';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
-import type { GraphNode, NodeTree, OwnerRef, PageDoc, ProjectState, TableValue } from '@shared/types';
+import type { GraphNode, NodeTree, OwnerRef, PageDoc, ProjectState, RichSpan, TableValue } from '@shared/types';
 import { conditionRef, isBinding, isComparison, styleScopeKey } from '@shared/types';
+import { cellSpans, cellWords } from '@shared/table-cells';
+import { tableCell } from '@engine/values';
 import { keptPublishedAddresses } from '@shared/collections';
 import { getTheme } from '@catalogue/index';
 import { displayName, enclosingRepeatProp } from '@engine/tree';
@@ -15,6 +17,7 @@ import { ownVisitorTextFor } from '@shared/visitor-text';
 import { coordinatesText } from '@shared/site-identity';
 import { knownCrawler } from '@shared/crawler-policy';
 import { BRIEF_FIELDS, briefText } from '@shared/brief';
+import { isTaskOp, projectTasks } from '@shared/tasks';
 import { isPageStructuredType, STRUCTURED_FACTS } from '@shared/page-structured-data';
 
 /**
@@ -287,6 +290,16 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
     case 'brief.update':
       // Each field of the brief is its own, read as the panel shows it: "" for one the project has not written.
       return found(Object.fromEntries(BRIEF_FIELDS.filter((k) => op[k] !== undefined).map((k) => [k, briefText(state.brief, k)])));
+    case 'task.update': {
+      // A task's title and note are typed, each its own field; where it leads is chosen, a gesture never held.
+      if (op.target !== undefined) return null;
+      const task = projectTasks(state).find((t) => t.id === op.taskId);
+      if (!task) return gone('task');
+      const read: Record<string, unknown> = {};
+      if (op.title !== undefined) read.title = task.title;
+      if (op.note !== undefined) read.note = task.note ?? '';
+      return found(read);
+    }
     case 'node.rename': {
       const node = nodeOf(state, op.owner, op.nodeId);
       return typeof node === 'string' ? gone(node) : found(node.name);
@@ -349,8 +362,8 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       // other content under the same ID is not the one the author edited. Other cells may change (another held edit
       // to the same row) without making this a different field.
       const first = (Array.isArray(table?.columns) ? table.columns : []).find((c) => c && typeof c.id === 'string');
-      const name = first && first.id !== column.id ? { name: row.cells?.[first.id] ?? '', nameColumnId: first.id } : {};
-      return found({ definitionId: node.definitionId, value: row.cells?.[column.id] ?? '', ...name });
+      const name = first && first.id !== column.id ? { name: row.cells?.[first.id] ?? [], nameColumnId: first.id } : {};
+      return found({ definitionId: node.definitionId, value: row.cells?.[column.id] ?? [], ...name });
     }
     case 'node.setStyle': {
       // A variant rule lives on the component definition with every other rule of that option: not one field.
@@ -468,14 +481,30 @@ export function checkHeld(state: ProjectState, operations: EditOperation[], base
 export function tableRowNameEdit(operations: EditOperation[], base: unknown[], current: unknown[]): EditOperation | null {
   const [op] = operations;
   if (operations.length !== 1 || op.type !== 'instance.editTable' || op.action !== 'setCell') return null;
-  const before = base[0] as { name?: string } | undefined;
-  const after = current[0] as { name?: string; nameColumnId?: string } | undefined;
-  if (!before || !after?.nameColumnId || typeof after.name !== 'string' || !sameValue({ ...before, name: after.name }, after)) return null;
-  return { ...op, columnId: after.nameColumnId, value: after.name };
+  const before = base[0] as { name?: unknown } | undefined;
+  const after = current[0] as { name?: unknown; nameColumnId?: string } | undefined;
+  // A cell is its spans; text from before cells kept their marks reads as its words.
+  const name = typeof after?.name === 'string' ? after.name : Array.isArray(after?.name) ? (after.name as RichSpan[]) : null;
+  if (!before || !after?.nameColumnId || name === null || !sameValue({ ...before, name }, after)) return null;
+  return { ...op, columnId: after.nameColumnId, value: name };
+}
+
+/**
+ * Whether the author's own save of a row's first cell (`saved`, the text they typed) is what `rowName` (tableRowNameEdit)
+ * found there: the text read as the project reads a cell (`/about` is the page at /about/), compared as spans.
+ */
+export function savedRowName(saved: string | null | undefined, rowName: EditOperation, state: ProjectState): boolean {
+  if (rowName.type !== 'instance.editTable' || typeof saved !== 'string') return false;
+  if (!Array.isArray(rowName.value)) return saved === typedText(rowName);
+  try {
+    return JSON.stringify(tableCell(state)(saved, '')) === JSON.stringify(cellSpans(rowName.value));
+  } catch {
+    return false;
+  }
 }
 
 /** Keys that say which field an operation writes; every other key is the value written. */
-const TARGET_KEYS = new Set(['owner', 'nodeId', 'pageId', 'collectionId', 'entryId', 'prop', 'itemId', 'field', 'partId', 'variant', 'axis', 'scope', 'state', 'property', 'tokenId', 'scheme', 'assetId', 'definitionId', 'action', 'rowId', 'columnId']);
+const TARGET_KEYS = new Set(['owner', 'nodeId', 'pageId', 'collectionId', 'entryId', 'prop', 'itemId', 'field', 'partId', 'variant', 'axis', 'scope', 'state', 'property', 'tokenId', 'scheme', 'assetId', 'definitionId', 'action', 'rowId', 'columnId', 'taskId']);
 
 /** Identifies the fields a batch writes, so a newer edit of the same fields replaces an older held one. */
 export function fieldKey(operations: EditOperation[]): string {
@@ -549,7 +578,7 @@ export function shownValue(v: unknown): string | null {
 /** What the author typed into a batch: the value its first operation writes, when that is plain text. */
 export function typedText(op: EditOperation): string | null {
   const o = op as Record<string, unknown>;
-  if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'asset.update' || op.type === 'entry.update' || op.type === 'brief.update') {
+  if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'asset.update' || op.type === 'entry.update' || op.type === 'brief.update' || op.type === 'task.update') {
     const key = Object.keys(o).find((k) => k !== 'type' && !TARGET_KEYS.has(k) && o[k] !== undefined);
     if (key === 'font') return shownValue((o.font as { family?: unknown } | undefined)?.family);
     if (key === 'visitorText') {
@@ -600,7 +629,7 @@ export function shownField(op: EditOperation, read: unknown): string | null {
   } else if (op.type === 'site.update' && op.crawlerPolicy) {
     const part = (o.crawlerPolicy && typeof o.crawlerPolicy === 'object' ? o.crawlerPolicy : {}) as Record<string, unknown>;
     return crawlerPolicyText(op.crawlerPolicy, (k) => part[k]);
-  } else if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'component.rename' || op.type === 'brief.update') v = listText(Object.values(o)[0]);
+  } else if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'component.rename' || op.type === 'brief.update' || op.type === 'task.update') v = listText(Object.values(o)[0]);
   else if (op.type === 'collection.update') v = op.categoryDescription ? o.categoryDescription : o.description;
   else if (op.type === 'asset.update') {
     const asset = (o.asset ?? {}) as Record<string, unknown>;
@@ -613,6 +642,8 @@ export function shownField(op: EditOperation, read: unknown): string | null {
   else if (op.type === 'instance.setProp' && followsPage(o.value) && typeof o.shows === 'string' && o.shows.trim()) v = o.shows;
   // A condition is shown whole: what it reads and how, so a rule replaced by another is never shown as nothing.
   else if (op.type === 'node.setBinding') v = conditionText(o.value);
+  // A table cell is its words, as the grid shows them.
+  else if (op.type === 'instance.editTable' && op.action === 'setCell') v = cellWords(o.value);
   else if (op.type !== 'node.rename') v = o.value;
   return blank(v) ? '' : shownValue(v);
 }
@@ -644,6 +675,7 @@ export function placeOf(state: ProjectState, op: EditOperation): string {
   if (typeof o.assetId === 'string') return has(state.assets.assets, o.assetId)?.name ?? 'File';
   if (typeof o.definitionId === 'string') return has(state.components, o.definitionId)?.name ?? 'Component';
   if (op.type === 'brief.update') return 'Project brief';
+  if (isTaskOp(op)) return 'Project tasks';
   if (op.type === 'collection.update') {
     const c = has(state.collections ?? {}, op.collectionId);
     const name = c?.settings.name ?? 'Collection';
@@ -680,8 +712,10 @@ export function heldSummary(state: ProjectState, operations: EditOperation[], la
   };
   const writes = operations.map((op) => {
     const o = op as Record<string, unknown>;
-    const target = Object.keys(o).filter((k) => TARGET_KEYS.has(k) && (typeof o[k] === 'string' || typeof o[k] === 'number')).map((k) => `${k} ${JSON.stringify(o[k])}`);
-    const fields = Object.keys(o).filter((k) => k !== 'type' && !TARGET_KEYS.has(k) && o[k] !== undefined).map((k) => `${k} = ${shown(o[k])}`);
+    // The to-do list is the author's alone (#1927): the AI is told which of a task's fields changed, never what they say
+    // or which task it was (an ID written by hand can say something too).
+    const target = isTaskOp(op) ? [] : Object.keys(o).filter((k) => TARGET_KEYS.has(k) && (typeof o[k] === 'string' || typeof o[k] === 'number')).map((k) => `${k} ${JSON.stringify(o[k])}`);
+    const fields = Object.keys(o).filter((k) => k !== 'type' && !TARGET_KEYS.has(k) && o[k] !== undefined).map((k) => (isTaskOp(op) ? k : `${k} = ${shown(o[k])}`));
     return `${op.type}${target.length ? ` ${target.join(' ')}` : ''}: ${fields.join(', ')}`;
   });
   return `${label} in ${where} (${writes.join('; ')})`;

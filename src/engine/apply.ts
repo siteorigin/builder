@@ -14,6 +14,7 @@ import type {
   OwnerRef,
   PageDoc,
   ProjectState,
+  ProjectTask,
   PropSchema,
   ResponsiveStyles,
   StyleScope,
@@ -27,7 +28,7 @@ import type {
   RichText,
   VariantAxis
 } from '@shared/types';
-import type { BackgroundImageValue, Binding, EntryDoc, EntryPlace, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
+import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
 import { withAuthoredRel } from '@shared/link-rel';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
@@ -35,13 +36,13 @@ import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
-import { planRouteMove, routeFolder, type RouteMove } from '@shared/page-tree';
+import { pageParents, planRouteMove, routeFolder, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { LANGUAGE_CODE_ERROR, isLanguageCode, linkedGroup, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
 import { newId } from '@shared/ids';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
-import { checkPublicUrl } from '@shared/public-url';
+import { checkPublicUrl, publicUrl } from '@shared/public-url';
 import { patchIdentity } from '@shared/site-identity';
 import { patchPageStructuredData } from '@shared/page-structured-data';
 import { patchCrawlerPolicy } from '@shared/crawler-policy';
@@ -55,8 +56,8 @@ import { feedRowFields } from '@shared/entry-feed';
 import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRouteOwner, findEntry, hasArchivePages, keptPublishedAddresses, siteEntries } from '@shared/collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 import { collectionIndexRoutes } from '@shared/archives';
-import { loopText, redirectSourceProblem, redirectTargetProblem, resolveRedirects } from '@shared/redirects';
-import { publishedPageAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
+import { externalRedirectProblem, isExternalRedirect, loopText, normalizeExternalRedirect, redirectSourceProblem, redirectTargetProblem, resolveRedirects } from '@shared/redirects';
+import { type AddressOwner, publishedOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { planPageAddress } from '@shared/page-address';
 import { finishSourceSync, sourceRemove, sourceUpsert, type SourceSyncGrant } from './sources';
 import { POSTS_PRESET_NAME, archivesAtStartOf, collectionCreate, isArchiveAddressOf, collectionRemove, collectionUpdate, entryAddressesInUse, entryCreate, entryRemove, entryReorder, entryUpdate, refuseSyncedHolders, syncedEntryChange, type ArchivesAtStart, type EntryAddress } from './collections';
@@ -78,15 +79,16 @@ import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
-import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuRoom, headerMenuSlot, instancesOf, shellMenu, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
+import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuSlot, instancesOf, shellMenu, shellMenuRoom, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
-import { carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
+import { TAGLINE_PROP, carrySiteDescription, carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
 import { BUSINESS_DETAILS, carryBusinessDetails, detailTexts, fillBusinessDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
 import { briefFilled, briefText } from '@shared/brief';
+import { MAX_TASKS, projectTasks } from '@shared/tasks';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
-import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, requireValue, storedAlt } from './values';
+import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState } from './schema';
 import { declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
@@ -357,11 +359,18 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'redirect.add':
       return redirectAdd(state, op);
     case 'redirect.update':
-      return redirectUpdate(state, op);
+      return redirectUpdate(state, op, ctx.entryAddressesAtStart);
     case 'redirect.remove':
-      return redirectRemove(state, op.from);
+      return redirectRemove(state, op.from, ctx.entryAddressesAtStart);
     case 'brief.update':
       return briefUpdate(state, op);
+    case 'task.add':
+    case 'task.update':
+    case 'task.setDone':
+    case 'task.move':
+    case 'task.remove':
+    case 'task.clearCompleted':
+      return taskOp(state, op);
     case 'component.create':
       return componentCreate(state, op);
     case 'component.upsert':
@@ -489,7 +498,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     }
     case 'collection.create': {
       const made = collectionCreate(state, op);
-      return op.addToNavigation ? { ...made, addedToNavigation: addIndexToHeaderNavigation(state, op.collectionId) } : made;
+      return op.addToNavigation ? { ...made, ...addIndexToMenus(state, op.collectionId) } : made;
     }
     case 'collection.update': {
       const before = own(state.collections, op.collectionId)?.settings.name;
@@ -976,9 +985,13 @@ function keptPublishedAt(state: ProjectState, route: string): SiteRedirect | und
   return keptPublishedAddresses(state).find((r) => r.from === key);
 }
 
-/** Stop keeping `address` working for the page an export delivered it for, should the page leave it (or have left it). */
-function dropAddress(state: ProjectState, address: string, pageId = publishedPageAt(state, address)) {
-  const dropped = withDroppedAddress(state, address, pageId && Object.hasOwn(state.pages, pageId) ? pageId : undefined);
+/**
+ * Stop keeping `address` working for the page, or the entry's own page, an export delivered it for, should it leave it
+ * (or have left it).
+ */
+function dropAddress(state: ProjectState, address: string, owner: AddressOwner | undefined = publishedOwnerAt(state, address)) {
+  const live = owner && ('pageId' in owner ? Object.hasOwn(state.pages, owner.pageId) : !!findEntry(state, owner.entryId));
+  const dropped = withDroppedAddress(state, address, live ? owner : undefined);
   if (dropped) state.site.droppedAddresses = dropped;
 }
 
@@ -1032,7 +1045,7 @@ function typedSitePath(input: string, what: string): string {
 /** Where a redirect from `from` sends visitors, as `op` names it: exactly one page, collection entry or address. */
 function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redirect.update'>, from: string): Pick<SiteRedirect, 'pageId' | 'entryId' | 'to'> {
   const given = [op.pageId, op.entryId, op.to].filter((v) => v !== undefined);
-  if (given.length !== 1) fail('Choose where the old address sends visitors: a page, a post, or another address of the site.');
+  if (given.length !== 1) fail('Choose where the old address sends visitors: a page, a post, or an address (of the site, or another site’s https:// address).');
   if (op.pageId !== undefined) {
     own(state.pages, op.pageId) ?? fail('The page to send visitors to does not exist.');
     return { pageId: op.pageId };
@@ -1041,6 +1054,19 @@ function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redire
     if (!siteEntries(state).some((e) => e.entry.id === op.entryId)) fail(findEntry(state, op.entryId) ? 'That post has no page on the website, so nothing can be sent to it.' : 'The post to send visitors to does not exist.');
     return { entryId: op.entryId };
   }
+  const typed = op.to!.trim();
+  if (isExternalRedirect(typed)) {
+    const bad = externalRedirectProblem(typed);
+    if (bad) fail(`${typed}: ${bad}`);
+    const kept = normalizeExternalRedirect(typed);
+    // The site's own published address is an address of the site: a loop could not be told from there.
+    const own = publicUrl(state.site);
+    const ownUrl = own ? new URL(own) : null;
+    const under = ownUrl && ownUrl.origin === new URL(kept).origin && (ownUrl.pathname === '/' || new URL(kept).pathname.startsWith(ownUrl.pathname.replace(/\/?$/, '/')));
+    if (under) fail(`${typed}: That is an address of this site. Type it as an address starting with "/", such as /services/.`);
+    return { to: kept };
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(typed)) fail(`${typed}: Another site’s address must start with https://, such as https://shop.example.com/.`);
   const to = typedSitePath(op.to!, 'Where it goes');
   const err = redirectTargetProblem(to);
   if (err) fail(`${to}: ${err}`);
@@ -1113,7 +1139,7 @@ function namedKeptAddress(state: ProjectState, input: string): SiteRedirect | un
  * Send an old address somewhere else; it stays the author's own, or recorded by a move, as it was. One an export
  * delivered for a page that has left it becomes a redirect of the site's own, recorded as a move's are.
  */
-function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>): OpResult {
+function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, entriesAtStart?: Map<string, EntryAddress>): OpResult {
   const kept = namedKeptAddress(state, op.from);
   if (kept) state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), kept];
   const i = kept ? state.site.redirects!.length - 1 : namedRedirect(state, op.from);
@@ -1128,25 +1154,39 @@ function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>): OpResul
   const archiveOf = was.archiveOf !== undefined && target.to !== undefined && (target.to === was.to || ownFolder) ? { archiveOf: was.archiveOf } : {};
   state.site.redirects![i] = { from: was.from, ...(was.custom ? { custom: true } : {}), ...target, ...archiveOf } as SiteRedirect;
   // Sent somewhere else, it never goes back to the page an export delivered it for, should this redirect go later.
-  if (target.pageId === undefined || target.pageId !== publishedPageAt(state, was.from)) dropAddress(state, was.from);
+  const recorded = publishedOwnerAt(state, was.from);
+  const same = recorded && ('pageId' in recorded ? target.pageId === recorded.pageId : target.entryId === recorded.entryId);
+  if (!same) dropAddress(state, was.from);
+  // For the rest of the batch it is an old address of the entry it now sends visitors to, or of none.
+  if (target.entryId === undefined) forgetEntryAddress(entriesAtStart, was.from);
+  else entriesAtStart?.set(was.from.toLowerCase(), { entryId: target.entryId, old: true });
   refuseRedirectLoop(state, was.from);
   return { from: was.from, ...target };
+}
+
+/** An address the batch began with as an old address of an entry's, forgotten as one: it keeps nothing for it later. */
+function forgetEntryAddress(entriesAtStart: Map<string, EntryAddress> | undefined, address: string) {
+  const key = address.toLowerCase();
+  if (entriesAtStart?.get(key)?.old) entriesAtStart.delete(key);
 }
 
 /**
  * Stop keeping an old address working. One an export delivered for a page stays gone however the page leaves it later
  * (an undone move, say), until this is undone.
  */
-function redirectRemove(state: ProjectState, input: string): OpResult {
+function redirectRemove(state: ProjectState, input: string, entriesAtStart?: Map<string, EntryAddress>): OpResult {
   const kept = namedKeptAddress(state, input);
   if (kept) {
-    dropAddress(state, kept.from, kept.pageId);
+    dropAddress(state, kept.from, kept.pageId !== undefined ? { pageId: kept.pageId } : kept.entryId !== undefined ? { entryId: kept.entryId } : undefined);
+    // Removed, it is no old address of an entry's for the rest of the batch: an entry passing through it keeps nothing.
+    forgetEntryAddress(entriesAtStart, kept.from);
     return { from: kept.from };
   }
   const i = namedRedirect(state, input);
   const [gone] = state.site.redirects!.splice(i, 1);
   if (!state.site.redirects!.length) delete state.site.redirects;
   dropAddress(state, gone.from);
+  forgetEntryAddress(entriesAtStart, gone.from);
   return { from: gone.from };
 }
 
@@ -1178,55 +1218,102 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
   const after = op.afterPageId ? state.site.pageOrder.indexOf(op.afterPageId) : -1;
   if (after >= 0) state.site.pageOrder.splice(after + 1, 0, id);
   else state.site.pageOrder.push(id);
-  const nav = op.addToNavigation ? { addedToNavigation: addToHeaderNavigation(state, page) } : {};
+  const nav = op.addToNavigation ? addPageToMenus(state, page) : {};
   return { pageId: id, route, ...nav };
 }
 
 /**
+ * A shared menu a new link can join: the header's or footer's own `links` list (a copy of its design's while it has
+ * none), while that list is the menu's own and has room. Null when there is no such menu, it is filled from somewhere
+ * else (a binding, or a list connected to a collection), or it is full.
+ */
+function openMenu(state: ProjectState, part: 'header' | 'footer'): { node: InstanceNode; schema: NonNullable<ReturnType<typeof shellMenu>>['schema']; list: Array<Record<string, unknown>> } | null {
+  const menu = shellMenu(state, part);
+  const room = shellMenuRoom(state, part);
+  if (!menu || !room || room.full) return null;
+  // A list still on its design's links starts from a copy of them: the design keeps its own.
+  return { node: menu.node, schema: menu.schema, list: menu.node.props.links == null ? structuredClone(room.links) : room.links };
+}
+
+/** A new row of a menu, normalized as its list's rows are; null when its rows can't hold it (a short label limit, say). */
+function menuRow(state: ProjectState, schema: NonNullable<ReturnType<typeof shellMenu>>['schema'], row: Record<string, unknown>): Record<string, unknown> | null {
+  try {
+    return normalizeItem(schema, row, state, schema.label) as Record<string, unknown>;
+  } catch (e) {
+    if (e instanceof EngineError) return null;
+    throw e;
+  }
+}
+
+/**
+ * Append a top-level link to the shared footer's links (#1882), after the others: a page or a collection's index the
+ * author asked to add to the site's menus. The footer keeps its own order. False (and nothing changed) when there is
+ * no such list, it is full or filled from somewhere else, or its rows can't hold the link.
+ */
+function addToFooterLinks(state: ProjectState, label: string, link: LinkValue): boolean {
+  const menu = openMenu(state, 'footer');
+  if (!menu) return false;
+  const { node, schema, list } = menu;
+  // A top-level link, whatever a new row of a list that groups links starts as.
+  const item = menuRow(state, schema, { label, link, ...(schema.fields.sub?.type === 'boolean' ? { sub: false } : {}) });
+  if (!item) return false;
+  node.props.links = [...list, item];
+  return true;
+}
+
+/**
+ * Add a new page to the site's menus: the header's, where its place in the menu says (a page inside another under
+ * that page's link), and the footer's links for a page at the top level of Pages. Each menu takes it on its own, so a
+ * full header still lets the footer take it; `addedToFooter` is left out for a page inside another, which the footer's
+ * flat list doesn't take.
+ */
+function addPageToMenus(state: ProjectState, page: PageDoc): { addedToNavigation: boolean; addedToFooter?: boolean } {
+  const addedToNavigation = addToHeaderNavigation(state, page);
+  if (pageParents(Object.values(state.pages)).get(page.id)) return { addedToNavigation };
+  return { addedToNavigation, addedToFooter: addToFooterLinks(state, page.navLabel || page.title, { type: 'page', target: page.id }) };
+}
+
+/**
  * Append a link to a page to the shared header's navigation list: its `links` list whose items are a label and
- * a link. Returns false (and changes nothing) when there is no such list or it is full.
+ * a link. Returns false (and changes nothing) when there is no such list, it is full or filled from somewhere else,
+ * or its rows can't hold the link.
  */
 function addToHeaderNavigation(state: ProjectState, page: PageDoc): boolean {
-  const menu = headerMenu(state);
+  const menu = openMenu(state, 'header');
   if (!menu) return false;
-  const { node, schema } = menu;
-  if (headerMenuRoom(state)?.full) return false;
-  const list = (node.props.links ?? structuredClone(schema.default)) as Array<Record<string, unknown>>;
+  const { node, schema, list } = menu;
   // A page inside another goes under the link to that page, when the menu has one and groups links.
   const slot = headerMenuSlot(state, list, page.id);
   // A menu that follows the pages takes it at its place in their order, at that level.
   const at = followsPageOrder(state) ? followingSlot(state, list, page.id, slot) : slot.index;
-  const item = normalizeItem(schema, { label: page.navLabel || page.title, link: { type: 'page', target: page.id }, ...(slot.sub ? { sub: true } : {}) }, state, schema.label);
+  const item = menuRow(state, schema, { label: page.navLabel || page.title, link: { type: 'page', target: page.id }, ...(slot.sub ? { sub: true } : {}) });
+  if (!item) return false;
   node.props.links = [...list.slice(0, at), item, ...list.slice(at)];
   return true;
 }
 
 /**
- * Append a link to a collection's index to the shared header's navigation list, as a top-level link after the others,
- * named by the collection's name, or "Blog" for the blog still under its ready-made name ("Posts"). False (and nothing changed) when there
- * is no such list, it is full, or the collection has no index for the link to go to.
+ * Add a link to a collection's index to the shared header's navigation list and to the footer's links, each as a
+ * top-level link after the others, named by the collection's name, or "Blog" for the blog still under its ready-made
+ * name ("Posts"). Each menu takes it on its own; false for one (and it unchanged) when it has no such list, it is
+ * full or filled from somewhere else, or the collection has no index for the link to go to.
  */
-function addIndexToHeaderNavigation(state: ProjectState, collectionId: string): boolean {
-  const menu = headerMenu(state);
+function addIndexToMenus(state: ProjectState, collectionId: string): { addedToNavigation: boolean; addedToFooter: boolean } {
   const c = own(state.collections, collectionId);
-  if (!menu || !c || !hasArchivePages(c.settings)) return false;
-  const { node, schema } = menu;
-  // A menu filled from somewhere else (a binding, or a list connected to a collection) shows no links of its own.
-  if (isBinding(node.props.links) || (node.listSources && Object.hasOwn(node.listSources, 'links'))) return false;
-  const list = (node.props.links ?? structuredClone(schema.default)) as Array<Record<string, unknown>>;
-  if (!Array.isArray(list) || (schema.max !== undefined && list.length >= schema.max)) return false;
+  if (!c || !hasArchivePages(c.settings)) return { addedToNavigation: false, addedToFooter: false };
   // A renamed blog ("Journal") keeps its own name in the menu (#1311).
   const label = indexNavLabel(collectionId, c.settings.name);
+  const link: LinkValue = { type: 'collection', target: collectionId };
+  return { addedToNavigation: addIndexToHeaderNavigation(state, label, link), addedToFooter: addToFooterLinks(state, label, link) };
+}
+
+function addIndexToHeaderNavigation(state: ProjectState, label: string, link: LinkValue): boolean {
+  const menu = openMenu(state, 'header');
+  if (!menu) return false;
+  const { node, schema, list } = menu;
   // A top-level link, whatever a new row of a menu that groups links starts as.
-  const top = schema.fields.sub?.type === 'boolean' ? { sub: false } : {};
-  let item: ReturnType<typeof normalizeItem>;
-  try {
-    item = normalizeItem(schema, { label, link: { type: 'collection', target: collectionId }, ...top }, state, schema.label);
-  } catch (e) {
-    // A menu whose rows can't hold this link (a short label limit, say) takes none; the collection is still made.
-    if (e instanceof EngineError) return false;
-    throw e;
-  }
+  const item = menuRow(state, schema, { label, link, ...(schema.fields.sub?.type === 'boolean' ? { sub: false } : {}) });
+  if (!item) return false;
   node.props.links = [...list, item];
   return true;
 }
@@ -1612,7 +1699,7 @@ function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult {
     const next = op.replacementPageId ?? state.site.pageOrder.find((id) => id !== page.id && state.pages[id]?.draft !== true);
     if (!next) fail('Every other page is a draft. Publish one before removing the Home page, or leave a new blank Home page.');
     if (state.pages[next].draft === true) fail(`"${state.pages[next].title}" is a draft and cannot become the Home page. Publish it first, or choose a published page.`);
-    dropAddress(state, state.pages[next].route, next);
+    dropAddress(state, state.pages[next].route, { pageId: next });
     state.pages[next].route = '/';
     state.site.homePageId = next;
   }
@@ -1675,7 +1762,7 @@ function pageSetHome(state: ProjectState, pageId: string, keepOldAddress: boolea
   const keep = keepOldAddress && (!atStart || atStart.has(vacated.toLowerCase())) && !validateRoute(vacated) && wasPublishedFor(state, vacated, pageId);
   if (keep) state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), { from: vacated, pageId }];
   // Told not to keep it, it stays gone, however the page leaves Home later.
-  else if (!keepOldAddress) dropAddress(state, vacated, pageId);
+  else if (!keepOldAddress) dropAddress(state, vacated, { pageId });
   if (old) {
     // Home was published whatever its document said: it stays published at its new address.
     delete old.draft;
@@ -3132,7 +3219,7 @@ function tableEdit(state: ProjectState, op: Op<'instance.editTable'>): OpResult 
   if (schema.type !== 'table') fail(`"${op.prop}" is not a table property.`);
   refuseBound(state, op.owner, node.props[op.prop], schema.label);
   const current = Object.hasOwn(node.props, op.prop) ? node.props[op.prop] : clone(schema.default);
-  const r = editTable(current, op, `${def.name} → ${schema.label}`);
+  const r = editTable(current, op, `${def.name} → ${schema.label}`, tableCell(state));
   node.props[op.prop] = requireValue(schema, r.value, `${def.name} → ${schema.label}`, current);
   return r.rowId ? { rowId: r.rowId } : r.columnId ? { columnId: r.columnId } : {};
 }
@@ -3452,6 +3539,74 @@ function briefUpdate(state: ProjectState, op: Op<'brief.update'>): OpResult {
 }
 
 /**
+ * The project's private to-do list (#1927). Each operation names its task by ID; the list keeps the author's order, done
+ * and to-do together, and is no document at all once it holds no task, as for a project that never had one.
+ */
+function taskOp(state: ProjectState, op: Op<'task.add' | 'task.update' | 'task.setDone' | 'task.move' | 'task.remove' | 'task.clearCompleted'>): OpResult {
+  const items = [...projectTasks(state)];
+  const at = (id: string): number => {
+    const i = items.findIndex((t) => t.id === id);
+    if (i < 0) fail(`There is no task ${id} in the project's to-do list.`);
+    return i;
+  };
+  switch (op.type) {
+    case 'task.add': {
+      if (items.some((t) => t.id === op.taskId)) fail(`The to-do list already has a task ${op.taskId}.`);
+      if (items.length >= MAX_TASKS) fail(`The to-do list holds at most ${MAX_TASKS} tasks. Remove or clear some first.`);
+      const task: ProjectTask = { id: op.taskId, title: op.title, done: false };
+      if (op.note) task.note = op.note;
+      if (op.target) task.target = op.target;
+      items.splice(op.beforeId === undefined ? items.length : at(op.beforeId), 0, task);
+      break;
+    }
+    case 'task.update': {
+      if (op.title === undefined && op.note === undefined && op.target === undefined) fail('task.update needs a title, note or link to change.');
+      const i = at(op.taskId);
+      const task = { ...items[i] };
+      if (op.title !== undefined) task.title = op.title;
+      if (op.note === null || op.note === '') delete task.note;
+      else if (op.note !== undefined) task.note = op.note;
+      if (op.target === null) delete task.target;
+      else if (op.target !== undefined) task.target = op.target;
+      items[i] = task;
+      break;
+    }
+    case 'task.setDone': {
+      const i = at(op.taskId);
+      if (items[i].done === op.done) return {};
+      items[i] = { ...items[i], done: op.done };
+      break;
+    }
+    case 'task.move': {
+      // Within its group (to do, or completed), in the places that group holds in the list: the other group's tasks
+      // keep theirs, so moving a task down and back up leaves the list as it was.
+      if (op.anchorId === op.taskId) fail('A task cannot move beside itself.');
+      const done = items[at(op.taskId)].done;
+      if (items[at(op.anchorId)].done !== done) fail('A task moves among the tasks to do, or among the completed ones, not from one to the other.');
+      const slots = items.flatMap((t, i) => (t.done === done ? [i] : []));
+      const group = slots.map((i) => items[i]);
+      const [task] = group.splice(group.findIndex((t) => t.id === op.taskId), 1);
+      const anchor = group.findIndex((t) => t.id === op.anchorId);
+      group.splice(op.side === 'before' ? anchor : anchor + 1, 0, task);
+      slots.forEach((slot, k) => (items[slot] = group[k]));
+      break;
+    }
+    case 'task.remove':
+      items.splice(at(op.taskId), 1);
+      break;
+    case 'task.clearCompleted': {
+      const left = items.filter((t) => !t.done);
+      if (left.length === items.length) return {};
+      items.splice(0, items.length, ...left);
+      break;
+    }
+  }
+  if (items.length) state.tasks = { schemaVersion: state.tasks?.schemaVersion ?? SCHEMA_VERSION, items };
+  else delete state.tasks;
+  return {};
+}
+
+/**
  * Change the site's search settings (shared/site-search.ts): only the fields given, each checked as the website will
  * use it. The site's own index is no setting, so it is stored as none; the SearchSocket fields stay for a switch back.
  */
@@ -3508,7 +3663,19 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.direction === 'auto') delete s.direction;
     else s.direction = op.direction;
   }
-  if (op.description !== undefined) s.description = op.description;
+  if (op.description !== undefined) {
+    // The footer's tagline that showed the old description shows the new one; a tagline of the author's own stays.
+    const problem = carrySiteDescription(state, s.description, op.description, (def, node, text) => {
+      try {
+        return { value: normalizeScalar(def.properties[TAGLINE_PROP] as ScalarPropSchema, text, state, `${def.name} → ${def.properties[TAGLINE_PROP].label}`, node.props[TAGLINE_PROP]) as string };
+      } catch (e) {
+        if (e instanceof EngineError) return { problem: e.message };
+        throw e;
+      }
+    });
+    if (problem) fail(problem);
+    s.description = op.description;
+  }
   if (op.baseUrl !== undefined) {
     // Checked and stored the way browsers and the site build read it, so every generated link agrees with it.
     const check = checkPublicUrl(op.baseUrl);
@@ -4196,7 +4363,16 @@ function withoutPageLinks(schema: PropSchema, v: unknown): unknown {
       return sitesLink(v as LinkValue) ? { type: 'none', target: '' } : v;
     case 'richtext':
       // Older strings and malformed blocks hold no links and pass through as they are.
-      return Array.isArray(v) ? v.map((b) => (!b || typeof b !== 'object' ? b : Array.isArray(b.items) ? { ...b, items: b.items.map((it: unknown) => (Array.isArray(it) ? it.map(unlinked) : it)) } : Array.isArray(b.spans) ? { ...b, spans: b.spans.map(unlinked) } : b)) : v;
+      return Array.isArray(v)
+        ? v.map((b) => {
+            if (!b || typeof b !== 'object') return b;
+            const run = (it: unknown) => (Array.isArray(it) ? it.map(unlinked) : it);
+            if (Array.isArray(b.items)) return { ...b, items: b.items.map(run) };
+            // A table's cells, each a run of its own.
+            if (Array.isArray(b.rows)) return { ...b, rows: b.rows.map((r: unknown) => (Array.isArray(r) ? r.map(run) : r)) };
+            return Array.isArray(b.spans) ? { ...b, spans: b.spans.map(unlinked) } : b;
+          })
+        : v;
     case 'list':
       return Array.isArray(v)
         ? v.map((it) => (it && typeof it === 'object' ? { ...it, ...Object.fromEntries(Object.entries(schema.fields).filter(([f]) => Object.hasOwn(it, f)).map(([f, fs]) => [f, withoutPageLinks(fs, (it as Record<string, unknown>)[f])])) } : it))

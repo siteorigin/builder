@@ -34,11 +34,13 @@ export function changeText(c: ChatChange): { label: string; operations: string[]
 
 /**
  * Whether a finished turn is an answer and nothing more: it changed nothing, and has nothing unfinished, nothing a check
- * found and nothing to recover (`offers`: Continue or Try again). It then reads as a reply rather than a result card, so a
+ * found, no review edition to save, and nothing to recover (`offers`: Continue or Try again). It then reads as a reply rather than a result card, so a
  * card always means the site changed or something needs the author.
  */
 export function answerOnly(r: NonNullable<ChatMessage['result']>, offers: boolean): boolean {
   if (r.status !== 'no-changes' || r.incomplete || offers || (Array.isArray(r.changes) && r.changes.length)) return false;
+  // A client review edition the turn captured is offered on its card, to be saved (#1984).
+  if (typeof r.reviewEdition?.editionId === 'string') return false;
   const { issues, unverified } = checksOf(r);
   return !issues.length && !unverified.length;
 }

@@ -263,6 +263,40 @@ export function themePaintRules(css: string): ThemeLayoutRules {
   return rules;
 }
 
+/** What a stylesheet's rules may do to how large text is (see `themeFontRules`). */
+export interface FontRules {
+  /** Rules that may set a box's size (or its weight) over its own: naming a class, or important. */
+  size: ThemeLayoutRules;
+  weight: ThemeLayoutRules;
+  /** Any rule that may set it, a plain one by tag too, which sizes a box whose own rules set none. */
+  anySize: ThemeLayoutRules;
+  anyWeight: ThemeLayoutRules;
+}
+
+const fontCache = new Map<string, FontRules>();
+const SIZING = /^(font|font-size|zoom)$/;
+const WEIGHING = /^(font|font-weight)$/;
+const important = (d: { value: string }) => /!\s*important/.test(d.value);
+
+/**
+ * Which boxes a stylesheet's rules may make the text of larger or bolder than their own styles say
+ * (engine/element-contrast), read the same way as `themeLayoutRules`. Their `page` is not read.
+ */
+export function themeFontRules(css: string): FontRules {
+  const cached = fontCache.get(css);
+  if (cached) return cached;
+  const sizing = (d: { prop: string }) => SIZING.test(d.prop);
+  const weighing = (d: { prop: string }) => WEIGHING.test(d.prop);
+  const rules: FontRules = {
+    size: readRules(css, sizing, (d) => sizing(d) && important(d)),
+    weight: readRules(css, weighing, (d) => weighing(d) && important(d)),
+    anySize: readRules(css, sizing),
+    anyWeight: readRules(css, weighing)
+  };
+  fontCache.set(css, rules);
+  return rules;
+}
+
 export function themeLayoutRules(css: string): ThemeLayoutRules {
   const cached = cache.get(css);
   if (cached) return cached;
@@ -271,8 +305,11 @@ export function themeLayoutRules(css: string): ThemeLayoutRules {
   return rules;
 }
 
-/** The rules of a stylesheet whose declarations `decides` picks out, as `ThemeLayoutRules` reads them. */
-function readRules(css: string, decides: (d: { prop: string; value: string }) => boolean): ThemeLayoutRules {
+/**
+ * The rules of a stylesheet whose declarations `decides` picks out, as `ThemeLayoutRules` reads them; a rule naming no
+ * class counts only when `byTag` picks one of its declarations out too.
+ */
+function readRules(css: string, decides: (d: { prop: string; value: string }) => boolean, byTag: (d: { prop: string; value: string }) => boolean = decides): ThemeLayoutRules {
   let page = false;
   /** Tags a rule naming no class may lay out ('*' for any element). */
   const tags = new Set<string>();
@@ -304,7 +341,7 @@ function readRules(css: string, decides: (d: { prop: string; value: string }) =>
           continue;
         }
         const tag = subjectTag(branch);
-        if (tag === null) continue;
+        if (tag === null || !decls.some(byTag)) continue;
         // The site's own wrappers are these (its app root is a div): positioning one may position the page.
         if (tag === 'html' || tag === 'body' || tag === 'main' || tag === 'div' || tag === '*' || /#main\b/.test(branch)) page ||= containing;
         if (tag !== 'html' && tag !== 'body') tags.add(tag);
