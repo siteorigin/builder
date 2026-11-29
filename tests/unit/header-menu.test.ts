@@ -98,7 +98,7 @@ async function bundleSites(sites: Record<string, Map<string, string>>, generate:
   const all = `const all = { ${names.map((n, i) => `${JSON.stringify(n)}: E${i}`).join(', ')} };`;
   const entry =
     generate === 'server'
-      ? ["import { render } from 'svelte/server';", ...imports, all, 'export const renderCase = (name, data) => { globalThis.soPageData = data; try { return render(all[name]); } finally { delete globalThis.soPageData; } };'].join('\n')
+      ? ["import { render } from 'svelte/server';", ...imports, all, 'export const renderCase = (name, data) => { globalThis.soPageData = data; try { const { head, body } = render(all[name]); return { head, body }; } finally { delete globalThis.soPageData; } };'].join('\n')
       : [
           "import { flushSync, hydrate } from 'svelte';",
           "import { navigated } from '$app/navigation';",
