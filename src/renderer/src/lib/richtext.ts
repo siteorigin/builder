@@ -36,6 +36,8 @@ function paragraphsOnly(state: Components, def: ComponentDefinition, prop: strin
   let handed = false;
   for (const n of Object.values(def.tree.nodes)) {
     if (n.kind === 'text' && n.rich && reads(n.text)) return false;
+    // The whole object handed on takes this field with it, wherever it then shows: not followed, so not marked.
+    if (field !== undefined && n.kind === 'instance' && Object.values(n.props).some((v) => isBinding(v) && '$prop' in v && v.$prop === prop && v.field === undefined)) return false;
     if (n.kind !== 'instance') continue;
     const inner = state.components[n.definitionId];
     for (const [key, v] of Object.entries(n.props)) {

@@ -54,6 +54,14 @@ describe('which rich text is handed to code as paragraphs', () => {
     expect(only(design({ a: instance('code'), t: { kind: 'text', rich: true, text: { $prop: 'copy' } } }))).toBe(false);
   });
 
+  it('leaves an object field’s buttons where the whole object is also handed on', () => {
+    const copy = { $prop: 'card', field: 'copy' };
+    const nodes = { a: { kind: 'instance', definitionId: 'code', props: { copy } } };
+    const card = (extra: object) => component('card', { kind: 'managed', properties: { card: code.properties.card }, tree: { rootIds: [], nodes: { ...nodes, ...extra } } });
+    expect(only(card({}), 'card')).toBe(true);
+    expect(only(card({ b: { kind: 'instance', definitionId: 'blocks', props: { card: { $prop: 'card' } } } }), 'card')).toBe(false);
+  });
+
   it('offers no subheading or quote for it, and every other button', () => {
     const toolbar = (paragraphs: boolean) => renderToStaticMarkup(createElement(RichTextField, { value: 'Hello', onCommit: () => undefined, pages: {}, paragraphs }));
     expect(toolbar(true)).not.toMatch(/aria-label="(Heading 3|Heading 4|Quote)"/);
