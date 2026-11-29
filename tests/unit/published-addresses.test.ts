@@ -19,6 +19,7 @@ import { redirectRecords } from '@shared/redirects';
 import { deliveredEntries, routeOwners } from '@shared/collections';
 import { publicationState } from '../../src/main/publication';
 import { planPageRemoval } from '../../src/renderer/src/lib/page-removal';
+import { bulkDeletePlan, deleteHolds } from '../../src/renderer/src/lib/posts';
 import { PUBLISHED_FILE, publishedDocProblem, publishedPageAt, wasPublishedFor, withPublished } from '@shared/published';
 import { validateRoute } from '@shared/routes';
 import { isCanonicalPath, stateToDocs } from '../../src/main/project/documents';
@@ -310,9 +311,11 @@ describe('addresses exported for a post that has left them some other way (#1888
     expect(kept(same)).toEqual([[newer, 'en_pier']]);
   });
 
-  it('follows a removed post to its replacement', () => {
+  it('follows a removed post to its replacement, which the delete dialog asks for', () => {
     const { s, newer } = restoredMove();
     const home = s.site.homePageId;
+    expect(deleteHolds(s, { collectionId: 'posts', entryId: 'en_pier' }).kept).toBe(1);
+    expect(bulkDeletePlan(s, 'posts', ['en_pier']).held.map((e) => e.id)).toEqual(['en_pier']);
     const removed = applyOperations(s, [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_pier', replacementPageId: home }]).state;
     expect(kept(removed)).toEqual([[newer, home]]);
   });
