@@ -166,10 +166,12 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
         : add({ kind: 'text', tag: 'dd', name: 'Value', text: bound, ...(f.type === 'date' ? { datetime: bound } : {}), styles: { base: { textStyle: { token: 'text.body' } } } });
     return fact(label(f), bound, value);
   });
-  // Its groupings after them, each a fact of its own: the names of the record's terms in it, separated by commas.
+  // Its groupings after them, each a fact of its own: the names of the record's terms in it, separated by commas, each
+  // a link to its term's archive while it has one (#1874).
   for (const [id, name] of groupings) {
     const bound = { $entry: `terms.${id}` };
-    facts.push(fact(name, bound, add({ kind: 'text', tag: 'dd', name: 'Value', text: bound, styles: { base: { textStyle: { token: 'text.body' } } } })));
+    const terms = add({ kind: 'text', tag: 'div', name: 'Terms', text: { $entry: `terms.${id}.links` }, rich: true });
+    facts.push(fact(name, bound, add({ kind: 'element', tag: 'dd', name: 'Value', children: [terms], styles: { base: { textStyle: { token: 'text.body' } } } })));
   }
   if (facts.length)
     lead.push(
@@ -267,8 +269,8 @@ export function recordTemplate(state: ProjectState, settings: Pick<CollectionDoc
   return tree;
 }
 
-/** The bindings that show a grouping's terms: its own, and the built-in ones categories and tags have. */
-const groupingBindings = (id: string): ReadonlySet<string> => new Set([`terms.${id}`, ...(id === 'categories' ? ['categories', 'categories.links'] : id === 'tags' ? ['tags.links'] : [])]);
+/** The bindings that show a grouping's terms: its own (names, or links), and the built-in ones categories and tags have. */
+const groupingBindings = (id: string): ReadonlySet<string> => new Set([`terms.${id}`, `terms.${id}.links`, ...(id === 'categories' ? ['categories', 'categories.links'] : id === 'tags' ? ['tags.links'] : [])]);
 
 /**
  * The groupings a record's layout lists among its facts, by ID and name, in the collection's order: every one but

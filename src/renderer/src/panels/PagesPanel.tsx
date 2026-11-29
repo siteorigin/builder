@@ -16,7 +16,8 @@ import { DraftInput, Field, SwitchRow, keepRefusedText, openSection, rovingKeys,
 import { isImeComposing } from '../lib/ime';
 import { goToShellPart, openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
 import { visitAddress } from './Canvas';
-import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder } from '@engine/tree';
+import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenus } from '@engine/tree';
+import { pageLanguage } from '@shared/languages';
 import { isDraftPage } from '@generator/index';
 import { isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
 import { catalogueComponent } from '@catalogue/index';
@@ -508,32 +509,42 @@ export function PagesPanel() {
   })();
   // The sections a page can go inside: every page but Home, and not one already four levels down.
   const sections = order.filter((id) => id !== homeId && levels(st.pages[id].route) < MAX_DEPTH);
+  // A page added inside another in a language of its own is in that language too, and its link joins the menu of
+  // that language's own header (shared/shell-languages.ts).
+  const newLanguage = parent?.language ? pageLanguage(st.site, parent) : undefined;
   // The shared header's menu: its instance, when it has a navigation list a page link can join.
-  const menuOf = findHeaderMenu(st);
+  const menuOf = findHeaderMenu(st, newLanguage);
   const headerMenu = menuOf ? { id: menuOf.node.id } : null;
+  // Pages > Menu edits the menu of the header the page on screen shows, any language's.
+  const anyHeaderMenu = shellMenus(st, 'header').length > 0;
   // A page inside another joins the menu under that page's link, when the menu groups links and has one.
   const menuItems = (menuOf?.node.props.links ?? menuOf?.schema.default ?? []) as Array<Record<string, unknown>>;
-  const slotUnder = parent && menuOf ? headerMenuSlotUnder(st, menuItems, parent.id) : null;
+  const slotUnder = parent && menuOf ? headerMenuSlotUnder(st, menuItems, parent.id, menuOf) : null;
   const navNote = parent && slotUnder?.sub ? (slotUnder.under ? `under ${slotUnder.under}` : slotUnder.deep ? 'in its section’s submenu' : `in the submenu of ${parent.title}’s link`) : null;
   // A page deeper than a submenu goes in the submenu its section is in: the form says so (#1931).
   const deepNote = parent && slotUnder?.deep ? `Header submenus are one level deep, so a link to a page inside ${parent.title} goes in ${slotUnder.under ? `the ${slotUnder.under} submenu` : 'its section’s submenu'}.` : null;
   // A menu with no room where the new page's link would go: shown before it is added, not after. The top level and
   // the submenus have room of their own, so a full bar still takes a page inside another (#1931).
-  const room = headerMenuRoom(st);
+  const room = headerMenuRoom(st, newLanguage);
   const menuFull = !!room && !(slotUnder?.sub ? room.sub : room.top);
   const fullNote = !room || !menuFull ? null : room.max !== undefined && room.count >= room.max ? `The header menu is full: it holds ${room.max} links.` : `The header menu’s top level is full: it shows ${room.maxTopLevel} links.`;
   // A page at the top level joins the footer's links too, while they have room (#1882); one inside another doesn't.
-  const footerRoom = parent ? null : footerMenuRoom(st);
+  const footerRoom = parent ? null : footerMenuRoom(st, newLanguage);
   // A menu filled from somewhere else (a connected list) has no room: the engine adds no link to it.
   const toHeader = !!room && !menuFull;
   const toFooter = !!footerRoom?.top;
   const navLabel = toHeader ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}` : toFooter || !headerMenu ? 'Add to footer links' : 'Add to header menu';
   /** Select the shared header and land on its navigation list, ready to edit. */
-  const editMenu = () => {
-    if (!headerMenu) return;
+  // `chosen`: the menu a new page's link was to join; else the menu of the header the page on screen shows, in its
+  // language (shared/shell-languages.ts).
+  const editMenu = (chosen?: typeof menuOf) => {
+    const viewed = getState().pageId;
+    const on = viewed && Object.hasOwn(st.pages, viewed) ? st.pages[viewed] : undefined;
+    const menu = chosen ?? findHeaderMenu(st, on ? pageLanguage(st.site, on) : undefined) ?? findHeaderMenu(st) ?? shellMenus(st, 'header')[0] ?? null;
+    if (!menu) return;
     // Its menu is edited on a page that shows the header.
-    if (!goToShellPart('header')) return toast('No page shows the shared header. Turn it on in a page’s settings to edit its menu.', 'info');
-    setState({ selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: headerMenu.id }, rightTab: 'inspect', dockOpen: true, definitionMode: null });
+    if (!goToShellPart('header', menu.node.id)) return toast('No page shows the shared header. Turn it on in a page’s settings to edit its menu.', 'info');
+    setState({ selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: menu.node.id }, rightTab: 'inspect', dockOpen: true, definitionMode: null });
     setTimeout(() => {
       openSection('content');
       setTimeout(() => {
@@ -552,7 +563,7 @@ export function PagesPanel() {
     // rather than taking an address it no longer has free.
     const kind = asArticle ? { starter, articleDate } : { starter };
     const r = await applyOps(
-      [{ type: 'page.create', title: t, route: newRoute, ...kind, ...(placeAfter ? { afterPageId: placeAfter } : {}), addToNavigation: nav || undefined }],
+      [{ type: 'page.create', title: t, route: newRoute, ...kind, ...(placeAfter ? { afterPageId: placeAfter } : {}), ...(newLanguage ? { language: newLanguage } : {}), addToNavigation: nav || undefined }],
       asArticle ? `Add article ${t}` : `Add page ${t}`,
       undefined,
       snap?.revision
@@ -563,7 +574,7 @@ export function PagesPanel() {
     // A menu offered that didn't take the link (its rows can't hold the title, say) is named, so the page is not
     // taken to be in it.
     const missed = [nav && toHeader && r?.[0]?.addedToNavigation === false && 'header menu', nav && toFooter && r?.[0]?.addedToFooter === false && 'footer links'].filter(Boolean);
-    if (missed.length) toast(`Added ${t}. Its link couldn’t join the ${missed.join(' or the ')}, so it isn’t there yet.`, 'info', missed.includes('header menu') ? { label: 'Edit menu', run: editMenu } : undefined);
+    if (missed.length) toast(`Added ${t}. Its link couldn’t join the ${missed.join(' or the ')}, so it isn’t there yet.`, 'info', missed.includes('header menu') ? { label: 'Edit menu', run: () => editMenu(menuOf) } : undefined);
     closeForm();
     setQuery('');
     selectPage(id);
@@ -775,8 +786,8 @@ export function PagesPanel() {
     <div className="pages-panel">
       <div className="panel-head">
         <h3>Pages</h3>
-        {headerMenu && (
-          <button className="btn btn-sm btn-ghost pages-head-menu" onClick={editMenu} aria-label="Menu (shared header)" title="Edit the links in the shared header’s menu">
+        {anyHeaderMenu && (
+          <button className="btn btn-sm btn-ghost pages-head-menu" onClick={() => editMenu()} aria-label="Menu (shared header)" title="Edit the links in the shared header’s menu">
             <Menu aria-hidden="true" />
             <span className="pages-head-label">Menu</span>
           </button>
@@ -954,7 +965,7 @@ export function PagesPanel() {
                 {menuFull && (
                   <span className="note" id="pages-add-menu-full">
                     {fullNote}{' '}
-                    <button type="button" className="link-btn" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={editMenu}>
+                    <button type="button" className="link-btn" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={() => editMenu(menuOf)}>
                       Edit menu
                     </button>{' '}
                     to make room.
@@ -1193,7 +1204,7 @@ export function PagesPanel() {
               <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => void followPages()} title="The menu’s links to pages will move with Pages from now on. Other links stay where they are.">
                 Always follow page order
               </button>
-              <button className="btn btn-sm btn-ghost" disabled={matching} onClick={editMenu}>
+              <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => editMenu()}>
                 Edit menu
               </button>
               <button className="btn btn-sm btn-ghost" disabled={matching} onClick={() => lastMove && endNote(lastMove.pageId)}>
@@ -1322,7 +1333,7 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
           </select>
         </Field>
       </div>
-      <SwitchRow checked={categories} label="Category and tag pages" hint="Each category and tag gets a page listing its entries." onChange={(on) => void update({ termArchives: on }, on ? 'Give categories and tags their own pages' : 'Stop giving categories and tags their own pages')} />
+      <SwitchRow checked={categories} label="Term pages" hint="Each category, tag and term of its other groupings gets a page listing its entries." onChange={(on) => void update({ termArchives: on }, on ? 'Give terms their own pages' : 'Stop giving terms their own pages')} />
       <CollectionBrowsing
         collectionId={collectionId}
         name={name}

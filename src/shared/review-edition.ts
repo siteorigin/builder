@@ -17,10 +17,19 @@ export const REVIEW_CAPTURE_STEP = 'review_capture';
 /** Each edition's manifest, inside its folder. */
 export const REVIEW_MANIFEST = 'manifest.json';
 
-/** A page of the review build that can be captured: its address and the title it had in the build. */
+/**
+ * A page of the review build that can be captured: its address and the title it had in the build, and whether it is a
+ * draft the author chose to show the client (#1848), which the edition and its offline sheet say.
+ */
 export interface ReviewPage {
   route: string;
   title: string;
+  draft?: true;
+}
+
+/** A page the author can choose to capture; a draft carries its page's ID, by which the capture asks for it (#1848). */
+export interface ReviewChoice extends ReviewPage {
+  pageId?: string;
 }
 
 /** A viewport width to capture at, in CSS pixels, with the name it is shown by ("Desktop", "Phone"). */
@@ -35,14 +44,61 @@ const titleText = (t: unknown): string => (typeof t === 'string' ? t : '');
 /**
  * Every page the published site `live` has, with the title the edition names it by: its pages in the site's order,
  * then each collection's entries, then the archive pages listing them. Drafts, old addresses kept working and the
- * not-found page are not pages of the site, and are not offered.
+ * not-found page are not pages of the site, and are not offered. A page whose ID is in `drafts` is a draft shown for
+ * the review alone (reviewState), and is marked as one.
  */
-export function reviewPages(live: ProjectState): ReviewPage[] {
+export function reviewPages(live: ProjectState, drafts?: ReadonlySet<string>): ReviewPage[] {
   return [
-    ...live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => ({ route: live.pages[id].route, title: titleText(live.pages[id].title) })),
+    ...live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => ({ route: live.pages[id].route, title: titleText(live.pages[id].title), ...(drafts?.has(id) ? { draft: true as const } : {}) })),
     ...siteEntries(live).map((e) => ({ route: e.route, title: titleText(e.entry.title) })),
     ...archivePages(live).map((a) => ({ route: a.route, title: archiveWords(live, a).name }))
   ];
+}
+
+/** Whether page `id` of `state` is a draft: kept out of the website (Home never is). As the generator's isDraftPage. */
+const isDraft = (state: ProjectState, id: string): boolean => state.pages[id]?.draft === true && id !== state.site.homePageId;
+
+/**
+ * The draft pages of `state` a review can show (#1848), in the site's order: each one the published site `live` has no
+ * page at the address of. One whose address the website answers with a page of its own (a collection's archive) would
+ * be built over it, and the review would show the client something the website never does there.
+ */
+export function reviewDraftIds(state: ProjectState, live: ProjectState): string[] {
+  const taken = new Set(reviewPages(live).map((p) => p.route.toLowerCase()));
+  return state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id) && isDraft(state, id) && typeof state.pages[id].route === 'string' && !taken.has(state.pages[id].route.toLowerCase()));
+}
+
+/**
+ * The pages the author can choose to capture (#1848): every page the published site `live` has, and every draft page of
+ * `state` a review can show, among the site's pages in its order and marked as a draft with its page's ID.
+ */
+export function reviewChoices(state: ProjectState, live: ProjectState): ReviewChoice[] {
+  const drafts = new Set(reviewDraftIds(state, live));
+  const published = reviewPages(live);
+  const pageCount = live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).length;
+  const pages = state.site.pageOrder.flatMap((id): ReviewChoice[] =>
+    drafts.has(id) ? [{ route: state.pages[id].route, title: titleText(state.pages[id].title), draft: true, pageId: id }] : Object.hasOwn(live.pages, id) ? [{ route: live.pages[id].route, title: titleText(live.pages[id].title) }] : []
+  );
+  return [...pages, ...published.slice(pageCount)];
+}
+
+/**
+ * The site a review edition is built from (#1848): `state` with each draft page `drafts` names that a review can show
+ * (reviewDraftIds) published, for the review build alone; and the IDs of those it shows. Nothing of it is kept: the
+ * project, its website export and what it records still have them as drafts.
+ */
+export function reviewState(state: ProjectState, live: ProjectState, drafts: readonly string[]): { state: ProjectState; shown: Set<string> } {
+  const offered = new Set(reviewDraftIds(state, live));
+  const shown = new Set(drafts.filter((id) => offered.has(id)));
+  if (!shown.size) return { state, shown };
+  return { state: { ...state, pages: Object.fromEntries(Object.entries(state.pages).map(([id, p]) => [id, shown.has(id) ? { ...p, draft: false } : p])) }, shown };
+}
+
+/** The draft pages asked for (#1848), by their IDs: absent means none. */
+export function reviewDraftsAsked(asked: unknown): string[] | { error: string } {
+  if (asked === undefined) return [];
+  if (!Array.isArray(asked) || !asked.every((id) => typeof id === 'string' && id)) return { error: 'Each draft must be given by its page’s ID.' };
+  return [...new Set(asked as string[])];
 }
 
 /** Why one page could not be captured at one width. */
@@ -228,7 +284,7 @@ export function pickReviewPages(available: readonly ReviewPage[], routes: readon
   for (const route of routes) {
     const page = available.find((p) => p.route === route);
     if (!page) return { error: `The website has no page at ${route} to capture.` };
-    out.push({ route: page.route, title: page.title });
+    out.push({ route: page.route, title: page.title, ...(page.draft ? { draft: true as const } : {}) });
   }
   return out;
 }
@@ -240,7 +296,7 @@ export function reviewDigestInput(m: Pick<ReviewEditionManifest, 'siteName' | 's
     m.siteName,
     m.siteDigest,
     m.basePath,
-    m.routes.map((p) => [p.route, p.title]),
+    m.routes.map((p) => [p.route, p.title, p.draft === true]),
     m.widths.map((w) => [w.width, w.label]),
     m.captures.map((c) => (c.status === 'captured' ? [c.route, c.width, c.status, c.height, c.file, c.sha256, c.copy && [c.copy.file, c.copy.sha256]] : [c.route, c.width, c.status, c.reason]))
   ]);

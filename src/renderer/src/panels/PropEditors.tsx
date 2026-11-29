@@ -6,6 +6,7 @@ import type { AssetRecord, ChoiceOption, ChoicesProp, ElementRef, PageDoc, Graph
 import { isEntryBinding, refKey } from '@shared/types';
 import { copiesWrong } from '@shared/api';
 import { ICONS } from '@shared/icons';
+import { ICON_GROUPS, ICON_ORDER, iconName, searchIcons } from '../lib/icon-search';
 import { api, copyTextAction, getState, markDraft, setState, toast, useStore, type PendingEdit } from '../store';
 import { isImeComposing } from '../lib/ime';
 import { linkFieldProblem } from '../lib/link-problems';
@@ -51,11 +52,13 @@ import { menuGroups, menuRoom, shownUnder } from '@engine/tree';
 import { ImagesPicker, missingKey, pickGridKeys, windowedPickKeys } from './ImagesPicker';
 import { isShellPart, type ShellPart } from '@shared/page-shell';
 import { documentDetails, documentLabels, isLibraryDocument, libraryDocuments } from '../lib/documents';
+import { isLibraryVideo, libraryVideos, videoDetails, videoLabels } from '../lib/videos';
+import { MAX_FILE_URL, videoAddress, videoAssetId } from '@shared/video';
+import { audioFacts, audioName, isLibraryAudio, libraryAudio } from '../lib/audio';
+import { audioUrlProblem, isAudioValue } from '@shared/audio';
 import { assetArrived } from '../lib/import-review';
 
 export { groupFields };
-
-const sentence = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 /**
  * Which section of a page a link jumps to: the page's sections by their headings (a section without an ID gets one
@@ -292,11 +295,263 @@ function DocumentPicker({ state, value, label, importFor, onPick, details, inval
   );
 }
 
+/** The video field's choice of no video, of an address, and of a library video it no longer finds. */
+const VIDEO_NONE = '\u0000none';
+const VIDEO_ADDRESS = '\u0000address';
+const VIDEO_MISSING = '\u0000missing';
+
+/**
+ * A video property's video (#1899): one from Assets, one imported here, or the address of one on the web. Choosing
+ * one replaces the other, so a value never holds both. An import that finishes after the field moved on (another
+ * selection, an undo, another project) changes nothing.
+ */
+function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, required }: { value: unknown; onChange: (v: unknown) => unknown; state: ProjectState; label: string; id?: string; describedBy?: string; invalid?: boolean; required?: boolean }) {
+  const videos = libraryVideos(state);
+  const labels = videoLabels(videos);
+  const assetId = videoAssetId(value);
+  const address = videoAddress(value);
+  const chosen = assetId !== undefined && Object.hasOwn(state.assets.assets, assetId) && isLibraryVideo(state.assets.assets[assetId]) ? state.assets.assets[assetId] : undefined;
+  // Moving from a library video to an address waits for the address, as a link's new kind waits for its destination:
+  // nothing is saved until one is typed, so a required video is never refused for a moment with none.
+  const [addressing, setAddressing] = useState(false);
+  useEffect(() => setAddressing(false), [assetId, address]);
+  // An optional video with none shows No video; a required one asks for an address until it has a video.
+  const typingAddress = addressing || (assetId === undefined && (address !== '' || !!required));
+  const [importing, setImporting] = useState(false);
+  const turn = useRef(0);
+  // The value this field last saved: its arrival (an address saved as the author clicked Import) is no move of the
+  // field's, so an import started meanwhile still lands. Any other change of the value wins over the import.
+  const saved = useRef<string | null>(null);
+  const current = JSON.stringify(assetId !== undefined ? { assetId } : { url: address });
+  // The value as last drawn, for a save made later by an import still on its way.
+  const latest = useRef(current);
+  latest.current = current;
+  const commit = (v: { assetId: string } | { url: string }) => {
+    // A save of what the field already holds changes nothing, so no arrival is waited for.
+    saved.current = JSON.stringify(v) === latest.current ? null : JSON.stringify(v);
+    onChange(v);
+  };
+  useEffect(() => () => void turn.current++, []);
+  useEffect(() => {
+    // Every change of the value uses the mark up, its own save or not (an undo back to it is not its save).
+    const own = saved.current === current;
+    saved.current = null;
+    if (!own) turn.current++;
+  }, [current]);
+  const importOne = async () => {
+    if (importing) return;
+    const mine = ++turn.current;
+    const at = getState();
+    const opening = at.snapshot?.workspaceKey;
+    const selection = JSON.stringify(at.selection ?? null);
+    setImporting(true);
+    try {
+      const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(undefined, 'video').catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The video couldn’t be added: ${e.message}` }));
+      const said = [r.note, r.message].filter(Boolean).join(' ');
+      if (said) toast(said, r.message && !r.ok ? 'error' : 'info');
+      const added = r.assetIds[0];
+      // The new record reaches this window with the next snapshot, which may come after the reply.
+      if (!added || !opening || !(await assetArrived(added, opening))) return;
+      const now = getState();
+      if (mine !== turn.current || now.snapshot?.workspaceKey !== opening || JSON.stringify(now.selection ?? null) !== selection) return;
+      if (isLibraryVideo(now.snapshot?.state.assets.assets[added])) commit({ assetId: added });
+    } finally {
+      setImporting(false);
+    }
+  };
+  return (
+    <div className="col" style={{ gap: 6 }}>
+      <select
+        id={id}
+        className="select"
+        value={typingAddress ? VIDEO_ADDRESS : assetId === undefined ? VIDEO_NONE : chosen ? assetId : VIDEO_MISSING}
+        aria-label={id ? undefined : label}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        title={chosen ? labels.get(chosen.id) : undefined}
+        onChange={(e) => {
+          // A choice made here wins over an import still on its way.
+          turn.current++;
+          const v = e.target.value;
+          if (v === VIDEO_ADDRESS) setAddressing(true);
+          else if (v === VIDEO_NONE) {
+            setAddressing(false);
+            commit({ url: '' });
+          } else if (v !== VIDEO_MISSING) {
+            setAddressing(false);
+            commit({ assetId: v });
+          }
+        }}
+      >
+        {!required && <option value={VIDEO_NONE}>No video</option>}
+        <option value={VIDEO_ADDRESS}>An address on the web</option>
+        {assetId !== undefined && !chosen && !addressing && (
+          <option value={VIDEO_MISSING} disabled>
+            Missing video
+          </option>
+        )}
+        {videos.length > 0 && (
+          <optgroup label="Videos in Assets">
+            {videos.map((v) => (
+              <option key={v.id} value={v.id}>
+                {labels.get(v.id)}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+      {typingAddress && (
+        <DraftInput
+          value={address}
+          // Typing an address wins over an import still on its way, as choosing a video does.
+          onLive={() => void turn.current++}
+          // An address of spaces alone, typed over a library video, leaves the video as it is.
+          onCommit={(url) => (url.trim() || assetId === undefined ? commit({ url }) : undefined)}
+          ariaLabel={`${label} address`}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          placeholder="https://www.youtube.com/watch?v=… or https://…/clip.mp4"
+          limit={MAX_FILE_URL}
+          quietCount
+        />
+      )}
+      {chosen && !addressing && <p className="insp-link-file">{videoDetails(chosen)}</p>}
+      {/* Importing plays the new video here as well as adding it to Assets, and the button says so. */}
+      <button type="button" className="btn btn-sm insp-link-import" disabled={importing} aria-label={`Import a video for ${label}`} onClick={() => void importOne()}>
+        <FilePlus />
+        {importing ? 'Importing…' : 'Import a video…'}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The recording an audio property plays (#1945): one from the library, chosen or imported here, or an https://
+ * address of one on the web. Choosing one replaces the other; "No recording" clears it. An import that finishes after
+ * the field moved on (another selection, another project) changes nothing.
+ */
+export function AudioEditor({ value, onChange, state, title, id, describedBy, invalid }: { value: unknown; onChange: (v: unknown) => unknown; state: ProjectState; title: string; id?: string; describedBy?: string; invalid?: boolean }) {
+  const recordings = libraryAudio(state);
+  const labels = documentLabels(recordings, audioName);
+  const v = isAudioValue(value) ? value : { url: '' };
+  const assetId = 'assetId' in v ? v.assetId : '';
+  const chosen = assetId && Object.hasOwn(state.assets.assets, assetId) && isLibraryAudio(state.assets.assets[assetId]) ? state.assets.assets[assetId] : undefined;
+  const url = 'url' in v ? v.url : '';
+  // "Web address" is a choice of its own until an address is typed: an empty one is no recording yet. A recording or
+  // an address arriving (an undo, another selection) ends it.
+  const [typing, setTyping] = useState(false);
+  const valueKey = JSON.stringify(value ?? null);
+  useEffect(() => {
+    if (assetId || url) setTyping(false);
+  }, [valueKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Choosing "Web address" keeps the recording until an address replaces it.
+  const mode = typing ? 'url' : assetId ? 'asset' : url ? 'url' : 'none';
+  // What is wrong with an address typed here, shown beside the field, which keeps it unsent until it is corrected.
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => setProblem(null), [valueKey, mode]);
+  const problemId = useId();
+  const [importing, setImporting] = useState(false);
+  const turn = useRef(0);
+  useEffect(() => () => void turn.current++, []);
+  useEffect(() => void turn.current++, [valueKey]);
+  const importOne = async () => {
+    if (importing) return;
+    const mine = ++turn.current;
+    const at = getState();
+    const opening = at.snapshot?.workspaceKey;
+    const selection = JSON.stringify(at.selection ?? null);
+    setImporting(true);
+    try {
+      const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(undefined, 'audio').catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The recording couldn’t be added: ${e.message}` }));
+      const said = [r.note, r.message].filter(Boolean).join(' ');
+      if (said) toast(said, r.message && !r.ok ? 'error' : 'info');
+      const added = r.assetIds[0];
+      // The new record reaches this window with the next snapshot, which may come after the reply.
+      if (!added || !opening || !(await assetArrived(added, opening))) return;
+      const now = getState();
+      if (mine !== turn.current || now.snapshot?.workspaceKey !== opening || JSON.stringify(now.selection ?? null) !== selection) return;
+      if (isLibraryAudio(now.snapshot?.state.assets.assets[added])) onChange({ assetId: added });
+    } finally {
+      setImporting(false);
+    }
+  };
+  return (
+    <div className="insp-audio">
+      <select
+        id={id}
+        className="select sm"
+        value={mode === 'asset' ? (chosen ? assetId : 'missing') : mode}
+        aria-label={id ? undefined : title}
+        aria-invalid={invalid || !!problem || undefined}
+        aria-describedby={[describedBy, problem ? problemId : ''].filter(Boolean).join(' ') || undefined}
+        onChange={(e) => {
+          const next = e.target.value;
+          turn.current++;
+          if (next === 'none') {
+            setTyping(false);
+            if (assetId || url) onChange({ url: '' });
+          } else if (next === 'url') setTyping(true);
+          else if (next !== 'missing') {
+            setTyping(false);
+            if (next !== assetId) onChange({ assetId: next });
+          }
+        }}
+      >
+        <option value="none">No recording</option>
+        {mode === 'asset' && !chosen && (
+          <option value="missing" disabled>
+            Missing recording
+          </option>
+        )}
+        {recordings.length > 0 && (
+          <optgroup label="From Assets">
+            {recordings.map((a) => (
+              <option key={a.id} value={a.id}>
+                {labels.get(a.id)}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        <option value="url">Web address…</option>
+      </select>
+      {chosen && mode === 'asset' && <p className="insp-link-file">{audioFacts(chosen)}</p>}
+      {mode === 'url' && (
+        <DraftInput
+          className="input sm"
+          value={url}
+          ariaLabel={`${title} address`}
+          placeholder="https://…/episode.mp3"
+          // Typing here wins over an import still on its way.
+          onLive={() => void turn.current++}
+          onCommit={(t) => {
+            const next = t.replace(/\s+/g, ' ').trim();
+            const wrong = audioUrlProblem(next);
+            setProblem(wrong);
+            if (wrong) return false;
+            if (next !== url) onChange({ url: next });
+          }}
+        />
+      )}
+      {problem && (
+        <div className="field-error" id={problemId} role="alert">
+          {problem}
+        </div>
+      )}
+      {!recordings.length && mode === 'none' && <p className="insp-link-file">Import an MP3, M4A, Ogg or WAV recording, or paste the https:// address of one.</p>}
+      {/* Importing plays the new recording here as well as adding it to Assets, and the button says so. */}
+      <button type="button" className="btn btn-sm insp-link-import" disabled={importing} aria-label={`Import a recording for ${title}`} onClick={() => void importOne()}>
+        <FilePlus />
+        {importing ? 'Importing…' : 'Import recording…'}
+      </button>
+    </div>
+  );
+}
+
 /**
  * A link's kind and destination. `everywhere` is for a link in a component's design, which shows on every page that
  * places it: it offers no section "on this page", since one page's section is not on the others.
  */
-export function LinkEditor({ value, onChange, state, label, everywhere, invalid, describedBy }: { value: LinkValue; onChange: (v: LinkValue, edit?: PendingEdit) => void; state: ProjectState; label?: string; everywhere?: boolean; invalid?: boolean; describedBy?: string }) {
+export function LinkEditor({ value, onChange, state, label, everywhere, invalid, describedBy, sameTab }: { value: LinkValue; onChange: (v: LinkValue, edit?: PendingEdit) => void; state: ProjectState; label?: string; everywhere?: boolean; invalid?: boolean; describedBy?: string; sameTab?: boolean }) {
   const v = value ?? { type: 'none', target: '' };
   const sectionId = useId();
   const missingId = useId();
@@ -399,14 +654,14 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
           <option value="none">No link</option>
           <optgroup label="On this site">
             <option value="page">Page</option>
-            {(!everywhere || type === 'anchor') && <option value="anchor">Section on this page</option>}
+            {((!everywhere && !sameTab) || type === 'anchor') && <option value="anchor">Section on this page</option>}
             {(indexes.length > 0 || type === 'collection' || v.type === 'collection') && <option value="collection">Collection index</option>}
             <option value="document">Document</option>
           </optgroup>
           <optgroup label="Elsewhere">
             <option value="url">Web address</option>
-            <option value="email">Email</option>
-            <option value="tel">Phone</option>
+            {(!sameTab || type === 'email') && <option value="email">Email</option>}
+            {(!sameTab || type === 'tel') && <option value="tel">Phone</option>}
           </optgroup>
         </select>
         {type !== 'none' && (
@@ -555,7 +810,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
         )}
       </div>
       {/* A new tab only means something for pages and web addresses; mail and phone links open their own apps. */}
-      {!pending && (v.type === 'page' || v.type === 'url' || v.type === 'collection') && <SwitchRow checked={!!v.newTab} onChange={(n) => onChange({ ...v, newTab: n })} label="Open in a new tab" />}
+      {!pending && !sameTab && (v.type === 'page' || v.type === 'url' || v.type === 'collection') && <SwitchRow checked={!!v.newTab} onChange={(n) => onChange({ ...v, newTab: n })} label="Open in a new tab" />}
       {!pending && v.type === 'url' && <LinkRelDisclosure value={v.rel} onChange={(rel) => onChange(withRels(v, rel))} />}
     </div>
   );
@@ -1488,173 +1743,6 @@ export function IconGlyph({ name, size = 18 }: { name: string; size?: number }) 
   );
 }
 
-/** Names that read better than the icon's file name. */
-const ICON_LABELS: Record<string, string> = {
-  'building-2': 'Building',
-  'flower-2': 'Flower',
-  'circle-check': 'Check in a circle',
-  'badge-check': 'Verified badge',
-  'shield-check': 'Shield with a check',
-  'chart-line': 'Line chart',
-  'pen-tool': 'Pen',
-  'map-pin': 'Location pin',
-  'message-circle': 'Speech bubble',
-  'layout-grid': 'Grid',
-  'book-open': 'Open book',
-  'chevron-down': 'Chevron',
-  utensils: 'Knife and fork',
-  zap: 'Lightning',
-  x: 'Cross',
-  linkedin: 'LinkedIn',
-  youtube: 'YouTube',
-  github: 'GitHub',
-  'x-twitter': 'X (Twitter)'
-};
-const iconName = (k: string) => ICON_LABELS[k] ?? sentence(k.replace(/-/g, ' '));
-
-/** Words people search with for what an icon means, beside its name. */
-const ICON_WORDS: Record<string, string> = {
-  'arrow-right': 'next go forward continue more',
-  'arrow-up-right': 'external link visit open out',
-  check: 'tick yes done included',
-  'circle-check': 'tick yes done complete success included',
-  'badge-check': 'verified certified approved accredited qualified',
-  star: 'rating review favorite featured quality',
-  heart: 'love like favorite care wellbeing wedding',
-  leaf: 'eco green organic natural sustainable environment plant',
-  house: 'home residential property real estate family',
-  'building-2': 'office company commercial business apartment',
-  hammer: 'build construction builder carpentry carpenter repair renovation handyman',
-  wrench: 'repair fix maintenance service plumber plumbing mechanic tools handyman',
-  paintbrush: 'paint painter decorating decorator',
-  palette: 'color art design creative',
-  'pen-tool': 'design illustration graphic vector write edit pencil',
-  ruler: 'measure plan drawing architect design',
-  sparkles: 'new magic special clean cleaning shine spa beauty',
-  sun: 'summer day light weather solar',
-  moon: 'night evening sleep',
-  'shield-check': 'secure security safe safety protection insurance guarantee trust',
-  clock: 'time hours opening',
-  calendar: 'date booking appointment schedule event diary',
-  phone: 'call telephone mobile contact',
-  mail: 'email envelope message contact newsletter inbox',
-  'map-pin': 'location address place directions find map visit',
-  'message-circle': 'chat talk comment speech message support help question faq',
-  users: 'team people staff group community clients family',
-  user: 'person profile account customer',
-  briefcase: 'work job career business professional services',
-  'chart-line': 'growth graph results analytics stats finance accounting sales',
-  target: 'goal aim focus mission',
-  lightbulb: 'idea tip advice insight innovation',
-  rocket: 'launch startup fast growth',
-  compass: 'direction navigation explore planning strategy guide',
-  camera: 'photo photography photographer',
-  image: 'picture photo gallery',
-  coffee: 'cafe drink tea break cup',
-  gift: 'present voucher offer',
-  globe: 'world web website international online',
-  lock: 'secure private password privacy',
-  zap: 'fast speed quick energy power electric electrician',
-  award: 'prize winner certificate quality',
-  handshake: 'partnership deal agreement trust welcome',
-  'thumbs-up': 'like approve good recommend',
-  scissors: 'cut hair salon barber hairdresser tailor',
-  truck: 'delivery shipping transport removals moving van',
-  stethoscope: 'health medical doctor clinic care',
-  'graduation-cap': 'education school study training course learn',
-  layers: 'stack levels',
-  'layout-grid': 'apps gallery dashboard',
-  quote: 'testimonial review quotation',
-  plus: 'add more',
-  minus: 'remove less',
-  menu: 'hamburger list',
-  x: 'close cancel no',
-  'chevron-down': 'expand more down',
-  sofa: 'furniture interior living room couch',
-  trees: 'forest garden landscaping outdoors park',
-  'flower-2': 'florist garden plant spring spa beauty wedding',
-  dumbbell: 'fitness gym exercise workout training',
-  utensils: 'food restaurant dining eat menu kitchen chef cook',
-  music: 'audio song sound band',
-  'book-open': 'read learn guide library story',
-  code: 'developer software programming web',
-  'heart-handshake': 'care support charity volunteer community',
-  instagram: 'social',
-  facebook: 'social',
-  linkedin: 'social',
-  youtube: 'social video',
-  github: 'social code',
-  'x-twitter': 'social twitter tweet'
-};
-
-/** Symbols typed into the search that name an icon. */
-const ICON_SYMBOLS: Record<string, string[]> = {
-  '+': ['plus'],
-  '-': ['minus'],
-  '−': ['minus'],
-  '×': ['x'],
-  '→': ['arrow-right'],
-  '->': ['arrow-right'],
-  '↗': ['arrow-up-right'],
-  '✓': ['check', 'circle-check'],
-  '✔': ['check', 'circle-check'],
-  '*': ['star'],
-  '★': ['star'],
-  '♥': ['heart'],
-  '❤': ['heart'],
-  '@': ['mail'],
-  '"': ['quote'],
-  '“': ['quote'],
-  '<>': ['code'],
-  '</>': ['code']
-};
-
-/** The icons in browsing order, grouped by what they are for; any icon not named here is listed last. */
-const ICON_GROUPS: { name: string; icons: string[] }[] = (() => {
-  const groups = [
-    { name: 'Business', icons: ['briefcase', 'chart-line', 'target', 'lightbulb', 'rocket', 'compass', 'award', 'badge-check', 'shield-check', 'lock', 'zap', 'handshake', 'heart-handshake'] },
-    { name: 'Contact and places', icons: ['phone', 'mail', 'message-circle', 'map-pin', 'globe', 'clock', 'calendar', 'users', 'user', 'house', 'building-2'] },
-    { name: 'Trades and making', icons: ['hammer', 'wrench', 'paintbrush', 'palette', 'pen-tool', 'ruler', 'scissors', 'truck', 'sofa', 'camera', 'image'] },
-    { name: 'Life and nature', icons: ['leaf', 'trees', 'flower-2', 'sun', 'moon', 'coffee', 'utensils', 'gift', 'music', 'dumbbell', 'stethoscope', 'graduation-cap', 'book-open'] },
-    { name: 'Marks and shapes', icons: ['star', 'heart', 'thumbs-up', 'sparkles', 'quote', 'check', 'circle-check', 'arrow-right', 'arrow-up-right', 'plus', 'minus', 'x', 'chevron-down', 'menu', 'layers', 'layout-grid', 'code'] },
-    { name: 'Social', icons: ['instagram', 'facebook', 'linkedin', 'youtube', 'github', 'x-twitter'] }
-  ].map((g) => ({ ...g, icons: g.icons.filter((k) => Object.hasOwn(ICONS, k)) }));
-  const grouped = new Set(groups.flatMap((g) => g.icons));
-  const rest = Object.keys(ICONS).filter((k) => !grouped.has(k));
-  return rest.length ? [...groups, { name: 'More', icons: rest }] : groups;
-})();
-const ICON_ORDER = ICON_GROUPS.flatMap((g) => g.icons);
-
-/**
- * Icons for a search: every word must start a word of the icon's name or of what it means. The icon the query names
- * exactly comes first (Enter takes it), then other name matches, then matches by meaning.
- */
-function searchIcons(query: string): string[] {
-  // Emoji and text presentation selectors are dropped, so a pasted ❤️ is the ❤ it shows.
-  const typed = query.replace(/[\uFE0E\uFE0F]/g, '').trim();
-  const words = typed.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  if (!typed) return ICON_ORDER;
-  // A symbol on its own finds the icon that draws it, and nothing else.
-  if (!words.length) return (ICON_SYMBOLS[typed] ?? []).filter((k) => Object.hasOwn(ICONS, k));
-  const whole = words.join(' ');
-  // A word is also its singular ("arrows", "boxes"), so a plural finds what the word does.
-  const forms = words.map((w) => [w, ...(w.length > 3 && w.endsWith('s') ? [w.slice(0, -1)] : []), ...(w.length > 4 && w.endsWith('es') ? [w.slice(0, -2)] : [])]);
-  const ranked: [string, number][] = [];
-  for (const k of ICON_ORDER) {
-    const label = iconName(k).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-    const named = [...k.split('-'), ...label];
-    const meant = (ICON_WORDS[k] ?? '').split(' ');
-    // Each word is ranked by its best match: a whole word of the name, then a whole word of the meaning, then the
-    // start of a word in either; the icon ranks by its weakest word. "care" finds care before career.
-    const rank = (f: string[]) =>
-      named.some((p) => f.includes(p)) ? 1 : meant.some((p) => f.includes(p)) ? 2 : named.some((p) => p.startsWith(f[0])) ? 3 : meant.some((p) => p.startsWith(f[0])) ? 4 : 0;
-    const ranks = forms.map(rank);
-    if (label.join(' ') === whole || k.replace(/-/g, ' ') === whole) ranked.push([k, 0]);
-    else if (ranks.every(Boolean)) ranked.push([k, Math.max(...ranks)]);
-  }
-  return ranked.sort((a, b) => a[1] - b[1]).map(([k]) => k);
-}
-
 /** The option a 2D arrow key moves to: the next or previous tile in reading order, or the nearest one in the row above or below. */
 function iconStep(tiles: HTMLElement[], from: HTMLElement, key: string): HTMLElement | null {
   const i = tiles.indexOf(from);
@@ -1827,7 +1915,13 @@ function IconPopover({ id, value, label, trigger, onPick, onClose }: { id: strin
     const below = !!l && l.scrollTop + l.clientHeight < l.scrollHeight - 2;
     setEdges((e) => (e.above === above && e.below === below ? e : { above, below }));
   };
-  useLayoutEffect(measure, [query]);
+  // A changed search starts at the top, where its first result (what Enter takes) is.
+  const lastQuery = useRef(query);
+  useLayoutEffect(() => {
+    if (lastQuery.current !== query && list.current) list.current.scrollTop = 0;
+    lastQuery.current = query;
+    measure();
+  }, [query]);
 
   const go = (tile: HTMLElement | null | undefined) => {
     if (!tile) return;
@@ -2086,6 +2180,10 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
       return <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={label ?? schema.label} everywhere={everywhere} />;
     case 'image':
       return <ImageEditor value={value as ImageValue} onChange={onChange} state={state} title={label ?? schema.label} />;
+    case 'video':
+      return <VideoEditor value={value} onChange={onChange} state={state} label={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} required={schema.required} />;
+    case 'audio':
+      return <AudioEditor value={value} onChange={onChange} state={state} title={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} />;
     case 'icon':
       return <IconPicker id={id} describedBy={describedBy} value={String(value ?? schema.default)} onChange={onChange} label={label ?? schema.label} />;
     case 'choices':
@@ -2505,7 +2603,7 @@ export interface FieldAction {
  * link can also offer an `action` that fixes its problem. `everywhere` is for a value in a component's design,
  * which shows on every page that places it (see LinkEditor).
  */
-export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, placeholder, everywhere, notedBy, copyOnly }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; notedBy?: string; copyOnly?: boolean }) {
+export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, placeholder, everywhere, notedBy, copyOnly, sameTab }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; notedBy?: string; copyOnly?: boolean; sameTab?: boolean }) {
   const id = useId();
   const shown = label ?? schema.label;
   // A hint the caller gives is what the field is doing now, under it; the schema's description says what the field is
@@ -2551,7 +2649,7 @@ export function ScalarField({ schema, value, onChange, read, state, label, hint,
             {named}
           </div>
         )}
-        <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={schema.label} everywhere={everywhere} invalid={!!error} describedBy={[error ? `${id}-note` : '', notedBy ?? ''].filter(Boolean).join(' ') || undefined} />
+        <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={schema.label} everywhere={everywhere} invalid={!!error} describedBy={[error ? `${id}-note` : '', notedBy ?? ''].filter(Boolean).join(' ') || undefined} sameTab={sameTab} />
         {error ? (
           <div className="field-error" id={`${id}-note`}>
             {error}
@@ -2656,7 +2754,7 @@ export interface ListOrder {
   locked: string | null;
 }
 
-export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, linkPairs, error, action, place, everywhere, pickImages, pickOnly, fill, order, refused, setProps, copyOnly }: {
+export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, linkPairs, error, action, place, everywhere, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab }: {
   name: string;
   schema: PropSchema;
   value: unknown;
@@ -2708,6 +2806,11 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   setProps?: (patch: Record<string, unknown>, label: string) => void;
   /** A live session's copy editor's field (#1318): a picture is replaced from the library and described, nothing more. */
   copyOnly?: boolean;
+  /**
+   * For a link the visitor is taken to in the same tab (a form's page after sending): a page, a document or a web
+   * address, with no new tab, section on the page, email or phone to offer.
+   */
+  sameTab?: boolean;
 }) {
   if (schema.type === 'list' && schema.feed) return <ComputedList name={name} schema={schema} state={state} place={place} setProps={setProps} />;
   // Fields inside belong to this property of the node around them (see FieldHome).
@@ -2726,7 +2829,7 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
     );
   return (
     <FieldHome part={`prop:${name}`} alive={alive}>
-      <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} copyOnly={copyOnly} />
+      <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} copyOnly={copyOnly} sameTab={sameTab} />
     </FieldHome>
   );
 }

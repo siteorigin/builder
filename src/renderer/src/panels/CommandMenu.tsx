@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { runsOnNode } from '@shared/deploy-target';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
+import { ArrowRightLeft, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
 import { useDialogFocus, sendCommand, openSection } from '../components/ui';
 import { closeProject } from '../lib/leave';
 import { api, projectHistory, setState, setViewport, toast, useStore } from '../store';
@@ -172,7 +172,8 @@ const PANEL_WORDS: Record<string, string> = {
 /** Site styles' site-level sections, each opened from the menu by its own name and the words people use for it (#1858). */
 const SITE_SECTIONS: { id: string; label: string; keywords: string; section: string; focus?: string; icon: ReactElement; gate?: 'deployment' | 'endpoints' }[] = [
   { id: 'site-languages', label: 'Languages', keywords: 'language multilingual rtl right to left direction locale site details', section: 'site-settings', focus: 'input.ss-lang', icon: <Languages /> },
-  { id: 'site-integrations', label: 'Integrations', keywords: 'analytics plausible umami fathom tracking stats scripts', section: 'site-integrations', icon: <PlugZap /> },
+  { id: 'site-verification', label: 'Search engine verification', keywords: 'google search console bing webmaster tools verify ownership site verification meta tag msvalidate', section: 'site-verification', icon: <BadgeCheck /> },
+  { id: 'site-integrations', label: 'Integrations', keywords: 'analytics plausible umami fathom cloudflare google analytics ga4 gtag tracking stats scripts cookie consent banner gdpr privacy', section: 'site-integrations', icon: <PlugZap /> },
   { id: 'site-code', label: 'Custom code', keywords: 'head html custom css snippet scripts embed', section: 'site-code', icon: <Code2 /> },
   { id: 'site-search', label: 'Site search', keywords: 'searchsocket search box find visitors', section: 'site-search', icon: <SearchCode /> },
   { id: 'site-agents', label: 'AI agents', keywords: 'llms.txt llms markdown mirrors webmcp bots ai crawlers', section: 'site-agents', icon: <Bot /> },
@@ -354,7 +355,7 @@ export function CommandMenu() {
             const st = useStore.getState();
             // The header or footer shows on the current page when it has it; else on the first page that does.
             const now = st.snapshot?.state ?? snap.state;
-            const pageId = x.pageId ?? (x.ref.owner.kind === 'shell' ? pageShowing(now, x.ref.owner.id, st.pageId) : undefined) ?? null;
+            const pageId = x.pageId ?? (x.ref.owner.kind === 'shell' ? pageShowing(now, x.ref.owner.id, st.pageId, x.ref.instancePath[0] ?? x.ref.nodeId) : undefined) ?? null;
             if (!pageId) return toast(`No page shows ${partName(x.ref.owner.id)}.`, 'info');
             // Shown on the page, also when it is selected already and has been scrolled away from (issue #902).
             revealSection(pageId, x.ref);

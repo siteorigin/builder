@@ -9,7 +9,9 @@ import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdi
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import type { AssetRecord, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
-import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage } from '@shared/languages';
+import { audioFormat } from '@shared/audio-files';
+import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video-files';
+import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { checkPublicUrl } from '@shared/public-url';
 import { STARTER_ASSETS } from '@catalogue/starters';
 import { getTheme, installedThemeRequirement, listThemes } from '@catalogue/index';
@@ -17,7 +19,7 @@ import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, va
 import { overPixelLimit } from '@shared/picture-formats';
 import { assetUsages } from '@engine/apply';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { displayName, templateTrees } from '@engine/tree';
+import { displayName, pageShell, shellFor, templateTrees } from '@engine/tree';
 import { describeDraftLink, draftTarget, emptySections, netlifyFormClashes, publicationIds, publicationPlan, shownArchiveLayouts, unlinkedButtons, unlinkedMenuLinks, blankPages } from '@generator/checks';
 import { archivePages } from '@shared/archives';
 import { declaresFormTool } from '@generator/webmcp';
@@ -93,7 +95,7 @@ import { withoutCodeMarkers } from './codecheck';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
 import { layoutForRoute, pageTitle, readBuildFailure, type BuildFailureContext, type BuildReport, type ExplainedBuild } from './build-failure';
 import { addCredits, cleanPhoto, hasCredits, photoMetadata, sniffImageType, type PhotoCredits } from './project/photo-metadata';
-import { fileTrouble, findMissingAssetFiles, IMPORTED_DOCUMENT_FILE, IMPORTED_MEDIA_FILE, libraryName } from './project/asset-files';
+import { fileTrouble, findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryName } from './project/asset-files';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
 import { isPageModule, ownRouteFiles } from './project/page-module';
@@ -434,7 +436,7 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
     if (!e.isFile() || listed.has(rel.toLowerCase())) continue;
     if (IMPORTED_MEDIA_FILE.test(e.name)) {
       if (!shared.has(importedToken(e.name))) media.set(rel, importedToken(e.name));
-    } else if (IMPORTED_DOCUMENT_FILE.test(e.name)) {
+    } else if (IMPORTED_WHOLE_FILE.test(e.name)) {
       const read = await hashFileAt(join(copy, rel), () => undefined);
       if (typeof read === 'object' && read.hash.startsWith(importedToken(e.name))) documents.add(rel);
     }
@@ -684,8 +686,11 @@ export async function unusedComponents(project: string, state: ProjectState): Pr
     .sort();
 }
 
-/** Whether `named` found the project file `rel`: a document by its whole name, so `offer-1a2b3c4d.doc` is not named by `offer-1a2b3c4d.docx`. */
-const namesAsset = (named: NameMatcher, rel: string) => (documentFormat(rel) ? named.whole : named.file)(basename(rel));
+/**
+ * Whether `named` found the project file `rel`: a document, a video or a recording by its whole name, so
+ * `offer-1a2b3c4d.doc` is not named by `offer-1a2b3c4d.docx`.
+ */
+const namesAsset = (named: NameMatcher, rel: string) => (documentFormat(rel) || videoFormat(rel) || audioFormat(rel) ? named.whole : named.file)(basename(rel));
 
 export async function pruneWebsiteAssets(project: string, state: ProjectState): Promise<AssetRecord[]> {
   const site = await websiteFiles(project, state);
@@ -911,7 +916,8 @@ const them = (m: MissingAssetFiles) => ((m.original ? 1 : 0) + m.variants.length
 
 /** What several library files are, together: "images", "fonts", "images and documents", "images, documents and fonts". */
 function kindsOf(assets: AssetRecord[]): string {
-  const kinds = (['image', 'document', 'font'] as const).filter((k) => assets.some((a) => (a.kind === 'document' || a.kind === 'font' ? a.kind : 'image') === k)).map((k) => `${k}s`);
+  const plural = { image: 'images', document: 'documents', video: 'videos', audio: 'recordings', font: 'fonts' } as const;
+  const kinds = (['image', 'document', 'video', 'audio', 'font'] as const).filter((k) => assets.some((a) => (a.kind === 'document' || a.kind === 'video' || a.kind === 'audio' || a.kind === 'font' ? a.kind : 'image') === k)).map((k) => plural[k]);
   return kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds[kinds.length - 1]}` : kinds[0];
 }
 
@@ -958,7 +964,11 @@ export function assetSizeWarnings(state: ProjectState, omitted: readonly AssetRe
   for (const a of Object.values(state.assets.assets)) {
     if (omitted.includes(a) || absent.has(a.id)) continue;
     if (a.kind === 'image' && overPixelLimit(a.mime, a.width, a.height)) out.push(pixelLimitMessage(a));
-    else if (a.bytes > 1_500_000) out.push(`${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB; consider a smaller image.`);
+    else if (a.kind === 'video') {
+      if (a.bytes > VIDEO_LARGE_BYTES) out.push(largeVideoMessage(a));
+    }
+    // A recording loads only as far as a visitor plays it: no picture to make smaller.
+    else if (a.kind !== 'audio' && a.bytes > 1_500_000) out.push(`${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB; consider a smaller image.`);
   }
   return out;
 }
@@ -2410,8 +2420,9 @@ function generalFailure(read: ExplainedBuild): { message: string; warnings: stri
  */
 export function routeTrees(live: ProjectState, route: string): NodeTree[] {
   const page = live.site.pageOrder.map((id) => (Object.hasOwn(live.pages, id) ? live.pages[id] : undefined)).find((p) => p?.route === route);
-  if (page) return [page, ...SHELL_PARTS.filter((part) => showsPart(page, part)).map((part) => live.site.shell[part])];
-  const shell = SHELL_PARTS.map((part) => live.site.shell[part]);
+  // The header and footer in the page's language; an entry's and an archive's in the site's (src/shared/shell-languages.ts).
+  if (page) return [page, ...SHELL_PARTS.filter((part) => showsPart(page, part)).map((part) => pageShell(live, page, part))];
+  const shell = SHELL_PARTS.map((part) => shellFor(live.site.shell[part], siteLanguage(live.site), siteLanguage(live.site)));
   const entry = siteEntries(live).find((e) => e.route === route);
   if (entry) return [...templateTrees(live).filter((t) => t.owner.kind === 'template' && t.owner.id === entry.collection.settings.id).map((t) => t.tree), ...shell];
   const archive = archivePages(live).find((a) => a.route === route);

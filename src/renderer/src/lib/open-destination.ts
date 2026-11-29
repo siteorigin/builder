@@ -29,7 +29,8 @@ const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'],
   // The first redirect with a problem, by its Edit button.
   redirects: { section: 'site-redirects', focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' },
   search: { section: 'site-search', focus: '#site-search-endpoint' },
-  headCode: { section: 'site-code', focus: '#site-head-code' }
+  headCode: { section: 'site-code', focus: '#site-head-code' },
+  verification: { section: 'site-verification', focus: '#site-verification-google' }
 };
 
 /** The control each Search & sharing field of a page is reached by (see the page Inspector). */
@@ -126,7 +127,7 @@ export function openEditorDestination(dest: EditorDestination) {
   } else {
     // The page on screen when it shows the shared part, else the first that does; else an entry, whose page shows both;
     // else a collection's index.
-    const pageId = pageShowing(snap.state, owner.id, s.definitionMode?.returnPageId ?? s.pageId);
+    const pageId = pageShowing(snap.state, owner.id, s.definitionMode?.returnPageId ?? s.pageId, nodeId);
     const entry = pageId ? undefined : siteEntries(snap.state)[0];
     // Chosen even when it is the page already open, so a collection layout or a component being edited closes.
     if (pageId) selectPage(pageId, ref);
@@ -228,7 +229,7 @@ function showElement(state: ProjectState, dest: Extract<EditorDestination, { kin
     if (!openComponentStudio(owner.id)) return toast('That element is in a component that can no longer be edited here.', 'info');
   } else {
     // A page showing the shared part, else a post's page, else a collection's index.
-    const pageId = pageShowing(state, owner.id, s.definitionMode?.returnPageId ?? s.pageId);
+    const pageId = pageShowing(state, owner.id, s.definitionMode?.returnPageId ?? s.pageId, nodeId);
     const entry = pageId ? undefined : siteEntries(state)[0];
     if (pageId) selectPage(pageId, ref);
     else if (entry) openLayout(entry.collection.settings.id, entry.entry.id);

@@ -517,7 +517,9 @@ export function iconSvelte(): string {
 				{...attrs}
 			/>{:else if tag === 'line'}<line {...attrs} />{:else if tag === 'polyline'}<polyline
 				{...attrs}
-			/>{:else if tag === 'ellipse'}<ellipse {...attrs} />{/if}
+			/>{:else if tag === 'polygon'}<polygon {...attrs} />{:else if tag === 'ellipse'}<ellipse
+				{...attrs}
+			/>{/if}
 	{/each}
 </svg>
 `;
@@ -533,6 +535,7 @@ export const ICON_NOTICE = `/*
  * documentation files (the "Software"), to deal in the Software without restriction, subject to the condition that
  * the above copyright notice and this permission notice shall be included in all copies or substantial portions.
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+ * Brand marks from Simple Icons (https://simpleicons.org), CC0 1.0; the names and logos are their owners' trademarks.
  */`;
 
 /** The icon used when a name is unknown; always included. */
@@ -1010,15 +1013,17 @@ function picked(control) {
 }
 
 // Each answer once, in page order: its name, the kind of control that takes it ('' for text), and the answer, which
-// is the text typed in or the choice ticked or picked ('' when none is).
+// is the text typed in or the choice ticked or picked ('' when none is). A group of checkboxes answers with every
+// choice ticked, in page order, one to a line.
 function answered(form) {
 	const out = new Map();
 	for (const control of answers(form)) {
 		const field = control.dataset.draftField;
 		if (!out.has(field)) out.set(field, { field, kind: checkable(control) ? control.type : dropdown(control) ? 'select' : '', value: '' });
-		if (dropdown(control)) out.get(field).value = picked(control);
-		else if (!checkable(control)) out.get(field).value = control.value;
-		else if (control.checked) out.get(field).value = choiceOf(control);
+		const answer = out.get(field);
+		if (dropdown(control)) answer.value = picked(control);
+		else if (!checkable(control)) answer.value = control.value;
+		else if (control.checked) answer.value = answer.value && control.type === 'checkbox' ? answer.value + '\\n' + choiceOf(control) : choiceOf(control);
 	}
 	return [...out.values()];
 }
@@ -1228,8 +1233,12 @@ function restore(kept) {
 			} else if (!group.length || !checkable(group[0])) {
 				if (group[0] && !group[0].value) group[0].value = value;
 			} else if (value && !group.some((a) => a.checked)) {
-				const choice = group.find((a) => choiceOf(a) === value);
-				if (choice) choice.checked = true;
+				// A radio button takes the one choice; a group of checkboxes ticks each of its choices still offered.
+				const chosen = group[0].type === 'checkbox' ? value.split('\\n') : [value];
+				for (const choice of chosen) {
+					const box = group.find((a) => choiceOf(a) === choice);
+					if (box) box.checked = true;
+				}
 			}
 		}
 		if (going !== undefined) {

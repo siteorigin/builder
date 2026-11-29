@@ -6,6 +6,9 @@ import { collectionDiagnostics } from './collections';
 import { sourceDiagnostics } from './sources';
 import { isPictureAsset } from '@shared/background-image';
 import { overPixelLimit } from '@shared/picture-formats';
+import { isVideoValue } from '@shared/video';
+import { VIDEO_LARGE_BYTES, largeVideoMessage } from '@shared/video-files';
+import { audioValuesIn } from '@shared/audio';
 import type { BackgroundImageValue, ComponentDefinition, GraphNode, ImageValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, StyleTokenRef, StyleValue } from '@shared/types';
 import { STYLE_PROP_MAP, containerStyleError, isStateStyleProp, isStylePropRef, linkShapeError, stateStyleError, styleBindingProblem, validateStyleValue } from '@shared/styles';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
@@ -18,6 +21,7 @@ import { loopText, redirectRecord, redirectSourceProblem, redirectTargetProblem,
 import { isLanguageCode, languageKey, pageLanguage, shownValue, translationClashMessage, translationClashes, translationMembers } from '@shared/languages';
 import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/variants';
 import { EngineError, allTrees, childLists, displayName, instancesOf, subtreeIds, templateTrees } from './tree';
+import { isShellLanguageMark } from '@shared/shell-languages';
 import { normalizeTable } from './table';
 import { normalizeObject, tableCell } from './values';
 import { slotAccepts, slotDecl, slotDeclProblem, slotFill } from './slots';
@@ -44,7 +48,8 @@ import { sampleContentDiagnostics } from './sample-content';
 import { freshKeeper, type CheckedTree, type Keeper, type ValidationCache } from './validation-cache';
 import { emptyHeadingDiagnostics, pageAccessibilityDiagnostics, paletteContrastDiagnostics } from './accessibility';
 import { codeProblemText, globalCssProblem, headCodeProblem, type CodeProblem } from '@shared/site-code';
-import { fathomSiteId } from '@shared/integrations';
+import { INTEGRATIONS, integrationProblem, unknownIntegrations } from '@shared/integrations';
+import { verificationProblems } from '@shared/site-verification';
 import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
 
 export interface Diagnostic {
@@ -314,8 +319,9 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
 }
 
 /**
- * The site's own code and integrations as a hand edit can leave them: what the website cannot use, it leaves out
- * (shared/site-code.ts, shared/integrations.ts), and says so here until the author corrects or removes it.
+ * The site's own code, integrations and verification codes as a hand edit can leave them: what the website cannot use,
+ * it leaves out (shared/site-code.ts, shared/integrations.ts, shared/site-verification.ts), and says so here until the
+ * author corrects or removes it.
  */
 function siteCodeDiagnostics(site: ProjectState['site']): Diagnostic[] {
   const out: Diagnostic[] = [];
@@ -330,8 +336,18 @@ function siteCodeDiagnostics(site: ProjectState['site']): Diagnostic[] {
   const integrations: unknown = site.integrations;
   if (integrations !== undefined && (!integrations || typeof integrations !== 'object' || Array.isArray(integrations)))
     out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: 'The site’s integrations are not a set of settings, so the website is built without them.', site: 'integrations' });
-  else if (integrations && Object.hasOwn(integrations, 'fathom') && !fathomSiteId(site))
-    out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: 'Fathom Analytics has no site ID it can use, so the website is built without it. Enter its site ID in Site settings.', site: 'integrations.fathom' });
+  else if (integrations) {
+    for (const key of unknownIntegrations(site))
+      out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: `“${key}” is not an integration Builder has (${INTEGRATIONS.map((i) => i.id).join(', ')}), so the website is built without it. Remove it, or add the integration in Site settings.`, site: `integrations.${key}` });
+    for (const { id, name } of INTEGRATIONS) {
+      const problem = integrationProblem(site, id);
+      if (problem) out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: `${name} has settings it cannot use, so the website is built without it. ${problem} Correct it in Site settings.`, site: `integrations.${id}` });
+    }
+  }
+  // A consent setting a hand edit left as something other than on or off still asks: a typo never loads trackers unasked.
+  if (site.privacyConsent !== undefined && typeof site.privacyConsent !== 'boolean')
+    out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: 'The site’s consent setting is not on or off, so the website asks visitors for consent until it is set again in Site settings.', site: 'privacyConsent' });
+  for (const { field, message } of verificationProblems(site)) out.push({ severity: 'warning', code: 'VERIFICATION_INVALID', message, site: field });
   return out;
 }
 
@@ -515,6 +531,13 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     // Every tree, a theme's copy too: the site shows a plain line, or the default icon, for what cannot be drawn.
     const divider = dividerProblem(n);
     if (divider) out.push({ severity: 'error', code: 'DIVIDER_INVALID', message: `${label}: ${nodeLabel(n)} ${divider}`, owner, nodeId: n.id, site: `${n.id}|shape` });
+    // A language's own header or footer (src/shared/shell-languages.ts) is marked on that part's top-level nodes alone.
+    if (Object.hasOwn(n, 'language')) {
+      if (owner.kind !== 'shell' || !tree.rootIds.includes(n.id))
+        out.push({ severity: 'error', code: 'SHELL_LANGUAGE_MISPLACED', message: `${label}: ${displayName(state, n)} is marked as shown in one language, which only a top-level part of the shared header or footer can be.`, owner, nodeId: n.id });
+      else if (!isShellLanguageMark(n.language))
+        out.push({ severity: 'error', code: 'SHELL_LANGUAGE_INVALID', message: `${label}: ${displayName(state, n)} is marked with the language “${shownValue(n.language)}”, which is not a language code in lower case, such as “es”.`, owner, nodeId: n.id });
+    }
     if (n.kind === 'instance') {
       const def = state.components[n.definitionId];
       if (!def) out.push({ severity: 'error', code: 'DEF_MISSING', message: `${label}: ${n.definitionId} is not installed.`, owner, nodeId: n.id });
@@ -552,10 +575,20 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
   // References inside literal values
   // A computed list's stored items are never shown (the site's pages fill it), so what they hold is not a picture.
   let ignored = new Set<unknown>();
+  // An audio property's values (#1945), by reference: a recording, never a picture, and with nothing to describe.
+  let recordings = new Set<unknown>();
   const walk = (v: unknown, nodeId: string, shown = true) => {
     if (Array.isArray(v)) return v.forEach((x) => walk(x, nodeId, shown && !ignored.has(v)));
     if (!v || typeof v !== 'object' || isBinding(v)) return;
     const o = v as Record<string, unknown>;
+    if (recordings.has(v)) {
+      const id = typeof o.assetId === 'string' ? o.assetId : undefined;
+      const a = id !== undefined && Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
+      if (id !== undefined && !a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${label}: an audio player plays a recording that is no longer in Assets. Choose another recording for it.`, owner, nodeId });
+      else if (a && a.kind !== 'audio' && shown)
+        out.push({ severity: 'error', code: 'ASSET_NOT_AUDIO', message: `${label}: an audio player plays “${a.name}”, which is a ${a.kind}, not a recording. Choose a recording instead.`, owner, nodeId, site: `${nodeId}|${a.id}` });
+      return;
+    }
     if (o.type === 'page' && typeof o.target === 'string' && !state.pages[o.target])
       out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link points to a page that no longer exists.`, owner, nodeId });
     if (o.type === 'collection' && typeof o.target === 'string' && !Object.hasOwn(state.collections ?? {}, o.target))
@@ -565,8 +598,11 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     if (o.type === 'entry' && typeof o.target === 'string')
       out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link goes to ${findEntry(state, o.target) ? 'a collection entry, which only another entry can link to for now' : 'a collection entry that no longer exists'}. Choose another destination for it.`, owner, nodeId });
     const asset = typeof o.assetId === 'string' && Object.hasOwn(state.assets.assets, o.assetId) ? state.assets.assets[o.assetId] : undefined;
-    if (typeof o.assetId === 'string' && !asset) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${label}: an image references a missing asset.`, owner, nodeId });
-    else if (asset && asset.kind !== 'image' && shown)
+    // A video property's library video (#1899) is a video, not a picture: it needs no description of its own. The
+    // library says which a lone { assetId } is, since a background picture has that shape too.
+    const video = isVideoValue(v) && asset?.kind === 'video';
+    if (typeof o.assetId === 'string' && !asset) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${label}: ${isVideoValue(v) ? 'a video plays' : 'an image references'} a missing asset.`, owner, nodeId });
+    else if (asset && !video && asset.kind !== 'image' && shown)
       out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${label}: an image shows “${asset.name}”, which is a ${asset.kind}, not a picture. Choose an image instead.`, owner, nodeId, site: `${nodeId}|${asset.id}` });
     if (o.type === 'document' && typeof o.target === 'string' && (Object.hasOwn(state.assets.assets, o.target) ? state.assets.assets[o.target] : undefined)?.kind !== 'document')
       out.push({ severity: 'error', code: 'LINK_BROKEN', message: `${label}: a link goes to a document that is no longer in Assets. Choose another destination for it.`, owner, nodeId });
@@ -574,13 +610,16 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     // in a page's): it shows, but the text's own editors cannot keep it.
     if ((o.type === 'h2' && Array.isArray(o.spans)) || (o.type === 'image' && typeof o.assetId === 'string' && !('label' in o)))
       out.push({ severity: 'warning', code: 'ARTICLE_BLOCK', message: `${label}: text holds a ${o.type === 'h2' ? 'section heading' : 'picture'} that only a post's text can hold. Editing that text drops it; change it in the inspector.`, owner, nodeId, site: `${nodeId}|article` });
-    if ('assetId' in o && o.assetId && !o.decorative && typeof o.alt !== 'object' && !String(o.alt ?? '').trim() && owner.kind !== 'component')
+    // A lone { assetId } is a picture missing its description when the library holds a picture by that ID (#1899).
+    if ('assetId' in o && o.assetId && !(isVideoValue(v) && asset?.kind !== 'image') && !o.decorative && typeof o.alt !== 'object' && !String(o.alt ?? '').trim() && owner.kind !== 'component')
       out.push({ severity: 'warning', code: 'ALT_MISSING', message: `${label}: an image has no alternative text.`, owner, nodeId });
     Object.values(o).forEach((x) => walk(x, nodeId, shown));
   };
   for (const n of Object.values(tree.nodes)) {
     const props = n.kind === 'instance' ? state.components[n.definitionId]?.properties : undefined;
     ignored = new Set(Object.entries(props ?? {}).flatMap(([k, sch]) => (sch.type === 'list' && sch.feed && n.kind === 'instance' && Array.isArray(n.props[k]) ? [n.props[k]] : [])));
+    recordings = new Set();
+    if (n.kind === 'instance') for (const [k, sch] of Object.entries(props ?? {})) if (Object.hasOwn(n.props, k)) audioValuesIn(sch, n.props[k], recordings);
     // Style rules hold no content: a background image in one is checked with the other styles, and describes nothing.
     const { styles: _styles, overrides: _overrides, itemOverrides: _items, ...content } = n as GraphNode & { overrides?: unknown; itemOverrides?: unknown };
     walk(content, n.id);
@@ -655,7 +694,15 @@ function defaultDiagnostics(state: ProjectState): Diagnostic[] {
         for (const id of duplicateItemIds(schema.default))
           out.push({ severity: 'error', code: 'LIST_ITEM_DUPLICATE', message: `${def.name}: ${duplicateItemMessage('its default content', schema, id)}`, owner, site: `default|${k}|${id}` });
       if (def.owner === 'theme') continue;
-      for (const a of nonImageAssets(state, schema.type === 'image' || (schema.type === 'list' && !schema.feed) ? schema.default : undefined))
+      // A recording a default plays is checked as one; it is no picture.
+      const recordings = audioValuesIn(schema, schema.default);
+      for (const r of recordings) {
+        const id = (r as { assetId?: unknown }).assetId;
+        const a = typeof id === 'string' && Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
+        if (typeof id === 'string' && !a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${def.name}: the default of “${schema.label}” plays a recording that is no longer in Assets. Choose another recording for it.`, owner, site: `default|${k}|${id}` });
+        else if (a && a.kind !== 'audio') out.push({ severity: 'error', code: 'ASSET_NOT_AUDIO', message: `${def.name}: the default of “${schema.label}” plays “${a.name}”, which is a ${a.kind}, not a recording. Choose a recording instead.`, owner, site: `default|${k}|${a.id}` });
+      }
+      for (const a of nonImageAssets(state, schema.type === 'image' || (schema.type === 'list' && !schema.feed) ? schema.default : undefined, [], recordings))
         out.push({ severity: 'error', code: 'ASSET_NOT_IMAGE', message: `${def.name}: the default of “${schema.label}” shows “${a.name}”, which is a ${a.kind}, not a picture. Choose an image instead.`, owner, site: `default|${k}|${a.id}` });
     }
   }
@@ -681,8 +728,10 @@ function assetSizeDiagnostics(state: ProjectState): Diagnostic[] {
   for (const a of Object.values(state.assets.assets)) {
     // A picture too large to make copies of is sent whole to every visitor, however small its file (#1444).
     if (a.kind === 'image' && overPixelLimit(a.mime, a.width, a.height)) out.push({ severity: 'warning', code: 'ASSET_PIXEL_LIMIT', message: pixelLimitMessage(a), owner: { kind: 'asset', id: a.id } });
+    // A video loads only as far as a visitor plays it, but a long or full-quality clip still costs every visitor who does.
+    else if (a.kind === 'video' && a.bytes > VIDEO_LARGE_BYTES) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: largeVideoMessage(a) });
     // A download is the size it is; only what pages load and show is worth making smaller.
-    else if (a.kind !== 'document' && a.bytes > 1_500_000) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: `${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB. Consider a smaller image for faster pages.` });
+    else if (a.kind !== 'document' && a.kind !== 'video' && a.kind !== 'audio' && a.bytes > 1_500_000) out.push({ severity: 'warning', code: 'ASSET_LARGE', message: `${a.name} is ${(a.bytes / 1e6).toFixed(1)} MB. Consider a smaller image for faster pages.` });
   }
   return out;
 }
@@ -1155,13 +1204,14 @@ function componentRootProblem(tree: NodeTree): { message: string; renders: boole
 }
 
 /** Library records other than images that a value shows as pictures (`{ assetId }`, at any depth). */
-function nonImageAssets(state: ProjectState, v: unknown, out: ProjectState['assets']['assets'][string][] = []) {
-  if (Array.isArray(v)) v.forEach((x) => nonImageAssets(state, x, out));
-  else if (v && typeof v === 'object' && !isBinding(v)) {
+function nonImageAssets(state: ProjectState, v: unknown, out: ProjectState['assets']['assets'][string][] = [], recordings: Set<unknown> = new Set()) {
+  if (Array.isArray(v)) v.forEach((x) => nonImageAssets(state, x, out, recordings));
+  else if (v && typeof v === 'object' && !isBinding(v) && !recordings.has(v)) {
     const id = (v as { assetId?: unknown }).assetId;
     const a = typeof id === 'string' && Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
-    if (a && a.kind !== 'image') out.push(a);
-    Object.values(v).forEach((x) => nonImageAssets(state, x, out));
+    // A list item's video field holds a library video: no picture there.
+    if (a && a.kind !== 'image' && !(a.kind === 'video' && isVideoValue(v))) out.push(a);
+    Object.values(v).forEach((x) => nonImageAssets(state, x, out, recordings));
   }
   return out;
 }

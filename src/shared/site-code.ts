@@ -85,7 +85,15 @@ export function headCodeProblem(text: string): CodeProblem | null {
   return checked(text, () => readHead(text));
 }
 
-function readHead(src: string): void {
+/** An element of head markup as read: its name, attributes (names in lower case, values as written) and where it is. */
+interface HeadElement {
+  name: string;
+  attrs: Map<string, string>;
+  start: number;
+  end: number;
+}
+
+function readHead(src: string, elements?: HeadElement[]): void {
   if (src.length > HEAD_CODE_MAX) throw new Refusal(`Head code can be at most ${HEAD_CODE_MAX.toLocaleString('en')} characters long.`, HEAD_CODE_MAX);
   const nul = src.indexOf('\u0000');
   if (nul >= 0) throw new Refusal('Head code cannot hold a NUL character.', nul);
@@ -109,6 +117,7 @@ function readHead(src: string): void {
     }
     if (c === '<' && /[a-zA-Z]/.test(src[i + 1] ?? '')) {
       const read = readElement(src, i);
+      elements?.push({ name: read.name, attrs: read.attrs, start: i, end: read.end });
       i = read.end;
       lastRaw = read.raw ? read.name : null;
       continue;
@@ -156,6 +165,59 @@ export function headCodeWithoutComments(text: string): string {
   return (out + text.slice(from)).trim();
 }
 
+/** The script types that only hold data the page reads, which load before the choice: structured data, import maps. */
+const DATA_TYPES = new Set(['application/ld+json', 'application/json', 'importmap']);
+/**
+ * The handler of a stylesheet loaded without blocking the page (<link rel="preload" as="style" onload="this.rel=
+ * 'stylesheet'">, or media="print" onload="this.media='all'"), its spaces aside, which does nothing else.
+ */
+const STYLESHEET_SWAP = /^(?:this\.onload=null;)?this\.(?:rel=(['"])stylesheet\1|media=(['"])all\2)(?:;this\.onload=null)?;?$/;
+/** Link relations that reach out to another server, or fetch code, before anything on the page asks for it. */
+const REACHES = new Set(['preconnect', 'dns-prefetch', 'prefetch', 'prerender', 'modulepreload']);
+
+/**
+ * Whether an element of head markup waits for the visitor's consent while the site asks for it: every script but
+ * structured data and import maps (classic and module scripts, speculation rules, which fetch pages, and any type
+ * Builder does not know), links that connect to or fetch from another
+ * server early (preconnect, dns-prefetch, prefetch, any preload but a stylesheet's or a font's, modulepreload), and any element with an event
+ * handler, so a visitor who says no sends nothing to a tracker. Verification <meta> tags, stylesheets, <style>,
+ * structured data (JSON, JSON-LD) and import maps (which must stay where they are, before any module) load at once.
+ */
+function waitsForConsent({ name, attrs }: HeadElement): boolean {
+  const attr = (k: string) => decodedAttr(attrs.get(k) ?? '').trim().toLowerCase();
+  // An event handler runs code, which can report a visit (onload="navigator.sendBeacon(…)"); the one a stylesheet
+  // loaded without blocking the page uses only swaps itself in, so that stylesheet loads at once.
+  const handlers = [...attrs.keys()].filter((k) => k.startsWith('on'));
+  if (handlers.length && !(name === 'link' && handlers.length === 1 && handlers[0] === 'onload' && STYLESHEET_SWAP.test(attr('onload').replace(/\s+/g, '')))) return true;
+  // Only structured data and import maps load at once: every other script waits, whatever its type (one spelt with a
+  // character reference, text&sol;javascript, is read by the browser and not here; a web bundle fetches its source).
+  if (name === 'script') return !DATA_TYPES.has(attr('type'));
+  if (name === 'link') {
+    // Relations spelt with a character reference (&Tab;preload) are the browser's to read: the link waits.
+    if (attr('rel').includes('&') || attr('as').includes('&')) return true;
+    const rel = attr('rel').split(/[\t\n\f\r ]+/);
+    // A preload fetches at once whatever it names (an image's srcset, a fetch to an endpoint): only a stylesheet's
+    // or a font's loads before the choice.
+    return rel.some((r) => REACHES.has(r)) || (rel.includes('preload') && !['style', 'font'].includes(attr('as')));
+  }
+  return false;
+}
+
+/**
+ * Head markup as the website writes it while the site asks visitors for consent (see headCodeWithoutComments): what
+ * loads at once, and what waits for the visitor to accept (waitsForConsent), each in its order, an element a line.
+ * Markup that does not pass its check is used for neither.
+ */
+export function headCodeByConsent(text: string): { now: string; waits: string } {
+  const clean = headCodeWithoutComments(text);
+  const elements: HeadElement[] = [];
+  if (!clean || checked(clean, () => readHead(clean, elements))) return { now: '', waits: '' };
+  const now: string[] = [];
+  const waits: string[] = [];
+  for (const el of elements) (waitsForConsent(el) ? waits : now).push(clean.slice(el.start, el.end));
+  return { now: now.join('\n'), waits: waits.join('\n') };
+}
+
 /** Reads a comment at `i`, giving the index after it. A comment HTML reads as empty would end Svelte's {@html} early. */
 function readComment(src: string, i: number): number {
   const start = i + 4;
@@ -173,7 +235,7 @@ function readComment(src: string, i: number): number {
 const TAG_NAME = /<([^\t\n\f\r />]*)/y;
 
 /** Reads an element at `i`: its start tag, and for a script or style its text and end tag. */
-function readElement(src: string, i: number): { end: number; name: string; raw: boolean } {
+function readElement(src: string, i: number): { end: number; name: string; raw: boolean; attrs: Map<string, string> } {
   const at = i;
   // HTML's tag name runs to white space, "/" or ">": "<meta.x>" is an element called "meta.x", which is no head's.
   TAG_NAME.lastIndex = i;
@@ -227,7 +289,7 @@ function readElement(src: string, i: number): { end: number; name: string; raw: 
     if (attrs.has('http-equiv')) throw new Refusal('A <meta http-equiv> stands in for a header the host sends: set it in the host’s settings instead.', at);
     if (decodedAttr(attrs.get('name') ?? '').trim().toLowerCase() === 'viewport') throw new Refusal('The website already sets the viewport, for its layouts at every size.', at);
   }
-  if (VOID.has(name)) return { end: i, name, raw: false };
+  if (VOID.has(name)) return { end: i, name, raw: false, attrs };
   if (selfClosed) throw new Refusal(`<${name}/> does not close in HTML: write <${name}></${name}>.`, at);
   // The text of a script or style ends at its first end tag, whatever it is inside.
   const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
@@ -241,7 +303,7 @@ function readElement(src: string, i: number): { end: number; name: string; raw: 
   i = m.index + name.length + 2;
   while (i < src.length && WS.test(src[i])) i++;
   if (src[i] !== '>') throw new Refusal(`</${name}> holds nothing but its name.`, i);
-  return { end: i + 1, name, raw: true };
+  return { end: i + 1, name, raw: true, attrs };
 }
 
 // ---------------------------------------------------------------------------

@@ -7,8 +7,9 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { displayName } from '@engine/tree';
 import { archiveRouteOwner, collectionRoutes } from '@shared/collections';
 import { normalizeRoute } from '@shared/routes';
+import { endpointRoute, isApiEndpointFile, newEndpointRoute } from '@shared/endpoints';
 import { pageIdFor } from './context';
-import { findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen } from './editor-nav';
+import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen } from './editor-nav';
 import { findPageToOpen, TOOL_ARGS, type ToolName } from './tools';
 import type { ToolCall } from './types';
 
@@ -34,6 +35,8 @@ const FALLBACK_LABEL = 'Working on the request';
 const EDITOR_VIEW_NAMES: Record<string, string> = { site_styles: 'Site styles', seo: 'the SEO view', content: 'Content', pages: 'Pages', layers: 'Layers', insert: 'Insert', assets: 'Assets', settings: 'Settings', project_health: 'Project health', history: 'History', versions: 'Versions', project_brief: 'the Project brief', export: 'Export', client_review: 'Client review pages', share: 'Share', redirects: 'Redirects', code_workspace: 'the code workspace', find_replace: 'Find and replace' };
 
 const text = (v: unknown, max = 80): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+/** An API endpoint by its route, as the author knows it: `the /api/search endpoint`. */
+const endpointNamed = (file: unknown): string | null => (isApiEndpointFile(file) ? `the ${endpointRoute(file)} endpoint` : null);
 const own = <T>(record: Record<string, T> | undefined, id: unknown): T | undefined => (typeof id === 'string' && record && Object.hasOwn(record, id) ? record[id] : undefined);
 
 /** A page's title, found by its ID or its route, or undefined. */
@@ -194,9 +197,19 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
       const title = openedPageTitle(state, a.page);
       return a.view === 'page_seo' ? `Opening Search & sharing for ${title ?? 'a page'}` : `Opening the settings of ${title ?? 'a page'}`;
     }
+    // #1964: a collection's source settings, named as the tool finds it, and the import of posts by its kind.
+    if (a.view === 'source_settings') {
+      const found = typeof a.collection === 'string' && a.collection.trim() ? findCollectionToOpen(state, a.collection) : null;
+      const name = found?.ok ? collectionName(state, found.value.collectionId) : undefined;
+      return `Opening the source settings of ${name ?? 'a collection'}`;
+    }
+    if (a.view === 'import_posts') return a.importKind === 'markdown' ? 'Opening the import of Markdown posts' : a.importKind === 'wordpress' ? 'Opening the import of a WordPress export' : 'Opening the import of posts';
     return `Opening ${typeof a.view === 'string' ? (own(EDITOR_VIEW_NAMES, a.view) ?? 'the editor view') : 'the editor view'}`;
   },
-  save_version: (a) => `Saving the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),
+  save_version: (a) => `${a.when === 'after_changes' ? 'Queuing' : 'Saving'} the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),
+  list_versions: () => 'Listing the saved versions',
+  review_version: (a) => `Comparing ${text(a.version) ? `"${text(a.version)}"` : 'a saved version'} with the site`,
+  restore_version: (a) => `Restoring ${text(a.version) ? `"${text(a.version)}"` : 'a saved version'}`,
   list_review_editions: () => 'Listing the client review editions',
   capture_review_edition: () => 'Queuing a client review edition',
   save_component_to_library: (a, { state }) => `Saving ${componentName(state, a.definitionId) ?? 'a component'} to your library`,
@@ -252,6 +265,26 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   inspect_source_sample: (a, { state }) => `Reading sample records from ${sourceName(state, a.sourceId) ?? 'a source'}`,
   write_source_converter: (a, { state }) => `Setting how ${sourceName(state, a.sourceId) ?? 'a source'} fills its collection`,
+  // Never where it reads: an address, or settings a model wrote, are no part of an activity line (#1964).
+  connect_external_source: (a, { state }) => `Connecting ${collectionName(state, a.collectionId) ?? 'a collection'} to its source`,
+  sync_external_source: (a, { state }) => `Syncing ${own(state.sources ?? {}, a.sourceId) ? `the source ${text(a.sourceId, 60)}` : 'a source'}`,
+  remove_external_source: (a, { state }) => `Removing ${own(state.sources ?? {}, a.sourceId) ? `the source ${text(a.sourceId, 60)}` : 'a source'}`,
+  list_endpoints: () => 'Reading the site’s API endpoints',
+  read_endpoint: (a) => `Reading ${endpointNamed(a.file) ?? 'an API endpoint'}`,
+  create_endpoint: (a) => {
+    const route = typeof a.route === 'string' ? newEndpointRoute(a.route) : null;
+    return `Making ${route ? `the ${route} endpoint` : 'an API endpoint'}`;
+  },
+  update_endpoint: (a) => `Changing ${endpointNamed(a.file) ?? 'an API endpoint'}`,
+  declare_endpoint_variables: (a) => {
+    const names = Array.isArray(a.names) ? a.names.filter((n): n is string => typeof n === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(n)) : [];
+    return names.length === 1 ? `Declaring the ${names[0]} variable` : names.length ? `Declaring ${names.length} variables` : 'Declaring variables';
+  },
+  test_endpoint: (a) => {
+    const path = typeof a.path === 'string' ? text(a.path.split('?')[0], 60) : '';
+    const method = typeof a.method === 'string' && /^[A-Z]{3,7}$/.test(a.method) ? a.method : '';
+    return path.startsWith('/api/') ? `Testing ${method ? `${method} ` : ''}${path}` : 'Testing an API endpoint';
+  },
   update_project_brief: (a) =>
     a.action === 'set_description' ? 'Updating the project description' : a.action === 'read_notes' ? 'Reading the project brief notes' : a.action === 'replace_note' ? 'Changing a note in the project brief' : a.action === 'remove_note' ? 'Removing a note from the project brief' : 'Adding a note to the project brief',
   update_project_tasks: (a) => {

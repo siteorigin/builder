@@ -14,17 +14,20 @@ import { publicUrl } from '@shared/public-url';
 import { entryRoute, findEntry, hasDetailPages, type SiteEntry } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { entryQuery, feedRows } from '@shared/entry-feed';
-import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, shownUnder } from '@engine/tree';
+import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder, websiteShellMarks } from '@engine/tree';
+import { shellLanguages } from '@shared/shell-languages';
+import { siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
 import { formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
 import { inGenerationRun } from './structured-data';
-import { codeTakesBlocks, defFile, isDraftEntry, isDraftPage, keptPanels, liveRedirects, optionalTabGates, publishedState, resolveLink, siteEntries, stateActionWorks } from './index';
+import { codeTakesBlocks, defFile, isDraftEntry, isDraftPage, keptPanels, liveRedirects, optionalTabGates, publishedState, resolveAudio, resolveLink, resolveVideo, siteEntries, stateActionWorks } from './index';
 import { effectiveItem, teaserFields } from '@shared/page-teasers';
 import { pagesShowing, partsShown, SHELL_PARTS, showsPart, type ShellPart } from '@shared/page-shell';
 import { actionWraps, cardKey } from './card-links';
-import { isVideoContract, parseVideoUrl, videoFieldNotes } from '@shared/video';
+import { checkVideoValue, isVideoContract, isVideoValue, videoFieldNotes } from '@shared/video';
 import { isMapContract, mapFieldNotes, readMap } from '@shared/map';
 import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
+import { isAudioContract } from '@shared/audio';
 import { derived } from './cache';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
 import { connectedListItems } from './collection-loops';
@@ -127,6 +130,8 @@ function startingState(def: ComponentDefinition, name: string, props: Record<str
 export function shown(v: unknown, state: ProjectState): boolean {
   if (typeof v === 'string') return v.trim().length > 0;
   if (Array.isArray(v)) return v.length > 0;
+  // A video reaches the code as the address its player reads (see resolveVideo).
+  if (isVideoValue(v)) return !!resolveVideo(v, { state });
   if (v && typeof v === 'object') {
     const o = v as Record<string, unknown>;
     if ('type' in o && 'target' in o) return !!resolveLink(o as unknown as LinkValue, { state });
@@ -733,7 +738,7 @@ const SHELL_STRUCTURED: Record<ShellPart, (state: ProjectState) => StructuredCon
 
 /**
  * What a page shows that search engines read as structured data: each question and answer of its FAQ sections, in
- * order, and the email addresses, telephone numbers and addresses of each contact section, in its own content and in
+ * order, but those of one whose placement turns `structuredData` off, and the email addresses, telephone numbers and addresses of each contact section, in its own content and in
  * the shared header and footer it shows. Read as the page renders them (conditions, list items, slot content and the
  * placement's values), from the theme's FAQ and Contact details and project copies of them whose design still has
  * those nodes; what is hidden at every size is left out, as visitors never see it.
@@ -751,7 +756,11 @@ export function structuredContent(state: ProjectState, tree: NodeTree, shows: (p
  * What the shared header or footer shows as structured data. In a cached run it is read once per state, and a page
  * depends on what they show, not on every edit to them; `structuredContent`'s caller may keep it for a run too.
  */
-export function shellStructuredContent(state: ProjectState, part: ShellPart): StructuredContent {
+export function shellStructuredContent(state: ProjectState, part: ShellPart, language?: string): StructuredContent {
+  // A part with versions of its own for some languages shows what the version for the page's language has, by default
+  // the one pages in the site's language show (src/shared/shell-languages.ts).
+  const tree = state.site.shell[part];
+  if (shellLanguages(tree).length) return structuredIn(state, [shellFor(tree, language ?? siteLanguage(state.site), siteLanguage(state.site))]);
   return derived(state, `structured:${part}`, SHELL_STRUCTURED[part]);
 }
 
@@ -801,6 +810,8 @@ function structuredIn(state: ProjectState, trees: NodeTree[]): StructuredContent
       outline: (def) => (isComponent(def, 'faq.list') || isComponent(def, 'contact.details') ? shippedOutline(state, def) : undefined),
       text: (n, scope, _reportId, inDef, def) => {
         if (!inDef || !def || !isComponent(def, 'faq.list') || (n.id !== 'question' && n.id !== 'answer') || !shown()) return;
+        // An FAQ whose drawers are not questions and answers (a syllabus, an itinerary, specifications) says nothing.
+        if (scope.props.structuredData === false) return;
         // One entry per item of each rendering: its question and answer render together.
         const byItem = faqIn.get(scope.props) ?? new Map<string, Partial<FaqEntry>>();
         faqIn.set(scope.props, byItem);
@@ -934,7 +945,14 @@ export function siteShowsCode(state: ProjectState, test: (def: ComponentDefiniti
   const live = publishedState(state);
   const entries = siteEntries(live);
   const collectionPages = entries.length > 0 || archivePages(state).length > 0;
-  const shell = SHELL_PARTS.filter((part) => collectionPages || pages.some((p) => showsPart(p, part))).map((part) => state.site.shell[part]);
+  // Each version of its own a language has only where a published page shows it (src/shared/shell-languages.ts).
+  const shell = SHELL_PARTS.flatMap((part) => {
+    // The versions the website shows: on its pages, entries and the not-found page (websiteShellMarks).
+    const shown = websiteShellMarks(state, part, pages, collectionPages);
+    return shellVersions(state, part, pages)
+      .filter((v) => shown.has(v.mark))
+      .map((v) => v.tree);
+  });
   const shows = (s: ProjectState, tree: NodeTree) => {
     let found = false;
     walkRendered(s, tree, {
@@ -1314,6 +1332,8 @@ function listFix(n: GraphNode & { kind: 'instance' }, prop: string, schema: Extr
  * once however often a design shows it.
  */
 export function emptySections(state: ProjectState, tree: NodeTree, entry?: { collectionId: string; entryId: string }): EmptySection[] {
+  // A video section's video, when it is one its player can play.
+  const plays = (v: unknown) => checkVideoValue(v, state.assets.assets).status === 'ok';
   const out: EmptySection[] = [];
   const reported = new Set<string>();
   const lists = new Map<string, ReturnType<typeof contentListOf>>();
@@ -1386,14 +1406,19 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
       open.push({ found: { nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: '', what, fix }, filled: false, instance: n, read: false, connected, connectedNeeds, slots: scope.slots?.length ?? 0 });
     },
     code: (def, props, reportId, _placement, n) => {
-      // The theme's Video section shows its heading and no player while it has no address its player can play.
-      if (isComponent(def, 'media.video') && !parseVideoUrl(props.url)) {
-        if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'video', fix: 'Paste the address of a YouTube or Vimeo video' });
+      // The theme's Video section shows its heading and no player while it has no video its player can play.
+      if (isComponent(def, 'media.video') && !plays(props.url)) {
+        if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'video', fix: 'Choose a video from Assets, or paste the address of one' });
         return;
       }
       // The Map and Embed sections likewise, while they name no place or no content they can show.
       if (isComponent(def, 'media.map') && !readMap(props)) {
         if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'map', fix: props.provider === 'google' ? 'Enter the address of the place' : 'Enter the latitude and longitude of the place' });
+        return;
+      }
+      // The Audio player shows its heading and no player while it has no recording it can play (#1945).
+      if (isComponent(def, 'media.audio') && !resolveAudio(props.audio, { state })) {
+        if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'recording', fix: 'Choose a recording from Assets, or paste the https:// address of one' });
         return;
       }
       if (isComponent(def, 'media.embed') && !parseEmbedUrl(props.url)) {
@@ -1402,9 +1427,10 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
       }
       // A Compact video with no player and no caption shows nothing, as does a Compact map or embed with nothing to show
       // and no caption; any other code shows what its own markup says.
-      if (isComponent(def, 'block.video') && !parseVideoUrl(props.url) && !plainText(props.caption)) return;
+      if (isComponent(def, 'block.video') && !plays(props.url) && !plainText(props.caption)) return;
       if (isComponent(def, 'block.map') && !readMap(props) && !plainText(props.caption)) return;
       if (isComponent(def, 'block.embed') && !parseEmbedUrl(props.url) && !plainText(props.caption)) return;
+      if (isComponent(def, 'block.audio') && !resolveAudio(props.audio, { state }) && !plainText(props.title) && !plainText(props.artist) && !shown(props.transcript, state)) return;
       filled();
     },
     done: (n) => {
@@ -1526,7 +1552,7 @@ export function accessibilityProblems(state: ProjectState, owner: OwnerRef, tree
       if (hidden()) return;
       const name = displayName(state, n);
       if (isComponent(def, 'media.video') || isComponent(def, 'block.video')) {
-        const notes = videoFieldNotes(props);
+        const notes = videoFieldNotes(props, state.assets.assets);
         if (notes.url?.error) videos.push({ nodeId: reportId, key: placement, name, kind: 'video', problem: 'url', message: notes.url.error });
         if (notes.title?.error) videos.push({ nodeId: reportId, key: placement, name, kind: 'video', problem: 'title', message: notes.title.error });
       } else if (isComponent(def, 'media.embed') || isComponent(def, 'block.embed')) {
@@ -1732,7 +1758,7 @@ const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolea
 export function shippedCode(state: ProjectState, def: ComponentDefinition): string | undefined {
   if (def.owner === 'theme') {
     const foundationCode = FOUNDATION_PACKS.includes(def.provenance?.pack ?? '') && ['content.text', 'content.media', 'intro.page', 'contact.details', 'shell.footer'].includes(def.componentId);
-    return def.componentId === 'shell.header' || def.componentId === 'data.table' || foundationCode || isVideoContract(def.componentId) || isMapContract(def.componentId) || isEmbedContract(def.componentId) || (isFormContract(def.componentId) && namesFormFields(def)) ? def.componentId : undefined;
+    return def.componentId === 'shell.header' || def.componentId === 'data.table' || foundationCode || isVideoContract(def.componentId) || isMapContract(def.componentId) || isEmbedContract(def.componentId) || (isAudioContract(def.componentId) && FOUNDATION_PACKS.includes(def.provenance?.pack ?? '')) || (isFormContract(def.componentId) && namesFormFields(def)) ? def.componentId : undefined;
   }
   // Back through every copy (a copy of a copy) to where it started.
   let from = def.provenance?.forkedFrom;
@@ -1767,14 +1793,19 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
   if (which === 'intro.page') return new Set(['eyebrow', 'heading', 'lead']);
   if (which === 'contact.details') return new Set(['eyebrow', 'heading', 'lead', 'items.label', 'items.value', 'items.link', ...(words(props.actionLabel) ? ['actionLabel', 'actionLink'] : [])]);
   if (which === 'shell.footer') return new Set(['siteName', 'tagline', 'linksHeading', 'links.label', 'links.link', 'contactHeading', 'contact.label', 'contact.link', 'copyright', 'legal.label', 'legal.link', 'social.label', 'social.link']);
-  if (isFormContract(which)) return new Set(['eyebrow', 'heading', 'lead', 'fields.label', 'fields.placeholder', 'submitLabel', 'successMessage', 'errorMessage']);
+  if (isFormContract(which)) return new Set(['eyebrow', 'heading', 'lead', 'fields.label', 'fields.placeholder', 'fields.hint', 'privacyNotice', 'submitLabel', 'successMessage', 'errorMessage']);
   // The table's words around it. Its cells are a table value, edited in the inspector's table editor.
   if (which === 'data.table') return new Set(['eyebrow', 'heading', 'lead', 'caption']);
-  // The video's words around it, and its title on the Play button, which shows only for a video it can play. The
-  // address is a setting: visitors never read it.
-  if (which === 'media.video') return new Set(['eyebrow', 'heading', 'lead', ...(parseVideoUrl(props.url) ? ['title'] : [])]);
+  // The video's words around it, and its title on the Play button, which shows only for a YouTube or Vimeo video it can
+  // play (a video file's title names its player for screen readers, unseen). The video itself is a setting: visitors
+  // never read its address.
+  const titled = (): string[] => {
+    const check = checkVideoValue(props.url, state.assets.assets);
+    return check.status === 'ok' && check.source.provider !== 'file' ? ['title'] : [];
+  };
+  if (which === 'media.video') return new Set(['eyebrow', 'heading', 'lead', ...titled()]);
   // The compact video's caption under it, and the same title on its Play button.
-  if (which === 'block.video') return new Set(['caption', ...(parseVideoUrl(props.url) ? ['title'] : [])]);
+  if (which === 'block.video') return new Set(['caption', ...titled()]);
   // A map's words around it, and its title and address, which show only for a place it can show. The provider and
   // coordinates are settings.
   if (which === 'media.map') return new Set(['eyebrow', 'heading', 'lead', ...(readMap(props) ? ['title', 'address'] : [])]);
@@ -1782,6 +1813,14 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
   // An embed's words around it, and its title on its Show button, which shows only for content it can show.
   if (which === 'media.embed') return new Set(['eyebrow', 'heading', 'lead', ...(parseEmbedUrl(props.url) ? ['title'] : [])]);
   if (which === 'block.embed') return new Set(['caption', ...(parseEmbedUrl(props.url) ? ['title'] : [])]);
+  // A recording's title and who made it (#1945), its transcript with the button that opens it, and the download link's
+  // words while a library recording is offered. The recording itself is a setting.
+  if (isAudioContract(which)) {
+    const playable = resolveAudio(props.audio, { state });
+    const transcript = shown(props.transcript, state) ? ['transcript', 'transcriptLabel'] : [];
+    const download = props.showDownload === true && playable?.download ? ['downloadLabel'] : [];
+    return new Set([...(which === 'media.audio' ? ['eyebrow', 'heading', 'lead'] : []), 'title', 'artist', ...transcript, ...download]);
+  }
   // As the header's markup reads them: `!!name && (showSiteName || !logo?.src)`, `ctaLabel && ctaLink?.href`, the
   // notice's words once they are more than spaces, and its link beside them with a label and somewhere to go.
   const out = new Set(['links.label', 'links.link']);
@@ -2886,7 +2925,7 @@ export type ShellIds = Record<ShellPart, Set<string>>;
 export const NO_SHELL_IDS: ShellIds = { header: new Set(), footer: new Set() };
 
 /** The IDs the shared header or the shared footer renders. */
-const partIds = (state: ProjectState, part: ShellPart) => treeIds(state, [state.site.shell[part]]);
+const partIds = (state: ProjectState, part: ShellPart) => treeIds(state, [shellFor(state.site.shell[part], siteLanguage(state.site), siteLanguage(state.site))]);
 
 /** The IDs both shared parts render, worked out once for a check over many pages. */
 const shellIds = (state: ProjectState): ShellIds => ({ header: partIds(state, 'header'), footer: partIds(state, 'footer') });
@@ -2899,7 +2938,12 @@ export function pageIds(state: ProjectState, pageId: string, shell?: ShellIds, k
   const out = new Set(LAYOUT_IDS);
   const page = state.pages[pageId];
   if (!page) return out;
-  for (const part of partsShown(page)) for (const id of shell?.[part] ?? treeIds(state, [state.site.shell[part]], new Set(), kept)) out.add(id);
+  for (const part of partsShown(page)) {
+    // A part with a version of its own for some language renders the one in the page's language (src/shared/shell-languages.ts).
+    // NO_SHELL_IDS asks for the page's own IDs alone, whatever the parts hold.
+    const ids = shell !== NO_SHELL_IDS && shellLanguages(state.site.shell[part]).length ? treeIds(state, [pageShell(state, page, part)], new Set(), kept) : (shell?.[part] ?? treeIds(state, [state.site.shell[part]], new Set(), kept));
+    for (const id of ids) out.add(id);
+  }
   return treeIds(state, [page], out, kept);
 }
 
@@ -2981,7 +3025,8 @@ export function treeIdUses(state: ProjectState, owner: OwnerRef, tree: NodeTree)
 
 /** The trees a page renders, each with its owner, in order: the shared header when it shows it, its own content, the shared footer when it shows it. */
 export function pageTrees(state: ProjectState, page: PageDoc): Array<{ owner: OwnerRef; tree: NodeTree }> {
-  const shell = (part: ShellPart) => (showsPart(page, part) ? [{ owner: { kind: 'shell' as const, id: part }, tree: state.site.shell[part] }] : []);
+  // Each in the page's language (src/shared/shell-languages.ts).
+  const shell = (part: ShellPart) => (showsPart(page, part) ? [{ owner: { kind: 'shell' as const, id: part }, tree: pageShell(state, page, part) }] : []);
   return [...shell('header'), { owner: { kind: 'page', id: page.id }, tree: page }, ...shell('footer')];
 }
 
@@ -3166,7 +3211,8 @@ export function notFoundSectionRoutes(state: ProjectState): Record<string, strin
   const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
   // The not-found page shows each shared part a page shows (see generateLayout), and the IDs those parts render.
   const parts = SHELL_PARTS.filter((part) => pages.some((p) => showsPart(p, part)));
-  const here = new Set([...LAYOUT_IDS, ...parts.flatMap((part) => [...shell[part]])]);
+  // Every version it can show: the site language's, and a language's own in that language's section.
+  const here = new Set([...LAYOUT_IDS, ...parts.flatMap((part) => [...treeIds(state, [state.site.shell[part]])])]);
   const published = pages.filter((p) => !isDraftPage(state, p));
   const ids = new Map<string, Set<string>>();
   const idsOf = (pageId: string) => {
@@ -3265,8 +3311,10 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
     return layoutLinks.get(collectionId)!;
   };
   // The header and footer are checked on the pages that show each: they can differ.
-  const sources: Array<{ owner: SectionLinkIssue['owner']; tree: NodeTree; on: PageDoc[]; entry?: (typeof articles)[number] }> = [
-    ...SHELL_PARTS.map((part) => ({ owner: { kind: 'shell' as const, id: part }, tree: state.site.shell[part], on: pagesShowing(state, part) })).filter((src) => src.on.length > 0 || entries.length > 0 || archives.length > 0),
+  const sources: Array<{ owner: SectionLinkIssue['owner']; tree: NodeTree; on: PageDoc[]; entry?: (typeof articles)[number]; versionOnly?: boolean }> = [
+    // Each language's own version on the pages in that language (src/shared/shell-languages.ts); entries and archive
+    // pages show the first, the version pages in the site's language show.
+    ...SHELL_PARTS.flatMap((part) => shellVersions(state, part, pagesShowing(state, part)).map((v, i) => ({ owner: { kind: 'shell' as const, id: part }, tree: v.tree, on: v.pages, ...(i ? { versionOnly: true } : {}) }))).filter((src) => src.on.length > 0 || (!src.versionOnly && (entries.length > 0 || archives.length > 0))),
     ...pages.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: p as NodeTree, on: [p] })),
     // A collection's layout, as each of its published entries shows it (the entry's page is made when it is read).
     ...articles.filter((a) => hasSectionLinks(a.collection.settings.id)).map((a) => ({
@@ -3302,8 +3350,9 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
       } else if (link.type === 'anchor' && link.target) {
         const fragment = link.target.replace(/^#/, '');
         const missing = src.on.filter((p) => !idsOf(p.id, hidden).has(fragment)).map((p) => p.id);
-        const lacking = src.owner.kind === 'shell' ? lackingIn(fragment, hidden) : src.entry && lacks(src.entry, fragment, hidden) ? [src.entry.entry.id] : [];
-        const listing = src.owner.kind === 'shell' && !entryIdsOf(hidden).has(fragment) ? archives : [];
+        // A language's own header or footer shows on its pages alone, never an entry's or an archive's.
+        const lacking = src.owner.kind === 'shell' ? (src.versionOnly ? [] : lackingIn(fragment, hidden)) : src.entry && lacks(src.entry, fragment, hidden) ? [src.entry.entry.id] : [];
+        const listing = src.owner.kind === 'shell' && !src.versionOnly && !entryIdsOf(hidden).has(fragment) ? archives : [];
         if (missing.length || lacking.length || listing.length)
           issue = { owner: src.owner, nodeId: reportId, key, label, inText, fragment, pages: missing, ...(lacking.length ? { entries: lacking } : {}), ...(listing.length ? { archives: listing } : {}) };
       }
@@ -3513,7 +3562,14 @@ export function publicationPlan(state: ProjectState, parts?: CheckParts): Public
   const sources: Array<{ owner: DraftLink['owner']; tree: () => NodeTree; shownOn?: string }> = [
     ...published.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: () => p as NodeTree })),
     // Each shared part, when a published page shows it: the header and footer can be on different pages.
-    ...SHELL_PARTS.filter((part) => entryShown || published.some((p) => showsPart(p, part))).map((part) => ({ owner: { kind: 'shell' as const, id: part }, tree: () => state.site.shell[part] })),
+    // Each version of its own a language has, where a published page in it shows it (src/shared/shell-languages.ts).
+    ...SHELL_PARTS.flatMap((part) => {
+      // The versions the website shows: on its pages, entries and the not-found page (websiteShellMarks).
+      const shown = websiteShellMarks(state, part, published, entryShown);
+      return shellVersions(state, part, published)
+        .filter((v) => shown.has(v.mark))
+        .map((v) => ({ owner: { kind: 'shell' as const, id: part }, tree: () => v.tree }));
+    }),
     // Each collection's layout, as each published entry shows it: its own words on the layout's buttons, and only the
     // elements that entry shows. Read only for a layout that links where a draft could be at all.
     ...entries
@@ -3926,8 +3982,8 @@ function collectHeadings(state: ProjectState, pageId: string, shell: boolean): {
   if (!page) return { outline: [], uninspected: false };
   const trees: Array<[OwnerRef, NodeTree]> = [[{ kind: 'page', id: page.id }, page]];
   // The shared header and footer the page shows, each in its place around the page's own content.
-  if (shell && showsPart(page, 'header')) trees.unshift([{ kind: 'shell', id: 'header' }, state.site.shell.header]);
-  if (shell && showsPart(page, 'footer')) trees.push([{ kind: 'shell', id: 'footer' }, state.site.shell.footer]);
+  if (shell && showsPart(page, 'header')) trees.unshift([{ kind: 'shell', id: 'header' }, pageShell(state, page, 'header')]);
+  if (shell && showsPart(page, 'footer')) trees.push([{ kind: 'shell', id: 'footer' }, pageShell(state, page, 'footer')]);
   return headingsIn(state, trees);
 }
 
@@ -4042,7 +4098,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         // layouts and compact video, map and embed show no heading of their own.
         const asShipped = shippedAsIs(def) ? def.componentId : undefined;
         const compare = asShipped === 'pricing.compare';
-        if (asShipped === 'layout.section' || asShipped === 'layout.split' || asShipped === 'block.video' || asShipped === 'block.map' || asShipped === 'block.embed') return;
+        if (asShipped === 'layout.section' || asShipped === 'layout.split' || asShipped === 'block.video' || asShipped === 'block.map' || asShipped === 'block.embed' || asShipped === 'block.audio') return;
         const which = compare ? asShipped : shippedCode(state, def);
         // Other code's headings are not known here: the page's review cannot say it has no title.
         if (!which) uninspected ||= owner.kind === 'page';
@@ -4068,7 +4124,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         // Packed Foundation introductions and content sections expose their heading level as a property.
         const packedHeading = which === 'intro.page' || which === 'content.text' || which === 'content.media';
         if (packedHeading) return heading(props.heading, levelOf(props.headingLevel));
-        const fixed = which === 'block.signup' ? 3 : which === 'contact.form' || which === 'data.table' || which === 'media.video' || which === 'media.map' || which === 'media.embed' ? 2 : 0;
+        const fixed = which === 'block.signup' ? 3 : which === 'contact.form' || which === 'data.table' || which === 'media.video' || which === 'media.map' || which === 'media.embed' || which === 'media.audio' ? 2 : 0;
         // The release's forms, table, video, map and embed take their heading's level from their placement, set from the outline
         // where the placement is the page's own. Another theme's form keeps the level its code gives it.
         // Left out where its placement inside a design hides it at every size, as the Markdown copy leaves it out.

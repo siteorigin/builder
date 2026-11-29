@@ -60,6 +60,20 @@ function site(language?: string): ProjectState {
   return s;
 }
 
+/**
+ * SvelteKit's navigation as the page's address sees it: replaceState changes the address and counts itself, and what
+ * hears each navigation is kept for a test to tell of a link or Back that leads to the page while it stays.
+ */
+const NAVIGATION = [
+  'export const afterNavigate = (fn) => (window.navigated ??= []).push(fn);',
+  'export const replaceState = async (url, state) => {',
+  '\tif (!state || typeof state !== "object") throw new Error("The page state is expected.");',
+  '\thistory.replaceState(history.state, "", url);',
+  '\twindow.addressWrites = (window.addressWrites ?? 0) + 1;',
+  '};'
+].join('\n');
+const APP_STATE = 'export const page = { state: {} }; export const navigating = { type: null };\n';
+
 const roots: string[] = [];
 afterAll(() => roots.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -70,12 +84,23 @@ async function serverRender(files: Map<string, string>, route = ROUTE): Promise<
   roots.push(dir);
   const paths = join(dir, 'app-paths.js');
   writeFileSync(paths, 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";\n');
+  const navigation = join(dir, 'app-navigation.js');
+  writeFileSync(navigation, 'export const afterNavigate = () => {}; export const replaceState = async () => {};\n');
+  const appState = join(dir, 'app-state.js');
+  writeFileSync(appState, APP_STATE);
   for (const [path, source] of files) {
     if (!path.startsWith('src/') || !/\.(svelte|js)$/.test(path)) continue;
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
     const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
-    writeFileSync(out, code.replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1').replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths)));
+    writeFileSync(
+      out,
+      code
+        .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
+        .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
+        .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))
+        .replace(/(["'])\$app\/state\1/g, JSON.stringify(appState))
+    );
   }
   const Page = (await import(/* @vite-ignore */ join(dir, `${route}.js`))).default as Component<Record<string, unknown>>;
   return render(Page, { props: {} });
@@ -83,7 +108,7 @@ async function serverRender(files: Map<string, string>, route = ROUTE): Promise<
 
 /** The page compiled for the browser, the browse index left in a chunk of its own as the static build leaves it. */
 async function bundle(files: Map<string, string>, route = ROUTE): Promise<Map<string, string>> {
-  const all = new Map([...files, ['app/paths.js', 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";']]);
+  const all = new Map([...files, ['app/paths.js', 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";'], ['app/navigation.js', NAVIGATION], ['app/state.js', APP_STATE]]);
   const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + route)};\nimport { keptSearches } from ${JSON.stringify(GEN + RUNTIME_DIR + '/search-history.js')};\nwindow.browseHistory = keptSearches;\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
   const out = (await build({
     configFile: false,
@@ -94,7 +119,7 @@ async function bundle(files: Map<string, string>, route = ROUTE): Promise<Map<st
         enforce: 'pre',
         resolveId(id, importer) {
           if (id === '\0entry' || id.startsWith(GEN)) return id;
-          if (id === '$app/paths') return GEN + 'app/paths.js';
+          if (id === '$app/paths' || id === '$app/navigation' || id === '$app/state') return GEN + id.slice(1) + '.js';
           if (importer?.startsWith(GEN) && id.startsWith('.')) {
             const path = posix.join(posix.dirname(importer.slice(GEN.length)), id);
             if (all.has(path)) return GEN + path;
@@ -177,6 +202,7 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       index?: (n: number) => 'ok' | 'fail' | Promise<'fail'>;
       at?: 'first' | 'later';
       built?: { ssr: typeof ssr; chunks: typeof chunks };
+      search?: string;
     } = {},
   ): Promise<Opened> {
     const at = opts.at === 'later' ? { path: LATER, ...later } : { path: '/homes/', ...(opts.built ?? { ssr, chunks }), css };
@@ -202,7 +228,7 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       return route.fulfill({ status: 404, body: '' });
     });
     await page.setViewportSize({ width: 1100, height: 900 });
-    await page.goto(`${ORIGIN}${at.path}`);
+    await page.goto(`${ORIGIN}${at.path}${opts.search ?? ''}`);
     if (scripts) await expect.poll(() => page.locator('.so-browse fieldset').first().isDisabled()).toBe(false);
     return { page, problems, loads: () => asked };
   }
@@ -438,8 +464,10 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
 
   it('restores the search, filter, sort and expanded results in a history entry', async () => {
     const first = await open();
-    const second = await open();
+    // An address that names another view: what the history entry kept wins, and the address follows it (#1895).
+    const second = await open({ search: '?browse.terms.region=south' });
     try {
+      await expect.poll(() => status(second.page).innerText()).toBe('3 matches');
       const controls = first.page.getByRole('search', { name: 'Browse Homes' });
       await controls.getByRole('checkbox', { name: 'North Coast' }).check();
       await controls.getByRole('searchbox', { name: 'Search' }).fill('North Coast');
@@ -457,11 +485,149 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       expect(await restored.getByRole('searchbox', { name: 'Search' }).inputValue()).toBe('North Coast');
       expect(await restored.getByRole('checkbox', { name: 'North Coast' }).isChecked()).toBe(true);
       expect(await restored.getByRole('combobox', { name: 'Sort by' }).locator('option:checked').innerText()).toBe('Price: Lowest first');
+      expect(await restored.getByRole('checkbox', { name: 'South Bay' }).isChecked()).toBe(false);
+      await expect.poll(() => new URL(second.page.url()).search).toBe('?browse.q=North+Coast&browse.terms.region=north&browse.sort=field.price%3Aasc');
+      await expect.poll(() => titles(second.page)).toEqual(order);
       expect(first.problems).toEqual([]);
       expect(second.problems).toEqual([]);
     } finally {
       await first.page.close();
       await second.page.close();
+    }
+  });
+
+  /** The page's address, from its path on. */
+  const address = (page: Page) => {
+    const url = new URL(page.url());
+    return url.pathname + url.search + url.hash;
+  };
+
+  it('puts the chosen view in the address, without a new history entry, and the address opens that view for anyone (#1895)', async () => {
+    const first = await open();
+    let second: Opened | undefined;
+    try {
+      const entries = await first.page.evaluate<number>('history.length');
+      const controls = first.page.getByRole('search', { name: 'Browse Homes' });
+      await controls.getByRole('checkbox', { name: 'North Coast' }).check();
+      // A choice shows in the address at once.
+      await expect.poll(() => address(first.page)).toBe('/homes/?browse.terms.region=north');
+      await controls.getByRole('combobox', { name: 'Garden' }).selectOption({ label: 'Yes' });
+      const price = controls.getByRole('group', { name: 'Price' });
+      await price.getByRole('spinbutton', { name: 'Minimum' }).fill('400000');
+      await price.getByRole('spinbutton', { name: 'Maximum' }).fill('1000000');
+      await controls.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Price: Lowest first' });
+      const order = ['Cliff Cottage', 'Dune House', 'Reef View'];
+      await expect.poll(() => titles(first.page)).toEqual(order);
+      const shared = '/homes/?browse.terms.region=north&browse.field.garden=yes&browse.field.price.min=400000&browse.field.price.max=1000000&browse.sort=field.price%3Aasc';
+      await expect.poll(() => address(first.page)).toBe(shared);
+      // The address took the page's place in its history entry, so Back still leaves the page.
+      expect(await first.page.evaluate<number>('history.length')).toBe(entries);
+
+      // Another visitor, in a browser of their own, opens the address: the same controls, and the same matches in the same order.
+      second = await open({ search: new URL(first.page.url()).search });
+      await expect.poll(() => status(second!.page).innerText()).toBe('3 matches');
+      await expect(titles(second.page)).resolves.toEqual(order);
+      const theirs = second.page.getByRole('search', { name: 'Browse Homes' });
+      expect(await theirs.getByRole('checkbox', { name: 'North Coast' }).isChecked()).toBe(true);
+      expect(await theirs.getByRole('checkbox', { name: 'South Bay' }).isChecked()).toBe(false);
+      expect(await theirs.getByRole('combobox', { name: 'Garden' }).locator('option:checked').innerText()).toBe('Yes');
+      const theirPrice = theirs.getByRole('group', { name: 'Price' });
+      expect(await theirPrice.getByRole('spinbutton', { name: 'Minimum' }).inputValue()).toBe('400000');
+      expect(await theirPrice.getByRole('spinbutton', { name: 'Maximum' }).inputValue()).toBe('1000000');
+      expect(await theirs.getByRole('combobox', { name: 'Sort by' }).locator('option:checked').innerText()).toBe('Price: Lowest first');
+      // Opening it changed nothing of the address.
+      expect(address(second.page)).toBe(shared);
+      expect(await second.page.evaluate('window.addressWrites ?? 0')).toBe(0);
+
+      // Cleared, the page's own address is back, as are its own cards.
+      await first.page.getByRole('button', { name: 'Clear all' }).click();
+      await expect.poll(() => address(first.page)).toBe('/homes/');
+      await expect(titles(first.page)).resolves.toEqual(['Reef View', 'Café Corner', 'Quay Flat']);
+      expect(first.problems).toEqual([]);
+      expect(second.problems).toEqual([]);
+    } finally {
+      await first.page.close();
+      await second?.page.close();
+    }
+  });
+
+  it('shows words in the address once typing pauses, keeping what else the address holds (#1895)', async () => {
+    const { page, problems, loads } = await open({ search: '?ref=mail&browse.terms.region=nowhere&browse.field.garden=maybe&browse.field.price.min=lots&browse.sort=colour%3Aasc#list' });
+    try {
+      // Nothing it names is offered, so the page shows as written, and nothing loads.
+      await expect(titles(page)).resolves.toEqual(['Reef View', 'Café Corner', 'Quay Flat']);
+      await expect(status(page).innerText()).resolves.toBe('');
+      await expect(page.getByRole('button', { name: 'Clear all' }).isDisabled()).resolves.toBe(true);
+      expect(loads()).toBe(0);
+      const box = page.getByRole('searchbox', { name: 'Search' });
+      await box.pressSequentially('orchard');
+      await expect.poll(() => status(page).innerText()).toBe('1 match');
+      await expect.poll(() => address(page)).toBe('/homes/?ref=mail&browse.q=orchard#list');
+      // Once for the words, not once a letter.
+      expect(await page.evaluate('window.addressWrites')).toBe(1);
+      await page.getByRole('button', { name: 'Clear all' }).click();
+      await expect.poll(() => address(page)).toBe('/homes/?ref=mail#list');
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('follows a link or Back to the page while it stays, but not its own address (#1895)', async () => {
+    // Written another way than the page would write it: opening it leaves it as it is.
+    const { page, problems } = await open({ search: '?browse.field.garden=yes&browse.terms.region=north' });
+    try {
+      await expect.poll(() => status(page).innerText()).toBe('3 matches');
+      await page.waitForTimeout(400);
+      expect(address(page)).toBe('/homes/?browse.field.garden=yes&browse.terms.region=north');
+      expect(await page.evaluate('window.addressWrites ?? 0')).toBe(0);
+      await page.evaluate(`history.replaceState(null, '', '/homes/?browse.terms.region=north'); window.navigated.forEach((fn) => fn({ shallow: false }))`);
+      await expect.poll(() => status(page).innerText()).toBe('4 matches');
+      // A view's own address changes nothing.
+      await page.evaluate(`history.replaceState(null, '', '/homes/?browse.terms.region=south'); window.navigated.forEach((fn) => fn({ shallow: true }))`);
+      await expect(status(page).innerText()).resolves.toBe('4 matches');
+      // A link to the index's own address shows the page as written.
+      await page.evaluate(`history.replaceState(null, '', '/homes/'); window.navigated.forEach((fn) => fn({ shallow: false }))`);
+      await expect.poll(() => status(page).innerText()).toBe('');
+      await expect(titles(page)).resolves.toEqual(['Reef View', 'Café Corner', 'Quay Flat']);
+      expect(await page.getByRole('checkbox', { name: 'North Coast' }).isChecked()).toBe(false);
+      // And one to another view shows that view.
+      await page.evaluate(`history.replaceState(null, '', '/homes/?browse.field.garden=no'); window.navigated.forEach((fn) => fn({ shallow: false }))`);
+      await expect.poll(() => titles(page)).toEqual(['Café Corner', 'Quay Flat', 'Harbour Loft']);
+      expect(address(page)).toBe('/homes/?browse.field.garden=no');
+      expect(await page.evaluate('window.addressWrites ?? 0')).toBe(0);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('keeps the view on Back and Forward to and from a part of the page, the address following it (#1895)', async () => {
+    const { page, problems } = await open({ search: '?browse.terms.region=north' });
+    try {
+      await expect.poll(() => status(page).innerText()).toBe('4 matches');
+      // A skip link to the page's main part makes a history entry of its own.
+      await page.evaluate(`history.pushState(history.state, '', location.href + '#main')`);
+      await page.getByRole('checkbox', { name: 'South Bay' }).check();
+      await expect.poll(() => address(page)).toBe('/homes/?browse.terms.region=north&browse.terms.region=south#main');
+      await expect.poll(() => status(page).innerText()).toBe('7 matches');
+      // Back to the top of the page scrolls, as it always has; the view stays, and the address it brings back names it.
+      await page.goBack();
+      await expect.poll(() => address(page)).toBe('/homes/?browse.terms.region=north&browse.terms.region=south');
+      await expect(status(page).innerText()).resolves.toBe('7 matches');
+      expect(await page.getByRole('checkbox', { name: 'South Bay' }).isChecked()).toBe(true);
+      // Words still being typed as the visitor jumps to a part of the page stay, and the address catches up with them.
+      await page.getByRole('searchbox', { name: 'Search' }).pressSequentially('cliff');
+      await page.evaluate(`history.pushState(history.state, '', location.href + '#main'); dispatchEvent(new PopStateEvent('popstate', { state: history.state }))`);
+      await expect.poll(() => status(page).innerText()).toBe('1 match');
+      await expect.poll(() => address(page)).toBe('/homes/?browse.q=cliff&browse.terms.region=north&browse.terms.region=south#main');
+      expect(await page.getByRole('searchbox', { name: 'Search' }).inputValue()).toBe('cliff');
+      await page.goBack();
+      await expect.poll(() => address(page)).toBe('/homes/?browse.q=cliff&browse.terms.region=north&browse.terms.region=south');
+      await expect(status(page).innerText()).resolves.toBe('1 match');
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
     }
   });
 
@@ -518,8 +684,11 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await search.getByRole('spinbutton', { name: 'Minimum' }).fill('500000');
       await search.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Price: Lowest first' });
       await expect.poll(() => titles(page)).toEqual(['Café Corner', 'Dune House', 'Reef View']);
+      // The view's address is this page's, so clearing it there shows this page again (#1895).
+      await expect.poll(() => address(page)).toBe('/homes/page/2/?browse.terms.region=north&browse.field.price.min=500000&browse.sort=field.price%3Aasc');
       await page.getByRole('button', { name: 'Clear all' }).click();
       await expect.poll(() => titles(page)).toEqual(['Orchard Farm', 'Dune House', 'Harbour Loft']);
+      await expect.poll(() => address(page)).toBe('/homes/page/2/');
       expect(await page.locator('.so-archive__pages').count()).toBe(1);
       await expect(count.isVisible()).resolves.toBe(true);
       expect(loads()).toBe(1);

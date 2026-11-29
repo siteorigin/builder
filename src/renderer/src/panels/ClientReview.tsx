@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Camera, ChevronRight, CircleAlert, CircleCheck, CircleStop, Info, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { DEFAULT_REVIEW_WIDTHS, missingPictureWords, reviewMissingPictures, reviewPages, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewMissingPicture } from '@shared/review-edition';
+import { DEFAULT_REVIEW_WIDTHS, missingPictureWords, reviewChoices, reviewMissingPictures, reviewState, type ReviewCaptureStep, type ReviewChoice, type ReviewEditionManifest, type ReviewMissingPicture } from '@shared/review-edition';
 import { publishedState } from '@generator/index';
+import { draftTarget, publicationPlan, type DraftLink } from '@generator/checks';
 import { api, getState } from '../store';
 import { Spinner } from '../components/ui';
 import { settleEdits } from '../lib/leave';
@@ -15,6 +16,15 @@ export type ReviewBusy = 'capture' | 'save';
 type Outcome = { ok: boolean; message: string; path?: string; editionId?: string; stopped?: boolean; missing?: ReviewMissingPicture[] };
 
 const STOPPED_EARLY = 'The capture was stopped before it began. No edition was kept.';
+
+/** How a page is chosen: a published page by its address, a draft by its page's ID, so a page that changes between the two is chosen again (#1848). */
+const choiceKey = (p: ReviewChoice): string => (p.pageId ? `draft:${p.pageId}` : p.route);
+
+/** The pages the author can choose in `state` (#1848): the published site's, and the drafts a review can show. */
+const choicesOf = (state: ProjectState): ReviewChoice[] => reviewChoices(state, publishedState(state));
+
+/** The first link of the review of `state` showing the drafts `drafts` to a draft it leaves out, which stops its build as it stops the website's; or null. */
+const linkToDraft = (state: ProjectState, drafts: readonly string[]): DraftLink | null => publicationPlan(reviewState(state, publishedState(state), drafts).state).draftLinks[0] ?? null;
 
 const WIDTHS_SAID = DEFAULT_REVIEW_WIDTHS.map((w) => `${w.label} · ${w.width} px`).join(' and ');
 
@@ -37,7 +47,9 @@ export function captureStatus(p: ReviewCaptureStep | null, stopping: boolean): s
 }
 
 function editionSummary(m: ReviewEditionManifest): string {
-  const pages = `${m.routes.length} ${m.routes.length === 1 ? 'page' : 'pages'}`;
+  // A draft shown to the client is said (#1848): the edition holds a page the website does not have.
+  const drafts = m.routes.filter((p) => p.draft).length;
+  const pages = `${m.routes.length} ${m.routes.length === 1 ? 'page' : 'pages'}${drafts ? ` (${drafts === m.routes.length ? (drafts === 1 ? 'a draft' : 'all drafts') : `${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`})` : ''}`;
   const taken = m.captures.filter((c) => c.status === 'captured').length;
   const shots = m.captures.length === taken ? `${taken} ${taken === 1 ? 'picture' : 'pictures'}` : `${taken} of ${m.captures.length} pictures taken`;
   return `${pages} · ${shots}`;
@@ -68,8 +80,9 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
   const bodyId = useId();
   const listId = useId();
   const [open, setOpen] = useState(startOpen);
-  const pages = useMemo(() => reviewPages(publishedState(state)), [state]);
-  const [chosen, setChosen] = useState<string[]>(() => [pages.find((p) => p.route === '/')?.route ?? pages[0]?.route].filter((r): r is string => !!r));
+  const pages = useMemo(() => choicesOf(state), [state]);
+  // Chosen by choiceKey: a draft only when the author ticks it, never by default.
+  const [chosen, setChosen] = useState<string[]>(() => [pages.find((p) => p.route === '/') ?? pages.find((p) => !p.draft)].flatMap((p) => (p ? [choiceKey(p)] : [])));
   const [editions, setEditions] = useState<ReviewEditionManifest[] | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const outcomeRef = useRef<HTMLDivElement>(null);
@@ -98,8 +111,18 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
     setOutcome(null);
     if (open) void load();
   }, [open, workspaceKey]);
-  // Pages that went away (unpublished, renamed) are no longer chosen, even if another page takes the address later.
-  const picked = chosen.filter((r) => pages.some((p) => p.route === r));
+  // Pages that went away (unpublished, renamed, published from a draft) are no longer chosen, even if another page
+  // takes the address later.
+  const picked = chosen.filter((k) => pages.some((p) => choiceKey(p) === k));
+  const pickedPages = picked.flatMap((k) => pages.filter((p) => choiceKey(p) === k));
+  const pickedDrafts = pickedPages.flatMap((p) => (p.pageId ? [p.pageId] : []));
+  const draftsKey = pickedDrafts.join(' ');
+  // The review is built as the website is, with the chosen drafts published: a link to a draft left out stops it.
+  const draftLink = useMemo(() => linkToDraft(state, pickedDrafts), [state, draftsKey]);
+  const cannot = blocked || !!draftLink;
+  // What the hint says of it: the draft linked to, and whether it can be chosen here (a draft entry cannot).
+  const linked = draftLink && (draftTarget(state, draftLink)?.title || 'a draft');
+  const linkedChoosable = !!draftLink?.pageId && pages.some((p) => p.pageId === draftLink.pageId);
   useEffect(() => {
     if (picked.length !== chosen.length) setChosen(picked);
   }, [pages]);
@@ -118,7 +141,9 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
   };
 
   const capture = async () => {
-    if (anyBusy || blocked || !picked.length) return;
+    if (anyBusy || cannot || !picked.length) return;
+    const routes = pickedPages.map((p) => p.route);
+    const drafts = pickedDrafts;
     const opening = workspaceKey;
     onBusy('capture');
     setOutcome(null);
@@ -135,11 +160,12 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
           const now = getState().snapshot;
           if (!now || now.workspaceKey !== opening) return null;
           if (stopAsked.current) return { ok: false as const, stopped: true as const, message: STOPPED_EARLY };
-          // The saved edits may have taken a chosen page away: nothing is captured that the list no longer shows.
-          const live = reviewPages(publishedState(now.state));
-          const lost = picked.find((r) => !live.some((p) => p.route === r));
-          if (lost) return { ok: false as const, message: `The website no longer has a page at ${lost}. Check the pages to capture, then capture again.` };
-          return await api.project.captureReviewEdition({ routes: picked, id });
+          // The saved edits may have taken a chosen page away, or changed whether it is a draft: nothing is captured that
+          // the list no longer shows as it was chosen.
+          const live = choicesOf(now.state);
+          const lost = pickedPages.find((c) => !live.some((p) => choiceKey(p) === choiceKey(c) && p.route === c.route));
+          if (lost) return { ok: false as const, message: lost.draft || live.some((p) => p.route === lost.route) ? 'The pages to capture changed. Check them, then capture again.' : `The website no longer has a page at ${lost.route}. Check the pages to capture, then capture again.` };
+          return await api.project.captureReviewEdition({ routes, id, ...(drafts.length ? { drafts } : {}) });
         }
       );
       if (key.current !== opening) return;
@@ -203,20 +229,21 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
         </button>
       </h3>
       <div className="client-review-body" id={bodyId} hidden={!open}>
-        <p className="client-review-intro">Picture chosen pages at {WIDTHS_SAID}, then save them as one file a client can open without SiteOrigin Builder or the internet. Links, menus and forms need a live preview.</p>
+        <p className="client-review-intro">Picture chosen pages at {WIDTHS_SAID}, then save them as one file a client can open without SiteOrigin Builder or the internet. Links, menus and forms need a live preview. A draft chosen here is shown in the review only, and stays out of the website until it is published.</p>
         {open && (
           <>
             <fieldset className="client-review-pages" disabled={anyBusy}>
               <legend>Pages to capture</legend>
               {pages.length === 0 ? (
-                <p className="client-review-empty">The website has no published pages to capture.</p>
+                <p className="client-review-empty">The website has no pages to capture.</p>
               ) : (
                 <ul id={listId}>
                   {pages.map((p) => (
-                    <li key={p.route}>
+                    <li key={choiceKey(p)}>
                       <label>
-                        <input type="checkbox" checked={picked.includes(p.route)} onChange={(e) => setChosen(e.target.checked ? [...picked, p.route] : picked.filter((r) => r !== p.route))} />
+                        <input type="checkbox" checked={picked.includes(choiceKey(p))} onChange={(e) => setChosen(e.target.checked ? [...picked, choiceKey(p)] : picked.filter((k) => k !== choiceKey(p)))} />
                         <span className="grow">{p.title || p.route}</span>
+                        {p.draft && <span className="badge amber client-review-draft">Draft</span>}
                         <span className="client-review-route">{p.route}</span>
                       </label>
                     </li>
@@ -225,7 +252,7 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
               )}
             </fieldset>
             <div className="client-review-actions">
-              <button type="button" className="btn btn-sm" aria-disabled={anyBusy || blocked || !picked.length || undefined} onClick={() => void capture()}>
+              <button type="button" className="btn btn-sm" aria-disabled={anyBusy || cannot || !picked.length || undefined} onClick={() => void capture()}>
                 <Camera size={13} aria-hidden /> {picked.length > 1 ? `Capture ${picked.length} pages` : 'Capture page'}
               </button>
               {busy === 'capture' && stoppable && (
@@ -244,6 +271,8 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
                   </>
                 ) : blocked ? (
                   'Capturing waits until the website can be exported. Earlier editions can still be saved.'
+                ) : draftLink ? (
+                  linkedChoosable ? `The website links to ${linked}, a draft this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.` : `The website links to ${linked}, a draft a review cannot show. Change the link or publish it to capture. Earlier editions can still be saved.`
                 ) : !picked.length ? (
                   'Choose at least one page.'
                 ) : (

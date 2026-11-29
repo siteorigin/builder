@@ -26,6 +26,7 @@ export const ES: VisitorText = {
   formDuplicateNames: 'Dos campos de este formulario tienen el mismo nombre, por lo que no se puede enviar.',
   formNoChoices: 'Una pregunta de este formulario aún no tiene respuestas para elegir, por lo que no se puede enviar.',
   formChoose: 'Elige una respuesta',
+  formChooseSome: 'Elige al menos una respuesta.',
   searchLandmark: 'Búsqueda en el sitio',
   searchLabel: 'Buscar',
   searchButton: 'Buscar',
@@ -54,6 +55,7 @@ export const ES: VisitorText = {
   filterOne: 'Se muestra 1 elemento',
   filterMany: 'Se muestran {count} elementos',
   videoPlay: 'Reproducir vídeo',
+  videoPause: 'Pausar vídeo',
   videoFrom: 'Vídeo de {host}',
   videoLoads: 'Carga el reproductor desde {host}',
   mapShow: 'Mostrar mapa',
@@ -108,9 +110,15 @@ export const ES: VisitorText = {
   browseMany: '{count} coincidencias',
   browseMore: 'Mostrar más',
   archiveTagDescription: '{collection} con la etiqueta {tag}, de {site}.',
+  archiveTermDescription: '{collection} en {term} ({grouping}), de {site}.',
   notFoundHeading: 'Página no encontrada',
   notFoundMessage: 'Lo sentimos, no hay ninguna página en esta dirección. Puede que se haya movido o que la dirección esté mal escrita.',
-  notFoundLinkLabel: 'Ir a la página de inicio'
+  notFoundLinkLabel: 'Ir a la página de inicio',
+  consentTitle: 'Opciones de privacidad',
+  consentMessage: '¿Podemos usar herramientas opcionales de análisis y marketing, que pueden guardar cookies? Puedes cambiar tu elección en cualquier momento.',
+  consentAccept: 'Aceptar',
+  consentReject: 'Rechazar',
+  consentSettings: 'Configuración de privacidad'
 };
 
 // French puts a no-break space inside « » and before a colon, so the quotes and the colon never wrap apart.
@@ -133,6 +141,7 @@ export const FR: VisitorText = {
   formDuplicateNames: 'Deux champs de ce formulaire portent le même nom ; il ne peut donc pas être envoyé.',
   formNoChoices: 'Une question de ce formulaire n’a pas encore de réponses à choisir ; il ne peut donc pas être envoyé.',
   formChoose: 'Choisissez une réponse',
+  formChooseSome: 'Choisissez au moins une réponse.',
   searchLandmark: 'Recherche sur le site',
   searchLabel: 'Rechercher',
   searchButton: 'Rechercher',
@@ -161,6 +170,7 @@ export const FR: VisitorText = {
   filterOne: '1 élément affiché',
   filterMany: '{count} éléments affichés',
   videoPlay: 'Lire la vidéo',
+  videoPause: 'Mettre la vidéo en pause',
   videoFrom: 'Vidéo de {host}',
   videoLoads: 'Charge le lecteur depuis {host}',
   mapShow: 'Afficher la carte',
@@ -215,9 +225,15 @@ export const FR: VisitorText = {
   browseMany: '{count} résultats',
   browseMore: 'Afficher plus',
   archiveTagDescription: '{collection} avec l’étiquette {tag}, de {site}.',
+  archiveTermDescription: '{collection} dans «\u00A0{term}\u00A0» ({grouping}), de {site}.',
   notFoundHeading: 'Page introuvable',
   notFoundMessage: 'Désolé, il n’y a aucune page à cette adresse. Elle a peut-être été déplacée, ou l’adresse comporte une faute de frappe.',
-  notFoundLinkLabel: 'Aller à la page d’accueil'
+  notFoundLinkLabel: 'Aller à la page d’accueil',
+  consentTitle: 'Choix de confidentialité',
+  consentMessage: 'Pouvons-nous utiliser des outils facultatifs de mesure d’audience et de marketing, susceptibles de déposer des cookies ? Vous pouvez modifier votre choix à tout moment.',
+  consentAccept: 'Accepter',
+  consentReject: 'Refuser',
+  consentSettings: 'Paramètres de confidentialité'
 };
 
 export const DE: VisitorText = {
@@ -239,6 +255,7 @@ export const DE: VisitorText = {
   formDuplicateNames: 'Zwei Felder dieses Formulars haben denselben Namen, daher kann es nicht gesendet werden.',
   formNoChoices: 'Eine Frage in diesem Formular hat noch keine Antworten zur Auswahl, daher kann es nicht gesendet werden.',
   formChoose: 'Antwort auswählen',
+  formChooseSome: 'Wählen Sie mindestens eine Antwort aus.',
   searchLandmark: 'Suche auf dieser Website',
   searchLabel: 'Suchen nach',
   searchButton: 'Suchen',
@@ -267,6 +284,7 @@ export const DE: VisitorText = {
   filterOne: '1 Eintrag angezeigt',
   filterMany: '{count} Einträge angezeigt',
   videoPlay: 'Video abspielen',
+  videoPause: 'Video anhalten',
   videoFrom: 'Video von {host}',
   videoLoads: 'Lädt den Player von {host}',
   mapShow: 'Karte anzeigen',
@@ -321,9 +339,15 @@ export const DE: VisitorText = {
   browseMany: '{count} Treffer',
   browseMore: 'Mehr anzeigen',
   archiveTagDescription: '{collection} mit dem Schlagwort {tag}, von {site}.',
+  archiveTermDescription: '{collection} in {term} ({grouping}), von {site}.',
   notFoundHeading: 'Seite nicht gefunden',
   notFoundMessage: 'Leider gibt es unter dieser Adresse keine Seite. Sie wurde möglicherweise verschoben, oder die Adresse enthält einen Tippfehler.',
-  notFoundLinkLabel: 'Zur Startseite'
+  notFoundLinkLabel: 'Zur Startseite',
+  consentTitle: 'Datenschutz',
+  consentMessage: 'Dürfen wir optionale Analyse- und Marketing-Tools verwenden, die Cookies speichern können? Sie können Ihre Wahl jederzeit ändern.',
+  consentAccept: 'Akzeptieren',
+  consentReject: 'Ablehnen',
+  consentSettings: 'Datenschutzeinstellungen'
 };
 
 export const PT: VisitorText = {
@@ -345,6 +369,7 @@ export const PT: VisitorText = {
   formDuplicateNames: 'Dois campos deste formulário têm o mesmo nome, por isso ele não pode ser enviado.',
   formNoChoices: 'Uma das perguntas deste formulário ainda não tem opções de resposta. Por isso, o formulário não pode ser enviado.',
   formChoose: 'Escolha uma resposta',
+  formChooseSome: 'Escolha pelo menos uma resposta.',
   searchLandmark: 'Pesquisa no site',
   searchLabel: 'Pesquisar por',
   searchButton: 'Pesquisar',
@@ -373,6 +398,7 @@ export const PT: VisitorText = {
   filterOne: '1 item exibido',
   filterMany: '{count} itens exibidos',
   videoPlay: 'Reproduzir vídeo',
+  videoPause: 'Pausar vídeo',
   videoFrom: 'Vídeo de {host}',
   videoLoads: 'Carrega o player de {host}',
   mapShow: 'Mostrar mapa',
@@ -427,9 +453,15 @@ export const PT: VisitorText = {
   browseMany: '{count} resultados',
   browseMore: 'Mostrar mais',
   archiveTagDescription: '{collection} com a tag {tag}, de {site}.',
+  archiveTermDescription: '{collection} em {term} ({grouping}), de {site}.',
   notFoundHeading: 'Página não encontrada',
   notFoundMessage: 'Desculpe, não há nenhuma página neste endereço. Ela pode ter sido movida ou o endereço pode estar digitado incorretamente.',
-  notFoundLinkLabel: 'Ir para a página inicial'
+  notFoundLinkLabel: 'Ir para a página inicial',
+  consentTitle: 'Opções de privacidade',
+  consentMessage: 'Podemos usar ferramentas opcionais de análise e marketing, que podem armazenar cookies? Você pode mudar sua escolha a qualquer momento.',
+  consentAccept: 'Aceitar',
+  consentReject: 'Recusar',
+  consentSettings: 'Configurações de privacidade'
 };
 
 export const IT: VisitorText = {
@@ -451,6 +483,7 @@ export const IT: VisitorText = {
   formDuplicateNames: 'Due campi di questo modulo hanno lo stesso nome, quindi non può essere inviato.',
   formNoChoices: 'Il modulo non può essere inviato perché una domanda non ha ancora opzioni di risposta.',
   formChoose: 'Scegli una risposta',
+  formChooseSome: 'Scegli almeno una risposta.',
   searchLandmark: 'Ricerca nel sito',
   searchLabel: 'Cerca',
   searchButton: 'Cerca',
@@ -479,6 +512,7 @@ export const IT: VisitorText = {
   filterOne: '1 elemento mostrato',
   filterMany: '{count} elementi mostrati',
   videoPlay: 'Riproduci video',
+  videoPause: 'Metti in pausa il video',
   videoFrom: 'Video da {host}',
   videoLoads: 'Carica il lettore da {host}',
   mapShow: 'Mostra la mappa',
@@ -533,9 +567,15 @@ export const IT: VisitorText = {
   browseMany: '{count} corrispondenze',
   browseMore: 'Mostra altro',
   archiveTagDescription: '{collection} con il tag {tag}, di {site}.',
+  archiveTermDescription: '{collection} in {term} ({grouping}), di {site}.',
   notFoundHeading: 'Pagina non trovata',
   notFoundMessage: 'Spiacenti, a questo indirizzo non c’è nessuna pagina. Potrebbe essere stata spostata, oppure l’indirizzo potrebbe contenere un errore di battitura.',
-  notFoundLinkLabel: 'Vai alla home page'
+  notFoundLinkLabel: 'Vai alla home page',
+  consentTitle: 'Scelte sulla privacy',
+  consentMessage: 'Possiamo usare strumenti facoltativi di analisi e marketing, che possono salvare cookie? Puoi cambiare la tua scelta in qualsiasi momento.',
+  consentAccept: 'Accetta',
+  consentReject: 'Rifiuta',
+  consentSettings: 'Impostazioni privacy'
 };
 
 export const NL: VisitorText = {
@@ -557,6 +597,7 @@ export const NL: VisitorText = {
   formDuplicateNames: 'Twee velden van dit formulier hebben dezelfde naam, dus het kan niet worden verstuurd.',
   formNoChoices: 'Een vraag in dit formulier heeft nog geen antwoorden om uit te kiezen, dus het kan niet worden verstuurd.',
   formChoose: 'Kies een antwoord',
+  formChooseSome: 'Kies ten minste één antwoord.',
   searchLandmark: 'Zoeken op de site',
   searchLabel: 'Zoeken naar',
   searchButton: 'Zoeken',
@@ -585,6 +626,7 @@ export const NL: VisitorText = {
   filterOne: '1 item getoond',
   filterMany: '{count} items getoond',
   videoPlay: 'Video afspelen',
+  videoPause: 'Video pauzeren',
   videoFrom: 'Video van {host}',
   videoLoads: 'De speler wordt geladen vanaf {host}',
   mapShow: 'Kaart tonen',
@@ -639,9 +681,15 @@ export const NL: VisitorText = {
   browseMany: '{count} resultaten',
   browseMore: 'Meer tonen',
   archiveTagDescription: '{collection} met de tag {tag}, van {site}.',
+  archiveTermDescription: '{collection} in {term} ({grouping}), van {site}.',
   notFoundHeading: 'Pagina niet gevonden',
   notFoundMessage: 'Sorry, op dit adres staat geen pagina. Mogelijk is de pagina verplaatst, of is het adres verkeerd getypt.',
-  notFoundLinkLabel: 'Naar de homepage'
+  notFoundLinkLabel: 'Naar de homepage',
+  consentTitle: 'Privacykeuzes',
+  consentMessage: 'Mogen we optionele analyse- en marketingtools gebruiken, die cookies kunnen opslaan? Je kunt je keuze altijd wijzigen.',
+  consentAccept: 'Accepteren',
+  consentReject: 'Weigeren',
+  consentSettings: 'Privacy-instellingen'
 };
 
 export const JA: VisitorText = {
@@ -663,6 +711,7 @@ export const JA: VisitorText = {
   formDuplicateNames: 'このフォームには同じ名前のフィールドが2つあるため、送信できません。',
   formNoChoices: 'このフォームには選択肢のない質問があるため、送信できません。',
   formChoose: '回答を選択してください',
+  formChooseSome: '回答を1つ以上選択してください。',
   searchLandmark: 'サイト内検索',
   searchLabel: '検索キーワード',
   searchButton: '検索',
@@ -691,6 +740,7 @@ export const JA: VisitorText = {
   filterOne: '1件を表示中',
   filterMany: '{count}件を表示中',
   videoPlay: '動画を再生',
+  videoPause: '動画を一時停止',
   videoFrom: '{host}の動画',
   videoLoads: '{host}からプレーヤーを読み込みます',
   mapShow: '地図を表示',
@@ -745,9 +795,15 @@ export const JA: VisitorText = {
   browseMany: '{count}件が一致',
   browseMore: 'もっと見る',
   archiveTagDescription: '{site}の{collection}、タグ「{tag}」。',
+  archiveTermDescription: '{site}の{collection}、{grouping}「{term}」。',
   notFoundHeading: 'ページが見つかりません',
   notFoundMessage: '申し訳ありません。このアドレスにページはありません。移動されたか、アドレスが間違っている可能性があります。',
-  notFoundLinkLabel: 'トップページへ'
+  notFoundLinkLabel: 'トップページへ',
+  consentTitle: 'プライバシーの選択',
+  consentMessage: 'Cookie を保存する場合がある、任意の分析・マーケティングツールを使用してもよろしいですか？選択はいつでも変更できます。',
+  consentAccept: '同意する',
+  consentReject: '拒否する',
+  consentSettings: 'プライバシー設定'
 };
 
 /** Simplified Chinese: every "zh" that is not Traditional. */
@@ -770,6 +826,7 @@ export const ZH: VisitorText = {
   formDuplicateNames: '此表单有两个字段同名，因此无法发送。',
   formNoChoices: '此表单中有一个问题还没有可选的答案，因此无法发送。',
   formChoose: '请选择一个答案',
+  formChooseSome: '请至少选择一个答案。',
   searchLandmark: '站内搜索',
   searchLabel: '搜索',
   searchButton: '搜索',
@@ -798,6 +855,7 @@ export const ZH: VisitorText = {
   filterOne: '显示 1 项',
   filterMany: '显示 {count} 项',
   videoPlay: '播放视频',
+  videoPause: '暂停视频',
   videoFrom: '来自 {host} 的视频',
   videoLoads: '将从 {host} 加载播放器',
   mapShow: '显示地图',
@@ -852,9 +910,15 @@ export const ZH: VisitorText = {
   browseMany: '{count} 个匹配项',
   browseMore: '显示更多',
   archiveTagDescription: '{site}中带有“{tag}”标签的{collection}。',
+  archiveTermDescription: '{site}中{grouping}“{term}”下的{collection}。',
   notFoundHeading: '找不到页面',
   notFoundMessage: '抱歉，找不到此地址对应的页面。页面可能已迁移，也可能是网址输入有误。',
-  notFoundLinkLabel: '前往首页'
+  notFoundLinkLabel: '前往首页',
+  consentTitle: '隐私选项',
+  consentMessage: '我们可以使用可能会存储 Cookie 的可选分析和营销工具吗？您可以随时更改您的选择。',
+  consentAccept: '接受',
+  consentReject: '拒绝',
+  consentSettings: '隐私设置'
 };
 
 /** Traditional Chinese, in Taiwan's wording: "zh-Hant", and "zh-TW", "zh-HK" and "zh-MO" without a script. */
@@ -877,6 +941,7 @@ export const ZH_HANT: VisitorText = {
   formDuplicateNames: '此表單有兩個欄位同名，因此無法傳送。',
   formNoChoices: '此表單中有一個問題還沒有可選的答案，因此無法傳送。',
   formChoose: '請選擇一個答案',
+  formChooseSome: '請至少選擇一個答案。',
   searchLandmark: '站內搜尋',
   searchLabel: '搜尋',
   searchButton: '搜尋',
@@ -905,6 +970,7 @@ export const ZH_HANT: VisitorText = {
   filterOne: '顯示 1 項',
   filterMany: '顯示 {count} 項',
   videoPlay: '播放影片',
+  videoPause: '暫停影片',
   videoFrom: '來自 {host} 的影片',
   videoLoads: '將從 {host} 載入播放器',
   mapShow: '顯示地圖',
@@ -959,9 +1025,15 @@ export const ZH_HANT: VisitorText = {
   browseMany: '有 {count} 個項目符合條件',
   browseMore: '顯示更多',
   archiveTagDescription: '{site}中帶有「{tag}」標籤的{collection}。',
+  archiveTermDescription: '{site}中{grouping}「{term}」下的{collection}。',
   notFoundHeading: '找不到頁面',
   notFoundMessage: '抱歉，找不到您要瀏覽的頁面。頁面可能已移至其他位置，或是網址輸入有誤。',
-  notFoundLinkLabel: '前往首頁'
+  notFoundLinkLabel: '前往首頁',
+  consentTitle: '隱私選項',
+  consentMessage: '我們可以使用可能會儲存 Cookie 的選用分析和行銷工具嗎？您可以隨時變更您的選擇。',
+  consentAccept: '接受',
+  consentReject: '拒絕',
+  consentSettings: '隱私設定'
 };
 
 export const KO: VisitorText = {
@@ -983,6 +1055,7 @@ export const KO: VisitorText = {
   formDuplicateNames: '이 양식에 이름이 같은 필드가 두 개 있어 보낼 수 없습니다.',
   formNoChoices: '이 양식에 선택할 답변이 아직 없는 질문이 있어 보낼 수 없습니다.',
   formChoose: '답변을 선택하세요',
+  formChooseSome: '답변을 하나 이상 선택하세요.',
   searchLandmark: '사이트 검색',
   searchLabel: '검색어',
   searchButton: '검색',
@@ -1011,6 +1084,7 @@ export const KO: VisitorText = {
   filterOne: '1개 항목 표시 중',
   filterMany: '{count}개 항목 표시 중',
   videoPlay: '동영상 재생',
+  videoPause: '동영상 일시정지',
   videoFrom: '{host}의 동영상',
   videoLoads: '{host}에서 플레이어를 불러옵니다',
   mapShow: '지도 보기',
@@ -1065,7 +1139,13 @@ export const KO: VisitorText = {
   browseMany: '{count}개 일치',
   browseMore: '더 보기',
   archiveTagDescription: '{site}의 {tag} 태그가 붙은 {collection}.',
+  archiveTermDescription: '{site}의 {collection} · {grouping} “{term}”',
   notFoundHeading: '페이지를 찾을 수 없습니다',
   notFoundMessage: '죄송합니다. 이 주소에는 페이지가 없습니다. 페이지가 이동되었거나 주소가 잘못 입력되었을 수 있습니다.',
-  notFoundLinkLabel: '홈페이지로 이동'
+  notFoundLinkLabel: '홈페이지로 이동',
+  consentTitle: '개인정보 선택',
+  consentMessage: '쿠키를 저장할 수 있는 선택적 분석 및 마케팅 도구를 사용해도 될까요? 선택은 언제든지 바꿀 수 있습니다.',
+  consentAccept: '수락',
+  consentReject: '거부',
+  consentSettings: '개인정보 설정'
 };

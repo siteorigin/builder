@@ -1,5 +1,5 @@
 import type { Collection, ElementRef, EntryDoc, NodeTree, OwnerRef, ProjectState } from '@shared/types';
-import { childLists, displayName } from '@engine/tree';
+import { childLists, displayName, pageShell } from '@engine/tree';
 import { entryRoute, findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { pageShowing } from '@shared/page-shell';
 import { normalizeRoute } from '@shared/routes';
@@ -40,7 +40,7 @@ export function namedIn(text: string): (name: unknown) => boolean {
  * "find the phone number and replace it", "change the layout of the hero"), never a place.
  */
 const VIEW_NAMES =
-  /\b(?:site\s+styles?|styles\s+panel|theme\s+settings|seo(?:\s+(?:view|panel|mode))?|search\s+(?:&|and)\s+sharing|content\s+(?:panel|tab|list)|pages\s+(?:panel|list|tab)|layers?(?:\s+panel)?|(?:page\s+)?outline|headings?(?:\s+(?:tab|view|list|outline))?|find\s+(?:&|and)\s+replace|insert\s+(?:panel|tab|sidebar|list)|redirects(?:\s+(?:panel|section|list|settings))?|redirect\s+(?:panel|section|list|settings)|client\s+review(?:\s+pages?)?|code\s+workspace|component\s+studio|(?:entry|entries|post|posts|detail|archive|index|collection|item)\s+layouts?|assets?(?:\s+(?:panel|library))?|media\s+library|image\s+library|settings|preferences|project\s+health|health\s+check|history|versions?(?:\s+(?:list|panel|tab))?|saved\s+versions|project\s+brief|brief|export(?:\s+(?:dialog|panel|window))?|share(?:\s+(?:menu|popover|panel|button))?|live\s+session)\b/iu;
+  /\b(?:site\s+styles?|styles\s+panel|theme\s+settings|seo(?:\s+(?:view|panel|mode))?|search\s+(?:&|and)\s+sharing|content\s+(?:panel|tab|list)|pages\s+(?:panel|list|tab)|layers?(?:\s+panel)?|(?:page\s+)?outline|headings?(?:\s+(?:tab|view|list|outline))?|find\s+(?:&|and)\s+replace|insert\s+(?:panel|tab|sidebar|list)|redirects(?:\s+(?:panel|section|list|settings))?|redirect\s+(?:panel|section|list|settings)|client\s+review(?:\s+pages?)?|code\s+workspace|component\s+studio|(?:entry|entries|post|posts|detail|archive|index|collection|item)\s+layouts?|assets?(?:\s+(?:panel|library))?|media\s+library|image\s+library|settings|preferences|project\s+health|health\s+check|history|versions?(?:\s+(?:list|panel|tab))?|saved\s+versions|project\s+brief|brief|(?:external\s+)?source\s+settings|connect\s+external\s+source|export(?:\s+(?:dialog|panel|window))?|share(?:\s+(?:menu|popover|panel|button))?|live\s+session)\b/iu;
 /** "Show the headings on About": a page's outline asked for with the page it is of (#1937). */
 const SHOW_OUTLINE = /\b(?:show|display|list)\s+(?:me\s+)?(?:the\s+)?(?:page(?:'s|’s)?\s+)?(?:outline|headings)\s+(?:on|for|of)\b/iu;
 /** "Open Insert": the panel, named alone right after opening it. */
@@ -49,6 +49,13 @@ const OPEN_INSERT = /\b(?:open|show)\s+(?:me\s+)?(?:the\s+)?insert\s*(?:$|[.,!?;
 const COMPONENT_WORDS = /\bcomponents?\b/iu;
 /** "Export my website" and "share this site" are asking for those dialogs, without a word for opening one. */
 const EXPORT_OR_SHARE = /\b(?:export|publish|download)\s+(?:my|the|this|our)\s+(?:web\s*)?site\b|\bshare\s+(?:my|the|this|our)\s+(?:web\s*)?(?:site|project)\b|\bstart\s+a\s+live\s+session\b/iu;
+/**
+ * Importing posts from a WordPress export or a folder of Markdown posts (#1964), asked for in so many words: the import
+ * opens for the author to choose the file. Importing a component, a font or pictures is something else.
+ */
+const IMPORT_POSTS = /\bimport(?:ing)?\b[^.?!\n]{0,60}?\b(?:posts?|blog|articles?|wordpress|markdown|wxr)\b/iu;
+/** Whether a request asks to import posts (IMPORT_POSTS): open_in_editor is offered with the import's view (#1964). */
+export const asksToImportPosts = (text: string): boolean => IMPORT_POSTS.test(text);
 /** A question about how to do something asks for directions, not to be taken there. */
 const HOW_TO = /^\s*(?:how|where)\s+(?:do|can|would|should|could)\s+(?:i|we|you)\b/iu;
 /** Words for a placed section, and for being brought to one ("scroll to the testimonials", "select the hero section"). */
@@ -97,7 +104,7 @@ const clausesOf = (text: string) =>
 
 /** Whether one clause of a request asks to open a view, a section, an entry by its ID, or Export or Share. */
 function clauseAsks(clause: string): boolean {
-  if (EXPORT_OR_SHARE.test(clause) || LEADING_NAV.test(clause) || SHOW_VIEW.test(clause) || SHOW_OUTLINE.test(clause) || OPEN_INSERT.test(clause)) return true;
+  if (EXPORT_OR_SHARE.test(clause) || IMPORT_POSTS.test(clause) || LEADING_NAV.test(clause) || SHOW_VIEW.test(clause) || SHOW_OUTLINE.test(clause) || OPEN_INSERT.test(clause)) return true;
   const visitorEdit = EDIT_LEAD.test(clause) && VISITOR_BEHAVIOUR.test(clause);
   if (!visitorEdit && ((SECTION_VERBS.test(clause) && SECTION_WORDS.test(clause)) || /\b(?:scroll|jump)\s+(?:down\s+|up\s+|back\s+)?to\b/iu.test(clause))) return true;
   if (!GO_TO.test(clause)) return false;
@@ -122,6 +129,42 @@ export function asksToSaveVersion(text: string): boolean {
     // Made, a version is the site's when nothing describes it ("create a version called Launch", never "a mobile version").
     new RegExp(String.raw`\b(?:create|make|add)\s+(?:(?:a|an|another|one)\s+)?(?:(?:new|named|saved|fresh|quick)\s+){0,2}versions?\b` + site, 'iu').test(text)
   );
+}
+
+/** Words for a saved version of the site (#1947). */
+const VERSION_WORDS = /\b(?:versions?|snapshots?|checkpoints?|restore\s+points?|backups?)\b/iu;
+/** Asking what changed since something was saved, or how the site differs from it: "What changed since Before Rebrand?". */
+const SINCE_SAVED = /\b(?:changed|changes|different|differs?)\s+(?:since|from|compared\s+(?:to|with))\b|\bcompare\b|\bdiff\b/iu;
+/** Asking to take the site back to how it was saved: "restore Before Rebrand", "roll back to v2". */
+const RESTORE_WORDS = /\b(?:restore|roll(?:\s+|-)?back|revert)\b/iu;
+/** Going back to a saved version, named as one: "go back to the saved version Launch". */
+const GO_BACK_TO_VERSION = /\bgo\s+back\s+to\s+(?:the\s+|my\s+|our\s+|an?\s+)?(?:(?:saved|earlier|previous|last|old)\s+)?(?:versions?|snapshots?|backups?|checkpoints?|restore\s+points?)\b/iu;
+/** The request without the client review editions it names (#1984), which are never versions of the site. */
+const withoutEditions = (text: string) => text.replace(new RegExp(REVIEW_EDITION.source, 'giu'), ' ');
+
+/**
+ * Whether a request asks about the project's saved versions (#1947): which there are, what changed since one, or to
+ * restore one. Only reads are offered for it, so a loose match costs a tool and nothing more; a "mobile version" says
+ * nothing of saved ones, but listing them changes nothing either.
+ */
+export function asksAboutVersions(text: string): boolean {
+  const t = withoutEditions(text);
+  return VERSION_WORDS.test(t) || SINCE_SAVED.test(t) || RESTORE_WORDS.test(t);
+}
+
+/** Version names (or IDs) as a request names them: whole words, ignoring case and Unicode spelling. */
+const namesVersion = (text: string, names: readonly string[]) => names.some((n) => n.trim().length > 0 && new RegExp(`(?:^|[^\\p{L}\\p{N}])${n.normalize('NFC').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`, 'iu').test(text.normalize('NFC')));
+
+/**
+ * Whether a request asks to restore a saved version of the site (#1947): a word for restoring with a version named,
+ * as a version ("roll back to the version from Monday") or by the name of one of `names`, the project's saved
+ * versions ("restore Before Rebrand"), or going back to one named as a version. Restoring something else ("revert the
+ * button colour") is an edit. Asking how to is a question, answered in words. The restore itself asks the author first.
+ */
+export function asksToRestoreVersion(text: string, names: readonly string[] = []): boolean {
+  if (HOW_TO.test(text)) return false;
+  const t = withoutEditions(text);
+  return GO_BACK_TO_VERSION.test(t) || (RESTORE_WORDS.test(t) && (VERSION_WORDS.test(t) || namesVersion(t, names)));
 }
 
 /** The library, as a request names it: "my library", "the component library", "my personal library". */
@@ -260,6 +303,16 @@ export function findLayoutToOpen(state: ProjectState, ref: string, archive: bool
   return { ok: true, value: { collectionId: settings.id } };
 }
 
+/** The collection the author named, by its ID or name, whose Connect external source opens (#1964). */
+export function findCollectionToOpen(state: ProjectState, ref: string): Found<{ collectionId: string }> {
+  const collections = Object.values(state.collections ?? {}).filter((c) => !!c?.settings);
+  if (!collections.length) return { ok: false, message: 'This site has no collections, so none has a source to open. Nothing was opened: tell the author so.' };
+  const hits = collectionsNamed(state, ref);
+  if (!hits.length) return { ok: false, message: `No collection is called "${ref.trim()}". The site's collections are ${list(collections, (c) => `"${c.settings.name}" (${c.settings.id})`)}. Nothing was opened.` };
+  if (hits.length > 1) return { ok: false, message: `More than one collection fits "${ref.trim()}": ${list(hits, (c) => `"${c.settings.name}" (${c.settings.id})`)}. Nothing was opened. Ask the author which one they meant, then open it by its ID.` };
+  return { ok: true, value: { collectionId: hits[0].settings.id } };
+}
+
 /**
  * The project's own component the author named to open in Component Studio (#1937): by its ID, else by its name
  * (ignoring case, "the" and a trailing "component"). A code component opens only with Developer mode on (`code`), as
@@ -311,7 +364,8 @@ function sectionsOn(state: ProjectState, pageId: string): PlacedSection[] {
   const page = state.pages[pageId];
   if (!page) return out;
   add({ kind: 'page', id: pageId }, page, `the ${page.title} page`);
-  for (const part of ['header', 'footer'] as const) if (pageShowing(state, part, pageId) === pageId) add({ kind: 'shell', id: part }, state.site.shell[part], `the ${part}`);
+  // The header and footer in the page's language (src/shared/shell-languages.ts).
+  for (const part of ['header', 'footer'] as const) if (pageShowing(state, part, pageId) === pageId) add({ kind: 'shell', id: part }, pageShell(state, page, part), `the ${part}`);
   return out;
 }
 

@@ -10,9 +10,12 @@ import type { ProjectState } from '@shared/types';
 import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
+import { archiveGroupings, groupingName } from '@shared/archives';
 import { CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS, foldToken } from '@shared/crawler-policy';
 import { IDENTITY_LIMITS } from '@shared/site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from '@shared/site-search';
+import { VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, type VerificationServiceId } from '@shared/site-verification';
+import { FATHOM_ID_MAX } from '@shared/integrations';
 import { pageIdFor } from './context';
 import { fieldError, STRUCTURED_DATA_DESCRIPTION, type FieldIssue } from './macros';
 import { applySelected } from './selection';
@@ -106,7 +109,12 @@ export const SITE_SEO_ARGS = z
     identity: IDENTITY_ARG.nullable().optional().describe('The publisher, for search and AI answer engines. Its email, telephone, address and hours also show in every section, link and footer row that shows the old value or a sample.'),
     crawlerPolicy: CRAWLER_POLICY_ARG.nullable().optional().describe('robots.txt.'),
     redirectHost: z.enum(['cloudflare', 'netlify', 'vercel']).optional().describe('Host the redirect rules are written for.'),
-    search: SEARCH_ARG.nullable().optional().describe("Site search: its own index (builtin) or SearchSocket.")
+    search: SEARCH_ARG.nullable().optional().describe("Site search: its own index (builtin) or SearchSocket."),
+    verification: z
+      .object(Object.fromEntries(VERIFICATION_SERVICES.map(({ id }) => [id, text(VERIFICATION_INPUT_MAX)])) as Record<VerificationServiceId, ReturnType<typeof text>>)
+      .strict()
+      .optional(),
+    fathomSiteId: text(FATHOM_ID_MAX)
   })
   .strict();
 export type SiteSeoArgs = z.infer<typeof SITE_SEO_ARGS>;
@@ -120,10 +128,10 @@ export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default. st
  * run's tool offers them (#1950), and the general tool set stays inside the room its window keeps for reads.
  */
 export const SITE_SEO_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy and redirectHost. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
 /** A focused run's description, with the favicon and Site search its tool also sets (#1950). */
 export const SITE_SEO_FOCUSED_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, and which search the site\'s Site search runs (search: its own index, or a SearchSocket service). Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, which search the site\'s Site search runs (search: its own index, or a SearchSocket service), verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
 export const SITE_SEO_BRIEF = '"" or [] clears; null resets identity, crawlerPolicy or search. favicon is a library image assetId. Identity only from facts the user gave.';
 
 /** The page tool's schema; `onlyPageId` is the one page a run limited to it may change. */
@@ -176,8 +184,12 @@ export async function runPageSeo(args: PageSeoArgs, host: ToolHost, callId: stri
 
 export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
   const state = host.state();
-  const { identity, crawlerPolicy, search, ...rest } = args;
+  const { identity, crawlerPolicy, search, verification, fathomSiteId, ...rest } = args;
   const update: Record<string, unknown> = given(rest);
+  // Only the services given change, so an empty set of them changes nothing; "" is a change (a removal).
+  if (verification && Object.keys(given(verification)).length) update.verification = given(verification);
+  // Fathom Analytics by its site ID, flat to keep the tool small; "" removes it, as the operation's null does.
+  if (fathomSiteId !== undefined) update.integrations = { fathom: fathomSiteId.trim() ? { siteId: fathomSiteId } : null };
   const issues: FieldIssue[] = [];
   if (update.socialImage !== undefined) update.socialImage = imageField(state, 'socialImage', update.socialImage as string, issues);
   if (update.favicon !== undefined) update.favicon = imageField(state, 'favicon', update.favicon as string, issues);
@@ -228,15 +240,15 @@ export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: stri
 }
 
 /**
- * A collection's index, or one category's or tag's archive (#1962), as the SEO view shows it: the words search results
- * and link previews give it come from its collection or term, so these are what change. Its search title is its name and
- * the site's; its description its own, else the wording the website writes. A tag's archive can also be left out of
- * search engines (`noindex`).
+ * A collection's index, or one term's archive (a category's, a tag's, or a term of another grouping: #1962, #1874), as
+ * the SEO view shows it: the words search results and link previews give it come from its collection or term, so these
+ * are what change. Its search title is its name and the site's; its description its own, else the wording the website
+ * writes. A tag's archive can also be left out of search engines (`noindex`).
  */
 export const ARCHIVE_SEO_ARGS = z
   .object({
     collectionId: z.string().min(1).max(60),
-    taxonomy: z.enum(['categories', 'tags']).optional().describe('With termId: a category\'s or tag\'s archive. Leave both out for the collection\'s index.'),
+    taxonomy: z.string().min(1).max(60).optional().describe('With termId: its grouping\'s ID, needed when two share the term ID. Leave both out for the index.'),
     termId: z.string().min(1).max(60).optional(),
     description: text(TEXT_LIMITS.pageDescription).describe('"" restores the wording the website writes.'),
     noindex: z.boolean().optional().describe('A tag only: true asks search engines not to list the archive (visitors still reach it, and the sitemap leaves it out); false allows listing.'),
@@ -246,7 +258,7 @@ export const ARCHIVE_SEO_ARGS = z
 export type ArchiveSeoArgs = z.infer<typeof ARCHIVE_SEO_ARGS>;
 
 export const ARCHIVE_SEO_DESCRIPTION =
-  'Set what a collection\'s index, or one category\'s or tag\'s archive, says in search results and link previews: its description ("" restores the wording the website writes), for a tag whether search engines may list it (noindex), and the name its search title shows (the collection\'s or the term\'s; its address stays). Leave taxonomy and termId out for the index. Send only what changes.';
+  'Set what a collection\'s index, or one term\'s archive, says in search results and link previews: its description ("" restores the wording the website writes), for a tag whether search engines may list it (noindex), and the name its search title shows (the collection\'s or the term\'s; its address stays). Leave taxonomy and termId out for the index. Send only what changes.';
 export const ARCHIVE_SEO_BRIEF = 'Index: no termId. "" restores the written description. A tag may also set noindex.';
 
 export function archiveSeoToolSchema(): JsonSchema {
@@ -265,21 +277,31 @@ export async function runArchiveSeo(args: ArchiveSeoArgs, host: ToolHost, callId
     return fieldError([{ field: 'collectionId', message: ids.length ? `there is no collection "${id}". Collections: ${ids.join(', ')}` : 'this project has no collections' }], 'Nothing was applied.');
   }
   const issues: FieldIssue[] = [];
-  let term: { taxonomy: 'categories' | 'tags'; id: string; label: string } | undefined;
+  let term: { taxonomy: string; id: string; label: string } | undefined;
   if (args.termId !== undefined) {
     const termId = args.termId.trim();
-    const has = (t: 'categories' | 'tags') => {
-      const terms = c.settings.taxonomies?.[t]?.terms;
+    const taxonomies = c.settings.taxonomies ?? {};
+    // The groupings whose terms have archives, in the order they come (see archiveGroupings).
+    const groupings = archiveGroupings(c);
+    const kind = (t: string) => (t === 'categories' ? 'category' : t === 'tags' ? 'tag' : `${groupingName(c, t)} term`);
+    const has = (t: string) => {
+      const terms = Object.hasOwn(taxonomies, t) ? taxonomies[t]?.terms : undefined;
       return terms && Object.hasOwn(terms, termId) ? terms[termId] : undefined;
     };
-    const found = (args.taxonomy ? [args.taxonomy] : (['categories', 'tags'] as const)).filter((t) => has(t));
-    if (found.length > 1) issues.push({ field: 'taxonomy', message: `"${termId}" is both a category and a tag of ${c.settings.name}: say which` });
-    else if (!found.length) {
-      const listed = (['categories', 'tags'] as const).flatMap((t) => (args.taxonomy && args.taxonomy !== t ? [] : Object.keys(c.settings.taxonomies?.[t]?.terms ?? {}).map((x) => `${x} (${t})`)));
-      issues.push({ field: 'termId', message: `${c.settings.name} has no ${args.taxonomy === 'tags' ? 'tag' : args.taxonomy === 'categories' ? 'category' : 'category or tag'} "${termId}"${listed.length ? `. Terms: ${listed.join(', ')}` : ''}` });
-    } else term = { taxonomy: found[0], id: termId, label: has(found[0])!.label };
-  } else if (args.taxonomy !== undefined) issues.push({ field: 'termId', message: 'name the category or tag whose archive to change, or leave taxonomy out for the index' });
-  if (args.noindex !== undefined && term?.taxonomy !== 'tags') issues.push({ field: 'noindex', message: 'only a tag\'s archive can ask search engines not to list it' });
+    const taxonomy = args.taxonomy?.trim();
+    if (taxonomy !== undefined && !groupings.includes(taxonomy)) {
+      issues.push({ field: 'taxonomy', message: `${c.settings.name} has no grouping "${taxonomy}"${groupings.length ? `. Its groupings: ${groupings.join(', ')}` : ''}` });
+    } else {
+      const found = (taxonomy !== undefined ? [taxonomy] : groupings).filter((t) => has(t));
+      if (found.length > 1) issues.push({ field: 'taxonomy', message: `"${termId}" is a term of more than one grouping of ${c.settings.name} (${found.join(', ')}): say which` });
+      else if (!found.length) {
+        const listed = (taxonomy !== undefined ? [taxonomy] : groupings).flatMap((t) => Object.keys((Object.hasOwn(taxonomies, t) ? taxonomies[t]?.terms : undefined) ?? {}).map((x) => `${x} (${t})`));
+        issues.push({ field: 'termId', message: `${c.settings.name} has no ${taxonomy !== undefined ? kind(taxonomy) : 'term'} "${termId}"${listed.length ? `. Terms: ${listed.slice(0, 60).join(', ')}` : ''}` });
+      } else term = { taxonomy: found[0], id: termId, label: has(found[0])!.label };
+    }
+  } else if (args.taxonomy !== undefined) issues.push({ field: 'termId', message: 'name the term whose archive to change, or leave taxonomy out for the index' });
+  // Unless the term is still to be named (an ID two groupings share), which says nothing of whether it is a tag.
+  if (args.noindex !== undefined && (term ? term.taxonomy !== 'tags' : args.termId === undefined)) issues.push({ field: 'noindex', message: 'only a tag\'s archive can ask search engines not to list it' });
   if (args.name !== undefined && !args.name.trim()) issues.push({ field: 'name', message: 'a name has words: leave name out to keep the one it has' });
   if (args.description === undefined && args.name === undefined && args.noindex === undefined) issues.push({ field: 'arguments', message: NOTHING });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');
@@ -292,10 +314,8 @@ export async function runArchiveSeo(args: ArchiveSeoArgs, host: ToolHost, callId
     if (name && name !== c.settings.name) update.name = name;
     if (Object.keys(update).length) ops.push({ type: 'collection.update', collectionId: id, ...update } as EditOperation);
   } else {
-    if (term.taxonomy === 'tags') {
-      if (args.description !== undefined || args.noindex !== undefined)
-        ops.push({ type: 'collection.update', collectionId: id, tagSearch: { termId: term.id, ...(args.description !== undefined ? { description: args.description } : {}), ...(args.noindex !== undefined ? { noindex: args.noindex } : {}) } });
-    } else if (args.description !== undefined) ops.push({ type: 'collection.update', collectionId: id, categoryDescription: { termId: term.id, description: args.description } });
+    if (args.description !== undefined || args.noindex !== undefined)
+      ops.push({ type: 'collection.update', collectionId: id, termSearch: { taxonomyId: term.taxonomy, termId: term.id, ...(args.description !== undefined ? { description: args.description } : {}), ...(args.noindex !== undefined ? { noindex: args.noindex } : {}) } });
     // The term keeps its ID, so its archive keeps its address and every link to it.
     if (name && name !== term.label) ops.push({ type: 'collection.renameTerm', collectionId: id, taxonomyId: term.taxonomy, termId: term.id, label: name, newTermId: term.id });
   }

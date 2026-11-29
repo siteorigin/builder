@@ -1282,10 +1282,11 @@ setPageOpener((pageId) => selectPage(pageId));
  * own, so an element selected there would not be on the canvas. Editing a component everywhere ends, since the part
  * is then selected as itself. False when no page shows that part.
  */
-export function goToShellPart(part: string): boolean {
+export function goToShellPart(part: string, nodeId?: string): boolean {
   const s = getState();
   const st = s.snapshot?.state;
-  const pageId = st && pageShowing(st, part, s.definitionMode?.returnPageId ?? s.pageId);
+  // With `nodeId`, a page that shows that node: a language's own version shows on that language's pages alone.
+  const pageId = st && pageShowing(st, part, s.definitionMode?.returnPageId ?? s.pageId, nodeId);
   if (!pageId) return false;
   if (pageOutOfSight(s, pageId)) selectPage(pageId);
   return true;
@@ -1784,6 +1785,11 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
   if (opening.kind === 'component') return void (openComponentStudio(opening.definitionId) || toast('That component can no longer be opened in Component Studio.', 'info'));
   if (opening.kind === 'layout') return void openLayoutFromChat(opening, still);
   if (opening.kind === 'pageSettings') return void opensLater(still, (m) => m.openEditorDestination({ kind: 'pageSeo', pageId: opening.pageId, field: opening.section === 'seo' ? 'title' : 'pageTitle' }));
+  if (opening.kind === 'sourceSettings') {
+    const workspaceKey = getState().snapshot?.workspaceKey;
+    return void (workspaceKey && chatDialog({ kind: 'source-settings', collectionId: opening.collectionId, opening: workspaceKey, ...(opening.draft ? { draft: opening.draft } : {}) }));
+  }
+  if (opening.kind === 'postImport') return void importPostsFromChat(opening, still);
   switch (opening.view) {
     case 'site_styles':
       return openSiteStyles();
@@ -1841,7 +1847,33 @@ function chatUnavailable(o: EditorOpening): string | null {
   if (o.kind === 'view' && (o.view === 'code_workspace' || o.view === 'client_review') && guest) return `${o.view === 'code_workspace' ? 'The code workspace' : 'Client review pages'} belong to the project's own computer, not a live session.`;
   if (o.kind === 'view' && o.view === 'code_workspace' && !developer) return 'The code workspace opens with Developer mode on, in Settings > General.';
   if (o.kind === 'component' && s.snapshot?.state.components[o.definitionId]?.kind === 'code' && !developer) return 'A code component opens in Component Studio with Developer mode on, in Settings > General.';
+  // The secrets a source signs in with, and the files posts are imported from, are the project's own computer's (#1964).
+  if ((o.kind === 'sourceSettings' || o.kind === 'postImport') && guest) return `${o.kind === 'sourceSettings' ? 'External sources' : 'Importing posts'} belong to the project's own computer, not a live session.`;
   return null;
+}
+
+/**
+ * The import of posts Chat opens (#1964), as Content's Import posts does: the entry open in the writer is saved first,
+ * then the author chooses the WordPress export or the folder, and reviews what it would import before anything is.
+ */
+async function importPostsFromChat(o: Extract<EditorOpening, { kind: 'postImport' }>, still: () => boolean) {
+  const open = getState().post;
+  const saved = !open || (await saveOpenPost());
+  // Asked again only after the save, and a frame later, as a dialog Chat itself just closed may still be on its way out.
+  // A frame, or a moment when the window draws none (hidden): either way the editor has let the dialog go by then.
+  if (open)
+    await new Promise((r) => {
+      requestAnimationFrame(() => r(undefined));
+      setTimeout(() => r(undefined), 50);
+    });
+  if (!still() || (open && dialogInTheWay())) return;
+  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open the import. See the note beside it.', 'error');
+  // Loaded once asked for, so this module never loads the review's components. A dialog opened meanwhile is the store's,
+  // and the review, once read, gives way to it.
+  const { reviewPostImport } = await import('../panels/PostImportReview');
+  const opening = getState().snapshot?.workspaceKey;
+  if (!still() || getState().modal || !opening) return;
+  await reviewPostImport(o.importKind, o.collectionId ?? null, opening);
 }
 
 /**
@@ -1888,6 +1920,8 @@ function chatOpeningName(o: EditorOpening): string {
   if (o.kind === 'component') return 'the component in Component Studio';
   if (o.kind === 'layout') return o.archive ? 'the index layout' : 'the layout';
   if (o.kind === 'pageSettings') return o.section === 'seo' ? 'Search & sharing' : "the page's settings";
+  if (o.kind === 'sourceSettings') return 'Connect external source';
+  if (o.kind === 'postImport') return 'the import of posts';
   const named: Partial<Record<typeof o.view, string>> = { export: 'Export', share: 'Share', client_review: 'Client review pages', code_workspace: 'the code workspace' };
   return named[o.view] ?? 'what Chat opened';
 }

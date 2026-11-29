@@ -212,7 +212,7 @@ function isManifest(m: unknown, id: string): m is ReviewEditionManifest {
     hex(o.contentDigest) &&
     Array.isArray(o.routes) &&
     o.routes.length > 0 &&
-    o.routes.every((p) => text(p?.route) && text(p?.title)) &&
+    o.routes.every((p) => text(p?.route) && text(p?.title) && (p.draft === undefined || p.draft === true)) &&
     Array.isArray(o.widths) &&
     o.widths.length > 0 &&
     o.widths.every((w) => text(w?.label) && Number.isInteger(w?.width) && w.width >= MIN_REVIEW_WIDTH && w.width <= MAX_REVIEW_WIDTH) &&

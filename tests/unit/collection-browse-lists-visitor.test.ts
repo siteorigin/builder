@@ -70,6 +70,8 @@ function site(): ProjectState {
   return s;
 }
 
+const APP_STATE = 'export const page = { state: {} }; export const navigating = { type: null };\n';
+
 const roots: string[] = [];
 afterAll(() => roots.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
@@ -81,7 +83,9 @@ async function serverRender(files: Map<string, string>, route: string): Promise<
   const paths = join(dir, 'app-paths.js');
   writeFileSync(paths, 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";\n');
   const navigation = join(dir, 'app-navigation.js');
-  writeFileSync(navigation, 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {};\n');
+  writeFileSync(navigation, 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async () => {};\n');
+  const appState = join(dir, 'app-state.js');
+  writeFileSync(appState, APP_STATE);
   for (const [path, source] of files) {
     if (!path.startsWith('src/') || !/\.(svelte|js)$/.test(path)) continue;
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
@@ -93,6 +97,7 @@ async function serverRender(files: Map<string, string>, route: string): Promise<
         .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
         .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
         .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))
+        .replace(/(["'])\$app\/state\1/g, JSON.stringify(appState))
     );
   }
   const Page = (await import(/* @vite-ignore */ join(dir, `${route}.js`))).default as Component<Record<string, unknown>>;
@@ -104,7 +109,9 @@ async function bundle(files: Map<string, string>, route: string): Promise<Map<st
   const all = new Map([
     ...files,
     ['app/paths.js', 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";'],
-    ['app/navigation.js', 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {};']
+    // Replacing the page's address changes it and counts itself (#1895).
+    ['app/navigation.js', 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async (url) => { history.replaceState(history.state, "", url); window.addressWrites = (window.addressWrites ?? 0) + 1; };'],
+    ['app/state.js', APP_STATE]
   ]);
   const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + route)};\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
   const out = (await build({
@@ -116,7 +123,7 @@ async function bundle(files: Map<string, string>, route: string): Promise<Map<st
         enforce: 'pre',
         resolveId(id, importer) {
           if (id === '\0entry' || id.startsWith(GEN)) return id;
-          if (id === '$app/paths' || id === '$app/navigation') return GEN + id.slice(1) + '.js';
+          if (id === '$app/paths' || id === '$app/navigation' || id === '$app/state') return GEN + id.slice(1) + '.js';
           if (importer?.startsWith(GEN) && id.startsWith('.')) {
             const path = posix.join(posix.dirname(importer.slice(GEN.length)), id);
             if (all.has(path)) return GEN + path;
@@ -221,6 +228,9 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       await expect(dearest.getByRole('group', { name: 'Region' }).getByRole('checkbox').count()).resolves.toBe(2);
       await team.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Price: Highest first' });
       await expect.poll(() => people()).toEqual(['Dune House', 'Café Corner', 'Cliff Cottage']);
+      // A page may hold several listings, so none puts its view in the page's address, as an index does (#1895).
+      expect(page.url()).toBe(`${ORIGIN}/`);
+      expect(await page.evaluate('window.addressWrites ?? 0')).toBe(0);
       // Each shows every match at once, and nothing else was ever fetched: the entries came with the page.
       expect(await page.getByRole('button', { name: 'Show more' }).count()).toBe(0);
       expect(requests.filter((r) => r.endsWith('.js') && r !== '/app.js')).toEqual([]);
@@ -296,6 +306,8 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       await search.getByRole('button', { name: 'Clear all' }).click();
       await search.getByRole('group', { name: 'Region' }).getByRole('checkbox', { name: 'North Coast' }).check();
       await expect.poll(() => titles()).toEqual(['Reef View', 'Café Corner', 'Dune House']);
+      // The index's address names the view, as the ready-made cards' does (#1895).
+      await expect.poll(() => new URL(page.url()).search).toBe('?browse.terms.region=north');
       await page.getByRole('button', { name: 'Show more' }).click();
       await expect.poll(() => titles()).toEqual(['Reef View', 'Café Corner', 'Dune House', 'Cliff Cottage']);
       await expect(page.evaluate('document.activeElement.textContent')).resolves.toBe('Cliff Cottage');
@@ -306,6 +318,7 @@ describe.skipIf(!browserInstalled)('listings and a designed index for a visitor'
       expect(await page.locator('.so-archive__heading').count()).toBe(1);
       await search.getByRole('button', { name: 'Clear all' }).click();
       await expect.poll(() => titles()).toEqual(['Reef View', 'Café Corner', 'Quay Flat']);
+      await expect.poll(() => page.url()).toBe(`${ORIGIN}/`);
       expect(await page.locator('.so-archive__pages').count()).toBe(1);
       expect(requests.filter((r) => r === '/homes-index.js')).toHaveLength(1);
       expect(problems).toEqual([]);

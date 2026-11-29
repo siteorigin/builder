@@ -2,7 +2,8 @@
  * The video player as a visitor uses it, in a real browser: nothing loads from the video's host until Play is
  * pressed, the keyboard alone can play it, and focus moves into the player. The editor's variant runs beside the
  * real preview bridge, which the test drives as the editor does: it plays only in Preview, and the way back to Edit
- * drops the player (issue #73).
+ * drops the player (issue #73). A video file plays in the browser's own player, with its controls or as a muted loop
+ * a visitor can pause, which waits to be played for a visitor who asks for reduced motion (#1899).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
@@ -12,6 +13,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, videoPlayerSvelte } from '@generator/video';
 import { generateVisitorTextJs } from '@generator/index';
+import { IMAGE_SVELTE } from '@generator/runtime-files';
 import { createStarterState } from '@catalogue/starters';
 
 const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
@@ -21,18 +23,28 @@ const SESSION = 'so-test';
 const YT = 'dQw4w9WgXcQ';
 const PLAYER = `https://www.youtube-nocookie.com/embed/${YT}?autoplay=1`;
 const GEN = '\0gen:';
+/** A four-second WebM (VP8, 32×18, one colour): small enough to keep here, and one any Chromium plays. */
+const CLIP = Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAWUEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggE0TbuMU6uEHFO7a1OsggV+7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjMuMTYuMTAwV0GNTGF2ZjYzLjE2LjEwMESJiECvQAAAAAAAFlSua9euAQAAAAAAAE7XgQFzxYgcPp1mEGXYr5yBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhAX14QDgkLCBILqBEpqBAlWwhFW5gQFV7oEA7AEAAAAAAAACAAASVMNn/HNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjMuMTYuMTAwc3PWY8CLY8WIHD6dZhBl2K9nyKFFo4dFTkNPREVSRIeUTGF2YzYzLjI0LjEwMCBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjA0LjAwMDAwMDAwMAAfQ7Z1Q8PngQCjvYEAAIAQAwCdASogABIAAEcIhYWIhYSIAgICdaoD+AP6AghZDL0A/vnnA//Cy1s0wZ/4WZ/+K1h1nF/4nECjlYEAZACxAQABEBAAGAAYWC/0AAhwAKOVgQDIALEBAAEQEAAYABhYL/QACHAAo5WBASwAsQEAARAQABgAGFgv9AAIcACjlYEBkACxAQABEBAAGAAYWC/0AAhwAKOVgQH0ALEBAAEQEAAYABhYL/QACHAAo5WBAlgAsQEAARAQABgAGFgv9AAIcACjlYECvACxAQABEBAUYABhYL/QACHAAKOVgQMgALEBAAEQEAAYABhYL/QACHAAo5WBA4QAsQEAARAQABgAGFgv9AAIcACjlYED6ACxAQABEBAAGAAYWC/0AAhwAKOVgQRMALEBAAEQEAAYABhYL/QACHAAo5WBBLAAsQEAARAQABgAGFgv9AAIcACjlYEFFACxAQABEBAAGAAYWC/0AAhwAKOVgQV4ALEBAAEQEAAYABhYL/QACHAAo5WBBdwAsQEAARAQABgAGFgv9AAIcACjlYEGQACxAQABEBAAGAAYWC/0AAhwAKOVgQakALEBAAEQEAAYABhYL/QACHAAo5WBBwgAsQEAARAQFGAAYWC/0AAhwACjlYEHbACxAQABEBAAGAAYWC/0AAhwAKOVgQfQALEBAAEQEAAYABhYL/QACHAAo5WBCDQAsQEAARAQABgAGFgv9AAIcACjlYEImACxAQABEBAAGAAYWC/0AAhwAKOVgQj8ALEBAAEQEAAYABhYL/QACHAAo5WBCWAAsQEAARAQABgAGFgv9AAIcACjlYEJxACxAQABEBAAGAAYWC/0AAhwAKOVgQooALEBAAEQEAAYABhYL/QACHAAo5WBCowAsQEAARAQABgAGFgv9AAIcACjlYEK8ACxAQABEBAAGAAYWC/0AAhwAKOVgQtUALEBAAEQEBRgAGFgv9AAIcAAo5WBC7gAsQEAARAQABgAGFgv9AAIcACjlYEMHACxAQABEBAAGAAYWC/0AAhwAKOVgQyAALEBAAEQEAAYABhYL/QACHAAo5WBDOQAsQEAARAQABgAGFgv9AAIcACjlYENSACxAQABEBAAGAAYWC/0AAhwAKOVgQ2sALEBAAEQEAAYABhYL/QACHAAo5WBDhAAsQEAARAQABgAGFgv9AAIcACjlYEOdACxAQABEBAAGAAYWC/0AAhwAKOVgQ7YALEBAAEQEAAYABhYL/QACHAAo5WBDzwAsQEAARAQABgAGFgv9AAIcAAcU7trkbuPs4EAt4r3gQHxggG18IED', 'base64');
+/** Where the test serves the clip, as a file host on the web would, and the same bytes as another clip. */
+const MEDIA = 'https://media.test';
+const CLIP_URL = `${MEDIA}/loop.webm`;
+const OTHER_CLIP_URL = `${MEDIA}/other.webm`;
+/** SvelteKit's paths, as a site at the root of its domain has them. */
+const APP_PATHS = "export const asset = (p) => '/' + p; export const resolve = (p) => p; export const base = '';";
 
 /** Holds the player's address and title as state, so a test can change them on the mounted player. */
 const HARNESS = `<script>
 	import Clean from './clean/${VIDEO_PLAYER_FILE}';
 	import Dev from './dev/${VIDEO_PLAYER_FILE}';
-	let { variant = 'clean', url: first = '', title: firstTitle = '' } = $props();
+	let { variant = 'clean', url: first = '', title: firstTitle = '', poster = null, playback: firstPlayback = 'controls' } = $props();
 	let url = $state(first);
 	let title = $state(firstTitle);
+	let playback = $state(firstPlayback);
 	window.setVideo = (next) => (url = next);
+	window.setPlayback = (next) => (playback = next);
 </script>
 
-{#if variant === 'dev'}<Dev {url} {title} />{:else}<Clean {url} {title} />{/if}
+{#if variant === 'dev'}<Dev {url} {title} {poster} {playback} />{:else}<Clean {url} {title} {poster} {playback} />{/if}
 `;
 
 /** Both variants of the player, compiled for the browser into one script that mounts the harness. */
@@ -45,7 +57,10 @@ async function bundle(): Promise<string> {
     [`dev/${VIDEO_HELPER_FILE}`, VIDEO_JS],
     // The player's own words, as a site in English has them.
     ['clean/visitor-text.js', generateVisitorTextJs(createStarterState('business', 'Test Studio', false))],
-    ['dev/visitor-text.js', generateVisitorTextJs(createStarterState('business', 'Test Studio', false))]
+    ['dev/visitor-text.js', generateVisitorTextJs(createStarterState('business', 'Test Studio', false))],
+    // The poster behind a hosted video's button is the site's own picture helper.
+    ['clean/Image.svelte', IMAGE_SVELTE],
+    ['dev/Image.svelte', IMAGE_SVELTE]
   ]);
   const entry = [
     "import { mount } from 'svelte';",
@@ -61,6 +76,7 @@ async function bundle(): Promise<string> {
         enforce: 'pre',
         resolveId(id, importer) {
           if (id === '\0entry' || id.startsWith(GEN)) return id;
+          if (id === '$app/paths') return '\0$app/paths';
           if (importer?.startsWith(GEN) && id.startsWith('.')) {
             const path = posix.join(posix.dirname(importer.slice(GEN.length)), id);
             if (files.has(path)) return GEN + path;
@@ -69,6 +85,7 @@ async function bundle(): Promise<string> {
         },
         load(id) {
           if (id === '\0entry') return entry;
+          if (id === '\0$app/paths') return APP_PATHS;
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
@@ -101,15 +118,19 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
     site: Frame;
     /** Every request made to a video host so far. */
     hosts: string[];
+    /** Every request the site made for a video file of its own. */
+    clips: string[];
   }
 
   /**
    * The player mounted with these properties. `editor` puts the site in a frame of a stand-in editor, with the real
    * preview bridge (unless `bridgeLater`, which leaves it out until `startBridge`).
    */
-  async function open(variant: 'clean' | 'dev', props: Record<string, unknown>, opts: { editor?: boolean; bridgeLater?: boolean } = {}): Promise<Opened> {
+  async function open(variant: 'clean' | 'dev', props: Record<string, unknown>, opts: { editor?: boolean; bridgeLater?: boolean; reducedMotion?: boolean } = {}): Promise<Opened> {
     const page = await browser.newPage();
+    if (opts.reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' });
     const hosts: string[] = [];
+    const clips: string[] = [];
     const site = `<!doctype html><html><head></head><body><p><a href="#">Before</a></p><div id="app"></div></body></html>`;
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
@@ -117,7 +138,12 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
         if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: script });
         if (url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
         if (url.pathname === '/site') return route.fulfill({ contentType: 'text/html', body: site });
+        if (url.pathname.startsWith('/assets/')) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"/>' });
         return route.fulfill({ contentType: 'text/html', body: opts.editor ? `<!doctype html><title>Editor</title><iframe name="${SESSION}" src="/site" style="width:800px;height:600px;border:0"></iframe>` : site });
+      }
+      if (url.origin === MEDIA) {
+        clips.push(url.pathname);
+        return route.fulfill({ contentType: 'video/webm', body: CLIP });
       }
       hosts.push(route.request().url());
       // The host's player, stood in for: no test reaches the real YouTube or Vimeo.
@@ -128,7 +154,7 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
     await frame.addScriptTag({ url: '/app.js', type: 'module' });
     await frame.waitForFunction('typeof window.mountPlayer === "function"');
     await frame.evaluate(`window.mountPlayer(${JSON.stringify({ variant, ...props })})`);
-    const opened = { page, site: frame, hosts };
+    const opened = { page, site: frame, hosts, clips };
     if (opts.editor && !opts.bridgeLater) await startBridge(opened);
     return opened;
   }
@@ -284,7 +310,7 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
   });
 
   it('in the editor, keeps the whole empty note inside its box on a narrow phone with large text', async () => {
-    const { page, site } = await open('dev', { url: 'https://example.com/tour.mp4' });
+    const { page, site } = await open('dev', { url: 'https://example.com/tour.html' });
     try {
       await page.setViewportSize({ width: 320, height: 900 });
       await site.addStyleTag({ content: 'html { font-size: 32px; line-height: 1.625 } body, p { margin: 0 }' });
@@ -327,7 +353,7 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
   });
 
   it('shows visitors nothing for an empty or unsupported address', async () => {
-    for (const url of ['', 'https://example.com/tour.mp4']) {
+    for (const url of ['', 'https://example.com/tour.html', 'http://example.com/tour.mp4']) {
       const { page, site, hosts } = await open('clean', { url, title: 'Tour' });
       try {
         await settle(site);
@@ -387,8 +413,8 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
 
   it('in the editor, tells the author why there is no video, in a note Edit shows and Preview hides', async () => {
     for (const [url, words] of [
-      ['', /No video yet\. Paste the address of a YouTube or Vimeo video/],
-      ['https://example.com/tour.mp4', /isn’t a single YouTube or Vimeo video/]
+      ['', /No video yet\. Choose a video from Assets, or paste the address of a YouTube or Vimeo video or an MP4 or WebM file/],
+      ['https://example.com/tour.html', /isn’t a single YouTube or Vimeo video or an MP4 or WebM video file/]
     ] as const) {
       const opened = await open('dev', { url, title: 'Tour' }, { editor: true });
       try {
@@ -402,6 +428,176 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
       } finally {
         await opened.page.close();
       }
+    }
+  });
+  const media = (site: Frame) => site.locator('video.so-video__media');
+  /** Whether the clip is paused, as its element says, once it has had time to start. */
+  const paused = (site: Frame) => site.evaluate('document.querySelector("video.so-video__media")?.paused ?? null');
+  const playedFor = (site: Frame) => site.evaluate('document.querySelector("video.so-video__media")?.currentTime ?? 0') as Promise<number>;
+
+  it('plays a video file in the browser’s own player, with its controls, only when the visitor starts it (#1899)', async () => {
+    const { page, site, hosts, clips } = await open('clean', { url: CLIP_URL, title: 'Kiln loop' });
+    try {
+      await expect.poll(() => media(site).count()).toBe(1);
+      const video = media(site);
+      expect(await video.getAttribute('src')).toBe(CLIP_URL);
+      expect(await video.getAttribute('aria-label')).toBe('Kiln loop');
+      expect(await site.evaluate('(() => { const v = document.querySelector("video"); return [v.controls, v.muted, v.loop, v.autoplay, v.playsInline]; })()')).toEqual([true, false, false, false, true]);
+      // Nothing from a video host, and no button or frame of its own.
+      expect(await frames(site)).toBe(0);
+      expect(await site.locator('button').count()).toBe(0);
+      await expect.poll(() => clips.length).toBeGreaterThan(0);
+      await settle(site);
+      expect(await paused(site)).toBe(true);
+      // The browser's own player plays it, in the 16:9 frame.
+      await site.evaluate('document.querySelector("video").muted = true; document.querySelector("video").play()');
+      await expect.poll(() => playedFor(site)).toBeGreaterThan(0.2);
+      const box = (await site.locator('.so-video').boundingBox())!;
+      expect(await video.boundingBox()).toEqual(box);
+      expect(hosts).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('loops a muted clip by itself, with a button that pauses and plays it, and forgets a pause for another clip', async () => {
+    const { page, site } = await open('clean', { url: CLIP_URL, title: 'Kiln loop', playback: 'loop' });
+    try {
+      await expect.poll(() => paused(site)).toBe(false);
+      expect(await site.evaluate('(() => { const v = document.querySelector("video"); return [v.controls, v.muted, v.loop]; })()')).toEqual([false, true, true]);
+      const pause = site.getByRole('button', { name: 'Pause video' });
+      await expect.poll(() => pause.count()).toBe(1);
+      // From the keyboard: the button is in the tab order, and a press pauses the clip.
+      await pause.focus();
+      await page.keyboard.press('Enter');
+      await expect.poll(() => paused(site)).toBe(true);
+      const play = site.getByRole('button', { name: 'Play video' });
+      await expect.poll(() => play.count()).toBe(1);
+      // A pause the visitor chose holds while the page changes around it.
+      await site.evaluate(`window.setPlayback('loop')`);
+      await settle(site);
+      expect(await paused(site)).toBe(true);
+      await play.click();
+      await expect.poll(() => paused(site)).toBe(false);
+      // Paused by something else (the system's media keys): the button says Play, and pressing it plays.
+      await site.evaluate('document.querySelector("video").pause()');
+      await expect.poll(() => play.count()).toBe(1);
+      await play.click();
+      await expect.poll(() => paused(site)).toBe(false);
+      await pause.click();
+      await expect.poll(() => paused(site)).toBe(true);
+      // Another clip is another element, which plays by itself.
+      await site.evaluate(`window.setVideo(${JSON.stringify(OTHER_CLIP_URL)})`);
+      await expect.poll(() => media(site).getAttribute('src')).toBe(OTHER_CLIP_URL);
+      await expect.poll(() => paused(site)).toBe(false);
+      // With controls, the clip stops being a loop: another element, which plays nothing, and makes no sound, by itself.
+      await site.evaluate(`window.setPlayback('controls')`);
+      await expect.poll(() => site.evaluate('document.querySelector("video").controls')).toBe(true);
+      expect(await site.locator('.so-video__toggle').count()).toBe(0);
+      await settle(site);
+      expect(await paused(site)).toBe(true);
+      expect(await site.evaluate('document.querySelector("video").muted')).toBe(false);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('waits to be played for a visitor who asks for reduced motion, and stops when they ask while it plays', async () => {
+    const still = await open('clean', { url: CLIP_URL, title: 'Kiln loop', playback: 'loop' }, { reducedMotion: true });
+    try {
+      const play = still.site.getByRole('button', { name: 'Play video' });
+      await expect.poll(() => play.count()).toBe(1);
+      await settle(still.site);
+      expect(await paused(still.site)).toBe(true);
+      // The visitor can still play it.
+      await play.click();
+      await expect.poll(() => paused(still.site)).toBe(false);
+      // Another clip starts from nothing chosen for the last: paused, its button offering Play.
+      await still.site.evaluate(`window.setVideo(${JSON.stringify(OTHER_CLIP_URL)})`);
+      await expect.poll(() => media(still.site).getAttribute('src')).toBe(OTHER_CLIP_URL);
+      await settle(still.site);
+      expect(await paused(still.site)).toBe(true);
+      await expect.poll(() => play.count()).toBe(1);
+      // And back to the first: still nothing chosen for it.
+      await still.site.evaluate(`window.setVideo(${JSON.stringify(CLIP_URL)})`);
+      await expect.poll(() => media(still.site).getAttribute('src')).toBe(CLIP_URL);
+      await settle(still.site);
+      expect(await paused(still.site)).toBe(true);
+    } finally {
+      await still.page.close();
+    }
+    const moving = await open('clean', { url: CLIP_URL, title: 'Kiln loop', playback: 'loop' });
+    try {
+      await expect.poll(() => paused(moving.site)).toBe(false);
+      await moving.page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect.poll(() => paused(moving.site)).toBe(true);
+      expect(await moving.site.getByRole('button', { name: 'Play video' }).count()).toBe(1);
+      // No longer asked for, it plays by itself again; a pause the visitor chose then holds through asking and stopping.
+      await moving.page.emulateMedia({ reducedMotion: 'no-preference' });
+      await expect.poll(() => paused(moving.site)).toBe(false);
+      await moving.site.getByRole('button', { name: 'Pause video' }).click();
+      await expect.poll(() => paused(moving.site)).toBe(true);
+      await moving.page.emulateMedia({ reducedMotion: 'reduce' });
+      await moving.page.emulateMedia({ reducedMotion: 'no-preference' });
+      await settle(moving.site);
+      expect(await paused(moving.site)).toBe(true);
+      // Resumed by something else after that pause, it still stops when they ask for reduced motion.
+      await moving.site.evaluate('document.querySelector("video").play()');
+      await expect.poll(() => paused(moving.site)).toBe(false);
+      await moving.page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect.poll(() => paused(moving.site)).toBe(true);
+    } finally {
+      await moving.page.close();
+    }
+  });
+
+  it('in the editor, keeps a video file still and out of the way in Edit, and plays a loop in Preview', async () => {
+    const opened = await open('dev', { url: CLIP_URL, title: 'Kiln loop', playback: 'loop' }, { editor: true });
+    const { page, site } = opened;
+    try {
+      await expect.poll(() => media(site).count()).toBe(1);
+      await settle(site);
+      // Edit: inert, so a click lands on the section around it, and still.
+      expect(await site.evaluate('document.querySelector("video").inert')).toBe(true);
+      expect(await site.evaluate('document.querySelector(".so-video__toggle")?.inert ?? true')).toBe(true);
+      expect(await paused(site)).toBe(true);
+      await mode(opened, 'preview');
+      await expect.poll(() => site.evaluate('document.querySelector("video").inert')).toBe(false);
+      await expect.poll(() => paused(site)).toBe(false);
+      // Back to Edit: it stops, and is out of the way again.
+      await mode(opened, 'edit');
+      await expect.poll(() => paused(site)).toBe(true);
+      expect(await site.evaluate('document.querySelector("video").inert')).toBe(true);
+      // A clip with controls that a visitor started in Preview stops on the way back to Edit too.
+      await site.evaluate(`window.setPlayback('controls')`);
+      await mode(opened, 'preview');
+      await expect.poll(() => site.evaluate('document.querySelector("video").inert')).toBe(false);
+      await site.evaluate('document.querySelector("video").muted = true; document.querySelector("video").play()');
+      await expect.poll(() => paused(site)).toBe(false);
+      await mode(opened, 'edit');
+      await expect.poll(() => paused(site)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('puts the poster behind a YouTube or Vimeo video’s Play button, loading nothing from the host until it is pressed', async () => {
+    const poster = { src: '/assets/studio-1a2b3c4d.jpg', alt: 'A description the poster never uses', width: 1600, height: 900 };
+    const { page, site, hosts } = await open('clean', { url: `https://youtu.be/${YT}`, title: 'Tour', poster });
+    try {
+      const img = site.locator('img.so-video__poster');
+      await expect.poll(() => img.count()).toBe(1);
+      expect(await img.getAttribute('src')).toBe('/assets/studio-1a2b3c4d.jpg');
+      expect(await img.getAttribute('alt')).toBe('');
+      // It fills the frame, under the button, which a click still reaches.
+      expect(await img.boundingBox()).toEqual(await site.locator('.so-video').boundingBox());
+      const button = site.getByRole('button', { name: /Play video\s*Tour\s*Loads the player from YouTube/ });
+      expect(hosts).toEqual([]);
+      await button.click();
+      await expect.poll(() => frames(site)).toBe(1);
+      expect(await img.count()).toBe(0);
+    } finally {
+      await page.close();
     }
   });
 });

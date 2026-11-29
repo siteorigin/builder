@@ -5,6 +5,8 @@ import type { EditOperation } from '@shared/ops';
 import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { refKey, sameRef, slotChildren, slotFallback } from '@shared/types';
 import { showsPart } from '@shared/page-shell';
+import { pageLanguage, siteLanguage } from '@shared/languages';
+import { shownShellRoots } from '@shared/shell-languages';
 import { scopeForWidth } from '@shared/styles';
 import { childLists, codeTakesOverrides, displayName, findParent, subtreeIds } from '@engine/tree';
 import { aiActivity, api, applyOps, commitDraft, getState, markDraft, selectSlot, setOverlay, setState, showLayer, toast, useStore } from '../store';
@@ -901,7 +903,7 @@ export function LayersPanel() {
         ) : layout ? (
           <>
             <SectionLabel id="layers-sec-header" icon={<PanelTop />} label="Shared header" />
-            <TreeList state={st} owner={HEADER} tree={st.site.shell.header} ids={st.site.shell.header.rootIds} depth={0} onMenu={onMenu} path={IN_HEADER} labelledBy="layers-sec-header" />
+            <TreeList state={st} owner={HEADER} tree={st.site.shell.header} ids={shownShellRoots(st.site.shell.header, siteLanguage(st.site), siteLanguage(st.site))} depth={0} onMenu={onMenu} path={IN_HEADER} labelledBy="layers-sec-header" />
             <SectionLabel id="layers-sec-layout" icon={<LayoutTemplate />} label="Layout of every entry" />
             {layout.tree.rootIds.length > 0 ? (
               <TreeList state={st} owner={layout.owner} tree={layout.tree} ids={layout.tree.rootIds} depth={0} onMenu={onMenu} path={TOP} labelledBy="layers-sec-layout" />
@@ -914,14 +916,14 @@ export function LayersPanel() {
               </div>
             )}
             <SectionLabel id="layers-sec-footer" icon={<PanelBottom />} label="Shared footer" />
-            <TreeList state={st} owner={FOOTER} tree={st.site.shell.footer} ids={st.site.shell.footer.rootIds} depth={0} onMenu={onMenu} path={IN_FOOTER} labelledBy="layers-sec-footer" />
+            <TreeList state={st} owner={FOOTER} tree={st.site.shell.footer} ids={shownShellRoots(st.site.shell.footer, siteLanguage(st.site), siteLanguage(st.site))} depth={0} onMenu={onMenu} path={IN_FOOTER} labelledBy="layers-sec-footer" />
           </>
         ) : (
           <>
             {showsPart(page, 'header') && (
               <>
                 <SectionLabel id="layers-sec-header" icon={<PanelTop />} label="Shared header" />
-                <TreeList state={st} owner={HEADER} tree={st.site.shell.header} ids={st.site.shell.header.rootIds} depth={0} onMenu={onMenu} path={IN_HEADER} labelledBy="layers-sec-header" />
+                <TreeList state={st} owner={HEADER} tree={st.site.shell.header} ids={shownShellRoots(st.site.shell.header, pageLanguage(st.site, page), siteLanguage(st.site))} depth={0} onMenu={onMenu} path={IN_HEADER} labelledBy="layers-sec-header" />
               </>
             )}
             <SectionLabel id="layers-sec-page" icon={<FileText />} label="Page content" />
@@ -948,7 +950,7 @@ export function LayersPanel() {
             {showsPart(page, 'footer') && (
               <>
                 <SectionLabel id="layers-sec-footer" icon={<PanelBottom />} label="Shared footer" />
-                <TreeList state={st} owner={FOOTER} tree={st.site.shell.footer} ids={st.site.shell.footer.rootIds} depth={0} onMenu={onMenu} path={IN_FOOTER} labelledBy="layers-sec-footer" />
+                <TreeList state={st} owner={FOOTER} tree={st.site.shell.footer} ids={shownShellRoots(st.site.shell.footer, pageLanguage(st.site, page), siteLanguage(st.site))} depth={0} onMenu={onMenu} path={IN_FOOTER} labelledBy="layers-sec-footer" />
               </>
             )}
           </>

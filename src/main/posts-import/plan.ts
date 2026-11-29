@@ -7,7 +7,8 @@
  */
 import type { AssetRecord, CollectionTaxonomy, EntryDoc, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionHasBody, collectionKind, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isSyncedCollection, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
+export { postImportTargetProblem } from '@shared/collections';
+import { POSTS_COLLECTION_ID, archiveFolders, archiveRouteOwner, postImportTargetProblem, collectionHasBody, collectionKind, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isSyncedCollection, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
 import { archivePathTail, archiveRoute } from '@shared/archives';
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
@@ -387,24 +388,6 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
   };
 }
 
-/**
- * Why posts can't be imported into collection `collectionId` of `state` (null: Posts, which the import makes when the
- * project has none), or null. A collection named must still be there. Posts are articles with text and pages of their
- * own: a collection of records takes its entries from a spreadsheet instead, and one synced from a source has its
- * entries written by the source alone.
- */
-export function postImportTargetProblem(state: ProjectState, collectionId: string | null): string | null {
-  const id = collectionId ?? POSTS_COLLECTION_ID;
-  const c = Object.hasOwn(state.collections, id) ? state.collections[id] : undefined;
-  if (!c) return collectionId === null ? null : 'That collection is no longer in the project. Choose Import posts from the collection to import into.';
-  const name = c.settings.name;
-  if (collectionKind(c.settings) !== 'editorial') return `The ${name} collection holds records rather than articles, so posts can’t be imported into it. Import them into a collection of articles.`;
-  if (isSyncedCollection(c.settings)) return `The ${name} collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.`;
-  if (!collectionHasBody(c.settings)) return `Entries of the ${name} collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.`;
-  // Imported posts keep their old permalinks working, which needs pages of their own to send visitors to.
-  if (!hasDetailPages(c.settings)) return `The ${name} collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.`;
-  return null;
-}
 
 /**
  * Plans `source` into `state`'s collection `collectionId` (absent or null: Posts, made when the project has none; one
@@ -425,13 +408,15 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const mount = siteMount(state.site);
   // A new Posts collection has an archive at its address; an existing one, only when it says so.
   const archived = !existing || hasArchivePages(existing.settings);
+  // The folders its archive pages are in: the built-in ones, and its own groupings' (see archiveFolders).
+  const folders = archiveFolders(existing?.settings);
   const target = postImportTargetProblem(state, opts.collectionId ?? null);
   // An export of pages alone makes no collection, and needs none (#1847): only posts need one they can go into.
   const withPosts = source.posts.length > 0;
   const pagesIn = source.pages ?? [];
   if (target && (withPosts || !pagesIn.length)) problems.push(target);
   if (!existing && !target && withPosts) {
-    const holder = taken.get(lower(route))?.label ?? owners.find((o) => underArchiveFolder(route, o.route))?.label ?? archiveRouteOwner(state, route)?.label;
+    const holder = taken.get(lower(route))?.label ?? owners.find((o) => underArchiveFolder(route, o.route, folders))?.label ?? archiveRouteOwner(state, route)?.label;
     if (holder) problems.push(`The posts would go to ${route}, which is the address of ${holder}. Move that first, then import again.`);
     if (Object.keys(state.collections).length >= 20) problems.push('The project already has as many collections as it can, and it has no Posts collection to import into.');
   }
@@ -559,7 +544,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const pageRoutes = new Map<string, string>();
   const pageRoute = new Map<string, string>();
   // The collection's own address and its archive folders, while the import makes it or files posts in it.
-  const forCollection = (r: string) => withPosts && !target && (lower(r) === lower(route) || (archived && underArchiveFolder(route, r)));
+  const forCollection = (r: string) => withPosts && !target && (lower(r) === lower(route) || (archived && underArchiveFolder(route, r, folders)));
   // Every part of a page's address is a folder of the website, which some computers can't make with a device's name.
   const freeForPage = (r: string, id?: string) => r !== '/' && !validateRoute(r) && !r.slice(1, -1).split('/').some(isDeviceName) && (!taken.has(lower(r)) || ownAddress(r, id)) && !planned.has(lower(r)) && !pageRoutes.has(lower(r)) && !forCollection(r) && !archiveRouteOwner(state, r);
   const oldAt = (p: SourcePage) => (p.oldPath ? onWebsite(mount, p.oldPath) : null);
@@ -767,7 +752,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
               ? 'an imported page has that address'
               : (oldClaims.get(lower(from)) ?? 0) > 1 || redirects.has(lower(from))
                 ? 'another imported post had it too'
-                : (archived && underArchiveFolder(route, from)) || archiveRouteOwner(state, from)
+                : (archived && underArchiveFolder(route, from, folders)) || archiveRouteOwner(state, from)
                   ? 'it is kept for a collection’s archive pages'
                   : '';
       if (why === '') {
@@ -1000,7 +985,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       }
       if (planned.has(k)) return lose('it is the address of an imported post');
       if (lower(to) === k) return null;
-      const reserved = underArchiveFolder(route, from) && archivePathTail(route, from) !== null;
+      const reserved = underArchiveFolder(route, from, folders) && archivePathTail(route, from, folders) !== null;
       const holder = taken.get(k) ?? archiveRouteOwner(state, from, collectionId);
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));

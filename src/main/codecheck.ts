@@ -14,7 +14,7 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { CodePropsTaken } from '@shared/api';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
 import { CODE_TEXT_ATTR, CODE_TEXT_HOOK, codeTextField, parseCodeTextPath } from '@shared/code-text';
-import { codeTakesBlocks, effectiveTokens, propKey, resolveTable, slotIdent } from '@generator/index';
+import { codeTakesBlocks, effectiveTokens, propKey, resolveTable, resolveVideo, slotIdent } from '@generator/index';
 import { SO_STAGGER_ATTR, codeTakesEntrance } from '@engine/tree';
 import { getTheme } from '@catalogue/index';
 import { axesOf } from '@shared/variants';
@@ -965,6 +965,9 @@ function codeValue(schema: PropDef, value: unknown, depth = 0): { value: unknown
       return codeTakesBlocks(schema) ? undefined : { value: richTextToParagraphs(toRichText(value, schema.plainAs)) };
     case 'token':
       return isRecord(value) && typeof value.token === 'string' ? { value: `var(${tokenVar(value.token)})` } : undefined;
+    case 'video':
+      // An address reaches the code as it is; a library video's file depends on the site.
+      return isRecord(value) && typeof value.url === 'string' && !('assetId' in value) ? { value: resolveVideo(value, { state: { assets: { assets: {} } } as never }) } : undefined;
     case 'object': {
       if (!isRecord(value) || !isRecord(schema.fields)) return undefined;
       const out: Record<string, unknown> = {};

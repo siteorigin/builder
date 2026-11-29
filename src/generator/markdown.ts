@@ -468,7 +468,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
     addPlain(props.note);
   };
 
-  /** What the theme's own code components show: their words around the table, form or video, and a table's cells. */
+  /** What the theme's own code components show: their words around the table, form, video or recording, and a table's cells. */
   const code = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode, scope: Scope) => {
     // Hidden whole by its placement inside a design (a page's own placements are left out before they are walked).
     if (codePartsHidden(def, n, ['root'])) return;
@@ -488,14 +488,26 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
     // As the compact map shows them: the map's address and link, then its caption.
     if (which === 'block.map') return void (place(), addPlain(props.caption));
     if (which === 'block.embed') return void addPlain(props.caption);
-    if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video' && which !== 'media.map' && which !== 'media.embed') return;
+    const audio = which === 'media.audio' || which === 'block.audio';
+    if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video' && which !== 'media.map' && which !== 'media.embed' && !audio) return;
     const words = (key: string) => (Array.isArray(props[key]) ? addRich(props[key]) : addPlain(props[key]));
-    words('eyebrow');
-    // The release's own sections take their heading's level from their placement; another theme's form keeps its code's.
-    const fixed = which === 'block.signup' ? 3 : 2;
-    addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || fixed);
-    words('lead');
+    if (which !== 'block.audio') {
+      words('eyebrow');
+      // The release's own sections take their heading's level from their placement; another theme's form keeps its code's.
+      const fixed = which === 'block.signup' ? 3 : 2;
+      addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || fixed);
+      words('lead');
+    }
+    // A recording (#1945) is read as its title, who made it, and what is said in it: the transcript visitors can open.
+    if (audio) {
+      addPlain(props.title);
+      addPlain(props.artist);
+      if (Array.isArray(props.transcript)) addRich(props.transcript);
+      return;
+    }
     if (which === 'media.map') place();
+    // A form's privacy notice, with its links: what its answers are used for.
+    if (isFormContract(which)) return words('privacyNotice');
     if (which !== 'data.table') return;
     const caption = typeof props.caption === 'string' ? inline(props.caption) : '';
     if (caption) add(`**${caption}**`);

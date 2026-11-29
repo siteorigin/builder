@@ -134,6 +134,8 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
   it.each([
     ['Multilingual', 'site-settings'],
     ['Plausible', 'site-integrations'],
+    ['Google Search Console', 'site-verification'],
+    ['msvalidate', 'site-verification'],
     ['Head HTML', 'site-code'],
     ['SearchSocket', 'site-search'],
     ['llms.txt', 'site-agents'],

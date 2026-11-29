@@ -15,6 +15,8 @@
 import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { isAppearPreset, isBinding, slotFallback } from '@shared/types';
 import { showsPart, type ShellPart } from '@shared/page-shell';
+import { pageLanguage, siteLanguage } from '@shared/languages';
+import { shellFor } from '@engine/tree';
 import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
 import { siteEntries } from '@shared/collections';
@@ -77,7 +79,7 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.pricing.plans': ['9048dd0c21381e11b9a6a352e6ceaaeccd8bd6670afc9806d7f4ad3179466c84', '25838a469ed5734ac70f19d7f4d3a9efa03b4337e881265e1e21c1448cb76d93'],
   'foundation.pricing.compare': ['094577cbb9ed1264bfa24056ab4d371b76a73cf66a97c206f5295fca5221bdc8', 'addefdeb2490d99eb0e20deda92d93f53cbb75f273e546a9d8b79944f79f574c'],
   'foundation.data.table': ['fa52787d1be9e06fa279bd87f54c41d4bbff63db7e5bb3de39c5ad78a8612d0f', '2d3ba8bb143b9091ec92c9860c4e3a14d959398f8b5cf4e01c4145f8fbdf3e78'],
-  'foundation.faq.list': ['5174eb0c3f00db35183ac1b66241bab39a10591735db454c47885e59d6680088', 'bb1fc95b30dd2d50da30cc7022193795c317cec5de0f612b5d0df5c66f1aaa0c'],
+  'foundation.faq.list': ['62a09467a2629a8c4583b260bd29df33418cb28636c9cd3df7f96eae3fc00c10', '15312dcb291fdb06990df960a8daaf8588d6fd41dff8b7a87044f248af2b4ca8'],
   'foundation.blog.featured': ['5a557af583a707aecaff2a3bd57f6705e635149cdd31c84e88283cd8e60537e1', '0da7e9574d1f1e76f91ad9786bf3de3cde676803f28d9584d771aa61d3f13382'],
   'foundation.blog.grid': ['ae0bc1a6465ea340f9d7320a72053db67e7df9480fca835e7af39a73689a47c2', '3a9b61fca4b5db1eb8d3be5e0526cb35d39e3db5d67e9cebeee8e01ba5ce3162'],
   'foundation.blog.list': ['fd46130f7336e32e1511854809b32734e11b94d466376f24e8a50d25f6ab8243', '4b6844e492cfc90b05f6f9d0d0aacb5f2618010836e4aa4eb051023560e34e2f'],
@@ -89,6 +91,9 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.block.callout': ['d3fa64ead5107696e802520114b8340ba9402d6bb950bc62b07e11a621dd72a9', 'f87223fe9a661e51787e25366a496a8ad55d7cfaf7d090874467d27087a98578'],
   'foundation.block.download': ['50c7679a218a74bb8f8fefebc0946d0c067844aa01ed5d21c1de7cbfb6ff29bb', '740c4ab97aa016ac5740f58e72d1e478c8dacf47ad9a6b6c0bf7c55e70ae11a8'],
   'foundation.block.facts': ['058227e4cc1f92d06f65e7acec3fbfe5de146bdf87a4e96332a6842bde1bd320', '143fb46282d5a14bae33c7311673a704dd7182c85bf416028187df6887e800d0'],
+  // The browser's own audio player and transcript disclosure (#1945) need no script.
+  'foundation.media.audio': ['866cf15259267d9b73e3988a494d7dca2f06ec23796ac2ca15f608d845d788b6', 'eae326dd1087c30e8ee8dcbbc2fdd9de9665de6588d5ccf05b9322d10eb8fcf3'],
+  'foundation.block.audio': ['f1967c8e302b63feea10e6614f4ec597be1e35ed947fed6fd929a8b80f969f2d', 'd5e83bbd5d24bfc4092a842969b5252fc3e8adeddd25a287af9b278d86a61fc4'],
   'foundation.shell.footer': ['d70661c2a533ffc71d162dab1bb75707aead2ad1b78d26236e3b7bfac345a19e', 'dd60fd0df240fc2a81c4835043bed2282fcef336556ef06397b63bcc05d10d3c']
 };
 
@@ -256,12 +261,14 @@ class Checker {
     const site = this.siteBlocker();
     if (site) return site;
     if (this.addressesTaken().has(pageFile(page))) return { static: false, blocker: 'address' };
-    // In the order the page shows them: the header, the page's own content, the footer.
+    // In the order the page shows them: the header, the page's own content, the footer, each in the page's language
+    // (src/shared/shell-languages.ts).
     const shell = state.site?.shell;
+    const shown = (tree: NodeTree | undefined) => (tree && typeof tree === 'object' && Array.isArray(tree.rootIds) && tree.nodes && typeof tree.nodes === 'object' ? shellFor(tree, pageLanguage(state.site, page), siteLanguage(state.site)) : tree);
     const trees: Array<[NodeTree | undefined, ShellPart | undefined]> = [
-      [shell?.header, 'header'],
+      [shown(shell?.header), 'header'],
       [page, undefined],
-      [shell?.footer, 'footer']
+      [shown(shell?.footer), 'footer']
     ];
     for (const [tree, part] of trees) {
       if (part && !showsPart(page, part)) continue;

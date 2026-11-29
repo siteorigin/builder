@@ -99,6 +99,19 @@ describe('change descriptions', () => {
     expect(changes[1].operations).toEqual(['node.setStyle']);
   });
 
+  it('names search engine verification and integrations among the site settings a turn changed', () => {
+    const { state } = project();
+    const { changes } = run(state, [() => [{ type: 'site.update', verification: { google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' }, integrations: { fathom: { siteId: 'ABCDEFGH' } } }]]);
+    // Each in its own entry, opening its own section of Site styles.
+    expect(changes.map((c) => [c.label, c.view])).toEqual([
+      ['Changed the site integrations', { kind: 'siteStyles', section: 'site-integrations' }],
+      ['Changed the site search engine verification', { kind: 'siteStyles', section: 'site-verification' }]
+    ]);
+    // Each named only when it changed.
+    expect(run(state, [() => [{ type: 'site.update', verification: { bing: '0123456789ABCDEF0123456789ABCDEF' } }]]).changes.map((c) => c.label)).toEqual(['Changed the site search engine verification']);
+    expect(run(state, [() => [{ type: 'site.update', integrations: { fathom: null } }]]).changes.map((c) => c.label)).toEqual(['Changed the site integrations']);
+  });
+
   it('describes properties by their labels, and shared header edits with a link to the element', () => {
     const { state } = project();
     const header = { kind: 'shell' as const, id: 'header' };

@@ -117,10 +117,11 @@ export interface LinkValue {
    */
   query?: string;
   /**
-   * On a `collection` link: the archive of one of the collection's categories or tags, in place of its index. Only an
-   * entry's linked terms (`categories.links`, `tags.links`) are given one, as the site is generated; it is never stored.
+   * On a `collection` link: the archive of one term of the collection's groupings, in place of its index. Only an
+   * entry's linked terms (`terms.<grouping>.links`, `categories.links`, `tags.links`) are given one, as the site is
+   * generated; it is never stored.
    */
-  term?: { taxonomy: 'categories' | 'tags'; id: string };
+  term?: { taxonomy: string; id: string };
   newTab?: boolean;
   /**
    * What a web address link says about where it goes (a paid placement, an untrusted citation): kept on `url` links
@@ -135,6 +136,18 @@ export interface ImageValue {
   alt: string;
   decorative?: boolean;
 }
+
+/**
+ * The video a video property plays (#1899): a library video, by its ID, or the address the author pasted (a YouTube or
+ * Vimeo video, or an MP4 or WebM file on the web). Always exactly one of the two; `{ url: '' }` is no video.
+ */
+export type VideoValue = { assetId: string } | { url: string };
+
+/**
+ * The recording an audio property plays (#1945): a library recording, by its ID, or the https:// address the author
+ * pasted. Always exactly one of the two; `{ url: '' }` is no recording.
+ */
+export type AudioValue = { assetId: string } | { url: string };
 
 /**
  * Where a value is: in an element (`owner`, `nodeId`) or in a component property's starting value (`definitionId`);
@@ -342,6 +355,22 @@ export interface ImageProp extends PropBase {
    */
   copyEditable?: true;
 }
+/**
+ * A video to play: a library video, or an address (see VideoValue). A code component receives the address its player
+ * reads (src/generator/video.ts): a library video's file in the site, or the pasted address as it is.
+ */
+export interface VideoProp extends PropBase {
+  type: 'video';
+  default: VideoValue;
+}
+/**
+ * A recording to play: a library recording, or an address (see AudioValue). A code component receives what its
+ * player reads (shared/audio.ts ResolvedAudio): the file's address and, for a library recording, its download name.
+ */
+export interface AudioProp extends PropBase {
+  type: 'audio';
+  default: AudioValue;
+}
 export interface IconProp extends PropBase {
   type: 'icon';
   default: string;
@@ -377,6 +406,8 @@ export type ScalarPropSchema =
   | EnumProp
   | LinkProp
   | ImageProp
+  | VideoProp
+  | AudioProp
   | IconProp
   | ChoicesProp
   | TokenProp;
@@ -491,6 +522,12 @@ interface NodeBase {
   unless?: Condition;
   /** Optional anchor ID for in-page links. */
   anchor?: string;
+  /**
+   * Only on a top-level node of the shared header or footer: the language whose pages show it (a lower-case code such
+   * as "es"), with that part's other nodes marked the same, in place of its nodes marked with none, which every other
+   * page shows (src/shared/shell-languages.ts). Absent: shown on the pages of every language without nodes of its own.
+   */
+  language?: string;
   /**
    * Where the node came from when its component placement was detached: the design's key (as in its class names), the
    * node there, and the options that styled it. The node carries inert copies of those classes (`so--d-…`), which no
@@ -1175,6 +1212,11 @@ export interface SiteDoc {
    * has its own order, which only the author changes.
    */
   headerMenuOrder?: 'follow';
+  /**
+   * Whether the shared header lists the site's other languages (src/shared/language-switcher.ts): links at the end of
+   * its menu from each page to the same page in each other language, else to that language's Home. Absent: none.
+   */
+  languageSwitcher?: boolean;
   themeId: string;
   /** Shared header and footer instances. */
   shell: { header: NodeTree; footer: NodeTree };
@@ -1257,6 +1299,24 @@ export interface SiteDoc {
   globalCss?: string;
   /** Services added in Site settings, each set up from what the author chose (src/shared/integrations.ts). */
   integrations?: SiteIntegrations;
+  /**
+   * The website asks each visitor before it loads analytics and marketing: the integrations and the head code's
+   * scripts wait until they accept (src/generator/privacy-consent.ts). Absent: everything loads with the page.
+   */
+  privacyConsent?: true;
+  /**
+   * The codes search engines gave to prove the site is the author's, by service (src/shared/site-verification.ts): the
+   * published website writes each one's <meta> tag. Kept only while one is set.
+   */
+  verification?: SiteVerification;
+}
+
+/** A site's search engine verification codes, each the bare code its service gave. */
+export interface SiteVerification {
+  /** Google Search Console's, for its google-site-verification tag. */
+  google?: string;
+  /** Bing Webmaster Tools', for its msvalidate.01 tag. */
+  bing?: string;
 }
 
 /**
@@ -1268,10 +1328,21 @@ export interface NotFoundLink {
   link: { type: 'page' | 'collection'; target: string };
 }
 
-/** The integrations added to a site, each under its own key while it is added. */
+/** The integrations added to a site, each under its own key while it is added (src/shared/integrations.ts). */
 export interface SiteIntegrations {
   /** Fathom Analytics, by the site ID from Fathom's own settings. */
   fathom?: { siteId: string };
+  /**
+   * Plausible Analytics, by the site's domain as Plausible knows it, or the script ID of its own snippet (pa-…); `host`
+   * serves it from the author's own address.
+   */
+  plausible?: { site: string; host?: string };
+  /** Umami, by the website ID from Umami's own settings; `host` is the author's own Umami, else Umami Cloud. */
+  umami?: { websiteId: string; host?: string };
+  /** Cloudflare Web Analytics, by the token in its JS snippet. */
+  cloudflare?: { token: string };
+  /** Google Analytics 4, by the measurement ID of the site's web data stream. */
+  googleAnalytics?: { measurementId: string };
 }
 
 /**
@@ -1349,8 +1420,14 @@ export interface AssetRecord {
   width?: number;
   height?: number;
   hash: string;
-  /** A document is a file visitors download (a PDF, a spreadsheet), linked to rather than shown. */
-  kind: 'image' | 'font' | 'document';
+  /**
+   * A document is a file visitors download (a PDF, a spreadsheet), linked to rather than shown. A video is an MP4 or
+   * WebM clip the site plays in its own player (#1899), and audio an MP3, M4A, Ogg or WAV recording the site plays in a
+   * native audio player (#1945), each stored as it was added.
+   */
+  kind: 'image' | 'font' | 'document' | 'video' | 'audio';
+  /** For audio: how long the recording plays, in seconds, when its file's headers say. */
+  duration?: number;
   /**
    * Generated copies for responsive srcsets, narrowest first: smaller copies in the picture's own format, and WebP and
    * AVIF sets that reach its full width. Each copy's format is its file's extension (see shared/picture-formats.ts).

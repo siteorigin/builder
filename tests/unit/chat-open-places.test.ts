@@ -120,3 +120,33 @@ describe('places Chat opens in the editor (#1937)', () => {
     expect(store.getState().templateMode).toBeNull();
   });
 });
+
+describe('external sources and imported posts Chat opens (#1964)', () => {
+  beforeEach(() => {
+    mountedDialog = null;
+    const state = project();
+    store.setState({ snapshot: { state, revision: 1, workspaceKey: 'w#1' } as unknown as ProjectSnapshot, pageId: state.site.homePageId, leftTab: 'pages', layersView: 'tree', modal: null, templateMode: null, definitionMode: null, post: null, toasts: [], settings: { developerMode: false }, remote: { phase: 'idle' } });
+  });
+
+  it("opens Connect external source for a collection, with the settings Chat drafted, only on the project's own computer", () => {
+    const draft = { sourceId: 'journal', name: 'Journal feed', adapter: 'rest', collectionId: 'journal', config: { url: 'https://feed.example.test/posts' } };
+    openFromChat({ kind: 'sourceSettings', collectionId: 'journal', draft }, () => true);
+    expect(store.getState().modal).toEqual({ kind: 'source-settings', collectionId: 'journal', opening: 'w#1', draft });
+    // A guest in a live session never opens the host's sources.
+    store.setState({ modal: null, remote: { phase: 'connected' } });
+    openFromChat({ kind: 'sourceSettings', collectionId: 'journal' }, () => true);
+    expect(store.getState().modal).toBeNull();
+    expect(lastToast()).toMatch(/project's own computer/);
+  });
+
+  it("starts the import of posts as Content's Import posts does, and none for a request no longer followed", async () => {
+    const asked: string[] = [];
+    const project = (globalThis as unknown as { window: { builder: { project: Record<string, unknown> } } }).window.builder.project;
+    project.reviewPostImport = async (kind: string) => (asked.push(kind), { ok: false });
+    openFromChat({ kind: 'postImport', importKind: 'wordpress' }, () => true);
+    await vi.waitFor(() => expect(asked).toEqual(['wordpress']));
+    openFromChat({ kind: 'postImport', importKind: 'markdown' }, () => false);
+    for (let i = 0; i < 5; i++) await settle();
+    expect(asked).toEqual(['wordpress']);
+  });
+});

@@ -7,13 +7,14 @@
  * connect, takes an address, or changes where a source is read or which of the user's secrets it signs in with.
  */
 import { z } from 'zod';
-import type { ProjectState, SourceDoc, SourceMapping } from '@shared/types';
+import type { ProjectState, SourceConfig, SourceDoc, SourceMapping, SourceRemoval } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import type { SourceDroppedLinks } from '@shared/api';
-import { droppedLinksText, isSourceId, MAX_CONVERTER, sourceFingerprint, type SourceWriteGrant } from '@shared/sources';
+import type { SourceDroppedLinks, SourceSettingsDraft, SourceSyncResult } from '@shared/api';
+import { droppedLinksText, isSourceId, MAX_CONVERTER, sourceFingerprint, type SourceConnectGrant, type SourceWriteGrant } from '@shared/sources';
 import { collectionsSummary } from './context';
 import type { ToolHost, ToolOutcome } from './tools';
 import { applyFailure, toolError } from './result';
+import { TYPED_YES } from '@shared/api';
 
 /** Where a write was found wanting: its text (with its line), running it, the records it gave, or the collection they go in. */
 export interface SourceToolIssue {
@@ -56,7 +57,54 @@ export interface SourceToolHost {
   verify(sourceId: string, change: SourceConversion): Promise<SourceVerifyResult>;
   /** Once the tested change has landed: let the source go on signing in with the user's secrets, as before it. */
   approve(ticket: string): Promise<boolean>;
+  /**
+   * Connect a collection to an external source, or change the source it has (#1964): `change` over its saved settings,
+   * checked, then, when it reads somewhere the author has not allowed here, `confirm` asks them (the app's own question,
+   * never the model's) before anything is read, then tested against what the source has now, writing nothing: the one
+   * operation that saves it, if it passes. Settings that name a secret not saved on this computer are not tested: the
+   * draft comes back for the author to finish in Connect external source.
+   */
+  connect?(change: SourceConnectChange, confirm: (review: SourceConnectReview) => Promise<boolean>): Promise<SourceConnectResult>;
+  /** Once the tested connection has landed: the author allowed those settings to be read, and sign in, on this computer. */
+  approveConnect?(ticket: string): Promise<boolean>;
+  /** Sync source `sourceId` into its collection now, as one of this run's changes: only settings allowed on this computer. */
+  sync?(sourceId: string): Promise<SourceSyncResult>;
 }
+
+/** What connect_external_source asks of a collection's source, its settings in the shape a source keeps them. */
+export interface SourceConnectChange {
+  collectionId: string;
+  adapter?: string;
+  name?: string;
+  /** Settings its kind takes; for a source it already has of the same kind, each left out stays as saved. */
+  config?: Partial<Omit<SourceConfig, 'credentials'>>;
+  /** The secret its CMS token is, by name. */
+  token?: string;
+  removal?: SourceRemoval;
+  mapping?: SourceMapping;
+}
+
+/** What the author is asked before a source is read somewhere new to them (#1964): all of it from the main process. */
+export interface SourceConnectReview {
+  collection: string;
+  /** The kind of source, as Connect external source names it. */
+  kind: string;
+  created: boolean;
+  /** Where it is read now (a source already saved), and where it would be. */
+  before?: { host: string; where: string };
+  after: { host: string; where: string };
+  /** The secrets it signs in with, by name. */
+  secrets: string[];
+  /** Those not saved on this computer yet: Connect external source opens for the author to enter them, once allowed. */
+  missing: string[];
+  /** For a source already saved: what changes in what it sends (sourceRequestChanges). */
+  changes: string[];
+}
+
+export type SourceConnectResult =
+  | ({ ok: true; operation: EditOperation; grant: SourceConnectGrant; ticket: string; sourceId: string; isNew: boolean; asked: boolean; records: unknown[] } & SourceTestCounts)
+  | { ok: false; code: 'missing-secrets'; message: string; draft: SourceSettingsDraft; missing: string[] }
+  | { ok: false; code?: string; message: string; issues?: SourceToolIssue[]; recoverable: boolean };
 
 const sourceId = z.string().min(1).max(60).describe('From read_project sources.');
 const path = z.string().min(1).max(200);
@@ -93,6 +141,80 @@ export const WRITE_SOURCE_ARGS = z
       .describe('Where each detail is read in a record, as a path such as "fields.title", "author.name" or "tags[0]". A detail left out keeps the source kind\'s own reading. Leave out to write converter instead.')
   })
   .strict();
+
+/** The kinds of source connect_external_source sets up, as SOURCE_ADAPTERS names them. */
+const KINDS = ['rest', 'graphql', 'wordpress', 'contentful', 'sanity', 'strapi'] as const;
+const pairs = (what: string) =>
+  z
+    .array(z.object({ name: z.string().min(1).max(100), value: z.string().max(2000).describe('A credential is never written here: name a saved secret as ${secret:NAME}, after a scheme such as "Bearer ".') }).strict())
+    .max(30)
+    .optional()
+    .describe(`${what}, each sent with every request. Sent, the list replaces the one saved; [] sends none.`);
+const short = z.string().min(1).max(200);
+const secretName = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
+
+/** One closed object, as WRITE_SOURCE_ARGS: a grammar-constrained model can send it, and each kind's settings are checked on the call. */
+export const CONNECT_SOURCE_ARGS = z
+  .object({
+    collectionId: z.string().min(1).max(60).describe('The collection its records are synced into, from read_project collections. A collection has one source: one it has already is changed.'),
+    adapter: z.enum(KINDS).optional().describe('The kind of source: rest (a JSON API or feed), graphql, wordpress (a WordPress site\'s own address), contentful, sanity or strapi. Needed for a new source; a different kind starts its settings afresh.'),
+    name: z.string().min(1).max(120).optional().describe('What the author calls it. Default: the collection\'s name and "source".'),
+    // A source asked with POST (what it sends may change something there) is set up by the author, in Connect external
+    // source: nothing here sets its method or body, and a source that has them keeps them.
+    settings: z
+      .object({
+        url: z.string().min(1).max(2048).optional().describe('rest, graphql: the address read. wordpress, strapi: the site\'s own address.'),
+        headers: pairs('rest, graphql: headers'),
+        query: pairs('rest: query parameters'),
+        itemsPath: short.optional().describe('rest, graphql: where the list of records is in a reply, such as "data.items". Left out of a new source: the reply is the list.'),
+        pagination: z
+          .object({
+            type: z.enum(['none', 'page', 'offset', 'cursor', 'nextLink']),
+            param: z.string().min(1).max(100).optional().describe('page, offset, cursor: the query parameter.'),
+            sizeParam: z.string().min(1).max(100).optional().describe('page: the parameter for how many a page has.'),
+            size: z.number().int().min(1).max(1000).optional().describe('page: how many a page has.'),
+            start: z.number().int().min(0).max(1000000).optional().describe('page: the first page\'s number. Default 1.'),
+            limitParam: z.string().min(1).max(100).optional().describe('offset: the parameter for how many to read.'),
+            limit: z.number().int().min(1).max(1000).optional().describe('offset: how many each request reads.'),
+            cursorPath: short.optional().describe('cursor: where a reply gives the next cursor.'),
+            path: short.optional().describe('nextLink: where a reply gives the next page\'s address.')
+          })
+          .strict()
+          .optional()
+          .describe('rest: how its records come in pages.'),
+        graphql: z.string().min(1).max(20000).optional().describe('graphql: the query, a read only.'),
+        variables: z.string().min(1).max(20000).optional().describe('graphql: its variables, as a JSON object written as text.'),
+        spaceId: short.optional().describe('contentful.'),
+        environment: short.optional().describe('contentful. Default master.'),
+        contentType: short.optional().describe('contentful: the content type\'s ID.'),
+        projectId: short.optional().describe('sanity.'),
+        dataset: short.optional().describe('sanity.'),
+        groq: z.string().min(1).max(20000).optional().describe('sanity: the GROQ query whose result is the list of records.'),
+        resource: short.optional().describe('strapi: the collection\'s API ID, plural ("articles"). wordpress: the type of post. Default posts.')
+      })
+      .strict()
+      .optional()
+      .describe('Only the settings its kind takes. A source the collection has already, of the same kind, keeps each setting left out.'),
+    token: secretName.optional().describe('contentful (needed), sanity, strapi: the NAME of the saved secret its access token is, such as "contentful-token". Never the token itself.'),
+    removal: z.enum(['unpublish', 'remove', 'keep']).optional().describe('An entry whose record the source no longer has: unpublish (a draft, the default), remove or keep.'),
+    mapping: WRITE_SOURCE_ARGS.shape.mapping.describe('Where each detail is read in a record, when its kind\'s own reading does not fit (inspect_source_sample then write_source_converter change it later). Not for a source with a converter.')
+  })
+  .strict();
+export const SYNC_SOURCE_ARGS = z.object({ sourceId }).strict();
+export const REMOVE_SOURCE_ARGS = z.object({ sourceId }).strict();
+export type ConnectSourceArgs = z.infer<typeof CONNECT_SOURCE_ARGS>;
+export type SyncSourceArgs = z.infer<typeof SYNC_SOURCE_ARGS>;
+export type RemoveSourceArgs = z.infer<typeof REMOVE_SOURCE_ARGS>;
+
+export const CONNECT_SOURCE_DESCRIPTION =
+  'Connect a collection to an external source its entries are synced from (a JSON API or feed read with GET, a GraphQL API, a WordPress site, Contentful, Sanity or Strapi), or change the source it has, when the author asks. An API asked with POST is set up by the author in Connect external source. A secret is only ever named: as token for a CMS, or as ${secret:NAME} in a header or query value (after "Bearer " for a bearer token), never written itself. Before anything is read from an address new to the author, the app asks them; then every record it has now is read and checked against the collection, and only settings that pass are saved, as one change of this request. A secret not saved on this computer yet opens Connect external source with the settings filled in, for the author to enter it: nothing is saved then. Its entries change only with sync_external_source.';
+export const CONNECT_SOURCE_BRIEF = 'Connect or change a collection\'s source (kind, settings, token as a secret\'s name). The app asks the author before a new address is read; tested before it is saved; a missing secret opens Connect external source.';
+export const SYNC_SOURCE_DESCRIPTION =
+  'Sync an external source into its collection now, as Sync now in Content does, when the author asks: every record read, its entries created, updated or unpublished as its settings say, as one change of this request. Only a source whose settings were saved in Connect external source, or connected with connect_external_source, on this computer. Returns how many entries were created, updated, unchanged, unpublished, removed and kept.';
+export const SYNC_SOURCE_BRIEF = 'Sync a source now (as Sync now does); returns created, updated, unchanged, unpublished, removed and kept counts.';
+export const REMOVE_SOURCE_DESCRIPTION =
+  'Remove an external source the author asks to remove that no collection is synced from yet. A collection synced from it is detached first in Content (its entries kept as local ones), never here. The secrets it names stay saved on this computer.';
+export const REMOVE_SOURCE_BRIEF = 'Remove a source no collection is synced from.';
 export type InspectSourceArgs = z.infer<typeof INSPECT_SOURCE_ARGS>;
 export type WriteSourceArgs = z.infer<typeof WRITE_SOURCE_ARGS>;
 
@@ -203,12 +325,12 @@ function mappingOf(sent: NonNullable<WriteSourceArgs['mapping']>, issues: Source
   const { values, ...details } = sent;
   const out: SourceMapping = { ...details };
   if (values?.length) {
-    const byField: Record<string, string> = {};
+    const seen = new Set<string>();
     for (const v of values) {
-      if (Object.hasOwn(byField, v.field)) issues.push({ stage: 'settings', message: `mapping.values names ${v.field} twice` });
-      byField[v.field] = v.path;
+      if (seen.has(v.field)) issues.push({ stage: 'settings', message: `mapping.values names ${v.field} twice` });
+      seen.add(v.field);
     }
-    out.values = byField;
+    out.values = Object.fromEntries(values.map((v) => [v.field, v.path]));
   }
   return out;
 }
@@ -259,5 +381,236 @@ export async function runWriteSource(args: WriteSourceArgs, host: ToolHost, call
       entries: fitSample(tested.records, 4000).records,
       note: `Saved: “${source.name}” reads its records this way from its next sync, which the author starts with Sync now. Its entries have not changed yet.${approved ? '' : ' It signs in with the user\'s secrets only once the author saves its settings again in Connect external source.'}`
     }
+  };
+}
+
+/** A source's headers or query parameters as it keeps them, from the list a call sends: each name once. */
+function pairsOf(list: Array<{ name: string; value: string }>, what: string, ignoreCase: boolean, issues: SourceToolIssue[]): Record<string, string> {
+  const seen = new Set<string>();
+  for (const { name } of list) {
+    const key = ignoreCase ? name.toLowerCase() : name;
+    if (seen.has(key)) issues.push({ stage: 'settings', message: `settings.${what} names ${name.slice(0, 60)} twice` });
+    seen.add(key);
+  }
+  // Each its own entry, whatever it is called ("__proto__" too), for the settings' checks to see.
+  return Object.fromEntries(list.map(({ name, value }) => [name, value]));
+}
+
+/** The settings a call sends, in the shape a source keeps them, or the issues with them. Nothing in them is echoed. */
+function connectChange(args: ConnectSourceArgs, issues: SourceToolIssue[]): SourceConnectChange {
+  const { headers, query, variables, pagination, ...rest } = args.settings ?? {};
+  const config: NonNullable<SourceConnectChange['config']> = { ...rest };
+  if (headers) config.headers = pairsOf(headers, 'headers', true, issues);
+  if (query) config.query = pairsOf(query, 'query', false, issues);
+  if (pagination) config.pagination = pagination as SourceConfig['pagination'];
+  if (variables !== undefined) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(variables);
+    } catch {
+      parsed = undefined;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) issues.push({ stage: 'settings', message: 'settings.variables is not a JSON object written as text' });
+    else config.variables = parsed as Record<string, unknown>;
+  }
+  const mappingIssues: SourceToolIssue[] = [];
+  const mapping = args.mapping ? mappingOf(args.mapping, mappingIssues) : undefined;
+  issues.push(...mappingIssues);
+  return {
+    collectionId: args.collectionId,
+    ...(args.adapter ? { adapter: args.adapter } : {}),
+    ...(args.name ? { name: args.name } : {}),
+    ...(args.settings ? { config } : {}),
+    ...(args.token ? { token: args.token } : {}),
+    ...(args.removal ? { removal: args.removal } : {}),
+    ...(mapping ? { mapping } : {})
+  };
+}
+
+/** The app's own question before a source is read somewhere new to the author (#1964), from what the main process found. */
+export function sourceConnectQuestion(r: SourceConnectReview): { text: string; choices: [string, string]; allow: string } {
+  const names = (list: string[]) => list.map((n) => `“${n}”`).join(', ');
+  const signs = r.secrets.length ? ` It signs in with your ${r.secrets.length === 1 ? 'secret' : 'secrets'} ${names(r.secrets)}, which ${r.secrets.length === 1 ? 'is' : 'are'} sent there.` : ' It signs in with no secret.';
+  const missing = r.missing.length ? ` ${names(r.missing)} ${r.missing.length === 1 ? 'is' : 'are'} not saved on this computer yet: Connect external source opens for you to enter ${r.missing.length === 1 ? 'it' : 'them'}, then test and save it.` : '';
+  const changed = r.before && r.before.where !== r.after.where ? ` instead of ${r.before.where}` : '';
+  const changes = r.changes.length ? ` What it sends changes: ${r.changes.join('; ')}.` : '';
+  const text = r.created
+    ? `Connect ${r.collection} to ${r.after.host}? The assistant set up a ${r.kind} source that reads its entries from ${r.after.where}.${signs}${missing} Nothing is read until you allow it.`
+    : `Let ${r.collection}'s source read from ${r.after.host}? The assistant changed it to read its entries from ${r.after.where}${changed}.${changes}${signs}${missing} Nothing is read until you allow it.`;
+  const allow = r.created ? 'Connect' : 'Allow';
+  return { text, choices: [allow, r.created ? 'Don’t connect' : 'Keep it as it is'], allow };
+}
+
+/** What the author declined in each run, by what they were asked: never asked again in that run. */
+const declinedIn = new WeakMap<ToolHost, Set<string>>();
+
+/** Each call's outcome by the run's host and its ID: a call delivered again is answered as it was, never asked or saved twice. */
+const byCall = new WeakMap<ToolHost, Map<string, { args: string; outcome: Promise<ToolOutcome> }>>();
+function once(host: ToolHost, callId: string, args: unknown, run: () => Promise<ToolOutcome>): Promise<ToolOutcome> {
+  const calls = byCall.get(host) ?? new Map<string, { args: string; outcome: Promise<ToolOutcome> }>();
+  byCall.set(host, calls);
+  const key = JSON.stringify(args);
+  const prior = calls.get(callId);
+  if (prior) return prior.args === key ? prior.outcome : Promise.resolve(toolError('INVALID_ARGUMENT', 'That tool call ID was already used for a different request.'));
+  const outcome = run();
+  calls.set(callId, { args: key, outcome });
+  return outcome;
+}
+
+/** Why a source tool that changes the project cannot run in this request, or null. */
+function cannotChange(host: ToolHost, what: string): ToolOutcome | null {
+  if (!host.sources?.connect || !host.sources.sync) return toolError('VALIDATION_FAILED', `${what} is not available here.`, { recoverable: false });
+  // A source changes what the whole site lists: a request limited to a page or a selection never reaches one.
+  if (host.siteWide && !host.siteWide()) return toolError('SCOPE_MISMATCH', `${what} changes the whole site, which this request may not change. Nothing was changed.`, { recoverable: false });
+  return null;
+}
+
+export function runConnectSource(args: ConnectSourceArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  return once(host, callId, args, () => connectSource(args, host, callId));
+}
+
+async function connectSource(args: ConnectSourceArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  const refused = cannotChange(host, 'Connecting an external source');
+  if (refused) return refused;
+  const state = host.state();
+  const revision = host.revision();
+  if (!Object.hasOwn(state.collections ?? {}, args.collectionId)) {
+    const ids = Object.keys(state.collections ?? {}).sort();
+    return toolError('INVALID_ARGUMENT', `There is no collection "${args.collectionId.slice(0, 60)}".${ids.length ? ` Collections: ${ids.join(', ')}.` : ''} Add one with define_collection first.`);
+  }
+  const issues: SourceToolIssue[] = [];
+  const change = connectChange(args, issues);
+  if (issues.length) return toolError('VALIDATION_FAILED', `${issues.map((i) => i.message).join('; ')}. Nothing was saved.`, { details: { issues } });
+  if (!host.confirm) return toolError('VALIDATION_FAILED', 'The author cannot be asked here, so no source is connected.', { recoverable: false });
+  const ask = host.confirm;
+  const declined = declinedIn.get(host) ?? new Set<string>();
+  declinedIn.set(host, declined);
+  const tested = await host.sources!.connect!(change, async (review) => {
+    const q = sourceConnectQuestion(review);
+    // Declined once in this request, for this collection and that host: never put to the author again, however the
+    // settings are written next time.
+    const key = JSON.stringify([args.collectionId, review.after.host.toLowerCase()]);
+    if (declined.has(key)) return false;
+    const answer = await ask(q.text, q.choices);
+    const allowed = answer === q.allow || TYPED_YES.test(answer);
+    if (!allowed) declined.add(key);
+    return allowed;
+  });
+  const collection = state.collections[args.collectionId].settings.name;
+  if (!tested.ok) {
+    if ('draft' in tested) {
+      const draft = tested.draft;
+      // Opened for the author to finish: nothing is saved, read or asked until they enter each secret and save it there.
+      return {
+        ok: true,
+        openEditor: { kind: 'sourceSettings', collectionId: args.collectionId, draft },
+        content: {
+          revision,
+          connected: false,
+          collectionId: args.collectionId,
+          missingSecrets: tested.missing,
+          note: `Nothing was saved or read: ${tested.missing.map((n) => `“${n}”`).join(', ')} ${tested.missing.length === 1 ? 'is' : 'are'} not saved on this computer yet. Connect external source is open for ${collection} with these settings filled in: the author enters ${tested.missing.length === 1 ? 'its value' : 'their values'} there, tests and saves it. Tell them so; once saved, they can ask you to sync it.`
+        }
+      };
+    }
+    if (tested.code === 'declined') return toolError('SCOPE_MISMATCH', `${tested.message} Tell the author it was not connected; never ask them to allow it again unless they ask.`, { recoverable: false });
+    const where = (i: SourceToolIssue) => (i.line ? `Line ${i.line}: ${i.message}` : i.message);
+    const message = tested.issues?.length && tested.issues.some((i) => i.message !== tested.message) ? `${tested.message}\n${tested.issues.map(where).join('\n')}` : tested.message;
+    return toolError('VALIDATION_FAILED', `${message}\nNothing was saved.`, { details: { collectionId: args.collectionId, ...(tested.code ? { code: tested.code } : {}), ...(tested.issues?.length ? { issues: tested.issues } : {}) }, recoverable: tested.recoverable });
+  }
+  const label = `${tested.isNew ? 'Connect' : 'Change the source of'} ${collection.slice(0, 60)}`;
+  const res = await host.apply([tested.operation], revision, label, callId, { sourceConnect: tested.grant });
+  if (!res.ok) return applyFailure(res);
+  // Allowed by the author, or sending only what settings approved here did: these may be read, and synced, here.
+  const approved = await host.sources!.approveConnect!(tested.ticket);
+  return {
+    ok: true,
+    mutated: true,
+    ops: [tested.operation],
+    results: res.results,
+    content: {
+      ok: true,
+      revision: res.revision,
+      sourceId: tested.sourceId,
+      collectionId: args.collectionId,
+      connected: true,
+      ...(tested.asked ? { allowedByAuthor: true } : {}),
+      tested: {
+        records: tested.total,
+        wouldCreate: tested.created,
+        wouldUpdate: tested.updated,
+        unchanged: tested.unchanged,
+        wouldUnpublish: tested.unpublished,
+        wouldRemove: tested.removed,
+        kept: tested.kept,
+        ...(tested.droppedLinks ? { linksKeptAsWords: droppedLinksText(tested.droppedLinks) } : {})
+      },
+      entries: fitSample(tested.records, 4000).records,
+      note: `Saved: ${collection} is connected to “${(tested.operation as { name?: string }).name ?? tested.sourceId}”. Its entries have not changed yet: call sync_external_source when the author asked for them to be synced.${approved ? '' : ' Its settings could not be recorded as allowed on this computer, so it is not synced from here until the author saves it in Connect external source.'}`
+    }
+  };
+}
+
+/** What a sync changed, for the model and the author, from the counts it gives. */
+function syncCounts(r: Extract<SourceSyncResult, { ok: true }>) {
+  return { created: r.created, updated: r.updated, unchanged: r.unchanged, unpublished: r.unpublished, removed: r.removed, kept: r.kept, images: r.images, ...(r.droppedLinks ? { linksKeptAsWords: droppedLinksText(r.droppedLinks) } : {}) };
+}
+
+export function runSyncSource(args: SyncSourceArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  return once(host, callId, args, () => syncSourceNow(args, host));
+}
+
+async function syncSourceNow(args: SyncSourceArgs, host: ToolHost): Promise<ToolOutcome> {
+  const refused = cannotChange(host, 'Syncing an external source');
+  if (refused) return refused;
+  const state = host.state();
+  const found = sourceFor(state, args.sourceId);
+  if ('error' in found) return found.error;
+  const { source } = found;
+  const before = host.revision();
+  const r = await host.sources!.sync!(source.id);
+  if (!r.ok) return toolError('VALIDATION_FAILED', r.message, { details: { sourceId: source.id, ...(r.code ? { code: r.code } : {}) }, recoverable: r.code === 'network' || r.code === 'timeout' || r.code === 'stale' });
+  const collection = Object.hasOwn(host.state().collections ?? {}, source.collectionId) ? host.state().collections[source.collectionId].settings.name : source.collectionId;
+  // Named by its ID: settings edited outside the app can hold anything in a source's name.
+  const changed = r.revision !== before;
+  return {
+    ok: true,
+    ...(changed ? { mutated: true, ops: [], results: [] } : {}),
+    content: {
+      ok: true,
+      revision: r.revision,
+      sourceId: source.id,
+      collectionId: source.collectionId,
+      synced: syncCounts(r),
+      note: changed
+        ? `Synced the source ${source.id} into ${collection}. Tell the author how many entries were created, updated, unchanged and unpublished. It is part of this request's change, so Undo takes it back.`
+        : `Synced the source ${source.id}: ${collection} was already up to date, so nothing changed. Tell the author so.`
+    }
+  };
+}
+
+export function runRemoveSource(args: RemoveSourceArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  return once(host, callId, args, () => removeSource(args, host, callId));
+}
+
+/** Named by its ID throughout: settings edited outside the app can hold anything in a source's name. */
+async function removeSource(args: RemoveSourceArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  if (host.siteWide && !host.siteWide()) return toolError('SCOPE_MISMATCH', 'Removing a source changes the whole site, which this request may not change. Nothing was changed.', { recoverable: false });
+  const state = host.state();
+  const revision = host.revision();
+  const found = sourceFor(state, args.sourceId);
+  if ('error' in found) return found.error;
+  const { source } = found;
+  const attached = Object.values(state.collections ?? {}).find((c) => c.settings.sourceId === source.id);
+  if (attached) return toolError('VALIDATION_FAILED', `The ${attached.settings.name} collection is synced from the source ${source.id}. The author detaches it first in Content (Source settings, Detach), keeping its entries as local ones. Nothing was removed.`, { recoverable: false });
+  const operation = { type: 'source.remove', sourceId: source.id } as EditOperation;
+  const res = await host.apply([operation], revision, `Remove the source ${source.id}`, callId, { sourceRemove: { sourceId: source.id, base: sourceFingerprint(source) } });
+  if (!res.ok) return applyFailure(res);
+  return {
+    ok: true,
+    mutated: true,
+    ops: [operation],
+    results: res.results,
+    content: { ok: true, revision: res.revision, removed: source.id, note: `Removed the source ${source.id}. The secrets it named stay saved on this computer.` }
   };
 }

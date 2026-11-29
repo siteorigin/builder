@@ -316,6 +316,7 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
     mapAssetRefs(def, (id) => {
       const a = own(state.assets.assets, id);
       if (!a) fail(`${quoted(def.name)} shows an image that is no longer in the library. Choose another image for it first.`);
+      if (a.kind === 'video') fail(`${quoted(def.name)} plays ${quoted(a.name)} from this site's library, which a package can't carry. Give it the video's web address instead, or no video.`);
       if (a.kind !== 'image' || !(PACKAGE_IMAGE_MIMES as readonly string[]).includes(a.mime)) fail(`${quoted(def.name)} uses ${quoted(a.name)}, which is not a picture a package can carry.`);
       images.set(id, a);
       return id;

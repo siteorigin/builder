@@ -22,7 +22,9 @@ import { validateState } from '@engine/validate';
 import { generateProject, GLOBAL_CSS_FILE, STYLES_DIR } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { globalCssProblem, headCodeProblem, headCodeWithoutComments, HEAD_CODE_MAX, siteGlobalCss, siteHeadCode } from '@shared/site-code';
-import { addedIntegrations, fathomSiteId, quietRequest } from '@shared/integrations';
+import { addedIntegrations, integrationSettings, quietRequest } from '@shared/integrations';
+
+const fathomSiteId = (site: ProjectState['site']) => integrationSettings(site, 'fathom')?.siteId ?? null;
 
 const LAYOUT = 'src/routes/+layout.svelte';
 const CSS_FILE = `${STYLES_DIR}/${GLOBAL_CSS_FILE}`;
@@ -304,7 +306,7 @@ describe('site.update', () => {
   it('takes the new fields only as the operation’s schema allows', () => {
     expect(validateOperation({ type: 'site.update', headCode: GA, globalCss: 'a{}', integrations: { fathom: { siteId: 'ABCDEFGH' } } }).ok).toBe(true);
     expect(validateOperation({ type: 'site.update', integrations: { fathom: null } }).ok).toBe(true);
-    for (const bad of [{ headCode: 1 }, { globalCss: ['a{}'] }, { headCode: 'x'.repeat(HEAD_CODE_MAX + 1) }, { integrations: { plausible: { domain: 'x' } } }, { integrations: { fathom: { siteId: 'ABCDEFGH', extra: 1 } } }, { integrations: { fathom: { siteId: 'A'.repeat(17) } } }])
+    for (const bad of [{ headCode: 1 }, { globalCss: ['a{}'] }, { headCode: 'x'.repeat(HEAD_CODE_MAX + 1) }, { integrations: { plausible: { domain: 'x' } } }, { integrations: { mixpanel: { token: 'x' } } }, { privacyConsent: 'yes' }, { integrations: { fathom: { siteId: 'ABCDEFGH', extra: 1 } } }, { integrations: { fathom: { siteId: 'A'.repeat(17) } } }])
       expect(validateOperation({ type: 'site.update', ...bad }).ok, JSON.stringify(bad).slice(0, 80)).toBe(false);
   });
 
@@ -366,7 +368,9 @@ describe('the AI', () => {
 
   it('is told how much code the site has and which integrations, and reads the code whole, alone', async () => {
     const s = run(fresh(), { type: 'site.update', headCode: GA, globalCss: 'a { color: red }', integrations: { fathom: { siteId: 'ABCDEFGH' } } });
-    expect(projectSummary(s, 1).site.siteCode).toEqual({ headCode: { characters: GA.length }, globalCss: { characters: 16 }, integrations: { fathom: { siteId: 'ABCDEFGH' } } });
+    expect(projectSummary(s, 1).site.siteCode).toEqual({ headCode: { characters: GA.length }, globalCss: { characters: 16 } });
+    // Integrations are settings, not code: told beside the code, in the shape update_site_seo takes them.
+    expect((projectSummary(s, 1).site as Record<string, unknown>).integrations).toEqual({ fathom: { siteId: 'ABCDEFGH' } });
     expect(projectSummary(fresh(), 1).site).not.toHaveProperty('siteCode');
     const read = (await executeTool('read_project', JSON.stringify({ sections: ['siteCode'] }), host(s), 'c1')).content as Record<string, unknown>;
     expect(read).toEqual({ ok: true, revision: 7, siteCode: { headCode: GA, globalCss: 'a { color: red }' } });

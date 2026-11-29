@@ -22,7 +22,7 @@ import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { useJumpMark } from '../lib/use-jump-mark';
-import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, openSection, type DraftHandle, type DraftProblem } from '../components/ui';
+import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, SwitchRow, openSection, type DraftHandle, type DraftProblem } from '../components/ui';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CustomTokens } from './CustomTokens';
@@ -40,7 +40,7 @@ import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
 import { CrawlerPolicyFields } from './CrawlerPolicy';
 import { RedirectsFields } from './RedirectsManager';
 import { NotFoundRecoveryFields } from './NotFoundRecovery';
-import { IntegrationFields, SiteCodeFields, integrationsScope, siteCodeScope } from './SiteCode';
+import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScope, siteCodeScope, verificationScope } from './SiteCode';
 import { EndpointsPanel } from './EndpointsPanel';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget, runsOnNode } from '@shared/deploy-target';
 import { redirectRecords } from '@shared/redirects';
@@ -2383,6 +2383,14 @@ export function SiteStyles() {
             hint={directionHint(site, shownPageId && Object.hasOwn(st.pages, shownPageId) ? st.pages[shownPageId] : null)}
             onChange={(direction) => updSite({ direction })}
           />
+          <SwitchRow
+            id="site-language-switcher"
+            checked={site.languageSwitcher === true}
+            onChange={(v) => updSite({ languageSwitcher: v })}
+            label="Language switcher in the header"
+            infoLabel="Language switcher in the header"
+            info="The header’s menu ends with a link to each of the site’s other languages, named in its own language: from each page to its translation, else to that language’s home page. It shows once pages are in more than one language."
+          />
         </div>
         <div className="ss-group sd-group" role="group" aria-labelledby="site-details-images">
           <div className="ss-group-label" id="site-details-images">
@@ -2407,6 +2415,11 @@ export function SiteStyles() {
       <Section title="Crawlers" id="site-crawlers" defaultOpen={false} keepMounted>
         {/* Keyed by the project's opening: lines typed in one project are never previewed in the next. */}
         <CrawlerPolicyFields key={`crawlers-${snap?.workspaceKey}`} state={st} onChange={updSite} />
+      </Section>
+
+      <Section title="Search engine verification" id="site-verification" defaultOpen={false} keepMounted scope={verificationScope(site)}>
+        {/* Keyed by the project's opening: a code typed in one project is never offered in the next. */}
+        <VerificationFields key={`verification-${snap?.workspaceKey}`} site={site} onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)} />
       </Section>
 
       <Section title="Integrations" id="site-integrations" defaultOpen={false} keepMounted scope={integrationsScope(site)}>

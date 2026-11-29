@@ -251,6 +251,10 @@ describe('the authority of layers selected together (#2064)', () => {
       expect(t.tools.map((x) => x.name)).toEqual(expect.arrayContaining(['list_notes', 'resolve_notes']));
       expect(t.tools.map((x) => x.name)).not.toContain('pin_note');
     }
+    // And saved versions, saved, listed and compared when asked (#1947), as in any other run.
+    for (const t of [large, small]) expect(t.tools.map((x) => x.name)).not.toContain('save_version');
+    const versions = (contextWindowTokens: number) => toolsForRun({ state, selection: null, group: owner, versionRequest: true, versionReadRequest: true, capabilities: { toolCalling: 'native', contextWindowTokens }, codeEnabled: true, definitionOps: false, editor: { preview: true, history: true, asked: { preview: false, history: false } } });
+    for (const t of [versions(200000), versions(8000)]) expect(t.tools.map((x) => x.name)).toEqual(expect.arrayContaining(['save_version', 'list_versions', 'review_version']));
   });
 
   it('lets a call name some of them, and keeps it to those', () => {

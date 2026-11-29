@@ -247,13 +247,16 @@ describe('editing a form’s questions', () => {
   });
 
   it('shows each type of field only the settings it uses, and offers the new types only where the form renders them', () => {
-    expect(formFieldSettingsHidden({ type: 'choice' })).toEqual(['placeholder', 'value']);
+    // Only a file chooser takes the kinds of file it accepts and a hint under it (issue #1914).
+    const file = ['accept', 'hint'];
+    for (const type of ['choice', 'checkboxes']) expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'value', ...file]);
     // A dropdown's placeholder is what it shows until an answer is picked (issue #1337).
-    expect(formFieldSettingsHidden({ type: 'select' })).toEqual(['value']);
-    for (const type of ['checkbox', 'date', 'time']) expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'options', 'value']);
+    expect(formFieldSettingsHidden({ type: 'select' })).toEqual(['value', ...file]);
+    for (const type of ['checkbox', 'date', 'time']) expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'options', 'value', ...file]);
+    expect(formFieldSettingsHidden({ type: 'file' })).toEqual(['placeholder', 'options', 'value']);
     // A hidden field sends its value, and there is nothing for a visitor to fill in or leave out.
-    expect(formFieldSettingsHidden({ type: 'hidden' })).toEqual(['placeholder', 'options', 'required']);
-    for (const type of ['text', 'email', 'tel', 'textarea', undefined]) expect(formFieldSettingsHidden({ type })).toEqual(['options', 'value']);
+    expect(formFieldSettingsHidden({ type: 'hidden' })).toEqual(['placeholder', 'options', 'required', ...file]);
+    for (const type of ['text', 'email', 'tel', 'url', 'number', 'textarea', undefined]) expect(formFieldSettingsHidden({ type })).toEqual(['options', 'value', ...file]);
     expect(offersFormChoices(contactForm)).toBe(true);
     expect(offersFormChoices(LEGACY)).toBe(false);
     // A copy whose code no longer names fields the theme's way is custom code: its fields are its own business.
@@ -266,8 +269,11 @@ describe('editing a form’s questions', () => {
       const fields = def.properties.fields;
       if (fields?.type !== 'list') throw new Error(`${componentId} has no fields list`);
       const type = fields.fields.type;
-      expect(type?.type === 'enum' && type.options.map((o) => o.value)).toEqual(['text', 'email', 'tel', 'textarea', 'date', 'time', 'choice', 'select', 'checkbox', 'hidden']);
+      expect(type?.type === 'enum' && type.options.map((o) => o.value)).toEqual(['text', 'email', 'tel', 'url', 'number', 'textarea', 'date', 'time', 'choice', 'checkboxes', 'select', 'checkbox', 'file', 'hidden']);
       expect(fields.fields.value).toMatchObject({ type: 'string', default: '' });
+      // A file field's accepted kinds and its hint (issue #1914).
+      expect(fields.fields.accept).toMatchObject({ type: 'string', default: '' });
+      expect(fields.fields.hint).toMatchObject({ type: 'string', default: '' });
       expect(offersFormChoices(def)).toBe(true);
       expect(formRefusesUnchoosable(def)).toBe(true);
     }
@@ -307,6 +313,16 @@ describe('editing a form’s questions', () => {
       expect.stringContaining('the contact form\'s “Suite” field has no choices to pick from, so visitors cannot send the form. Add its choices, or change its type.')
     ]);
     expect(formUnchoosable([{ type: 'select', options: [{ id: 'a', label: '  ', value: 'x' }] }, { type: 'select', options: [{ id: 'b', label: 'Yes', value: 'Yes' }] }, { type: 'hidden' }])).toEqual([0]);
+  });
+
+  it('warns about a group of checkboxes with nothing to choose from until it has a choice (issue #1914)', () => {
+    const { s, nodeId } = withForm();
+    let next = edit(s, nodeId, { type: 'instance.listInsert', item: { label: 'Rooms', type: 'checkboxes' } });
+    expect(validateState(next).filter((d) => d.code === 'FORM_NO_CHOICES').map((d) => d.message)).toEqual([
+      expect.stringContaining('the contact form\'s “Rooms” field has no choices to pick from, so visitors cannot send the form.')
+    ]);
+    next = edit(next, nodeId, { type: 'instance.setProp', itemId: fieldNamed(next, nodeId, 'Rooms').id, field: 'options', value: ['Kitchen'] });
+    expect(validateState(next).filter((d) => d.code === 'FORM_NO_CHOICES')).toEqual([]);
   });
 
   it('leaves a hidden field’s label and value out of the page’s words, and a dropdown’s placeholder in them (issue #1337)', () => {

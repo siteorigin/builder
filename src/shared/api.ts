@@ -6,7 +6,7 @@ import type { PerformanceStatus } from './performance';
 import type { RecordTable } from './record-table';
 import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
-import type { AltReview, ElementRef, OwnerRef, ProjectState } from './types';
+import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -331,6 +331,8 @@ export interface VersionReview {
   library: boolean;
   /** The project's to-do list changes: the version holds other tasks, or none (#1927). */
   tasks: boolean;
+  /** Any of the project's documents change, so the restore is a History step that Undo takes back (#1947); otherwise it puts back files only. */
+  documents: boolean;
   /** Files put back in the project folder: missing now, or holding something else. */
   files: string[];
   /** Of those, the files there now holding something else: Undo leaves them as the version has them. */
@@ -681,7 +683,7 @@ export type ExportFormat = 'folder' | 'zip';
  */
 export type EditorDestination =
   | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
-  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' }
+  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' }
   /** A page's own setting, shown when the page itself is selected: Search & sharing, Structured data, Page, or Header & footer. */
   | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' | 'route' | 'draft' | 'showHeader' | 'showFooter' }
   | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body'; picture?: number }
@@ -832,7 +834,7 @@ export const CHAT_EDIT_SCOPES: readonly ChatEditScope[] = ['selection', 'page', 
 export const codeModeOff = (name: string): string => `The AI can change ${name}’s code only with Developer mode on. Turn it on in Settings, or edit its code yourself.`;
 
 /** What the SEO view had chosen when a request was sent from it with no page or post (see ChatContext.seo). */
-export type ChatSeoView = { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string }; title: string };
+export type ChatSeoView = { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: string; id: string }; title: string };
 
 /** What an `@` mention in an AI chat message names (#1999). */
 export type ChatMentionKind = 'page' | 'section' | 'component' | 'collection' | 'entry' | 'asset';
@@ -1010,6 +1012,7 @@ export type SiteStylesSection =
   | 'site-search'
   | 'site-agents'
   | 'site-crawlers'
+  | 'site-verification'
   | 'site-integrations'
   | 'site-code'
   | 'site-deployment'
@@ -1173,6 +1176,12 @@ export interface ChatQuestion {
    * before and after. `choices` are [keep, allow].
    */
   formRouting?: FormRoutingPrompt;
+  /**
+   * Set only by the app itself, never by the model: what the question asks the user to allow, shown whole under it, as
+   * written (#1974): the code an AI save of one of the site's API endpoints would write, or the test request it would
+   * send. Shown, never sent anywhere.
+   */
+  detail?: string;
 }
 
 /**
@@ -1304,7 +1313,9 @@ export type EditorView = (typeof EDITOR_VIEWS)[number];
  * on a page (selected and brought into view), a page's outline (Layers, Headings; the page on screen when none is
  * named), Find and replace (with what to look for, when the author said), one of the project's components in Component
  * Studio, a collection's entry or index layout on the canvas, a page's own settings or its Search & sharing in the
- * Inspector, or one of the editor's views. Opening one changes nothing in the site.
+ * Inspector, a collection's Connect external source (with the settings connect_external_source drafted, for the
+ * author to enter a secret it names, #1964), the import of posts from a WordPress export or a Markdown folder, or one of
+ * the editor's views. Opening one changes nothing in the site.
  */
 export type EditorOpening =
   | { kind: 'entry'; collectionId: string; entryId: string }
@@ -1314,6 +1325,8 @@ export type EditorOpening =
   | { kind: 'component'; definitionId: string }
   | { kind: 'layout'; collectionId: string; archive: boolean }
   | { kind: 'pageSettings'; pageId: string; section: 'settings' | 'seo' }
+  | { kind: 'sourceSettings'; collectionId: string; draft?: SourceSettingsDraft }
+  | { kind: 'postImport'; importKind: PostImportKind; collectionId?: string }
   | { kind: 'view'; view: EditorView };
 
 /** One file in an import review: what it is, and what importing it would add to Assets. */
@@ -1985,13 +1998,13 @@ export interface BuilderApi {
      * without writing anything. Null when the chooser was closed or no project is open.
      */
     /** `single`: the chooser takes one file (an image answering the AI's question, #1968). */
-    reviewImport(paths?: string[], only?: 'image' | 'font' | 'document', single?: boolean): Promise<ImportReview | null>;
+    reviewImport(paths?: string[], only?: AssetRecord['kind'], single?: boolean): Promise<ImportReview | null>;
     /**
      * Import files (the file chooser, unless `paths` are given). `choices` carries what the author confirmed in a
      * review: which photos become web-sized copies, and the opening the review was made in. `note` says what was
      * done differently from what was asked (a copy that would be no smaller), without anything having failed.
      */
-    importAssets(paths?: string[], only?: 'image' | 'font' | 'document', choices?: ImportChoices): Promise<{ ok: boolean; assetIds: string[]; /** Fonts already in the library whose missing file the import put back (#1425). */ restoredAssetIds?: string[]; message?: string; note?: string }>;
+    importAssets(paths?: string[], only?: AssetRecord['kind'], choices?: ImportChoices): Promise<{ ok: boolean; assetIds: string[]; /** Fonts already in the library whose missing file the import put back (#1425). */ restoredAssetIds?: string[]; message?: string; note?: string }>;
     /**
      * Write images pasted with no file of their own (a screenshot on the clipboard) where importAssets can read them
      * (#1410): PNG, JPEG, GIF, WebP or AVIF, at most four. Release the batch once the import is done with its paths.
@@ -2138,9 +2151,9 @@ export interface BuilderApi {
     /**
      * Build the site for review and picture each page at `routes` at each of `widths` (a desktop and a phone width when
      * none are given), keeping the pictures as a new review edition in the project. Its `review:progress` events carry
-     * `id` (#1413).
+     * `id` (#1413). `drafts` names, by their page IDs, the draft pages among `routes` the review shows (#1848).
      */
-    captureReviewEdition(request: { routes: string[]; widths?: Array<{ label: string; width: number }>; id?: string }): Promise<ReviewEditionResult>;
+    captureReviewEdition(request: { routes: string[]; widths?: Array<{ label: string; width: number }>; id?: string; drafts?: string[] }): Promise<ReviewEditionResult>;
     /** Stop the review edition being captured with `id`, if it is still being captured (#1413): nothing of it is kept, and its capture answers `stopped`. */
     stopReviewCapture(id: string): Promise<void>;
     /** Save review edition `editionId` as one HTML file that opens from disk with no Builder, server or network (#1134); the chooser says where. */

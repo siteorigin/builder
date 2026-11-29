@@ -42,6 +42,7 @@ export const VISITOR_TEXT_KEYS = [
   'formDuplicateNames',
   'formNoChoices',
   'formChoose',
+  'formChooseSome',
   'searchLandmark',
   'searchLabel',
   'searchButton',
@@ -70,6 +71,7 @@ export const VISITOR_TEXT_KEYS = [
   'filterOne',
   'filterMany',
   'videoPlay',
+  'videoPause',
   'videoFrom',
   'videoLoads',
   'mapShow',
@@ -124,9 +126,15 @@ export const VISITOR_TEXT_KEYS = [
   'browseMany',
   'browseMore',
   'archiveTagDescription',
+  'archiveTermDescription',
   'notFoundHeading',
   'notFoundMessage',
-  'notFoundLinkLabel'
+  'notFoundLinkLabel',
+  'consentTitle',
+  'consentMessage',
+  'consentAccept',
+  'consentReject',
+  'consentSettings'
 ] as const;
 
 export type VisitorTextKey = (typeof VISITOR_TEXT_KEYS)[number];
@@ -191,7 +199,8 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'formNotConnected', label: 'Not connected', hint: 'Shown on a form that has no form service yet.' },
       { key: 'formDuplicateNames', label: 'Fields share a name', hint: 'Shown on a form with two fields of the same name.' },
       { key: 'formNoChoices', label: 'Question without answers', hint: 'Shown on a form with a choice question that has no answers.' },
-      { key: 'formChoose', label: 'Dropdown prompt', hint: 'What a dropdown shows until the visitor picks an answer, on a dropdown without a placeholder of its own.' }
+      { key: 'formChoose', label: 'Dropdown prompt', hint: 'What a dropdown shows until the visitor picks an answer, on a dropdown without a placeholder of its own.' },
+      { key: 'formChooseSome', label: 'No answer ticked', hint: 'Shown under a required group of checkboxes when the visitor sends the form without ticking any.' }
     ]
   },
   {
@@ -245,6 +254,7 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
     label: 'Video, tables and moved pages',
     fields: [
       { key: 'videoPlay', label: 'Play video', hint: 'The video’s play button.' },
+      { key: 'videoPause', label: 'Pause video', hint: 'The button that pauses a looping video file.' },
       { key: 'videoFrom', label: 'Untitled video', hint: 'The name of a video without a title.', fills: ['host'] },
       { key: 'videoLoads', label: 'Player note', hint: 'Under the play button, saying where the player comes from.', fills: ['host'] },
       { key: 'tableRegion', label: 'Table', hint: 'The name screen readers give a table without a caption or heading.' },
@@ -281,7 +291,8 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'archiveEmpty', label: 'Nothing published', hint: 'On a blog’s index before anything is published.' },
       { key: 'archiveDescription', label: 'Index description', hint: 'What a blog’s index says of itself to search engines and link previews, when neither it nor the site has a description.', fills: ['collection', 'site'] },
       { key: 'archiveCategoryDescription', label: 'Category description', hint: 'What a category’s archive says of itself to search engines and link previews, when the category has no description.', fills: ['collection', 'category', 'site'] },
-      { key: 'archiveTagDescription', label: 'Tag description', hint: 'What a tag’s archive says of itself to search engines and link previews, when the tag has no description.', fills: ['collection', 'tag', 'site'] }
+      { key: 'archiveTagDescription', label: 'Tag description', hint: 'What a tag’s archive says of itself to search engines and link previews, when the tag has no description.', fills: ['collection', 'tag', 'site'] },
+      { key: 'archiveTermDescription', label: 'Term description', hint: 'What the archive of a term of another grouping says of itself to search engines and link previews, when the term has no description.', fills: ['collection', 'term', 'grouping', 'site'] }
     ]
   },
   {
@@ -315,6 +326,16 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'browseMany', label: 'Several matches', hint: 'Announced when several entries match.', fills: ['count'] },
       { key: 'browseMore', label: 'Show more', hint: 'The button under the matches that shows the next ones.' }
     ]
+  },
+  {
+    label: 'Privacy',
+    fields: [
+      { key: 'consentTitle', label: 'Consent heading', hint: 'The heading of the banner that asks visitors before analytics and marketing load, on a site that asks (Site styles > Integrations).' },
+      { key: 'consentMessage', label: 'Consent question', hint: 'What the banner asks. Name the services and what they are for, and say where your privacy policy is.' },
+      { key: 'consentAccept', label: 'Accept', hint: 'The banner’s button that lets analytics and marketing load.' },
+      { key: 'consentReject', label: 'Reject', hint: 'The banner’s button that keeps them from loading. It looks the same as Accept.' },
+      { key: 'consentSettings', label: 'Privacy settings button', hint: 'The button after the footer that opens the banner again, to change the choice.' }
+    ]
   }
 ];
 
@@ -337,6 +358,7 @@ const EN: VisitorText = {
   formDuplicateNames: 'Two fields of this form have the same name, so it cannot be sent.',
   formNoChoices: 'A question in this form has no answers to choose from yet, so it cannot be sent.',
   formChoose: 'Choose an answer',
+  formChooseSome: 'Choose at least one answer.',
   searchLandmark: 'Site search',
   searchLabel: 'Search for',
   searchButton: 'Search',
@@ -365,6 +387,7 @@ const EN: VisitorText = {
   filterOne: '1 item showing',
   filterMany: '{count} items showing',
   videoPlay: 'Play video',
+  videoPause: 'Pause video',
   videoFrom: 'Video from {host}',
   videoLoads: 'Loads the player from {host}',
   mapShow: 'Show map',
@@ -419,9 +442,15 @@ const EN: VisitorText = {
   browseMany: '{count} matches',
   browseMore: 'Show more',
   archiveTagDescription: '{collection} tagged {tag}, from {site}.',
+  archiveTermDescription: '{collection} in {term} ({grouping}), from {site}.',
   notFoundHeading: 'Page not found',
   notFoundMessage: 'Sorry, there is no page at this address. It may have moved, or the address may be mistyped.',
-  notFoundLinkLabel: 'Go to the home page'
+  notFoundLinkLabel: 'Go to the home page',
+  consentTitle: 'Privacy choices',
+  consentMessage: 'May we use optional analytics and marketing tools, which may store cookies? You can change your choice at any time.',
+  consentAccept: 'Accept',
+  consentReject: 'Reject',
+  consentSettings: 'Privacy settings'
 };
 
 const AR: VisitorText = {
@@ -443,6 +472,7 @@ const AR: VisitorText = {
   formDuplicateNames: 'في هذا النموذج حقلان بالاسم نفسه، لذا لا يمكن إرساله.',
   formNoChoices: 'في هذا النموذج سؤال ليست له إجابات للاختيار منها بعد، لذا لا يمكن إرساله.',
   formChoose: 'اختر إجابة',
+  formChooseSome: 'اختر إجابة واحدة على الأقل.',
   searchLandmark: 'البحث في الموقع',
   searchLabel: 'ابحث عن',
   searchButton: 'بحث',
@@ -471,6 +501,7 @@ const AR: VisitorText = {
   filterOne: 'يظهر عنصر واحد',
   filterMany: 'عدد العناصر الظاهرة: {count}',
   videoPlay: 'تشغيل الفيديو',
+  videoPause: 'إيقاف الفيديو مؤقتًا',
   videoFrom: 'فيديو من {host}',
   videoLoads: 'يُحمَّل المشغّل من {host}',
   mapShow: 'عرض الخريطة',
@@ -525,9 +556,15 @@ const AR: VisitorText = {
   browseMany: 'عدد النتائج المطابقة: {count}',
   browseMore: 'عرض المزيد',
   archiveTagDescription: '{collection} بالوسم {tag}، من {site}.',
+  archiveTermDescription: '{collection} في {term} ({grouping})، من {site}.',
   notFoundHeading: 'الصفحة غير موجودة',
   notFoundMessage: 'عذرًا، لا توجد صفحة على هذا العنوان. ربما نُقلت، أو ربما كُتب العنوان بشكل خاطئ.',
-  notFoundLinkLabel: 'الانتقال إلى الصفحة الرئيسية'
+  notFoundLinkLabel: 'الانتقال إلى الصفحة الرئيسية',
+  consentTitle: 'خيارات الخصوصية',
+  consentMessage: 'هل تسمح لنا باستخدام أدوات اختيارية للتحليلات والتسويق قد تحفظ ملفات تعريف الارتباط؟ يمكنك تغيير اختيارك في أي وقت.',
+  consentAccept: 'قبول',
+  consentReject: 'رفض',
+  consentSettings: 'إعدادات الخصوصية'
 };
 
 const HE: VisitorText = {
@@ -549,6 +586,7 @@ const HE: VisitorText = {
   formDuplicateNames: 'לשני שדות בטופס הזה יש אותו שם, ולכן אי אפשר לשלוח אותו.',
   formNoChoices: 'לשאלה בטופס הזה עדיין אין תשובות לבחירה, ולכן אי אפשר לשלוח אותו.',
   formChoose: 'בחירת תשובה',
+  formChooseSome: 'יש לבחור תשובה אחת לפחות.',
   searchLandmark: 'חיפוש באתר',
   searchLabel: 'חיפוש',
   searchButton: 'חיפוש',
@@ -577,6 +615,7 @@ const HE: VisitorText = {
   filterOne: 'מוצג פריט אחד',
   filterMany: 'פריטים מוצגים: {count}',
   videoPlay: 'הפעלת הסרטון',
+  videoPause: 'השהיית הסרטון',
   videoFrom: 'סרטון מ-{host}',
   videoLoads: 'הנגן נטען מ-{host}',
   mapShow: 'הצגת המפה',
@@ -631,9 +670,15 @@ const HE: VisitorText = {
   browseMany: 'התאמות: {count}',
   browseMore: 'הצגת עוד',
   archiveTagDescription: '{collection} עם התגית {tag}, מאת {site}.',
+  archiveTermDescription: '{collection} תחת {term} ({grouping}), מאת {site}.',
   notFoundHeading: 'הדף לא נמצא',
   notFoundMessage: 'מצטערים, אין דף בכתובת הזו. ייתכן שהוא הועבר, או שהכתובת הוקלדה בטעות.',
-  notFoundLinkLabel: 'מעבר לדף הבית'
+  notFoundLinkLabel: 'מעבר לדף הבית',
+  consentTitle: 'אפשרויות פרטיות',
+  consentMessage: 'האם אפשר להשתמש בכלי ניתוח ושיווק אופציונליים, שעשויים לשמור קובצי Cookie? אפשר לשנות את הבחירה בכל עת.',
+  consentAccept: 'אישור',
+  consentReject: 'דחייה',
+  consentSettings: 'הגדרות פרטיות'
 };
 
 /** Built-in wording by language (built-in-language.ts says which a code reads). Hebrew is also known by its old code. */

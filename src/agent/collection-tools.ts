@@ -897,7 +897,7 @@ export const DEFINE_COLLECTION_ARGS = z
       ),
     description: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('Index search description; "" removes it.'),
     pageSize: z.number().int().min(1).max(100).optional().describe('Entries per page of its index and archives. Default 10.'),
-    termArchives: z.boolean().optional().describe('Category and tag archive pages. Default true.'),
+    termArchives: z.boolean().optional().describe('Archive pages of its terms. Default true.'),
     categoryDescriptions: z
       .array(z.object({ termId: z.string().min(1).max(60), description: z.string().max(TEXT_LIMITS.pageDescription) }).strict())
       .max(50)

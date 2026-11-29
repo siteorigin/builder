@@ -219,6 +219,8 @@
   /* Site-wide, in the house's site-wide amber, with its icon and words. */
   .question-scope svg { flex: none; width: 13px; height: 13px; margin-top: 1.5px; color: var(--amber); }
   .question-text { flex: none; font-size: 13px; font-weight: 600; line-height: 1.45; color: var(--text); border-radius: var(--r-xs); overflow-wrap: anywhere; }
+  /* What the app asks the author to allow (#1974): the code or request exactly as written, scrolled within the card. */
+  .question-detail { flex: none; max-height: 240px; margin: 0; padding: 8px 10px; overflow: auto; border-radius: var(--r-sm); background: var(--panel-2); font-family: var(--mono); font-size: 12px; line-height: 1.5; color: var(--text); white-space: pre; tab-size: 2; user-select: text; }
   .question-card .choices { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
   /* Each answer is a quiet filled row, as the empty chat's suggestions are: a soft --panel-2 face marks it as something
      to press without the 3:1 edge of a form control, so the answers never read as text fields beside the composer. */

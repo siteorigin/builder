@@ -5,6 +5,7 @@ import { conditionRef, isBinding, isComparison, styleScopeKey } from '@shared/ty
 import { cellSpans, cellWords } from '@shared/table-cells';
 import { tableCell } from '@engine/values';
 import { keptPublishedAddresses } from '@shared/collections';
+import { groupingName } from '@shared/archives';
 import { getTheme } from '@catalogue/index';
 import { displayName, enclosingRepeatProp } from '@engine/tree';
 import { boundSchema } from '@engine/schema';
@@ -20,6 +21,7 @@ import { knownCrawler } from '@shared/crawler-policy';
 import { BRIEF_FIELDS, briefText } from '@shared/brief';
 import { isTaskOp, projectTasks } from '@shared/tasks';
 import { isPageStructuredType, STRUCTURED_FACTS } from '@shared/page-structured-data';
+import { integration, isIntegrationId, type IntegrationId } from '@shared/integrations';
 
 /**
  * A typed edit made while the AI is working is held, not dropped. Each operation it is made of names one
@@ -73,7 +75,7 @@ const PAGE_FIELDS: Record<string, string[]> = {
   // Turning an article back into a page clears all of it: any change to the article meanwhile is a conflict.
   article: ['article']
 };
-const SITE_FIELDS = ['name', 'language', 'direction', 'description', 'baseUrl', 'favicon', 'socialImage', 'notFoundSearch', 'notFoundLinks', 'llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary', 'webmcp', 'redirectHost', 'deployTarget', 'headerMenuOrder', 'headCode', 'globalCss'];
+const SITE_FIELDS = ['name', 'language', 'direction', 'description', 'baseUrl', 'favicon', 'socialImage', 'notFoundSearch', 'notFoundLinks', 'llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary', 'webmcp', 'redirectHost', 'deployTarget', 'headerMenuOrder', 'languageSwitcher', 'headCode', 'globalCss'];
 
 /** The author's wording for these pieces of visitor text in a language: the one piece's text, or each piece's. */
 function visitorTextRead(state: ProjectState, language: string, keys: string[]): unknown {
@@ -270,36 +272,43 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       }
       // The crawler policy part by part: paths typed during an AI turn never wait on, or replace, crawlers named meanwhile.
       if (op.crawlerPolicy !== undefined) fields.crawlerPolicy = crawlerPolicyRead(state, op.crawlerPolicy);
-      // Each integration on its own: a site ID typed for one never waits on, or replaces, a change to another.
+      // Each integration on its own, setting by setting: a site ID typed for one never waits on, or replaces, a change
+      // to another, nor its address a change to its own site ID. Removing one reads it whole; one removed meanwhile
+      // reads as nothing, a conflict with any setting typed for it.
       if (op.integrations) {
         const own: unknown = state.site.integrations;
-        fields.integrations = Object.fromEntries(Object.keys(op.integrations).map((k) => [k, own && typeof own === 'object' ? has(own as Record<string, unknown>, k) : undefined]));
+        const given = op.integrations as Record<string, Record<string, unknown> | null | undefined>;
+        fields.integrations = Object.fromEntries(
+          identityKeys(given).map((k) => {
+            const stored = own && typeof own === 'object' ? has(own as Record<string, unknown>, k) : undefined;
+            const patch = given[k];
+            if (!patch || !stored || typeof stored !== 'object') return [k, stored];
+            return [k, Object.fromEntries(identityKeys(patch).map((f) => [f, (stored as Record<string, unknown>)[f]]))];
+          })
+        );
       }
+      // Each verification code on its own: one typed for Bing never waits on, or replaces, a change to Google's.
+      if (op.verification) fields.verification = partsRead(state.site.verification, op.verification);
       return found(fields);
     }
     case 'collection.update': {
-      // What a collection's index, or one category's archive, tells search engines: each its own field. Any other
-      // setting of a collection is a gesture, never held.
+      // What a collection's index, or one term's archive, tells search engines: each its own field. Any other setting
+      // of a collection is a gesture, never held.
       const keys = Object.keys(op).filter((k) => k !== 'type' && k !== 'collectionId' && (op as Record<string, unknown>)[k] !== undefined);
-      if (!keys.length || keys.some((k) => k !== 'description' && k !== 'categoryDescription' && k !== 'tagSearch')) return null;
-      // Only the tag's description is typed; the search-engine switch is a gesture.
-      if (op.tagSearch && (op.tagSearch.description === undefined || op.tagSearch.noindex !== undefined)) return null;
+      if (!keys.length || keys.some((k) => k !== 'description' && k !== 'termSearch')) return null;
+      // Only the term's description is typed; a tag's search-engine switch is a gesture.
+      if (op.termSearch && (op.termSearch.description === undefined || op.termSearch.noindex !== undefined)) return null;
       const c = has(state.collections ?? {}, op.collectionId);
       if (!c) return gone('collection');
       const read: Record<string, unknown> = {};
       if (op.description !== undefined) read.description = c.settings.description ?? '';
-      if (op.categoryDescription) {
-        const term = has(c.settings.taxonomies?.categories?.terms ?? {}, op.categoryDescription.termId);
-        if (!term) return gone('category');
-        // Read with the category's name: another category given the ID meanwhile is not the one it was typed for.
-        read.categoryDescription = term.description ?? '';
-        read.category = term.label;
-      }
-      if (op.tagSearch) {
-        const term = has(c.settings.taxonomies?.tags?.terms ?? {}, op.tagSearch.termId);
-        if (!term) return gone('tag');
-        read.tagSearch = term.description ?? '';
-        read.tag = term.label;
+      if (op.termSearch) {
+        const { taxonomyId, termId } = op.termSearch;
+        const term = has(has(c.settings.taxonomies ?? {}, taxonomyId)?.terms ?? {}, termId);
+        if (!term) return gone(taxonomyId === 'categories' ? 'category' : taxonomyId === 'tags' ? 'tag' : 'term');
+        // Read with the term's name: another term given the ID meanwhile is not the one it was typed for.
+        read.termSearch = term.description ?? '';
+        read.term = term.label;
       }
       return found(read);
     }
@@ -548,13 +557,19 @@ export function fieldKey(operations: EditOperation[]): string {
           if (op.type === 'site.update' && k === 'search') return [k, op.search ? identityKeys(op.search) : null];
           // Each recovery link's label is a field of its own, known by where the link goes.
           if (op.type === 'site.update' && k === 'notFoundLinkText' && op.notFoundLinkText) return [k, op.notFoundLinkText.link.type, op.notFoundLinkText.link.target];
+          // Each integration's settings are their own fields, and removing one is another.
+          if (op.type === 'site.update' && k === 'integrations' && op.integrations) {
+            const given = op.integrations as Record<string, Record<string, unknown> | null | undefined>;
+            return [k, identityKeys(given).map((id) => (given[id] ? `${id}.${identityKeys(given[id]!).join(',')}` : id))];
+          }
           // So is the crawler policy, part by part: its paths and the crawlers it names are separate fields.
           if (op.type === 'site.update' && k === 'crawlerPolicy') return [k, op.crawlerPolicy ? identityKeys(op.crawlerPolicy) : null];
+          // And each search engine's verification code.
+          if (op.type === 'site.update' && k === 'verification' && op.verification) return [k, identityKeys(op.verification)];
           // And what a page is, fact by fact; choosing its type is a field of its own.
           if (op.type === 'page.update' && k === 'structuredData' && op.structuredData) return [k, identityKeys(op.structuredData)];
-          // And each category's description.
-          if (op.type === 'collection.update' && k === 'categoryDescription' && op.categoryDescription) return [k, op.categoryDescription.termId];
-          if (op.type === 'collection.update' && k === 'tagSearch' && op.tagSearch) return [k, op.tagSearch.termId];
+          // And each term's description, by its grouping and ID.
+          if (op.type === 'collection.update' && k === 'termSearch' && op.termSearch) return [k, op.termSearch.taxonomyId, op.termSearch.termId];
           // And an entry's custom fields and groupings, each its own.
           if (op.type === 'entry.update' && (k === 'values' || k === 'terms') && v && typeof v === 'object') return [k, Object.keys(v).sort()];
           return [k];
@@ -604,16 +619,18 @@ export function typedText(op: EditOperation): string | null {
       const text = Object.values((o.visitorText as { text?: Record<string, unknown> } | undefined)?.text ?? {});
       return text.length === 1 ? shownValue(text[0]) : null;
     }
-    if (key === 'identity' || key === 'structuredData') {
+    if (key === 'identity' || key === 'structuredData' || key === 'verification') {
       const given = Object.values((o[key] ?? {}) as Record<string, unknown>).filter((v) => v !== undefined);
       return given.length === 1 ? shownValue(listText(given[0])) : null;
     }
     if (key === 'crawlerPolicy') return crawlerPolicyText(o.crawlerPolicy, (k) => (o.crawlerPolicy as Record<string, unknown>)[k]);
     if (key === 'notFoundLinkText') return shownValue((o.notFoundLinkText as { label?: unknown } | undefined)?.label);
-    // An integration's site ID as typed; a removal types nothing.
+    // An integration's setting as typed (its site ID, domain, address...); a removal types nothing.
     if (key === 'integrations') {
-      const fathom = (o.integrations as { fathom?: { siteId?: unknown } | null } | undefined)?.fathom;
-      return fathom ? shownValue(fathom.siteId) : fathom === null ? '' : null;
+      const typed = typedIntegration(op);
+      if (!typed) return null;
+      const given = (o.integrations as Record<string, Record<string, unknown> | null>)[typed.id];
+      return given === null ? '' : shownValue(given?.[typed.key]);
     }
     // One custom field's value.
     if (key === 'values') {
@@ -626,6 +643,19 @@ export function typedText(op: EditOperation): string | null {
   if (op.type === 'node.setBinding') return shownValue(op.eq ?? op.ne);
   if (op.type === 'token.rename') return shownValue(op.label);
   return shownValue(o.value);
+}
+
+/**
+ * The one integration setting an edit of the integrations types: the setting it gives, or its first (the one it is
+ * added by) when it gives several or removes it. None when it changes more than one integration.
+ */
+function typedIntegration(op: EditOperation): { id: IntegrationId; key: string } | null {
+  if (op.type !== 'site.update' || !op.integrations) return null;
+  const ids = Object.keys(op.integrations).filter((k) => (op.integrations as Record<string, unknown>)[k] !== undefined);
+  const id = ids.length === 1 ? ids[0] : undefined;
+  if (!isIntegrationId(id)) return null;
+  const given = Object.keys(op.integrations[id] ?? {}).filter((k) => (op.integrations![id] as Record<string, unknown>)[k] !== undefined);
+  return { id, key: given.length === 1 ? given[0] : integration(id).fields[0].key };
 }
 
 /** What the field `op` writes holds, as read by `readField`, as text to show the author ("" when empty). */
@@ -642,15 +672,16 @@ export function shownField(op: EditOperation, read: unknown): string | null {
     }
   }
   else if (op.type === 'site.update' && op.integrations) {
-    // An integration is shown by what was typed for it: Fathom's site ID, or nothing once it was removed.
+    // An integration is shown by the setting typed for it, or nothing once it was removed.
+    const typed = typedIntegration(op);
     const own = (o.integrations && typeof o.integrations === 'object' ? o.integrations : {}) as Record<string, unknown>;
-    const fathom = own.fathom;
-    v = fathom && typeof fathom === 'object' ? (fathom as { siteId?: unknown }).siteId : undefined;
+    const settings = typed ? own[typed.id] : undefined;
+    v = typed && settings && typeof settings === 'object' ? (settings as Record<string, unknown>)[typed.key] : undefined;
   } else if (op.type === 'site.update' && op.crawlerPolicy) {
     const part = (o.crawlerPolicy && typeof o.crawlerPolicy === 'object' ? o.crawlerPolicy : {}) as Record<string, unknown>;
     return crawlerPolicyText(op.crawlerPolicy, (k) => part[k]);
   } else if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'component.rename' || op.type === 'brief.update' || op.type === 'task.update') v = listText(Object.values(o)[0]);
-  else if (op.type === 'collection.update') v = op.categoryDescription ? o.categoryDescription : op.tagSearch ? o.tagSearch : o.description;
+  else if (op.type === 'collection.update') v = op.termSearch ? o.termSearch : o.description;
   else if (op.type === 'asset.update') {
     const asset = (o.asset ?? {}) as Record<string, unknown>;
     const key = Object.keys(op).find((k) => k !== 'type' && k !== 'assetId');
@@ -699,8 +730,11 @@ export function placeOf(state: ProjectState, op: EditOperation): string {
   if (op.type === 'collection.update') {
     const c = has(state.collections ?? {}, op.collectionId);
     const name = c?.settings.name ?? 'Collection';
-    const term = op.categoryDescription ? has(c?.settings.taxonomies?.categories?.terms ?? {}, op.categoryDescription.termId) : op.tagSearch ? has(c?.settings.taxonomies?.tags?.terms ?? {}, op.tagSearch.termId) : undefined;
-    return op.categoryDescription || op.tagSearch ? `${term?.label ?? (op.tagSearch ? 'Tag' : 'Category')} archive of ${name}` : `${name} index`;
+    const search = op.termSearch;
+    const term = search ? has(has(c?.settings.taxonomies ?? {}, search.taxonomyId)?.terms ?? {}, search.termId) : undefined;
+    // A term of another grouping says which, since two may have a term of one name.
+    const which = search && search.taxonomyId !== 'tags' && search.taxonomyId !== 'categories' ? ` (${c ? groupingName(c, search.taxonomyId) : search.taxonomyId})` : '';
+    return search ? `${term?.label ?? (search.taxonomyId === 'tags' ? 'Tag' : search.taxonomyId === 'categories' ? 'Category' : 'Term')}${which} archive of ${name}` : `${name} index`;
   }
   return 'Site settings';
 }

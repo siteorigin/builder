@@ -682,6 +682,32 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await rows.first().getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(said);
   });
 
+  it('offers a draft to capture only when ticked, labelled a draft, while the website export still waits on links to it (#1848)', async () => {
+    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE, state: draftLinked });
+    await page.getByRole('button', { name: 'Client review pages' }).click();
+    const rows = page.locator('.client-review-editions > ul > li');
+    await expect.poll(() => rows.count()).toBe(1);
+    const draft = page.locator('.client-review-pages li', { hasText: '/bridge-plan/' });
+    expect(await draft.locator('.badge').innerText()).toBe('Draft');
+    expect(await draft.getByRole('checkbox', { name: /^Internal bridge plan.*Draft/ }).isChecked()).toBe(false);
+    // Home and the post link to the draft: a review without it waits, as the website export does.
+    const capture = page.locator('.client-review-actions button');
+    expect(await capture.getAttribute('aria-disabled')).toBe('true');
+    expect(await page.locator('.client-review-hint').innerText()).toBe('The website links to Internal bridge plan, a draft this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.');
+    await capture.click({ force: true });
+    expect(await page.evaluate(`window.__calls`)).toEqual([]);
+    // Ticked, the review shows it; the website export still waits on the links.
+    await draft.getByRole('checkbox').check();
+    expect(await capture.getAttribute('aria-disabled')).toBeNull();
+    expect(await page.locator('.export-card:not(.secondary)').getAttribute('aria-disabled')).toBe('true');
+    await capture.click();
+    await expect.poll(() => page.evaluate(`window.__calls.at(-1)`)).toEqual(['capture', { routes: ['/', '/bridge-plan/'], id: expect.any(String), drafts: ['pg_plan'] }]);
+    await page.evaluate(`window.__settle({ ok: true, path: '/p', message: 'Captured 4 pictures.', edition: { ...window.__edition('2026-11-27T10-00-00Z-1badc0de', new Date().toISOString()), routes: [{ route: '/', title: 'Home' }, { route: '/bridge-plan/', title: 'Internal bridge plan', draft: true }], captures: ['/', '/bridge-plan/'].flatMap((route, i) => [1440, 390].map((width) => ({ route, width, status: 'captured', file: 'images/00' + (i + 1) + '-' + width + '.png', height: 900, sha256: 'a' }))) } })`);
+    await expect.poll(() => rows.count()).toBe(2);
+    expect(await rows.first().innerText()).toContain('2 pages (1 draft) · 4 pictures');
+    expect(errors).toEqual([]);
+  });
+
   it('says how far a capture has got and stops it, keeping the editions captured before (#1413)', async () => {
     await open(1100, 900, { bridge: REVIEW_BRIDGE });
     await page.getByRole('button', { name: 'Client review pages' }).click();

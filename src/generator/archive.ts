@@ -8,10 +8,10 @@
  * (generator/collection-browse.ts), their browser looks nothing up.
  */
 import type { ArchivePage } from '@shared/archives';
-import { archivePages, archiveTerms, archiveWords, fillWords as fill, sameTerm } from '@shared/archives';
+import { archivePages, archiveTerms, archiveWords, fillWords as fill, groupingName, sameTerm } from '@shared/archives';
 import { entryRow, recordFacts } from '@shared/entry-feed';
 import { archivePageSize, collectionKind } from '@shared/collections';
-import { BROWSE_COMPONENT_FILE, browseControls, browseIndexFile, browsesIndex, controlsAct } from './collection-browse';
+import { BROWSE_ADDRESS_FILE, BROWSE_COMPONENT_FILE, browseControls, browseIndexFile, browsesIndex, controlsAct } from './collection-browse';
 import { siteLanguage } from '@shared/languages';
 import { routeDir } from '@shared/routes';
 import { visitorTextFor } from '@shared/visitor-text';
@@ -141,7 +141,8 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   const controls = !here.term && ids.length > 0 && browsesIndex(state, collectionId) ? browseControls(state, collectionId) : undefined;
   const browsing = controlsAct(controls);
   const load = js(relImport(file, `${RUNTIME_DIR}/${browseIndexFile(collectionId)}`));
-  const browseOpen = `<SoBrowse controls={${js(controls)}} load={() => import(${load})} size={${archivePageSize(collection.settings)}} name={${js(heading)}}>`;
+  // Its address names the view a visitor chose, so copying it shares that view (#1895).
+  const browseOpen = `<SoBrowse controls={${js(controls)}} address={so_address} load={() => import(${load})} size={${archivePageSize(collection.settings)}} name={${js(heading)}}>`;
   const layout = hasArchiveLayout(collection.settings) ? emitArchiveLayout(state, collectionId, ids, file, opts, browsing ? { matches: 'so_matches' } : undefined) : null;
   const lead = !layout && !here.term && here.page === 1 && ids.length ? ids[0] : undefined;
   const rest = layout ? [] : lead ? ids.slice(1) : ids;
@@ -196,14 +197,16 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   const imports = [
     `\timport { resolve } from '$app/paths';`,
     ...(uses.has('image') ? [`\timport SoImage from ${js(relImport(file, `${RUNTIME_DIR}/Image.svelte`))};`] : []),
-    ...(browsing ? [`\timport SoBrowse from ${js(relImport(file, `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`))};`] : [])
+    ...(browsing
+      ? [`\timport SoBrowse from ${js(relImport(file, `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`))};`, `\timport { browseAddress } from ${js(relImport(file, `${RUNTIME_DIR}/${BROWSE_ADDRESS_FILE}`))};`]
+      : [])
   ];
   // The layout's own imports, each once (the layout may show pictures too).
   for (const line of layout?.imports ?? []) if (!imports.includes(line)) imports.push(line);
   // The trail from Home, for a breadcrumb the layout shows (intro.page's).
   const crumbs = layout ? breadcrumbContext(state, collection.settings.archiveTemplate as NodeTree, (s) => archiveTrail(s, collectionId, route)) : null;
   if (crumbs) imports.push(crumbs.imports);
-  const script = [imports.join('\n'), crumbs?.script ?? '', layout?.script ?? ''].filter(Boolean).join('\n\n');
+  const script = [imports.join('\n'), browsing ? `\tconst so_address = browseAddress();` : '', crumbs?.script ?? '', layout?.script ?? ''].filter(Boolean).join('\n\n');
   if (here.term) uses.add('eyebrow');
   if (index) uses.add('trail');
   if (here.page > 1) uses.add('count');
@@ -211,7 +214,7 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   if (here.page > 1 && browsing) uses.add('browseCount');
   const intro = [
     here.term
-      ? `\t\t\t<p class="so-archive__eyebrow">${index ? `<a href=${href(index.route)}>{${js(archiveWords(state, index).heading)}}</a><span aria-hidden="true">/</span>` : ''}{${js(here.term.taxonomy === 'tags' ? words.archiveTag : words.archiveCategory)}}</p>`
+      ? `\t\t\t<p class="so-archive__eyebrow">${index ? `<a href=${href(index.route)}>{${js(archiveWords(state, index).heading)}}</a><span aria-hidden="true">/</span>` : ''}{${js(here.term.taxonomy === 'tags' ? words.archiveTag : here.term.taxonomy === 'categories' ? words.archiveCategory : groupingName(collection, here.term.taxonomy))}}</p>`
       : '',
     `\t\t\t<h1 class="so-archive__heading">{${js(heading)}}</h1>`,
     here.page > 1 ? `\t\t\t<p class="so-archive__count">{${js(fill(words.archivePageOf, { page: here.page, count: here.pages }))}}</p>` : ''

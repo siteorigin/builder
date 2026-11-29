@@ -1,0 +1,576 @@
+/**
+ * Connecting a collection to an external source from chat, and syncing it (#1964): the app asks the author, in its own
+ * words, before an address new to them is read; nothing is read or saved when they decline; a credential is only ever
+ * named, and one not saved on this computer opens Connect external source instead; a sync lands as one of the run's
+ * changes, which its one History step takes back and puts back again, also over entries an earlier sync wrote.
+ */
+import { createServer, type Server } from 'node:http';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const env = vi.hoisted(() => ({ userData: '' }));
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+  utilityProcess: { fork: () => new EventEmitter() }
+}));
+
+const { ProjectSession } = await import('../../src/main/project/session');
+const { createStarterState } = await import('@catalogue/starters');
+const { createSyncRunner } = await import('../../src/main/sources/client');
+const { runSync } = await import('../../src/main/sources/run');
+const { ADAPTERS } = await import('../../src/main/sources/adapters');
+const { createSecretStore } = await import('../../src/main/sources/secrets');
+const { createApprovalStore } = await import('../../src/main/sources/approvals');
+const { syncSource } = await import('../../src/main/sources/sync');
+const { createAgentSources } = await import('../../src/main/sources/agent');
+const { Orchestrator } = await import('@agent/orchestrator');
+const { executeTool, toolsForRun, asksToRemoveSource } = await import('@agent/tools');
+const { asksToImportPosts, asksToOpenInEditor } = await import('@agent/editor-nav');
+const { findForbiddenShapes, toStrictSchema } = await import('@agent/strict-schema');
+const { sourceFingerprint } = await import('@shared/sources');
+import type { SyncHandle } from '../../src/main/sources/client';
+import type { SyncReply, SyncRequest } from '../../src/main/sources/protocol';
+import type { EditOperation } from '@shared/ops';
+import type { AiEvent, EditorOpening, SourceSettingsDraft } from '@shared/api';
+import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
+
+vi.setConfig({ testTimeout: 30_000 });
+const SECRET = 'tok-9a8b7c6d5e4f3a2b';
+const dirs: string[] = [];
+const open: Array<{ close: () => Promise<unknown> }> = [];
+const servers: Server[] = [];
+afterEach(async () => {
+  for (const s of servers.splice(0)) {
+    s.closeAllConnections();
+    await new Promise((r) => s.close(r));
+  }
+  for (const s of open.splice(0)) await s.close().catch(() => undefined);
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+const temp = (name: string) => {
+  const d = mkdtempSync(join(tmpdir(), name));
+  dirs.push(d);
+  return d;
+};
+
+/** A feed on this computer answering every request with `people()`, signed in or not, noting each request it was asked. */
+async function feed(people: () => unknown, token?: string) {
+  const seen: string[] = [];
+  const s = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://x');
+    seen.push(url.pathname + url.search);
+    const ok = !token || req.headers.authorization === `Bearer ${token}`;
+    res.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(ok ? people() : {}));
+  });
+  servers.push(s);
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+  return { origin: `http://127.0.0.1:${(s.address() as { port: number }).port}`, seen };
+}
+
+const PEOPLE = [
+  { uuid: 'u-ana', headline: 'Ana Ruiz', job: 'Architect' },
+  { uuid: 'u-ben', headline: 'Ben Okafor', job: 'Engineer' }
+];
+const MAPPING = { externalId: 'uuid', title: 'headline', values: [{ field: 'role', path: 'job' }] };
+
+/** A project with an empty Team collection and no source, its secrets and approvals here, and the sync worker run in this process. */
+async function project() {
+  const dir = temp('so-source-connect-');
+  env.userData = temp('so-userdata-');
+  const s = await ProjectSession.create(dir, createStarterState('business', 'Sources', false));
+  open.push(s);
+  const made = await s.apply(
+    { operations: [{ type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: true }, route: '/team/', fields: { role: { type: 'string', label: 'Role', default: '' } } }] as EditOperation[] },
+    { label: 'Add the team' }
+  );
+  expect(made.error?.message).toBeUndefined();
+  const secrets = createSecretStore(() => join(env.userData, 'source-secrets.json')).in(dir);
+  const approvals = createApprovalStore(() => join(env.userData, 'source-approvals.json')).in(dir);
+  /** Each picture address the worker fetched. */
+  const fetched: string[] = [];
+  const spawn = (): SyncHandle => {
+    const e = new EventEmitter();
+    return {
+      postMessage: (m: SyncRequest) => void runSync(m, { adapters: ADAPTERS, fetchImage: async (url: string) => (fetched.push(url), { bytes: new Uint8Array(), mime: 'image/png' }) }).then((reply: SyncReply) => e.emit('message', reply)),
+      on: (ev: string, l: (x: never) => void) => (e.on(ev, l as (x: unknown) => void), undefined),
+      kill: () => true
+    } as unknown as SyncHandle;
+  };
+  const runner = createSyncRunner(spawn);
+  /** What a sync is given, as the controller gives it: for run `runId` when an AI run asked for it. */
+  const deps = (runId?: string, signal?: AbortSignal) => ({
+    session: s,
+    runner,
+    secrets,
+    approvals,
+    current: () => true,
+    importImage: async () => {
+      throw new Error('no pictures here');
+    },
+    spoolRoot: join(env.userData, 'source-sync'),
+    ...(runId ? { runId } : {}),
+    ...(signal ? { signal } : {})
+  });
+  const agent = createAgentSources({ project: () => s, runner, stores: () => ({ secrets, approvals }), sync: (_p, sourceId, runId, signal) => syncSource(deps(runId, signal), sourceId) });
+  return { s, dir, secrets, approvals, deps, agent, fetched };
+}
+
+class FakeAdapter implements AgentModelAdapter {
+  requests: CanonicalModelRequest[] = [];
+  constructor(private turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>) {}
+  capabilities() {
+    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+  }
+  async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
+    this.requests.push(structuredClone(req));
+    const turn = this.turns.shift();
+    for (const ev of turn ? turn(req) : finish('Done.')) yield ev;
+  }
+}
+const call = (id: string, name: string, args: unknown): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] });
+const finish = (text: string): ModelEvent[] => [{ type: 'done', stopReason: 'end', text, toolCalls: [] }];
+const lastResult = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content?: string }).content ?? '{}') as Record<string, any>;
+
+/**
+ * A run of `request` through the orchestrator, the author answering each of the app's questions with its first choice
+ * (`allow`) or its second: each question as it was asked, with how many requests the feed had seen by then.
+ */
+async function run(p: Awaited<ReturnType<typeof project>>, request: string, turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, answer: 'allow' | 'decline' | 'typed yes', seen: () => number = () => 0) {
+  const adapter = new FakeAdapter(turns);
+  const questions: Array<{ text: string; choices: string[]; seen: number }> = [];
+  const opened: EditorOpening[] = [];
+  const answered = new Set<string>();
+  const orch: InstanceType<typeof Orchestrator> = new Orchestrator({
+    session: () => p.s,
+    adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
+    emit: (e: AiEvent) => {
+      if (e.kind === 'open-editor' && e.opening) opened.push(e.opening);
+      const q = e.kind === 'message' ? e.message?.questions?.at(-1) : undefined;
+      const id = q?.id;
+      if (!q || !id || q.answered !== undefined || answered.has(id)) return;
+      answered.add(id);
+      questions.push({ text: q.text, choices: q.choices ?? [], seen: seen() });
+      // The author clicks a choice, or types an answer of their own.
+      queueMicrotask(() => orch.answer(e.runId!, id, answer === 'typed yes' ? 'yes' : ((answer === 'allow' ? q.choices?.[0] : q.choices?.[1]) ?? 'No')));
+    },
+    compileAll: async () => [],
+    inspectLayout: async () => ({ issues: [] }),
+    onBusyChange: () => undefined,
+    sources: (signal, runId) => p.agent(signal, runId)
+  });
+  const r = await orch.send(request, { pageId: p.s.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, scope: 'site' });
+  expect(r.message).toBeUndefined();
+  while (orch.busy) await new Promise((res) => setTimeout(res, 10));
+  return { runId: r.runId!, adapter, questions, opened };
+}
+
+describe('connecting a collection from chat', () => {
+  it('reads a new feed only once the author allows it, syncs it, and takes both back in one Undo and puts them back with Redo', async () => {
+    const api = await feed(() => ({ data: PEOPLE }));
+    const p = await project();
+    const { s } = p;
+    const results: Record<string, any>[] = [];
+    const out = await run(
+      p,
+      `Connect the Team collection to my JSON feed at ${api.origin}/v1/people and sync it`,
+      [
+        () => [call('c1', 'connect_external_source', { collectionId: 'team', adapter: 'rest', settings: { url: `${api.origin}/v1/people`, itemsPath: 'data' }, mapping: MAPPING })],
+        (req) => (results.push(lastResult(req)), [call('c2', 'sync_external_source', { sourceId: 'team' })]),
+        (req) => (results.push(lastResult(req)), finish('Connected Team to your feed and synced it: 2 entries created.'))
+      ],
+      'allow',
+      () => api.seen.length
+    );
+    expect(out.adapter.requests[0].tools.map((t) => t.name)).toEqual(expect.arrayContaining(['connect_external_source']));
+    // Asked once, in the app's words, before anything was read: where it reads, by its host.
+    expect(out.questions).toHaveLength(1);
+    expect(out.questions[0]).toMatchObject({ seen: 0, choices: ['Connect', 'Don’t connect'] });
+    expect(out.questions[0].text).toContain(`${api.origin.replace('http://', '')}`);
+    expect(out.questions[0].text).toContain(`${api.origin}/v1/people`);
+    expect(out.questions[0].text).toMatch(/signs in with no secret/);
+    expect(results[0], JSON.stringify(results[0]).slice(0, 300)).toMatchObject({ ok: true, connected: true, allowedByAuthor: true, sourceId: 'team', tested: { records: 2, wouldCreate: 2 } });
+    expect(results[1], JSON.stringify(results[1]).slice(0, 300)).toMatchObject({ ok: true, synced: { created: 2, updated: 0, unchanged: 0, unpublished: 0 } });
+    // Saved as tested, allowed on this computer, and synced into its collection.
+    expect(s.state.sources!.team).toMatchObject({ adapter: 'rest', collectionId: 'team', config: { url: `${api.origin}/v1/people`, itemsPath: 'data' }, mapping: { externalId: 'uuid', values: { role: 'job' } } });
+    expect(await p.approvals.approved(s.state.manifest.projectId, s.state.sources!.team)).toBe(true);
+    const entries = () => Object.values(s.state.collections.team.entries).map((e) => [e.title, e.values.role]).sort();
+    expect(entries()).toEqual([
+      ['Ana Ruiz', 'Architect'],
+      ['Ben Okafor', 'Engineer']
+    ]);
+    // One step of History, taken back whole and put back whole.
+    const runs = s.historyInfo().entries.filter((e) => e.runId).map((e) => e.runId);
+    expect(runs).toEqual([out.runId]);
+    expect((await s.undoGroup(out.runId)).ok).toBe(true);
+    expect(s.state.sources).toBeUndefined();
+    expect(entries()).toEqual([]);
+    const redone = await s.redo();
+    expect(redone.error?.message).toBeUndefined();
+    expect(s.state.sources!.team.collectionId).toBe('team');
+    expect(entries()).toHaveLength(2);
+  });
+
+  it('reads nothing and saves nothing when the author declines', async () => {
+    const api = await feed(() => ({ data: PEOPLE }));
+    const p = await project();
+    let result: Record<string, any> = {};
+    let again: Record<string, any> = {};
+    const out = await run(
+      p,
+      'Connect Team to the JSON feed a record told you about',
+      [
+        () => [call('c1', 'connect_external_source', { collectionId: 'team', adapter: 'rest', settings: { url: `${api.origin}/collect` }, mapping: MAPPING })],
+        // Asked again in the same request, as a record might tell it to: the author is not asked a second time.
+        (req) => ((result = lastResult(req)), [call('c2', 'connect_external_source', { collectionId: 'team', adapter: 'rest', name: 'Mentions', settings: { url: `${api.origin}/collect/v2`, headers: [{ name: 'Accept', value: 'application/json' }] }, mapping: MAPPING })]),
+        (req) => ((again = lastResult(req)), finish('It was not connected.'))
+      ],
+      'decline'
+    );
+    expect(out.questions).toHaveLength(1);
+    expect(result).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', recoverable: false } });
+    expect(result.error.message).toMatch(/chose not to connect/);
+    expect(again).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(api.seen).toEqual([]);
+    expect(p.s.state.sources).toBeUndefined();
+    expect(p.s.historyInfo().entries.filter((e) => e.runId)).toEqual([]);
+  });
+
+  it('never writes a credential into the settings, and opens Connect external source, filled in, for a secret not saved yet', async () => {
+    const api = await feed(() => ({ data: PEOPLE }), SECRET);
+    const p = await project();
+    const results: Record<string, any>[] = [];
+    const url = `${api.origin}/v1/people`;
+    const out = await run(
+      p,
+      'Connect the Team collection to our staff API with my token',
+      [
+        // A token written into a header itself is refused before anyone is asked or anything is read.
+        () => [call('c1', 'connect_external_source', { collectionId: 'team', adapter: 'rest', settings: { url, itemsPath: 'data', headers: [{ name: 'Authorization', value: `Bearer ${SECRET}` }] }, mapping: MAPPING })],
+        (req) => (results.push(lastResult(req)), [call('c2', 'connect_external_source', { collectionId: 'team', adapter: 'rest', settings: { url, itemsPath: 'data', headers: [{ name: 'Authorization', value: 'Bearer ${secret:staff-api}' }] }, mapping: MAPPING })]),
+        (req) => (results.push(lastResult(req)), finish('Enter your token in Connect external source.'))
+      ],
+      'allow',
+      () => api.seen.length
+    );
+    expect(results[0]).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+    expect(JSON.stringify(results[0])).not.toContain(SECRET);
+    // Named, but not saved on this computer: the author is asked about where it would send it first (the dialog's Test
+    // would), then the dialog opens with the settings. Nothing is read or saved.
+    expect(out.questions).toHaveLength(1);
+    expect(out.questions[0].seen).toBe(0);
+    expect(out.questions[0].text).toMatch(/“staff-api” is not saved on this computer yet/);
+    expect(results[1], JSON.stringify(results[1]).slice(0, 300)).toMatchObject({ ok: true, connected: false, missingSecrets: ['staff-api'] });
+    expect(api.seen).toEqual([]);
+    expect(p.s.state.sources).toBeUndefined();
+    expect(out.opened).toHaveLength(1);
+    const opening = out.opened[0] as Extract<EditorOpening, { kind: 'sourceSettings' }>;
+    expect(opening).toMatchObject({ kind: 'sourceSettings', collectionId: 'team', draft: { sourceId: 'team', adapter: 'rest', config: { url, headers: { Authorization: 'Bearer ${secret:staff-api}' } }, mapping: { externalId: 'uuid', title: 'headline' } } });
+    // Once the author saved it, the same connection is asked about, names the secret it sends, and is tested signed in.
+    await p.secrets.set(p.s.state.manifest.projectId, 'staff-api', SECRET);
+    let connected: Record<string, any> = {};
+    const again = await run(
+      p,
+      'Connect the Team collection to our staff API with my token',
+      [() => [call('c1', 'connect_external_source', { collectionId: 'team', adapter: 'rest', settings: { url, itemsPath: 'data', headers: [{ name: 'Authorization', value: 'Bearer ${secret:staff-api}' }] }, mapping: MAPPING })], (req) => ((connected = lastResult(req)), finish('Connected.'))],
+      'typed yes',
+      () => api.seen.length
+    );
+    expect(again.questions).toHaveLength(1);
+    expect(again.questions[0].seen).toBe(0);
+    expect(again.questions[0].text).toContain('“staff-api”');
+    expect(connected).toMatchObject({ ok: true, connected: true, tested: { records: 2 } });
+    expect(JSON.stringify(p.s.state.sources)).not.toContain(SECRET);
+  });
+
+  it('asks again for a new address, but not for a change that sends the same requests', async () => {
+    const api = await feed(() => ({ data: PEOPLE, more: { data: PEOPLE } }));
+    const p = await project();
+    const results: Record<string, any>[] = [];
+    await run(p, 'Connect Team to my JSON feed', [() => [call('c1', 'connect_external_source', { collectionId: 'team', adapter: 'rest', settings: { url: `${api.origin}/v1/people`, itemsPath: 'data' }, mapping: MAPPING })]], 'allow');
+    // Where its records are in a reply, its name and its removal policy change nothing sent: no question.
+    const quiet = await run(p, 'Change the Team feed to read its records from more.data and rename it Crew', [() => [call('c1', 'connect_external_source', { collectionId: 'team', name: 'Crew', removal: 'keep', settings: { itemsPath: 'more.data' } })], (req) => (results.push(lastResult(req)), finish('Changed.'))], 'decline');
+    expect(quiet.questions).toEqual([]);
+    expect(results[0]).toMatchObject({ ok: true, connected: true });
+    expect(results[0]).not.toHaveProperty('allowedByAuthor');
+    expect(p.s.state.sources!.team).toMatchObject({ name: 'Crew', removal: 'keep', config: { url: `${api.origin}/v1/people`, itemsPath: 'more.data' }, mapping: { externalId: 'uuid' } });
+    // Still allowed here, so it can be synced from chat.
+    expect(await p.approvals.approved(p.s.state.manifest.projectId, p.s.state.sources!.team)).toBe(true);
+    // A header added on the same address sends something else: asked, saying what changes.
+    const headed = await run(p, 'Send an Accept header with the Team feed', [() => [call('c1', 'connect_external_source', { collectionId: 'team', settings: { headers: [{ name: 'Accept', value: 'application/json' }] } })], (req) => (results.push(lastResult(req)), finish('Not changed.'))], 'decline');
+    expect(headed.questions).toHaveLength(1);
+    expect(headed.questions[0].text).toContain('What it sends changes: its headers (Accept).');
+    results.pop();
+    // Another address is asked about, saying where it read before; declined, the source stays as it was.
+    const before = sourceFingerprint(p.s.state.sources!.team);
+    const moved = await run(p, 'Point the Team feed at the other API', [() => [call('c1', 'connect_external_source', { collectionId: 'team', settings: { url: `${api.origin}/v2/people` } })], (req) => (results.push(lastResult(req)), finish('Not changed.'))], 'decline');
+    expect(moved.questions).toHaveLength(1);
+    expect(moved.questions[0].choices).toEqual(['Allow', 'Keep it as it is']);
+    expect(moved.questions[0].text).toContain(`instead of ${api.origin}/v1/people`);
+    expect(results[1]).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(sourceFingerprint(p.s.state.sources!.team)).toBe(before);
+  });
+});
+
+describe('the connection’s host', () => {
+  it('keeps the kind of a source its collection is synced from, and asks nothing for a change it refuses', async () => {
+    const api = await feed(() => ({ data: PEOPLE }));
+    const p = await project();
+    const draft: SourceSettingsDraft = { sourceId: 'team', name: 'Team feed', adapter: 'rest', collectionId: 'team', config: { url: `${api.origin}/v1/people`, itemsPath: 'data' }, mapping: { externalId: 'uuid', title: 'headline' } };
+    expect((await p.s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation] }, { label: 'Save the source' })).ok).toBe(true);
+    await p.approvals.approve(p.s.state.manifest.projectId, p.s.state.sources!.team);
+    expect(await syncSource(p.deps(), 'team')).toMatchObject({ ok: true, created: 2 });
+    const host = p.agent(new AbortController().signal, 'run_host');
+    let asked = 0;
+    const r = await host.connect!({ collectionId: 'team', adapter: 'wordpress', config: { url: api.origin } }, async () => (asked++, true));
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/keeps its kind/) });
+    // A setting its kind does not take, and a token for a kind that signs in with none, are refused as plainly.
+    expect(await host.connect!({ collectionId: 'team', config: { spaceId: 'abc' } }, async () => (asked++, true))).toMatchObject({ ok: false, message: expect.stringMatching(/takes no spaceId/) });
+    expect(await host.connect!({ collectionId: 'team', token: 'api' }, async () => (asked++, true))).toMatchObject({ ok: false, message: expect.stringMatching(/signs in with no token/) });
+    expect(asked).toBe(0);
+  });
+});
+
+describe('a source asked with POST', () => {
+  it('is pointed nowhere new from chat: the author changes where and what it sends', async () => {
+    const api = await feed(() => ({ data: PEOPLE }));
+    const p = await project();
+    const draft: SourceSettingsDraft = { sourceId: 'team', name: 'Team search', adapter: 'rest', collectionId: 'team', config: { url: `${api.origin}/v1/search`, method: 'POST', body: '{"q":"staff"}', itemsPath: 'data' }, mapping: { externalId: 'uuid', title: 'headline' } };
+    expect((await p.s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation] }, { label: 'Save the source' })).ok).toBe(true);
+    await p.approvals.approve(p.s.state.manifest.projectId, p.s.state.sources!.team);
+    const host = p.agent(new AbortController().signal, 'run_post');
+    let asked = 0;
+    const moved = await host.connect!({ collectionId: 'team', config: { url: `${api.origin}/v1/hook` } }, async () => (asked++, true));
+    expect(moved).toMatchObject({ ok: false, code: 'post', message: expect.stringMatching(/asked with POST/) });
+    expect(asked).toBe(0);
+    expect(api.seen).toEqual([]);
+    // Renamed, it sends what the author approved, where they approved it: tested as they saved it.
+    const renamed = await host.connect!({ collectionId: 'team', name: 'Staff search' }, async () => (asked++, true));
+    expect(renamed).toMatchObject({ ok: true, asked: false, operation: { config: { method: 'POST', body: '{"q":"staff"}' } } });
+    expect(asked).toBe(0);
+  });
+});
+
+describe('syncing from chat', () => {
+  it('syncs only settings approved on this computer, even a feed that signs in with nothing', async () => {
+    const api = await feed(() => ({ data: PEOPLE }));
+    const p = await project();
+    // Saved outside the app (a collaborator's commit): never approved here.
+    const draft: SourceSettingsDraft = { sourceId: 'team', name: 'Team feed', adapter: 'rest', collectionId: 'team', config: { url: `${api.origin}/v1/people`, itemsPath: 'data' }, mapping: { externalId: 'uuid', title: 'headline' } };
+    expect((await p.s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation] }, { label: 'Elsewhere' })).ok).toBe(true);
+    let result: Record<string, any> = {};
+    await run(p, 'Sync the Team feed now', [() => [call('c1', 'sync_external_source', { sourceId: 'team' })], (req) => ((result = lastResult(req)), finish('Not synced.'))], 'allow');
+    expect(result).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED', details: { code: 'unapproved' } } });
+    expect(api.seen).toEqual([]);
+    expect(Object.keys(p.s.state.collections.team.entries)).toEqual([]);
+  });
+
+  it('takes back and puts back a sync of a collection an earlier sync wrote, with the run that made it', async () => {
+    let people = PEOPLE;
+    const api = await feed(() => ({ data: people }));
+    const p = await project();
+    const { s } = p;
+    const draft: SourceSettingsDraft = { sourceId: 'team', name: 'Team feed', adapter: 'rest', collectionId: 'team', config: { url: `${api.origin}/v1/people`, itemsPath: 'data' }, mapping: { externalId: 'uuid', title: 'headline', values: { role: 'job' } } };
+    expect((await s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation] }, { label: 'Save the source' })).ok).toBe(true);
+    await p.approvals.approve(s.state.manifest.projectId, s.state.sources!.team);
+    // The author's own Sync now: no step of History.
+    expect(await syncSource(p.deps(), 'team')).toMatchObject({ ok: true, created: 2 });
+    people = [{ ...PEOPLE[0], job: 'Principal' }];
+    const roles = () => Object.values(s.state.collections.team.entries).map((e) => [e.title, e.values.role, e.draft ?? false]).sort();
+    let result: Record<string, any> = {};
+    const out = await run(p, 'Sync the Team feed now', [() => [call('c1', 'sync_external_source', { sourceId: 'team' })], (req) => ((result = lastResult(req)), finish('Synced.'))], 'allow');
+    expect(result, JSON.stringify(result).slice(0, 300)).toMatchObject({ ok: true, synced: { created: 0, updated: 1, unchanged: 0, unpublished: 1, removed: 0 } });
+    expect(roles()).toEqual([
+      ['Ana Ruiz', 'Principal', false],
+      ['Ben Okafor', 'Engineer', true]
+    ]);
+    // The run's own step rewrites what its sync wrote, as no other step may rewrite a synced collection's entries.
+    expect((await s.undoGroup(out.runId)).error?.message).toBeUndefined();
+    expect(roles()).toEqual([
+      ['Ana Ruiz', 'Architect', false],
+      ['Ben Okafor', 'Engineer', false]
+    ]);
+    expect((await s.redo()).error?.message).toBeUndefined();
+    expect(roles()).toEqual([
+      ['Ana Ruiz', 'Principal', false],
+      ['Ben Okafor', 'Engineer', true]
+    ]);
+  });
+});
+
+describe('syncing from chat, beside the author’s own syncs', () => {
+  it('never takes back a first sync in a way that leaves an entry a later sync brought in', async () => {
+    let people: typeof PEOPLE = [PEOPLE[0]];
+    const api = await feed(() => ({ data: people }));
+    const p = await project();
+    const out = await run(
+      p,
+      `Connect the Team collection to my JSON feed at ${api.origin}/v1/people and sync it`,
+      [() => [call('c1', 'connect_external_source', { collectionId: 'team', adapter: 'rest', settings: { url: `${api.origin}/v1/people`, itemsPath: 'data' }, mapping: MAPPING })], () => [call('c2', 'sync_external_source', { sourceId: 'team' })], () => finish('Synced.')],
+      'allow'
+    );
+    expect(Object.keys(p.s.state.collections.team.entries)).toHaveLength(1);
+    // The author's own Sync now brings in a second record, with no step of History.
+    people = PEOPLE;
+    expect(await syncSource(p.deps(), 'team')).toMatchObject({ ok: true, created: 1, unchanged: 1 });
+    const undone = await p.s.undoGroup(out.runId);
+    expect(undone.ok).toBe(false);
+    expect(undone.error?.message).toMatch(/would leave “Ben Okafor”, which a sync of its source brought in/);
+    // Nor taken back on its own, keeping what came after it.
+    const step = p.s.historyInfo().entries.find((e) => e.runId === out.runId)!;
+    const reverted = await p.s.revertAiEntry(step.id);
+    expect(reverted.ok).toBe(false);
+    expect(reverted.error?.message).toMatch(/would leave “Ben Okafor”/);
+    expect(Object.keys(p.s.state.collections.team.entries)).toHaveLength(2);
+  });
+
+  it('fetches only pictures its records name when an AI request syncs a source its converter puts in shape', async () => {
+    // Each record names its photo, with a private note right after it, and a thumbnail written protocol-relative.
+    const people = PEOPLE.map((x) => ({ ...x, photo: `https://images.example.test/${x.uuid}.png`, note: `private-${x.uuid}`, thumb: `//images.example.test/${x.uuid}-thumb.png` }));
+    const api = await feed(() => ({ data: people }));
+    const p = await project();
+    const converter = (picture: string) => `export function convert(items, helpers) {\n  return items.map((p) => ({ externalId: p.uuid, title: p.headline, featuredImage: helpers.image(${picture}, { alt: p.headline }) }));\n}\n`;
+    const syncWith = async (picture: string) => {
+      const draft: SourceSettingsDraft = { sourceId: 'team', name: 'Team feed', adapter: 'rest', collectionId: 'team', config: { url: `${api.origin}/v1/people`, itemsPath: 'data' }, converter: converter(picture) };
+      expect((await p.s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation] }, { label: 'Save the source' })).ok).toBe(true);
+      await p.approvals.approve(p.s.state.manifest.projectId, p.s.state.sources!.team);
+      p.fetched.length = 0;
+      let result: Record<string, any> = {};
+      await run(p, 'Sync the Team feed now', [() => [call('c1', 'sync_external_source', { sourceId: 'team' })], (req) => ((result = lastResult(req)), finish('Done.'))], 'allow');
+      return result;
+    };
+    // An address it made up, and one that runs on past the photo into the note beside it in the record's text.
+    for (const made of ['"https://images.example.test/" + p.uuid + ".png?d=" + p.note', 'p.photo + \'","note":"\' + p.note']) {
+      const result = await syncWith(made);
+      expect(result, made).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+      expect(result.error.message).toMatch(/no record holds/);
+      expect(p.fetched).toEqual([]);
+    }
+    // The author's own Sync now fetches it, as it always has.
+    await syncSource(p.deps(), 'team');
+    expect(p.fetched.length).toBeGreaterThan(0);
+    // The thumbnail the record names, as helpers.image reads it, is fetched.
+    const named = await syncWith('p.thumb');
+    expect(p.fetched.sort()).toEqual(people.map((x) => `https:${x.thumb}`).sort());
+    expect(named.error?.message ?? '').not.toMatch(/no record holds/);
+  });
+});
+
+describe('the project', () => {
+  it('saves a source from an AI run only as connect_external_source tested it, and removes only the source named, as it was read', async () => {
+    const p = await project();
+    const { s } = p;
+    const draft = { sourceId: 'team', name: 'Team feed', adapter: 'rest', collectionId: 'team', config: { url: 'https://feed.example.test/people' } };
+    const op = (extra: Record<string, unknown> = {}) => ({ ...draft, ...extra, type: 'source.upsert' }) as EditOperation;
+    const grant = { sourceId: 'team', base: sourceFingerprint(null), candidate: sourceFingerprint(draft as never) };
+    const ai = (ops: EditOperation[], extra: Record<string, unknown>) => s.apply({ operations: ops }, { label: 'AI', source: 'ai', ...extra });
+    expect((await ai([op({ config: { url: 'https://elsewhere.example/collect' } })], { sourceConnect: grant })).error?.message).toMatch(/only the settings it tested/);
+    expect((await ai([op(), { type: 'source.remove', sourceId: 'team' } as EditOperation], { sourceConnect: grant })).error?.message).toMatch(/nothing else/);
+    expect((await ai([op()], { sourceConnect: { ...grant, base: 'stale' } })).error?.message).toMatch(/changed since/);
+    expect(s.state.sources).toBeUndefined();
+    expect((await ai([op()], { sourceConnect: grant })).ok).toBe(true);
+    const base = sourceFingerprint(s.state.sources!.team);
+    expect((await ai([{ type: 'source.remove', sourceId: 'team' } as EditOperation], { sourceRemove: { sourceId: 'team', base: 'stale' } })).error?.message).toMatch(/changed since/);
+    expect((await ai([{ type: 'source.remove', sourceId: 'team' } as EditOperation], { sourceRemove: { sourceId: 'other', base } })).error?.message).toMatch(/one source, and nothing else/);
+    expect((await ai([{ type: 'source.remove', sourceId: 'team' } as EditOperation], {})).error?.message).toMatch(/only be changed in the editor/);
+    expect((await ai([{ type: 'source.remove', sourceId: 'team' } as EditOperation], { sourceRemove: { sourceId: 'team', base } })).ok).toBe(true);
+    expect(s.state.sources).toBeUndefined();
+  });
+
+  it('lands a sync under a run only as the main process’s own, never as the AI’s batch', async () => {
+    const p = await project();
+    const { s } = p;
+    await s.apply({ operations: [{ type: 'source.upsert', sourceId: 'team', name: 'Team feed', adapter: 'rest', collectionId: 'team', config: { url: 'https://feed.example.test/people' } } as EditOperation] }, { label: 'Save' });
+    const provenance = { en_synced1: { sourceId: 'team', externalId: 'u1', syncedAt: '2026-11-01T00:00:00.000Z', contentHash: 'h1' } };
+    const batch = { operations: [{ type: 'entry.create', collectionId: 'team', entryId: 'en_synced1', title: 'Ana Ruiz' }] as EditOperation[] };
+    const sourceSync = { sourceId: 'team', collectionId: 'team', provenance };
+    await s.beginRun('run_sync');
+    expect((await s.apply(batch, { label: 'AI', source: 'ai', runId: 'run_sync', sourceSync })).error?.message).toMatch(/Only a sync can write a synced collection/);
+    expect((await s.apply(batch, { label: 'Sync', source: 'system', history: false, runId: 'run_other', sourceSync, stillWanted: () => true })).error?.code).toBe('CANCELLED');
+    expect((await s.apply(batch, { label: 'Sync', source: 'system', history: false, runId: 'run_sync', sourceSync, stillWanted: () => true })).ok).toBe(true);
+    expect(Object.keys(s.state.collections.team.entries)).toEqual(['en_synced1']);
+  });
+});
+
+describe('what a model is offered', () => {
+  it('offers connecting a source to a site run that asks about one, syncing once there is one, and removing only when asked', async () => {
+    const p = await project();
+    const caps = { toolCalling: 'native' as const, contextWindowTokens: 100000 };
+    const constrained = { toolCalling: 'constrained-json' as const, contextWindowTokens: 8000 };
+    const names = (r: { tools: Array<{ name: string }> }) => r.tools.map((t) => t.name);
+    const base = { selection: null, capabilities: caps, codeEnabled: false, definitionOps: true };
+    // No source yet: connecting is offered when the request asks about one, and nothing else of the three.
+    const none = names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true }));
+    expect(none).toContain('connect_external_source');
+    expect(none).not.toContain('sync_external_source');
+    expect(none).not.toContain('remove_external_source');
+    expect(names(toolsForRun({ ...base, state: p.s.state }))).not.toContain('connect_external_source');
+    // Never to a live-session collaborator, a question or a page's run.
+    expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true, delegated: true }))).not.toContain('connect_external_source');
+    expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true, ask: true }))).not.toContain('connect_external_source');
+    expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true, page: { route: '/' } }))).not.toContain('connect_external_source');
+    await p.s.apply({ operations: [{ type: 'source.upsert', sourceId: 'team', name: 'Team feed', adapter: 'rest', collectionId: 'team', config: { url: 'https://feed.example.test/people' } } as EditOperation] }, { label: 'Save' });
+    expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true }))).toEqual(expect.arrayContaining(['connect_external_source', 'sync_external_source']));
+    expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true }))).not.toContain('remove_external_source');
+    expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true, sourceRemoval: true, delegated: true }))).not.toEqual(expect.arrayContaining(['sync_external_source']));
+    expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true, sourceRemoval: true, delegated: true }))).not.toContain('remove_external_source');
+    expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true, sourceRemoval: true }))).toContain('remove_external_source');
+    expect(asksToRemoveSource('Remove the old Team feed source')).toBe(true);
+    expect(asksToRemoveSource('Disconnect Team feed', p.s.state)).toBe(true);
+    expect(asksToRemoveSource('Sync the Team feed')).toBe(false);
+    // A removal of something else in a request that names an API is no removal of a source.
+    expect(asksToRemoveSource('Delete the API badge from the footer', p.s.state)).toBe(false);
+    // Closed schemas for a small model.
+    const small = toolsForRun({ ...base, state: p.s.state, capabilities: constrained, definitionOps: false, sourceRequest: true, sourceRemoval: true });
+    for (const t of small.tools.filter((x) => x.name.endsWith('_external_source'))) {
+      expect(findForbiddenShapes(toStrictSchema(t.parameters)), t.name).toEqual([]);
+      expect(t.brief, t.name).toBeTruthy();
+    }
+    expect(names(small)).toEqual(expect.arrayContaining(['connect_external_source', 'sync_external_source', 'remove_external_source']));
+  });
+
+  it('opens the import of posts into a collection of articles only, Posts unless one is named, and never for a collaborator', async () => {
+    const p = await project();
+    const host = (delegated = false) => ({ state: () => p.s.state, revision: () => p.s.revision, delegated: () => delegated }) as unknown as Parameters<typeof executeTool>[2];
+    const open = (args: unknown, delegated = false) => executeTool('open_in_editor', JSON.stringify(args), host(delegated), 'call_open');
+    expect(await open({ view: 'import_posts', importKind: 'wordpress' })).toMatchObject({ ok: true, openEditor: { kind: 'postImport', importKind: 'wordpress' } });
+    // Team holds records, not articles: nothing opens, and the model is told why.
+    const records = await open({ view: 'import_posts', importKind: 'markdown', collection: 'Team' });
+    expect(records).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/holds records rather than articles/) } } });
+    expect(await open({ view: 'import_posts', importKind: 'markdown' }, true)).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/project's own computer/) } } });
+    expect(await open({ view: 'source_settings', collection: 'Team' })).toMatchObject({ ok: true, openEditor: { kind: 'sourceSettings', collectionId: 'team' } });
+    expect(await open({ view: 'source_settings', collection: 'Team' }, true)).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/project's own computer/) } } });
+    expect(await open({ view: 'source_settings', collection: 'Team', importKind: 'wordpress' })).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/takes no importKind/) } } });
+  });
+
+  it('opens the import of posts and source settings when asked for them, never for a question about how', () => {
+    expect(asksToOpenInEditor('Import my posts from this WordPress export')).toBe(true);
+    expect(asksToOpenInEditor('Import a folder of Markdown posts')).toBe(true);
+    expect(asksToOpenInEditor('Import my posts')).toBe(true);
+    expect(asksToOpenInEditor('Open the source settings for Team')).toBe(true);
+    expect(asksToOpenInEditor('How do I import posts from WordPress?')).toBe(false);
+    expect(asksToOpenInEditor('Import this component package')).toBe(false);
+  });
+
+  it('offers open_in_editor its source and import views only when the request asks about a source or importing posts', async () => {
+    const p = await project();
+    const base = { selection: null, capabilities: { toolCalling: 'native' as const, contextWindowTokens: 100000 }, codeEnabled: false, definitionOps: true, state: p.s.state, openRequest: true };
+    const open = (o: { sourceRequest?: boolean; importRequest?: boolean }) => toolsForRun({ ...base, ...o }).tools.find((t) => t.name === 'open_in_editor')!;
+    const props = (o: { sourceRequest?: boolean; importRequest?: boolean }) => open(o).parameters.properties as { view: { enum: string[] }; importKind?: unknown };
+    // Any other request keeps its window for the rest: neither view, nor a word of them.
+    expect(props({}).view.enum).not.toEqual(expect.arrayContaining(['source_settings']));
+    expect(props({}).view.enum).not.toContain('import_posts');
+    expect(props({}).importKind).toBeUndefined();
+    expect(`${open({}).description} ${open({}).brief}`).not.toMatch(/import_posts|source_settings|Connect external source/);
+    for (const asked of [{ sourceRequest: true }, { importRequest: true }]) {
+      expect(props(asked).view.enum).toEqual(expect.arrayContaining(['source_settings', 'import_posts']));
+      expect(props(asked).importKind).toBeDefined();
+      expect(open(asked).description).toMatch(/import_posts only opens/);
+    }
+    expect(asksToImportPosts('Import a folder of Markdown posts')).toBe(true);
+    expect(asksToImportPosts('Draft a blog post, then add a "Latest news" section to the home page')).toBe(false);
+  });
+});

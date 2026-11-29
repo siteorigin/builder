@@ -12,7 +12,6 @@ import { isImeComposing } from '../lib/ime';
 import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, newPostOps, postAt, postCounts, postRows, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostRef, type PostRow, type PostSort, type PostStatus } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
-import { SourceDialog } from './SourceDialog';
 import { SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv, reviewRecordFile } from './RecordImportDialog';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
@@ -428,8 +427,11 @@ export function PostsPanel() {
   const [managing, setManaging] = useState(false);
   const [schema, setSchema] = useState<string | null>(null);
   const [addingCollection, setAddingCollection] = useState(false);
-  /** The collection whose external source is being connected or changed. */
-  const [connecting, setConnecting] = useState<string | null>(null);
+  /** Connect external source for a collection: the editor's own dialog, which Chat opens too (#1964). */
+  const setConnecting = (collectionId: string) => {
+    const opening = getState().snapshot?.workspaceKey;
+    if (opening) setState({ modal: { kind: 'source-settings', collectionId, opening } });
+  };
   /** Held from the moment an import is asked for, before the entry being written is saved: one import at a time. */
   const importing = useRef(false);
   /** The collection whose source is syncing now, said under the head until it is done. */
@@ -1476,7 +1478,6 @@ export function PostsPanel() {
         {syncingHere ? `Syncing ${heading} from ${source?.name ?? 'its source'}…` : ''}
       </span>
       {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
-      {connecting && <SourceDialog collectionId={connecting} onClose={() => setConnecting(null)} />}
       {managing && <TermsManager collectionId={collection.settings.id} onClose={() => setManaging(false)} onRenamed={(tax, from, to) => tax === 'categories' && category === from && setCategory(to)} />}
       {deleting && <DeletePostDialog target={deleting} onClose={() => setDeleting(null)} />}
       {filing && <BulkTermsDialog collectionId={collection.settings.id} ids={filing} onApply={(changes) => bulkTerms(filing, changes)} onClose={() => setFiling(null)} />}

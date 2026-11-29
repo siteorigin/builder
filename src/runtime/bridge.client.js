@@ -1950,6 +1950,12 @@ function targetOf(url) {
 /** Where a form posts: its action, or the page itself when it has none (as Netlify Forms do). */
 const postsTo = (form) => destinationOf(formAttr(form, 'action') || location.href);
 /**
+ * Whether a write to `to` is the just-submitted form's: to where it posts, or for a Netlify form to the page itself too,
+ * where the theme's form sends from its code while its action names the page Netlify shows after a send without
+ * JavaScript.
+ */
+const postsHere = (form, to) => postsTo(form) === to || (isNetlify(form) && destinationOf(location.href) === to);
+/**
  * Where a form would send a live test: an address of its own on another site, or one of this site's own API endpoints
  * (/api/…, #1879), which the preview's server runs, from a theme form that says it sends to one (data-project-endpoint)
  * and so sends from its own code, where a live test is seen. Netlify only receives on the deployed site.
@@ -2066,8 +2072,9 @@ function sendingForm(url, method, body) {
   // Still counted once the form has left the page or the visitor has moved on: its code may be sending yet.
   const recent = lastSubmit && Date.now() - lastSubmit.at < SUBMIT_WINDOW ? lastSubmit : null;
   if (write) {
-    if (recent && postsForm(recent.form) && postsTo(recent.form) === to) return recent.form;
-    const posting = to && formsOnPage().find((f) => postsTo(f) === to);
+    if (recent && postsForm(recent.form) && postsHere(recent.form, to)) return recent.form;
+    // A Netlify form posts to its page, whatever its action names (the page Netlify shows after a send without JavaScript).
+    const posting = to && formsOnPage().find((f) => (isNetlify(f) ? destinationOf(location.href) : postsTo(f)) === to);
     if (posting) return posting;
   } else if (!to || new URL(to).origin === location.origin) return null;
   return recent && carriesAnswers(recent, url, body) ? recent.form : null;

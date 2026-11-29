@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, nativeTheme, shell, type OpenDialogOptions, type WebContents } from 'electron';
 import { markdownMirrorRoute } from '@shared/llms';
+import { forgetOwnIntegrations, rememberOwnIntegrations } from '@shared/integrations';
 import { PREVIEW_PROJECT_STYLES } from '@shared/component-preview';
 import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@engine/sample-content';
@@ -24,7 +25,7 @@ import { applyOperations, sourceHash } from '@engine/apply';
 import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/validate';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
-import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, nodeRedirectLocation, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
+import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, isDraftPage, nodeRedirectLocation, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
 import { laterWebsiteEdits } from './later-edits';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
@@ -40,12 +41,12 @@ import { hasReviewEdition, listReviewEditions, openReviewEdition, ReviewEditionC
 import { reviewSheet, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
-import { pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
+import { pickReviewPages, reviewDraftsAsked, reviewPages, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
 import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
-import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
+import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewAudioFile, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
@@ -62,6 +63,8 @@ import { keptSyncResult, readSourceSyncStatus, SOURCE_SYNC_FILE, withSyncResult,
 import { createAgentSources } from './sources/agent';
 import { sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
+import type { EndpointToolHost } from '@agent/endpoint-tools';
+import { createAgentEndpoints } from './project/agent-endpoints';
 import type { AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, selectPlan, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
@@ -122,7 +125,7 @@ import { createEndpoint, listEndpoints, readEndpoint, saveEndpoint, type Endpoin
 import { changeEndpointVariable, readEndpointEnvironment, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, type EndpointFile } from '@shared/endpoints';
-import type { EndpointEnvironment } from '@shared/endpoint-env';
+import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, type EndpointEnvironment } from '@shared/endpoint-env';
 import { newId } from '@shared/ids';
 import { packageFileName, type ComponentPackage } from '@shared/component-package';
 import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, type ImportPlacement } from '@engine/component-package';
@@ -174,9 +177,17 @@ interface SnapshotOptions {
   held?: Array<() => void>;
   /** The AI request a review edition is captured for (#1984): the snapshot does not wait for that request to finish (exportBlocked). */
   aiRun?: string;
+  /**
+   * The draft pages a review build shows (#1848), by ID, each with the address it was asked for at: those still there
+   * and a review can show as the snapshot is taken (reviewState).
+   */
+  reviewDrafts?: ReadonlyMap<string, string>;
 }
-/** A snapshot for the editable project carries `drafts`: the text the drafts add to its generated files (leaveOutDrafts). */
-type SourceSnapshot = { ok: true; revision: number; epoch: number; state: ProjectState; milestone?: ExportedVersion; unsaved?: string; drafts?: Map<string, string> } | { ok: false; message: string };
+/**
+ * A snapshot for the editable project carries `drafts`: the text the drafts add to its generated files (leaveOutDrafts).
+ * One for a review build that shows drafts carries `review`: the site it was built as, and the drafts it shows (#1848).
+ */
+type SourceSnapshot = { ok: true; revision: number; epoch: number; state: ProjectState; milestone?: ExportedVersion; unsaved?: string; drafts?: Map<string, string>; review?: { state: ProjectState; shown: Set<string> } } | { ok: false; message: string };
 
 /** Fingerprinted by projectInventory before and after an export's copy: any change there stops the export already. */
 const FINGERPRINTED = new Set(['src', 'static', 'siteorigin']);
@@ -222,6 +233,22 @@ const EXPORT_CLOSED = 'The project was closed before the export finished.';
 const REVIEW_STOPPED = 'The capture was stopped. No edition was kept; the editions captured before are unchanged.';
 /** How long a close waits for the code workspace's stopped checks to end before it goes on without them. */
 const CHECKS_END_MS = 10_000;
+/** Said when the drafts chosen for a review edition (#1848) are no longer drafts it can show where they were chosen. */
+const REVIEW_DRAFTS_CHANGED = 'The pages to capture changed. Check them, then capture again.';
+
+/**
+ * Why the drafts asked for a review edition (#1848) cannot be captured, or null: each must be a page of the project at
+ * one of the addresses asked for, and a draft the review can show (`shown`, reviewState), or published there since.
+ */
+function reviewDraftsStale(state: ProjectState, shown: ReadonlySet<string>, drafts: readonly string[], routes: readonly string[]): string | null {
+  for (const id of drafts) {
+    const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
+    if (!page || !routes.includes(page.route)) return REVIEW_DRAFTS_CHANGED;
+    if (!shown.has(id) && isDraftPage(state, page)) return REVIEW_DRAFTS_CHANGED;
+  }
+  return null;
+}
+
 const TRUST_CHANGED = "This project's build settings changed outside SiteOrigin Builder. Close and reopen the project to review and trust them.";
 /** A change to the project's packages asked for in an opening that has since closed (#1480). */
 const PACKAGES_CLOSED = 'The project was closed before its packages could be changed.';
@@ -727,6 +754,9 @@ interface LandingRun {
 /** Why a run's insert landed nothing, for the assistant to act on (#1970): the list or the project moved on, or the place was wrong. */
 type LandingFailure = { stale?: boolean; rejected?: boolean };
 
+
+/** Each kind of library file, as "it is not …" names it. */
+const KIND_NOUN: Record<AssetRecord['kind'], string> = { image: 'an image', font: 'a font', document: 'a document', video: 'a video', audio: 'a recording' };
 export class Controller {
   session: ProjectSession | null = null;
   /** What Assets asks about the library images it shows, read once for both questions and remembered under each file's stat. */
@@ -1086,6 +1116,31 @@ export class Controller {
   /** An AI request that held the project ended: what the file watches were told meanwhile is looked at. */
   aiEnded() {
     this.lookAfterAi();
+    void this.settleRunStatuses();
+  }
+
+  /**
+   * What an AI run's own syncs and source changes did to its sources' sync status (#1964), in the order they did it,
+   * kept until the run ends: all of it when its History step was kept, as Sync now and Save keep theirs. Otherwise the
+   * run was rolled back, or changed nothing: what changed the project (`landed`) is let go, so a sync whose entries a
+   * Stop took back never says it brought them in, and so is any sync that found the project up to date after one did;
+   * a failure, and an up-to-date sync before anything landed, still say how the source is.
+   */
+  private stagedRunStatus: Array<{ runId: string; session: ProjectSession; landed: boolean; failed: boolean; keep: () => Promise<void> }> = [];
+
+  /** Keep what the run that just ended staged (stagedRunStatus), in the order it was staged, decided once for each run. */
+  private async settleRunStatuses() {
+    const staged = this.stagedRunStatus.splice(0);
+    const kept = new Map<string, boolean>();
+    for (const item of staged) if (!kept.has(item.runId)) kept.set(item.runId, item.session.historyInfo().entries.some((e) => e.runId === item.runId && e.applied));
+    const changed = new Set<string>();
+    const keep: Array<() => Promise<void>> = [];
+    for (const item of staged) {
+      if (kept.get(item.runId)) keep.push(item.keep);
+      else if (item.landed) changed.add(item.runId);
+      else if (item.failed || !changed.has(item.runId)) keep.push(item.keep);
+    }
+    for (const k of keep) await k().catch(() => undefined);
   }
 
   /**
@@ -2153,6 +2208,11 @@ export class Controller {
     // An outside edit of a code component refused for its errors, or one no longer refused, is told at once (#1533).
     session.on('refused-sources', () => {
       if (this.session === session) this.broadcast();
+    });
+    // An AI request's endpoint files taken back or put back with its step (#1974): the preview's server reads changed
+    // variable declarations only as it starts. The endpoints themselves reach it as any edit does.
+    session.on('run-files', (paths: string[]) => {
+      if (this.session === session && paths.some((p) => p === ENV_NAMES_FILE || p === ENV_DECLARATIONS_FILE)) this.restartForEnvironment(session);
     });
     await this.onSessionOpened?.(session);
     // Watching starts before the first look, so a file removed while it runs is seen too.
@@ -4134,13 +4194,21 @@ export class Controller {
     return (s && a && (await this.libraryImages.facts(s.dir, a))?.metadata) || null;
   }
 
-  /** The file chooser for importing: images (HEIC photos included), fonts, documents, or all of them. Null when it was closed. */
-  private async chooseImportFiles(only?: 'image' | 'font' | 'document', single = false): Promise<string[] | null> {
-    const groups = { image: { name: 'Images', extensions: IMPORT_IMAGE_EXTENSIONS }, font: { name: 'Fonts', extensions: FONT_EXTENSIONS }, document: { name: 'Documents', extensions: DOCUMENT_EXTENSIONS } };
+  /** The file chooser for importing: images (HEIC photos included), fonts, documents, videos, audio, or all of them. Null when it was closed. */
+  private async chooseImportFiles(only?: AssetRecord['kind'], single = false): Promise<string[] | null> {
+    const groups = {
+      image: { name: 'Images', extensions: IMPORT_IMAGE_EXTENSIONS },
+      font: { name: 'Fonts', extensions: FONT_EXTENSIONS },
+      document: { name: 'Documents', extensions: DOCUMENT_EXTENSIONS },
+      video: { name: 'Videos', extensions: VIDEO_EXTENSIONS },
+      audio: { name: 'Audio', extensions: AUDIO_EXTENSIONS }
+    };
     const r = await dialog.showOpenDialog(this.getWindow()!, {
-      title: only === 'font' ? 'Import fonts' : only === 'image' ? 'Import images' : only === 'document' ? 'Import documents' : 'Import images, fonts or documents',
+      title: only === 'audio' ? 'Import audio' : only ? `Import ${only}s` : 'Import images, fonts, documents, videos or audio',
       properties: single ? ['openFile'] : ['openFile', 'multiSelections'],
-      filters: only ? [groups[only]] : [{ name: 'Images, fonts and documents', extensions: [...IMPORT_IMAGE_EXTENSIONS, ...FONT_EXTENSIONS, ...DOCUMENT_EXTENSIONS] }, groups.image, groups.font, groups.document]
+      filters: only
+        ? [groups[only]]
+        : [{ name: 'Images, fonts, documents, videos and audio', extensions: [...IMPORT_IMAGE_EXTENSIONS, ...FONT_EXTENSIONS, ...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS] }, groups.image, groups.font, groups.document, groups.video, groups.audio]
     });
     return r.canceled ? null : r.filePaths;
   }
@@ -4284,11 +4352,11 @@ export class Controller {
    * Choose files to import (the chooser, unless `paths` are given) and say what each would become, writing nothing:
    * which HEIC photos are converted, which large photos could be added as web-sized copies, which can't be added.
    */
-  async reviewImport(paths?: string[], only?: 'image' | 'font' | 'document', single = false): Promise<ImportReview | null> {
+  async reviewImport(paths?: string[], only?: AssetRecord['kind'], single = false): Promise<ImportReview | null> {
     return timed('controller.reviewImport', () => this.reviewImportNow(paths, only, single), (r) => ({ rows: r?.rows.length ?? 0 }))();
   }
 
-  private async reviewImportNow(paths?: string[], only?: 'image' | 'font' | 'document', single = false): Promise<ImportReview | null> {
+  private async reviewImportNow(paths?: string[], only?: AssetRecord['kind'], single = false): Promise<ImportReview | null> {
     const s = this.session;
     if (!s) return null;
     // A read-only project imports nothing: the import that follows says why.
@@ -4299,9 +4367,18 @@ export class Controller {
     for (const f of files) {
       const name = basename(f);
       if ((!only || only === 'image') && isAssetOfKind(f, 'image')) rows.push(await reviewImportFile(f, { converter: !!this.photoDecoder, opaque: isOpaquePicture }));
-      else if (only ? isAssetOfKind(f, only) : isAssetOfKind(f, 'font') || isAssetOfKind(f, 'document')) rows.push({ path: f, name, bytes: 0, action: 'import' });
+      // A recording the import would refuse is named now, with the import's reason.
+      else if ((!only || only === 'audio') && isAssetOfKind(f, 'audio')) rows.push(await reviewAudioFile(f));
+      else if (only ? isAssetOfKind(f, only) : isAssetOfKind(f, 'font') || isAssetOfKind(f, 'document') || isAssetOfKind(f, 'video')) rows.push({ path: f, name, bytes: 0, action: 'import' });
       // What the import would skip or refuse, the review names, so it is never counted among the files added.
-      else rows.push({ path: f, name, bytes: 0, action: 'refuse', reason: only ? `it is not ${only === 'font' ? 'a font' : only === 'document' ? 'a document' : 'an image'}.` : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, and PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents can be added.' });
+      else
+        rows.push({
+          path: f,
+          name,
+          bytes: 0,
+          action: 'refuse',
+          reason: only ? `it is not ${KIND_NOUN[only]}.` : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg or WAV audio can be added.'
+        });
     }
     return { paths: files, rows };
   }
@@ -4310,7 +4387,7 @@ export class Controller {
    * Import files. `only` limits a picker that can only use one kind, before anything is written to the project.
    * `choices` is what the author confirmed in a review (see reviewImport): it holds for the opening it was made in.
    */
-  async importAssets(paths?: string[], only?: 'image' | 'font' | 'document', choices?: ImportChoices): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }> {
+  async importAssets(paths?: string[], only?: AssetRecord['kind'], choices?: ImportChoices): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }> {
     const s = this.session;
     if (!s) return { ok: false, assetIds: [] };
     if (s.readOnly) return { ok: false, assetIds: [], message: s.readOnly.reason };
@@ -4344,7 +4421,7 @@ export class Controller {
     picked: string[],
     refused: number,
     reviewed: Map<string, ImportChoices['files'][number]>,
-    only: 'image' | 'font' | 'document' | undefined,
+    only: AssetRecord['kind'] | undefined,
     askingRun: string | null
   ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }> {
     // Files are written before their asset records exist, so the session holds off sweeping assets meanwhile. The editor
@@ -4357,7 +4434,7 @@ export class Controller {
           const ids: string[] = [];
           // Fonts already in the library whose missing file this import put back (#1425).
           const restored: string[] = [];
-          const errors: string[] = refused ? [`${refused} file${refused === 1 ? ' was' : 's were'} skipped because ${refused === 1 ? 'it is' : 'they are'} not ${only === 'font' ? 'a font' : only === 'document' ? 'a document' : 'an image'}.`] : [];
+          const errors: string[] = refused ? [`${refused} file${refused === 1 ? ' was' : 's were'} skipped because ${refused === 1 ? 'it is' : 'they are'} not ${KIND_NOUN[only ?? 'image']}.`] : [];
           const notes: string[] = [];
           const ops: Array<{ type: 'asset.add'; asset: AssetRecord }> = [];
           const backfills = [];
@@ -4418,9 +4495,9 @@ export class Controller {
           const claimed = this.copyingIn(s);
           for (const a of waiting) claimed.add(a.id);
           if (ops.length) {
-            const kinds = ['font', 'image', 'document'] as const;
+            const kinds = ['font', 'image', 'document', 'video', 'audio'] as const;
             const one = kinds.find((k) => ops.every((o) => o.asset.kind === k));
-            const noun = one ? [one, `${one}s`] : ['file', 'files'];
+            const noun = one === 'audio' ? ['recording', 'recordings'] : one ? [one, `${one}s`] : ['file', 'files'];
             const r = await s.apply({ operations: ops }, { label: ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`, source: 'user', ...(askingRun ? { asking: { runId: askingRun, imports: true as const } } : {}) });
             if (!r.ok) {
               for (const a of waiting) claimed.delete(a.id);
@@ -5170,15 +5247,18 @@ export class Controller {
    * worker, signed in with the secrets the source names, and land as one change against the revision the sync began
    * from, or nothing does.
    */
-  async syncSource(sourceId: string, opening: string): Promise<SourceSyncResult> {
+  async syncSource(sourceId: string, opening: string, run?: LandingRun): Promise<SourceSyncResult> {
     const s = this.session;
     const closed = { ok: false as const, message: 'The project was closed before the source was synced.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before syncing a source.' };
+    // The editor's Sync now waits for the assistant; an AI run's sync (#1964) is that run's, while it still holds the project.
+    if (run ? run.signal.aborted || this.aiRunId() !== run.id : this.aiBusy()) return { ok: false, message: run ? 'Canceled' : 'The AI is making changes. Stop it before syncing a source.' };
     const abort = new AbortController();
     this.sourceSyncs.add(abort);
-    const current = () => !abort.signal.aborted && this.session === s && opening === this.workspaceKey && !this.closing;
+    const stop = () => abort.abort();
+    if (run) run.signal.addEventListener('abort', stop, { once: true });
+    const current = () => !abort.signal.aborted && this.session === s && opening === this.workspaceKey && !this.closing && (!run || this.aiRunId() === run.id);
     const timing = perf.span('source.sync');
     let result: SourceSyncResult = closed;
     try {
@@ -5186,6 +5266,7 @@ export class Controller {
         if (!current()) return closed;
         // The source as this sync reads it: its status is kept only while that is still the source.
         const binding = Object.hasOwn(s.state.sources ?? {}, sourceId) ? s.state.sources![sourceId] : undefined;
+        const at = s.revision;
         const r = await syncSource(
           {
             session: s,
@@ -5194,15 +5275,28 @@ export class Controller {
             current,
             signal: abort.signal,
             importImage: (img, known, createdAt) => importPackageImage(s.dir, img, known, this.writeFence(s), createdAt),
-            spoolRoot: sourceSpoolRoot()
+            spoolRoot: sourceSpoolRoot(),
+            ...(run ? { runId: run.id } : {})
           },
           sourceId
         );
-        // Kept before the next import's turn, so two syncs one after another are kept in the order they ended.
-        await this.keepSyncStatus(s, sourceId, binding, r, current);
+        // A run's sync is kept with the run, in order with its other changes to its sources (settleRunStatuses); the
+        // editor's is kept now, before the next import's turn, so two syncs one after another are kept in the order they ended.
+        if (run) {
+          // The source as it is when the run ends, if its settings are still those this sync read (a save of the same
+          // settings since makes a new copy of them).
+          const read = binding ? sourceFingerprint(binding) : null;
+          const still = () => {
+            const now = s.state.sources?.[sourceId];
+            return now && read !== null && sourceFingerprint(now) === read ? now : binding;
+          };
+          this.stagedRunStatus.push({ runId: run.id, session: s, landed: r.ok && r.revision !== at, failed: !r.ok, keep: () => this.keepSyncStatus(s, sourceId, still(), r, () => this.session === s && !this.closing) });
+        }
+        else await this.keepSyncStatus(s, sourceId, binding, r, current);
         return r;
       }));
     } finally {
+      run?.signal.removeEventListener('abort', stop);
       this.sourceSyncs.delete(abort);
       timing({ ok: result.ok, images: result.ok ? result.images : 0 });
     }
@@ -5293,12 +5387,55 @@ export class Controller {
     track: (abort) => {
       this.sourceSyncs.add(abort);
       return () => this.sourceSyncs.delete(abort);
-    }
+    },
+    // As Save does, with the run (settleRunStatuses): settings it changed say nothing of how earlier ones synced.
+    landed: (project, sourceId, was, runId) => {
+      const s = this.session;
+      if (s !== project) return;
+      // The same settings saved again change nothing a rollback could take back.
+      const same = !!was && sourceFingerprint(was) === sourceFingerprint(s.state.sources?.[sourceId] ?? null);
+      if (runId) this.stagedRunStatus.push({ runId, session: s, landed: !same, failed: false, keep: () => this.syncStatusAfterSave(s, sourceId, was) });
+      else void this.syncStatusAfterSave(s, sourceId, was);
+    },
+    // Only in the opening the run's project is open as: a project switched meanwhile is synced by no one's run.
+    sync: (project, sourceId, runId, signal) => (this.session === project && this.workspaceKey ? this.syncSource(sourceId, this.workspaceKey, { id: runId, signal }) : Promise.resolve({ ok: false, message: 'The project was closed before the source was synced.' }))
   });
 
-  /** The source tools' host for one run (#680), ended with `signal`. */
-  agentSources(signal: AbortSignal): SourceToolHost {
-    return this.agentSourceHost(signal);
+  /** The source tools' host for one run (#680), ended with `signal`; a sync it makes lands as a change of run `runId` (#1964). */
+  agentSources(signal: AbortSignal, runId?: string): SourceToolHost {
+    return this.agentSourceHost(signal, runId);
+  }
+
+  /**
+   * The assistant's endpoint tools (#1974) for run `runId` in `session`, the project it started in, ended with `signal`:
+   * null when that is no longer the open project. Each call asks again that it still is, in the same opening, and that
+   * Developer mode is still on (turning it off ends the code checks' epoch too).
+   */
+  agentEndpoints(session: unknown, runId: string, signal: AbortSignal): EndpointToolHost | null {
+    const s = this.session;
+    if (!s || s !== session || this.closing) return null;
+    const opening = this.workspaceKey;
+    const epoch = this.codeEpoch;
+    const current = () => this.session === s && !this.closing && this.workspaceKey === opening && this.codeEpoch === epoch;
+    return createAgentEndpoints({
+      session: s,
+      runId,
+      signal,
+      blocked: async (write) => {
+        if (signal.aborted) return 'Canceled';
+        if (!current()) return 'The project was closed.';
+        if (!(await loadSettings()).settings.developerMode) return 'API endpoints are custom code, which needs Developer mode, and it was turned off. Tell the author.';
+        if (!current()) return 'The project was closed.';
+        if (write && s.readOnly) return s.readOnly.reason;
+        return null;
+      },
+      preview: () => {
+        const p = current() ? loopbackPreview(this.dev?.url) : null;
+        return p ? `http://127.0.0.1:${p.port}` : null;
+      },
+      stillAllowed: () => current() && !signal.aborted,
+      restartPreview: () => this.restartForEnvironment(s)
+    });
   }
 
   /** The names of the secrets the open project's sources can sign in with, never their values. */
@@ -5670,19 +5807,22 @@ export class Controller {
     if (!s) return { ok: false };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     const before = s.state.assets.assets[assetId];
-    // A document's file can be swapped for a new version whenever the author likes: its links follow.
-    const document = before?.kind === 'document';
+    // A document's, a video's or a recording's file can be swapped for a new version whenever the author likes: its uses follow.
+    const audio = before?.kind === 'audio';
+    const document = before?.kind === 'document' || before?.kind === 'video' || audio;
     const font = before?.kind === 'font';
-    const what = document ? 'document' : font ? 'font' : 'image';
+    const what = before?.kind === 'video' ? 'video' : audio ? 'recording' : document ? 'document' : font ? 'font' : 'image';
     const gone = { ok: false, message: `That ${what} is no longer in the library.` };
     if (before?.kind !== 'image' && !document && !font) return gone;
     let file = path;
     if (!file) {
       const r = await dialog.showOpenDialog(this.getWindow()!, {
-        title: document ? `Choose a file for ${before.name || 'the document'}` : `Locate ${before.name || `the ${what}`}`,
+        title: document ? `Choose a file for ${before.name || `the ${what}`}` : `Locate ${before.name || `the ${what}`}`,
         buttonLabel: 'Use this file',
         properties: ['openFile'],
-        filters: [document ? { name: 'Documents', extensions: DOCUMENT_EXTENSIONS } : font ? { name: 'Fonts', extensions: FONT_EXTENSIONS } : { name: 'Images', extensions: IMAGE_EXTENSIONS }]
+        filters: [
+          what === 'video' ? { name: 'Videos', extensions: VIDEO_EXTENSIONS } : audio ? { name: 'Audio', extensions: AUDIO_EXTENSIONS } : document ? { name: 'Documents', extensions: DOCUMENT_EXTENSIONS } : font ? { name: 'Fonts', extensions: FONT_EXTENSIONS } : { name: 'Images', extensions: IMAGE_EXTENSIONS }
+        ]
       });
       if (r.canceled || !r.filePaths[0]) return { ok: false };
       file = r.filePaths[0];
@@ -5716,6 +5856,8 @@ export class Controller {
         if (r.error?.code === 'STALE_REVISION' && still?.file === record.file && still.hash === record.hash) r = await relink(s.revision);
         if (r.error?.code === 'STALE_REVISION') return { ok: false, message: `The project changed while ${basename(file)} was being stored, so ${name} was left as it is. Locate the file again.` };
         if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be given the new file.` };
+        if (what === 'video') return { ok: true, message: `${basename(file)} now plays wherever ${name} is used.` };
+        if (audio) return { ok: true, message: `Every player of ${name} now plays ${basename(file)}.` };
         if (document) return { ok: true, message: `Every link to ${name} now downloads ${basename(file)}.` };
         // Every use now shows the new picture with the alt text it had: those are listed for the author to check.
         const altReview = (r.results?.[0]?.altReview ?? []) as AltReview[];
@@ -6430,7 +6572,7 @@ export class Controller {
    * address to visitors, so the project's record of published addresses, its redirects, revision, saved versions and
    * History stay exactly as they were, and the folder is neither listed among the exports nor previewed.
    */
-  async stageReviewBuild(dest: string, signal?: AbortSignal, aiRun?: string): Promise<ExportResult> {
+  async stageReviewBuild(dest: string, signal?: AbortSignal, aiRun?: string, drafts?: ReadonlyMap<string, string>): Promise<ExportResult> {
     const blocked = this.exportBlocked(aiRun);
     if (blocked) return blocked;
     const s = this.session!;
@@ -6443,7 +6585,7 @@ export class Controller {
     if (signal?.aborted) return { ok: false, message: BUILD_CALLED_OFF, warnings: [] };
     // A review says no stages of its own here: its capture says them (review:progress).
     const job: SiteExportJob | undefined = signal && { signal, stage: () => undefined, commit: () => undefined };
-    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(job ? { job } : {}), ...(aiRun ? { aiRun } : {}) }));
+    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(job ? { job } : {}), ...(aiRun ? { aiRun } : {}), ...(drafts?.size ? { reviewDrafts: drafts } : {}) }));
   }
 
   /** Photographs one page of a served review build at one width; set by the app (main/review-capture). */
@@ -6470,7 +6612,7 @@ export class Controller {
    * be pictured faithfully at a width is recorded as unavailable there; the edition is kept all the same. Nothing is
    * kept when the build fails, the project closes or changes hands, or the edition cannot be written.
    */
-  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown }, run?: { runId: string; signal: AbortSignal }): Promise<ReviewEditionResult> {
+  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown; drafts?: unknown }, run?: { runId: string; signal: AbortSignal }): Promise<ReviewEditionResult> {
     const shoot = this.reviewShoot;
     if (!shoot) return { ok: false, message: 'Review pages cannot be captured here.' };
     // The AI request it is captured for (#1984): only while that request is the one running.
@@ -6484,9 +6626,18 @@ export class Controller {
     if ('error' in widths) return { ok: false, message: widths.error };
     const routes = reviewRoutes(request.routes);
     if ('error' in routes) return { ok: false, message: routes.error };
+    // The draft pages the author chose to show the client (#1848), by ID, each one of the pages asked for.
+    const drafts = reviewDraftsAsked(request.drafts);
+    if ('error' in drafts) return { ok: false, message: drafts.error };
     // Asked for against the project as it is now, so a mistake is said before the build; and again against the build.
-    const asked = pickReviewPages(reviewPages(publishedState(s.state)), routes);
+    const review = reviewState(s.state, publishedState(s.state), drafts);
+    const draftsStale = reviewDraftsStale(s.state, review.shown, drafts, routes);
+    if (draftsStale) return { ok: false, message: draftsStale };
+    const asked = pickReviewPages(reviewPages(publishedState(review.state), review.shown), routes);
     if ('error' in asked) return { ok: false, message: asked.error };
+    // Each draft is shown at the address it is asked for at now, and nowhere else: one moved by the time the snapshot is
+    // taken (two drafts that swapped addresses, say) is not shown, and its capture is refused after the build.
+    const draftRoutes = new Map([...review.shown].map((id) => [id, review.state.pages[id].route]));
     // One capture at a time; one called off (its project closed) is on its way out and holds nothing up. One the author
     // stopped (#1413) may still be building in this project, and holds the next until it has ended.
     if (this.reviewCapture?.signal.reason === STOPPED) return { ok: false, message: 'The review edition stopped a moment ago is still ending. Capture again in a moment.' };
@@ -6515,11 +6666,15 @@ export class Controller {
         if (gone()) return closed();
         progress({ phase: 'build' });
         const site = join(staging, 'site');
-        const built = await this.stageReviewBuild(site, job.signal, aiRun);
+        const built = await this.stageReviewBuild(site, job.signal, aiRun, draftRoutes);
         if (gone()) return closed();
         if (!built.ok) return { ok: false, message: built.message, ...(built.details ? { details: built.details } : {}) };
         const pages = pickReviewPages(built.pages ?? [], routes);
-        if ('error' in pages) return { ok: false, message: pages.error };
+        // A draft asked for and not shown (moved meanwhile) has no page in the build: said as the pages having changed.
+        if ('error' in pages) return { ok: false, message: draftRoutes.size ? REVIEW_DRAFTS_CHANGED : pages.error };
+        // A page asked for as a draft is built as one, and a published page as published: a draft published, or a page
+        // made a draft, while the build was being prepared is not captured as something it no longer is.
+        if (pages.some((p, i) => !!p.draft !== !!asked[i].draft)) return { ok: false, message: REVIEW_DRAFTS_CHANGED };
         const base = built.basePath ?? '';
         let served: ServedBuild;
         try {
@@ -7086,9 +7241,14 @@ export class Controller {
         const unmade = iconSource === icons?.key && s.siteIconsUnmakeable(iconSource);
         if (!unmade) return stop('The project changed on disk while it was being exported. Export again.');
       }
-      // Both exports carry the published site's generated files; the drafts stay in the canonical documents.
+      // Both exports carry the published site's generated files; the drafts stay in the canonical documents. A review
+      // build carries those of the site with the drafts it shows published (#1848), worked out from the state copied.
       const drafts = opts.forBuild ? undefined : new Map<string, string>();
-      await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, undefined, drafts))();
+      // A draft moved since it was asked for is not shown, and its capture is refused (captureReviewEdition).
+      const asked = opts.reviewDrafts ? [...opts.reviewDrafts].flatMap(([id, route]) => (s.state.pages[id]?.route === route ? [id] : [])) : [];
+      const review = asked.length ? reviewState(s.state, publishedState(s.state), asked) : null;
+      const shows = review?.shown.size ? review : undefined;
+      await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, shows && publishedState(shows.state), drafts))();
       // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out
       // (#1378): an imported file no record lists goes out while what the published site is built from names it, the
       // author's own pages and routes included. The authoring documents carry the drafts, so they keep none.
@@ -7102,7 +7262,7 @@ export class Controller {
       if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
       // The session's state is frozen through and through, and a change makes a new one, so the state the files were
       // copied from is kept as it is: no copy of the whole project for the length of the export (#1044).
-      return { ok: true as const, revision: s.revision, epoch: this.changeEpochs.get(s) ?? 0, state: s.state, ...(milestone ? { milestone } : {}), ...(unsaved ? { unsaved } : {}), ...(drafts ? { drafts } : {}) };
+      return { ok: true as const, revision: s.revision, epoch: this.changeEpochs.get(s) ?? 0, state: s.state, ...(milestone ? { milestone } : {}), ...(unsaved ? { unsaved } : {}), ...(drafts ? { drafts } : {}), ...(shows ? { review: shows } : {}) };
     }));
   }
 
@@ -7129,7 +7289,7 @@ export class Controller {
     };
   }
 
-  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string } = {}): Promise<ExportResult> {
+  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; reviewDrafts?: ReadonlyMap<string, string>; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string } = {}): Promise<ExportResult> {
     const project = join(staging, 'project');
     const { job } = opts;
     // Called off (#1413, #1891): looked at between the stages, each of which stops at once or runs a moment at most.
@@ -7138,13 +7298,19 @@ export class Controller {
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
-    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}) });
+    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && opts.reviewDrafts?.size ? { reviewDrafts: opts.reviewDrafts } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     await settleServerHook(project);
     await settlePageModules(project);
     let off = calledOff();
     if (off) return off;
-    const { revision, state } = snap;
+    // A review build that shows drafts (#1848) is checked and built as the site with them published: links to them
+    // lead there, their pictures are kept, and nothing is withheld at their addresses.
+    // A draft asked for and not shown (moved, published or gone meanwhile) is said as the pages having changed, before
+    // anything the build would say about the site without it.
+    if (opts.review && opts.reviewDrafts?.size && (snap.review?.shown.size ?? 0) < opts.reviewDrafts.size) return { ok: false, message: REVIEW_DRAFTS_CHANGED, warnings: [] };
+    const { revision } = snap;
+    const state = snap.review?.state ?? snap.state;
     // The library's size, beside the bytes the export reads (scripts/perf/README.md).
     if (perf.on) perf.mark('export.library', { files: Object.values(state.assets.assets).length, bytes: Object.values(state.assets.assets).reduce((n, a) => n + (a.bytes || 0), 0) });
     // The snapshot may differ from what the export was started on (the folder picker gives the project time to
@@ -7153,6 +7319,9 @@ export class Controller {
     if (draftStop) return { ok: false, ...draftStop };
     // What visitors get: the published pages and the old addresses that lead to them.
     const live = publishedState(state);
+    // The build is opened in Builder's hidden windows (its pages checked, a review photographed): none reports a visit
+    // to the site's own self-hosted analytics either.
+    rememberOwnIntegrations(live.site);
     // A 404.html of the author's own would stop the build from writing the generated one.
     const ownNotFound = ownNotFoundFileStop(project);
     if (ownNotFound) return { ok: false, message: ownNotFound, warnings: [] };
@@ -7402,7 +7571,7 @@ export class Controller {
     const problem = await timed('export.publish', () => this.publish(s, out, dest, format, '', job))();
     if (problem) return calledOff() ?? { ok: false, message: problem, warnings: warnings() };
     // A review build is put in place and nothing more: no address it holds was delivered to visitors.
-    if (opts.review) return { ok: true, path: dest, message: `Built ${exported} for review.`, warnings: warnings(), notes, revision, basePath: basePath(state), pages: reviewPages(live), ...(node ? { nodeServer: true } : {}) };
+    if (opts.review) return { ok: true, path: dest, message: `Built ${exported} for review.`, warnings: warnings(), notes, revision, basePath: basePath(state), pages: reviewPages(live, snap.review?.shown), ...(node ? { nodeServer: true } : {}) };
     // Kept for Project health and the assistant once the website is delivered: a failed export leaves the last report.
     if (measured && this.session === s) this.performanceReports.set(s, { report: measured, epoch: snap.epoch });
     // How the host shows the not-found page, or how a Node.js server starts, is guidance, not a warning: it goes beside
@@ -7752,6 +7921,8 @@ export class Controller {
     this.cancelSiteExports();
     for (const job of this.pageChecks) job.abort();
     this.previews.stopAll();
+    // The closed project's self-hosted analytics addresses are its own: the next project's builds remember theirs.
+    forgetOwnIntegrations();
     this.recentExports = [];
     // A test request to the project's endpoints is the project's too.
     this.endpointRequest?.abort();

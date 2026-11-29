@@ -4,17 +4,19 @@ import { projectFontFamilies } from '@shared/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatChange, type ChatCheck, type ChatContext, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
+import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatChange, type ChatCheck, type ChatContext, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type RestoreVersionResult, type TokenUsage, type VersionReview, type VersionsInfo } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
-import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
+import { type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
-import type { SourceWriteGrant } from '@shared/sources';
+import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import type { SourceToolHost } from './source-tools';
+import type { EndpointToolHost } from './endpoint-tools';
+import { runsOnNode } from '@shared/deploy-target';
 import type { AssetRecord, ElementRef, GraphNode, ProjectState } from '@shared/types';
 import { withoutNoteFeedback, type LiveNote, type NoteChange } from '@shared/live/notes';
 import type { PerformanceStatus } from '@shared/performance';
-import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
+import { isArchiveGrouping, isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
 import { autoTitle, byRecentActivity, cleanTitle, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
@@ -32,10 +34,11 @@ import { NoteStage, noteChangeLabels, noteGuidance, notesAsked, notesNamed, note
 import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';
 import { activityLabel } from './activity-label';
-import { asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
+import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
+import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, tasksReadTool, asksForCollection, asksToFindText, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, tasksReadTool, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -68,6 +71,8 @@ import { hasBrief, withBrief } from './brief';
 import { asksAboutTasks, ticksOff, hasOpenTasks, TASK_RUN_LABEL, taskWriteIntent, tasksOnly, updateTasksTool, withoutTaskAsks, withTasks } from './task-tools';
 import { MAX_REPLAYED_ANSWER, readRecipient, turnModelText, type Recipient } from '@shared/turn-model';
 import { planReplay, replayStart, summarizeEarlier, summaryText, type EarlierSummary } from '@shared/earlier-summary';
+import { languageKey, pageLanguage, siteLanguage } from '@shared/languages';
+import { shellLanguages } from '@shared/shell-languages';
 
 /**
  * Budgets for one run. They are sized for building a whole multi-page site in one request; a run that
@@ -146,6 +151,16 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * What a run with the endpoint tools is told of the site's own API endpoints (#1974): `writes`, whether it may change
+ * them; `node`, whether the site is built as a Node.js server, which runs them for visitors.
+ */
+export function endpointGuidance(writes: boolean, node: boolean): string {
+  const deploy = node ? 'The site is built as a Node.js server, which runs them for visitors.' : 'The site is built as a static website: an endpoint that answers each request differently needs the Node.js server deployment (deployTarget "node"), or the export stops.';
+  if (!writes) return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js) can be listed and read (list_endpoints, read_endpoint). ${deploy}`;
+  return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js): list_endpoints, read_endpoint, create_endpoint, update_endpoint, declare_endpoint_variables, test_endpoint. Read variables with import { env } from "$app/env/private" once their names are declared; never write a secret into code: the author types values in Site settings > Endpoints. The author allows each save and each test request in the app's words. ${deploy}`;
+}
+
 export interface RunSession {
   dir: string;
   state: ProjectState;
@@ -159,7 +174,8 @@ export interface RunSession {
    * before the run is decided; false throws a cancellation with the run still open, for it to be rolled back.
    */
   completeRun(label: string, guestName?: string, stillWanted?: () => boolean, notes?: NoteChange[]): Promise<boolean>;
-  abortRun(): Promise<{ restored: boolean; conflict?: string }>;
+  /** `kept`: project files the run wrote besides its documents (#1974) that changed outside it since, left as they are. */
+  abortRun(): Promise<{ restored: boolean; conflict?: string; kept?: string[] }>;
   /** Keep a source the run wrote or tried to write in the recovery folder; its project-relative path, or null. */
   keepSourceDraft(runId: string, definitionId: string, source: string, kind: 'rejected' | 'applied'): Promise<string | null>;
   /** Let go of the kept sources of patches that landed, once the run that made them is kept. */
@@ -175,12 +191,12 @@ export interface RunSession {
    */
   apply(
     batch: { operations: EditOperation[]; expectedRevision?: number },
-    opts: { label: string; source: 'ai'; runId: string; history: boolean; idempotencyKey?: string; collectionWrite?: CollectionWriteGrant; sourceWrite?: SourceWriteGrant; briefWrite?: BriefWriteGrant; taskWrite?: TaskWriteGrant; formRouting?: FormRoutingGrant; guard?: (next: ProjectState | null) => ToolError | null }
+    opts: { label: string; source: 'ai'; runId: string; history: boolean; idempotencyKey?: string; collectionWrite?: CollectionWriteGrant; sourceWrite?: SourceWriteGrant; sourceConnect?: SourceConnectGrant; sourceRemove?: SourceRemoveGrant; briefWrite?: BriefWriteGrant; taskWrite?: TaskWriteGrant; formRouting?: FormRoutingGrant; guard?: (next: ProjectState | null) => ToolError | null }
   ): Promise<{ ok: boolean; revision: number; results?: unknown[]; error?: ToolError }>;
   /** The main process's single-use grant for a form routing review the user allowed when the app asked; null when it no longer holds. */
   grantFormRouting(reviewId: string): FormRoutingGrant | null;
   diagnostics(): Diagnostic[];
-  undoGroup(runId: string): Promise<{ ok: boolean; error?: { message: string } }>;
+  undoGroup(runId: string): Promise<{ ok: boolean; error?: { message: string }; kept?: string[] }>;
   /**
    * Undo or redo `steps` History entries for the run, which the author asked for (#1405): the toolbar's step, the
    * author's own. Only a run that has changed nothing can, once; the run goes on from where the step leaves the project (#2012).
@@ -188,6 +204,20 @@ export interface RunSession {
   stepHistoryForRun?(runId: string, direction: 'undo' | 'redo', steps: number): Promise<{ ok: boolean; revision: number; label?: string; error?: ToolError }>;
   /** Save a named version for the run, which the author asked for (#1406): only while the run has changed nothing. */
   saveVersionForRun?(runId: string, name: string, stopped?: () => boolean): Promise<{ ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>;
+  /**
+   * completeRun, then save each of `names` as a version of the site as the run left it, in the same turn of the queue
+   * (#1947): only once the run is committed (`committed`). `stopped`: stopped after the commit, a version not saved yet is not.
+   */
+  completeRunWithVersions?(label: string, names: string[], stillWanted?: () => boolean, stopped?: () => boolean, notes?: NoteChange[]): Promise<{ committed: boolean; versions: Array<{ name: string; ok: boolean; message?: string; id?: string; missing?: string[] }> }>;
+  /** The project's saved versions, newest first (#1947). */
+  versionsInfo?(): VersionsInfo;
+  /** What restoring saved version `id` would change in the project now (#1947). Changes nothing. */
+  reviewVersion?(id: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }>;
+  /**
+   * Restore saved version `id` for the run, which the author confirmed (#1947), as History does: only while the run has
+   * changed nothing and the project is at `revision`, where the run started; once it has, the run holds nothing.
+   */
+  restoreVersionForRun?(runId: string, id: string, revision: number, reviewed: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean): Promise<RestoreVersionResult>;
   /** `undoLabel` and `redoLabel`: what Undo and Redo would step now, as History names it. */
   historyInfo(): TurnHistory & { undoLabel?: string; redoLabel?: string };
 }
@@ -227,8 +257,17 @@ export interface OrchestratorDeps {
   performance?(): PerformanceStatus | null;
   /** Show and measure a component in isolated previews (see inspect_component); without it the tool says it cannot run. */
   inspectComponent?(steps: ComponentPreviewStep[], signal?: AbortSignal, scheme?: PaletteScheme): Promise<ComponentPreviewResult[]>;
-  /** The open project's external sources as the source tools read and test them (#680), ended with `signal`; without it the tools say they cannot run. */
-  sources?(signal: AbortSignal): SourceToolHost;
+  /**
+   * The open project's external sources as the source tools read, test, connect and sync them (#680, #1964), ended
+   * with `signal`; a sync lands as a change of run `runId`. Without it the tools say they cannot run.
+   */
+  sources?(signal: AbortSignal, runId: string): SourceToolHost;
+  /**
+   * The site's own API endpoints as the endpoint tools read, write and test them (#1974), for run `runId` in `session`
+   * (the project it started in), ended with `signal`: null when that project is no longer open. Without it the tools
+   * are never offered.
+   */
+  endpoints?(session: RunSession, runId: string, signal: AbortSignal): EndpointToolHost | null;
   onBusyChange(busy: boolean): void;
   /** Whether code components may be created or edited (Developer mode). */
   codeEnabled?(): Promise<boolean>;
@@ -570,7 +609,7 @@ const newComponentAsk = (code: boolean): string =>
  */
 const NEW_COMPONENT_CLAUSE = ', or to make a new component (never just refuse)';
 /** The archive tool, in a site run's prompt, while the project has a collection whose index or archives it changes (#1962). */
-const archiveSeoNote = (state: ProjectState): string => (Object.keys(state.collections ?? {}).length ? "; update_archive_seo a collection index's or a category's or tag's archive: its description (a tag's also whether search engines may list it) and the name its search title shows" : '');
+const archiveSeoNote = (state: ProjectState): string => (Object.keys(state.collections ?? {}).length ? "; update_archive_seo a collection index's or a term's archive: its description (a tag's also whether search engines may list it) and the name its search title shows" : '');
 const noCodeNote = (code: boolean): string => (code ? '' : ' Svelte code needs Developer mode (off): say so when code is what they require.');
 
 /** `component`: the run has upsert_managed_component, which a small site run is given for a component request. */
@@ -690,6 +729,17 @@ ${themeGuidance(theme)}`;
 }
 
 /**
+ * How a site in several languages gives the header or footer a version of its own for one (shared/shell-languages.ts),
+ * and the language switcher: said only to a site with pages in more than one language, or a version already.
+ */
+function shellLanguageGuidance(state: ProjectState): string {
+  const site = siteLanguage(state.site);
+  const several = Object.values(state.pages).some((p) => languageKey(pageLanguage(state.site, p)) !== languageKey(site));
+  if (!several && !shellLanguages(state.site.shell.header).length && !shellLanguages(state.site.shell.footer).length) return '';
+  return ` A site in several languages can give the header or footer a version of its own for one language: shell.localize { part, language } copies the one that language's pages show and returns the copy's nodeIds; its top-level nodes say "language" in the summary, one more instance beside the default one (the instance without "language"), which every other language keeps. Translate the copy's links, action and words by its own node ID; shell.unlocalize removes it. Something meant for every language (a notice for every page) goes into each version. site.update languageSwitcher: true ends the header's menu with links to each other language: the page's translation (page.update linkTranslationTo), else that language's Home.`;
+}
+
+/**
  * Where a notice for every page goes. A project keeps its own copy of the header, so one installed before the
  * header had a notice (or a customised copy) has no such fields until its theme components are updated.
  */
@@ -803,7 +853,7 @@ function layoutGuidance(run: RunTools): string {
   // The entry layout's elements may read the entry; the index layout's only their loop's rows.
   const entry = run.tools.some((t) => JSON.stringify(t.parameters).includes('"$entry"'));
   return `\n- This request changes only the collection layout in currentLayout: every operation names its owner (currentLayout.owner), and read_layout reads it again after a change.${
-    entry ? ' An element shows the entry its page is for with node.setBinding { "$entry": field }: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", or "field.<name>" for a custom field (currentLayout.collection.fields); a rich text shows a reference field\'s entries as links to their pages with "field.<name>.links", and the entry\'s categories or tags as links to their archive pages with "categories.links" or "tags.links".' : ''
+    entry ? ' An element shows the entry its page is for with node.setBinding { "$entry": field }: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", or "field.<name>" for a custom field (currentLayout.collection.fields); a rich text shows a reference field\'s entries as links to their pages with "field.<name>.links", and the entry\'s terms as links to their archive pages with "terms.<grouping>.links".' : ''
   } Inside a collection loop, an element shows its row's entry with { "$item": field }. ${run.tools.some((t) => t.name === 'connect_collection_list') ? 'connect_collection_list fills a placed section\'s list from a collection ("$current" is this one), or changes which entries a loop repeats. ' : ''}Nothing here reaches a page, the shared header or footer, a component's design or the collection's fields and entries: when the request needs those (a new field to show, say), ask first with request_clarification (widenScope: true), and once the author allows it the run's tools change the rest.`;
 }
 
@@ -920,7 +970,7 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
+  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
 }
 
 /** Finding words across the site (#1948): one search, rather than reading every page and entry. */
@@ -928,9 +978,16 @@ const CONTENT_SEARCH_GUIDANCE = '\n\nTo find where words appear across the site,
 /** Replacing words across the site (#1948): one undoable batch, rather than rewriting each page. */
 const CONTENT_REPLACE_GUIDANCE = `${CONTENT_SEARCH_GUIDANCE} When the author asks to change the same words wherever they appear (a name, phone number or email), call replace_site_text once rather than rewriting each page, and report what it left alone.`;
 
-/** Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the site. */
-const OPEN_EDITOR_GUIDANCE =
-  "\n\nWhen the author asks to open, go to, show or select an entry of a collection, a section on a page, a page's outline of headings, Find and replace, one of the project's components in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, or one of the editor's views (Site styles, the SEO view, Content, Pages, Layers, Insert, Assets, Settings, Project health, History, Versions, the Project brief, Export, Client review pages, Share, Redirects or the code workspace), call open_in_editor for it, and confirm in one short sentence what is open. The page outline is view outline, never layers; Search & sharing for one page is page_seo, the SEO view is seo. Asked for several, open each in the order they named them; asked for one or another, open the first that exists. The panel that lists a site's collections and their entries is called Content. Export, Client review pages and Share only open their controls: never say the site was exported, published, captured or shared; Find and replace only opens, replacing nothing. If nothing matches, say so; if more than one could, ask which. Never call open_in_editor for a request that only asks to change something.";
+/** Connecting a collection to an external source the author asked for (#1964): the app asks before a new address is read. */
+const CONNECT_SOURCE_GUIDANCE =
+  "\n\nWhen the author asks to connect a collection to a feed, an API, a WordPress site or a CMS (Contentful, Sanity, Strapi), or to change where one is read, call connect_external_source with the address and settings they gave (add the collection with define_collection first when it does not exist yet). Never ask them for a password or token in chat, and never write one into the settings: name the secret it is kept as (token for a CMS, ${secret:NAME} in a header), and if it is not saved on this computer yet the tool opens Connect external source for them to enter it. The app asks the author before an address new to them is read: never ask them yourself, and if they decline, it stays unconnected. Once it is connected, call sync_external_source when they asked for the entries to be brought in, and say how many entries were created, updated, unchanged and unpublished. A WordPress export file (.xml) or a folder of Markdown posts is imported, not connected: open_in_editor import_posts opens that import.";
+
+/**
+ * Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the
+ * site. A collection's source and the import of posts only when open_in_editor offers them (#1964).
+ */
+const openEditorGuidance = (sources: boolean) =>
+  `\n\nWhen the author asks to open, go to, show or select an entry of a collection, a section on a page, a page's outline of headings, Find and replace, one of the project's components in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, ${sources ? "a collection's Connect external source (view source_settings), the import of posts from a WordPress export file or a folder of Markdown posts (view import_posts, importKind wordpress or markdown; asked to import posts, open it rather than telling them where to click), " : ''}or one of the editor's views (Site styles, the SEO view, Content, Pages, Layers, Insert, Assets, Settings, Project health, History, Versions, the Project brief, Export, Client review pages, Share, Redirects or the code workspace), call open_in_editor for it, and confirm in one short sentence what is open. The page outline is view outline, never layers; Search & sharing for one page is page_seo, the SEO view is seo. Asked for several, open each in the order they named them; asked for one or another, open the first that exists. The panel that lists a site's collections and their entries is called Content. Export, Client review pages and Share only open their controls: never say the site was exported, published, captured or shared; Find and replace only opens, replacing nothing${sources ? '; import_posts only opens, importing nothing until the author chooses the file or folder and confirms' : ''}. If nothing matches, say so; if more than one could, ask which. Never call open_in_editor for a request that only asks to change something.`;
 
 /** Saving a named version the author asked for (#1406): no change to the site, and nothing to undo. */
 const REVIEW_EDITION_GUIDANCE =
@@ -940,7 +997,15 @@ const REVIEW_LIST_GUIDANCE =
   '\n\nWhen the author asks which client review editions the project has, call list_review_editions and answer from it. This request does not ask for a new edition: to capture one, the author asks for it in so many words.';
 
 const SAVE_VERSION_GUIDANCE =
-  '\n\nWhen the author asks to save a version or snapshot of the site, call save_version with the name they gave, and once it succeeds say it was saved under that name. If they gave no name, ask for one. It saves the site as it is before this request changes anything: when they ask for it before their changes, or with none, save it first. When they ask for it after changes this request makes ("then save a version"), do not call it: make the changes, then tell them to save the version from History, Versions, once they are done. Never say a version was saved unless save_version succeeded.';
+  '\n\nWhen the author asks to save a version or snapshot of the site, call save_version with the name they gave. If they gave no name, ask for one. When they ask for it before their changes ("save a backup first, then redesign…"), or with no changes, call it with when "now" before changing anything, and once it succeeds say it was saved under that name. When they ask for it after changes this request makes ("…, then save a version called v2", "when you\'re done"), call it with when "after_changes" (before or after making the changes): the app saves it once your changes are checked and kept, so say it will be saved then, never that it was saved. Asked for both, call it once for each. Never say a version was saved unless save_version said so.';
+
+/** The project's saved versions (#1947): listed and compared, never changed by reading them. */
+const VERSION_READ_GUIDANCE =
+  '\n\nWhen the author asks which saved versions there are, call list_versions and answer from it. When they ask what changed since a saved version, or how one differs from the site now, call review_version with its name or id (call list_versions first when you are not sure which version they mean; ask when several share the name) and answer from it: its summary says what restoring the version would do, so what changed since is the reverse (a page it "removes" was added since, one it "brings back" was deleted since).';
+
+/** Restoring a saved version the author asked for (#1947): the app asks them to confirm, then restores as History does. */
+const RESTORE_VERSION_GUIDANCE =
+  '\n\nWhen the author asks to restore, roll back or go back to a saved version of the site, call restore_version with its name or id, before any other change, and only once. The app shows the author what restoring it changes and asks them to confirm: never ask them yourself, and never call it for something that is not a saved version. Once it succeeds, say what was restored, that their work from before is kept as a saved version, and what its result says Undo does; this request can then change nothing more. If they did not confirm, nothing was restored: say so.';
 
 /** Going to a page the author asked for (#1357): it moves the editor, never the site, and only when asked. */
 const OPEN_PAGE_GUIDANCE =
@@ -975,7 +1040,7 @@ function basePrompt(state: ProjectState, run: RunTools, constrained: boolean): s
 How the website is modeled:
 - Pages (IDs like "pg_…") have a route and an ordered list of sections. Most sections are component instances: { kind: "instance", componentId, props, variants } (variants holds one option per axis, such as tone and layout, and they combine).
 - Props are typed. Lists (cards, FAQs, plans, links) have items with stable "id" values; edit one item with instance.setProp using itemId + field, add with instance.listInsert, remove with instance.listRemove.
-- The shared header and footer are owned by { kind: "shell", id: "header" | "footer" }. Each already has exactly one component instance (its node ID is in the project summary's "shell" section). Never insert, remove or replace them: edit that instance with instance.setProp / instance.listInsert. Navigation links live in the header's "links" list and the footer's "links" list. ${headerNoticeGuidance(state, run.tools)} Each page shows or hides the header and the footer on its own: page.update showHeader / showFooter (false hides it on that page only).
+- The shared header and footer are owned by { kind: "shell", id: "header" | "footer" }. Each already has its component instance (its node ID is in the project summary's "shell" section). Never insert, remove or replace them: edit that instance with instance.setProp / instance.listInsert. Navigation links live in the header's "links" list and the footer's "links" list.${shellLanguageGuidance(state)} ${headerNoticeGuidance(state, run.tools)} Each page shows or hides the header and the footer on its own: page.update showHeader / showFooter (false hides it on that page only).
 - A component may have named slots, where each placement holds content of its own. currentPage and read_page list them as slotInfo, empty ones included: by slot name, its label, how many children it holds and, when restricted, a contract (it takes any of the listed categories, componentIds or primitives, at most max; read_component lists the IDs moreComponentIds counts). Fill one with node.insert, parentId = that placement's node ID and slot = the slot name, plus a componentId, definitionId or primitive; node.move and node.copy take the same parentId and slot. A plain container (an element) takes parentId without slot. So build columns and card layouts from a component with slots, or a container, holding subcomponents.
 - Links are objects: { "type": "page", "target": "<pageId>" } for internal pages (never use a URL for an internal page), { "type": "url", "target": "https://…" }, { "type": "email", "target": "name@example.com" }, { "type": "tel", "target": "+1…" }, and { "type": "collection", "target": "<collectionId>" } for a collection's index, such as the blog's list of posts.
 - Images are { "assetId": "<asset id>" | null, "alt": "…" }. You cannot see images: use an image the user attached by its assetId, choose by name/description, or let the user pick between images by sight with request_clarification assetIds. Two images can share a name; the assetId tells them apart. An image's description is a private note: never write it as alt text (start from altSuggestion).
@@ -1005,7 +1070,7 @@ Working rules:
 Things that are easy to get wrong:
 - The site name (site.update name) sets the browser title and metadata, and the shared header's and footer's "siteName" and the footer's "© {year} Name" copyright line ({year} shows the year the site is built in; keep it when you edit the line, and write digits only for a fixed year the user asks for) wherever they showed the old name. A name or copyright line the author wrote themselves is kept: change it only when the user asks for that. The footer's "tagline" and "contact" list (email and phone links) do not follow the name: when you rebrand the site, update them and replace placeholder contact details.
 - Fonts: only these font families are installed: ${[...new Set([...installedFonts(state).map((f) => f.family), ...projectFontFamilies(state).map((f) => f.family)])].join(', ')}${projectFontFamilies(state).length ? ` (${projectFontFamilies(state).map((f) => f.family).join(', ')} uploaded to Assets by the author: read_project lists their files and where they are used)` : ''}. Any other family name falls back to a system font. System stacks (system-ui, Georgia, ui-serif, ui-monospace) are always fine. Change fonts with token.set on font.body / font.display.
-- Icons: icon props accept only the icon names listed by read_project with sections ["catalogue"] (for example sparkles, compass, leaf, phone, mail). Unknown names are rejected.
+- Icons: icon props accept only the icon names listed by read_project with sections ["icons"] (for example sparkles, compass, leaf, phone, mail). Unknown names are rejected.
 - Text styles: textStyle is always a token reference such as { "token": "text.h2" }, never a bare string.
 - ${SEO_GUIDANCE}${componentGuidance(run.tools)}
 
@@ -1755,7 +1820,7 @@ export class Orchestrator {
         typeof v === 'object' &&
         !Array.isArray(v) &&
         (v.view === 'overview' ||
-          (v.view === 'archive' && typeof v.collectionId === 'string' && typeof v.title === 'string' && (term === undefined || (!!term && typeof term === 'object' && isArchiveTaxonomy(term.taxonomy) && typeof term.id === 'string'))));
+          (v.view === 'archive' && typeof v.collectionId === 'string' && typeof v.title === 'string' && (term === undefined || (!!term && typeof term === 'object' && isArchiveGrouping(term.taxonomy) && typeof term.id === 'string'))));
       if (!readable || context.component || context.selection || context.post || context.template || context.task || (context.mode === 'ask' ? context.scope !== undefined : context.scope !== 'site'))
         return { ok: false, message: 'Your message could not be read. Try sending it again.' };
       if (v.view === 'archive' && !seoArchive(session.state, v.collectionId as string, term as ArchiveTerm | undefined))
@@ -1946,6 +2011,8 @@ export class Orchestrator {
     // A request still running holds the project, even once its changes are kept while it captures a review edition (#1984).
     if (this.editing) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
     const r = await session.undoGroup(runId);
+    // An endpoint saved outside the app in the moment before it went back is the author's, and stays (#1974).
+    if (r.ok && r.kept?.length) return { ok: true, message: `Undone, except ${r.kept.join(', ')}, which changed outside the app just then and was left as it is.` };
     return r.ok ? { ok: true } : { ok: false, message: r.error?.message };
   }
 
@@ -1978,6 +2045,18 @@ export class Orchestrator {
     const endRun = perf ? perf.span('ai.run', { mode: run.mode }) : NO_SPAN;
     /** The versions this request saved (#1406), by name: the same one asked for twice is saved once. */
     const savedVersions = new Map<string, { ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>();
+    /**
+     * The versions this request asked for as its changes leave the site (save_version when "after_changes", #1947), by
+     * name: saved once those changes are checked and kept, never for a request left unfinished.
+     */
+    const versionsQueued = new Map<string, string>();
+    /** What came of the queued versions: each saved, or why not, said on the card. */
+    const versionChecks: ChatCheck[] = [];
+    /** The queued versions, each said as not saved for `why`, and let go. */
+    const versionsNotSaved = (why: string) => {
+      for (const name of versionsQueued.values()) versionChecks.push({ status: 'issue', text: `The version "${name}" was not saved: ${why}` });
+      versionsQueued.clear();
+    };
     /** The client review edition this request queued (capture_review_edition, #1984): captured once its changes are kept. */
     let reviewQueued: { pages: ReviewPage[]; widths: ReviewWidth[] } | null = null;
     /** The last change the run tried was refused and none landed after it: an edition now would show the site without it. */
@@ -2065,9 +2144,11 @@ export class Orchestrator {
       // A review edition queued by a request that never reached its capture (failed, stopped, out of steps) says so (#1984).
       const reviewLeft: ChatCheck[] = reviewQueued ? [{ status: 'issue', text: 'The client review edition was not captured, because this request did not finish. Ask for it again.' }] : [];
       reviewQueued = null;
+      // A version queued for after the changes of a request that never kept them is not saved, and the card says why (#1947).
+      if (versionsQueued.size) versionsNotSaved(status === 'cancelled' ? 'the request was stopped.' : 'this request did not finish. Ask for it again once the changes are made.');
       // A run that made no file ends exactly as before: nothing is waited on.
       const kept = downloads.length ? await publishDownloads(status) : { files: [] as ChatGeneratedFile[], checks: [] as ChatCheck[] };
-      const checks = [...(extra.checks ?? []), ...reviewLeft, ...kept.checks, ...drafts.lost.map((text): ChatCheck => ({ status: 'issue', text })), ...versionsSaved.map((n): ChatCheck => ({ status: 'pass', text: `Saved the version "${n}" (History, Versions).` }))];
+      const checks = [...(extra.checks ?? []), ...reviewLeft, ...versionChecks, ...kept.checks, ...drafts.lost.map((text): ChatCheck => ({ status: 'issue', text })), ...versionsSaved.map((n): ChatCheck => ({ status: 'pass', text: `Saved the version "${n}" (History, Versions).` }))];
       // A turn its model never answered (stopped before a reply, refused, never delivered) still says which model it
       // was for, and that it went unanswered: that model may not have its messages, so the next one still warns.
       if (!run.reached && msg.model) msg.model.unanswered = true;
@@ -2223,6 +2304,8 @@ export class Orchestrator {
     const performanceAsked = asksForPerformance(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForPerformance(requestGate));
     /** The author asks to find words, or change them wherever they are (#1948): only then is a run that may change the site offered the site-wide search and replace. */
     const contentAsked = asksToFindText(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksToFindText(requestGate));
+    /** A request about the site's own API endpoints (#1974): only then is a run offered their tools. */
+    const endpointAsked = asksForEndpoint(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForEndpoint(requestGate));
     /** The author asks to go to a page (#1357): only then is the run offered open_page. A collaborator's request never moves the host's editor. */
     const pageAsked = !run.delegation && asksToOpenPage(gateText, session.state);
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
@@ -2238,6 +2321,10 @@ export class Orchestrator {
     /** The author asks to open an entry, a section or an editor view, or to save a version (#1406): the same, for those tools. */
     const openAsked = !run.delegation && asksToOpenInEditor(gateText, session.state);
     const versionAsked = !run.delegation && asksToSaveVersion(maskMentions(gateText));
+    /** The author asks about saved versions (#1947): only their own requests read them, a question's too. */
+    const versionReadAsked = !run.delegation && !!session.versionsInfo && !!session.reviewVersion && asksAboutVersions(maskMentions(gateText));
+    /** And to restore one: only their own request that may change the site, and only while it may change the whole site. */
+    const restoreAsked = versionReadAsked && !ask && !!session.restoreVersionForRun && asksToRestoreVersion(maskMentions(gateText), session.versionsInfo!().list.flatMap((v) => [v.name, v.id]));
     /** The author asks about client review editions (#1984): only their own request that may change the site lists or captures one. */
     const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(maskMentions(gateText));
     /** And to capture one: asking which there are lists them, and captures nothing. */
@@ -2299,6 +2386,9 @@ export class Orchestrator {
     const codeEnabled = delegation ? false : ((await this.deps.codeEnabled?.()) ?? true);
     /** The author's personal component library (#1970): never a guest's to read, since it is this computer's. */
     const library = delegation ? null : (this.deps.library?.() ?? null);
+    // The site's own API endpoints (#1974): only with Developer mode as Settings says it (never taken as on when the app
+    // cannot say), never for a collaborator, and only in the project the run started in.
+    const endpointHost = !delegation && codeEnabled && this.deps.codeEnabled && this.deps.endpoints ? this.deps.endpoints(session, runId, signal) : null;
     /**
      * A run the user could turn Developer mode on for, whose answer says the request needs it, offers Settings at that
      * switch. So does one that changed nothing after a question on the way said so ("Build a static version instead?",
@@ -2310,17 +2400,29 @@ export class Orchestrator {
      * The run's History step, which names the guest a collaborator's request was for. Its access is asked once more as
      * the run is decided: one taken away while it finished leaves nothing of it.
      */
-    const completeRun = async (named: string) => {
+    const completeRun = async (named: string, versions: string[] = []) => {
       // A run that changed only the brief is named for that, never with the request's (or the reply's) private words.
       const label = briefOnly(executedOps) ? BRIEF_RUN_LABEL : tasksOnly(executedOps) ? TASK_RUN_LABEL : named;
       if (delegation) return session.completeRun(guestRunLabel(label, delegation.guestName), delegation.guestName, () => !run.abort.signal.aborted && !delegation.check());
       // The pinned notes it pinned or resolved (#2000) are kept with its step, and undone with it: only those that still
       // change something, so Undo never reopens a note someone else resolved meanwhile.
       const notes = noteStage.changes().length ? await stillApplying(noteStage.changes(), () => this.deps.notes!.list()) : [];
-      // A request with a review edition to capture (#1984) is stopped, and undone, up to the moment its changes are kept.
-      // So is one that stepped History (#2012): kept after a Stop, its changes would take away the step's Redo.
-      // Stopped while the notes were read, or as the step is decided, nothing of it is kept: it is rolled back.
-      return reviewQueued || stepped || noteStage.changes().length ? session.completeRun(label, undefined, () => !run.abort.signal.aborted, notes) : session.completeRun(label);
+      // A request with a review edition to capture (#1984), or versions to save as it leaves the site (#1947), is
+      // stopped, and undone, up to the moment its changes are kept. So is one that stepped History (#2012): kept after a
+      // Stop, its changes would take away the step's Redo. Stopped while the notes were read, or as the step is decided,
+      // a request that changed notes keeps nothing of it: it is rolled back.
+      const stillWanted = reviewQueued || versionsQueued.size || stepped || noteStage.changes().length ? () => !run.abort.signal.aborted : undefined;
+      if (!versions.length || !session.completeRunWithVersions) return stillWanted ? session.completeRun(label, undefined, stillWanted, notes) : session.completeRun(label);
+      // The versions are saved in the same turn of the project's queue as the commit: no edit of the author's lands
+      // between the changes and the version that holds them. Stopped once the changes are kept, those not saved yet are not.
+      const r = await session.completeRunWithVersions(label, versions, stillWanted, () => signal.aborted, notes);
+      if (!r.committed) versionsNotSaved('this request changed nothing in the end, so there was nothing new to save. Ask for it again to save the site as it is.');
+      for (const v of r.versions) {
+        if (v.ok) savedVersions.set(`\u0000after:${versionNameKey(v.name)}`, v);
+        else versionChecks.push({ status: 'issue', text: `The version "${v.name}" was not saved: ${v.message === 'Canceled' ? 'the request was stopped after its changes were kept.' : (v.message ?? 'it could not be saved.')}` });
+      }
+      versionsQueued.clear();
+      return r.committed;
     };
     const selected = selectionTarget(userMsg.context?.selection);
     if (selected && partTexts) selected.texts = partTexts;
@@ -2347,6 +2449,11 @@ export class Orchestrator {
     let landedAfterStep = false;
     /** The step as the card lists it: a change already in History, never one this turn's Undo takes back. */
     const stepChanges = (): ChatChange[] => (stepped ? [{ label: steppedText(stepped), historyStep: stepped.direction }] : []);
+    /**
+     * The saved version this request restored (#1947): the author's own step, as History's restore is, and its one change.
+     * The run lets go of the project for it, so it can change nothing more.
+     */
+    let restored: { name: string } | null = null;
     /**
      * The editor's own controls (#1405), for the author's own requests: a guest's request never moves the host's view
      * or History. Undo and Redo only for a request that may change the site, from a session that can run them.
@@ -2410,12 +2517,18 @@ export class Orchestrator {
         ...(svelteAsked ? { svelteRequest: true } : {}),
         ...(collectionAsked || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post)) ? { collectionRequest: true } : {}),
         ...(sourceAsked ? { sourceRequest: true } : {}),
+        ...(sourceAsked && asksToRemoveSource(gateText, session.state) ? { sourceRemoval: true } : {}),
         ...(performanceAsked ? { performanceRequest: true } : {}),
         ...(contentAsked ? { contentRequest: true } : {}),
+        ...(endpointHost ? { endpoints: true } : {}),
+        ...(endpointAsked ? { endpointRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),
         ...(pageAsked ? { pageRequest: true } : {}),
         ...(openAsked ? { openRequest: true } : {}),
+        ...(openAsked && asksToImportPosts(gateText) ? { importRequest: true } : {}),
         ...(versionAsked && !!session.saveVersionForRun ? { versionRequest: true } : {}),
+        ...(versionReadAsked ? { versionReadRequest: true } : {}),
+        ...(restoreAsked && authority.kind === 'site' ? { restoreRequest: true } : {}),
         ...(reviewAsked ? { reviewRequest: true } : {}),
         ...(captureAsked ? { captureRequest: true } : {}),
         ...(downloadAsked ? { downloadRequest: true } : {}),
@@ -2590,6 +2703,8 @@ export class Orchestrator {
           ...(requestFiles.length ? { attachedFiles: attachedFilesContext(requestFiles, fileChars) } : {}),
           // A constrained edit run without code has no code tool to steer away from; a question may still be about code.
           ...(constrainedJson && !ask && !codeEnabled ? {} : { customCode: codeEnabled ? 'allowed (code is checked before saving)' : `not available for components: use theme components, primitives and styles only (a source's converter is not component code)${delegation ? '' : '. Developer mode is off: when what the user asks needs code, say that it needs Developer mode, which they can turn on in Settings > General (you cannot)'}` }),
+          // The site's own server code, while its tools are offered (#1974): what they reach and who allows what.
+          ...(current.tools.some((t) => t.name === 'list_endpoints') ? { apiEndpoints: endpointGuidance(current.tools.some((t) => t.name === 'create_endpoint'), runsOnNode(readState().site)) } : {}),
           allowedScope: ask
             ? 'nothing: this is a read-only question'
             : authority.kind === 'site'
@@ -2762,9 +2877,10 @@ export class Orchestrator {
       });
     /**
      * Ask the user a question and wait for the answer. `resume` is what the run goes back to once it is answered: the
-     * app's own question, asked while the run checks its work, goes back to checking.
+     * app's own question, asked while the run checks its work, goes back to checking. `own`: the app's own question (a
+     * source connection #1964, an endpoint save or test #1974), never saveable, shown with what it would do (`detail`).
      */
-    const askUser = (question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[], resume: RunStatus = 'running', routing?: FormRoutingPrompt) =>
+    const askUser = (question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[], resume: RunStatus = 'running', routing?: FormRoutingPrompt, own?: { detail?: string }) =>
       new Promise<string>((resolve) => {
         // Stopped before the question could be shown: there is nothing to wait for.
         if (signal.aborted) return resolve(STOPPED_ANSWER);
@@ -2776,7 +2892,9 @@ export class Orchestrator {
         const id = newId('q');
         run.pendingQuestion = {
           id,
-          saveable: !routing,
+          // Once the run let go of the project to restore a saved version (#1947), there is no run for a held edit to be saved into;
+          // the app's own question (#1964, #1974) holds no edits of the author's to save: it allows exactly what it describes.
+          saveable: !routing && !restored && !own,
           saving: new Set(),
           edits: [],
           resolve: (a) => {
@@ -2795,7 +2913,7 @@ export class Orchestrator {
         };
         // Each question is added to the turn, so earlier questions and their answers stay with it.
         // Only the app's own question about where a form sends (approveRouting) carries its review, for its dialog.
-        (msg.questions ??= []).push({ id, text: question, choices: widen ? [yes, no] : choices, ...(widen ? { widen: true } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}) });
+        (msg.questions ??= []).push({ id, text: question, choices: widen ? [yes, no] : choices, ...(widen ? { widen: true } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
         run.learn?.({ type: 'question', question: msg.questions.at(-1) });
         this.setStatus('awaiting-input');
         this.emitMessage(msg, runId);
@@ -2831,6 +2949,7 @@ export class Orchestrator {
      */
     const landSaved = async (saved: { id: string; digest: string }, place: SavedInsertPlace, revision: number): Promise<Inserted> => {
       if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
+      if (restored) return refused('CONFLICT', restoredNothingMore(restored), false);
       if (authority.kind !== 'site') {
         const widen = current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification (widenScope: true)';
         return refused('SCOPE_MISMATCH', `A saved component comes into the project with its design, the components it needs, its site styles and images, which this request may not change. Nothing was inserted. Ask the user with ${widen} before inserting it.`, true, 'This would change more than the assistant set out to change, so nothing was changed.');
@@ -2915,15 +3034,56 @@ export class Orchestrator {
       shownPageId: () => (typeof ctx?.shownPageId === 'string' && Object.hasOwn(readState().pages, ctx.shownPageId) ? ctx.shownPageId : (ctx?.pageId ?? readState().site.homePageId)),
       // The code workspace and a code component open only with Developer mode on, never for a collaborator (#1937).
       developerMode: () => codeEnabled,
+      delegated: () => !!delegation,
       ...(versionAsked && !delegation && !ask && session.saveVersionForRun
         ? {
-            saveVersion: async (name: string) => {
+            saveVersion: async (name: string, when: 'now' | 'after_changes') => {
               if (signal.aborted) return { ok: false, message: 'Canceled' };
-              const key = name.replace(/\s+/g, ' ').trim().toLowerCase();
+              const clean = name.replace(/\s+/g, ' ').trim();
+              const key = versionNameKey(clean);
+              if (when === 'after_changes') {
+                // Saved once the changes are kept (#1947): its name is checked now, so a name the store refuses is said
+                // while the model can still ask for another.
+                if (!session.completeRunWithVersions) return { ok: false, message: 'A version of the site as this request leaves it cannot be saved here. The author can save it from History, Versions, once this request finishes.' };
+                if (restored) return { ok: false, message: `This request restored the version "${restored.name}", its one change, so no version is saved after it. The author can save one from History, Versions.` };
+                if (!clean) return { ok: false, message: 'Give the version a name.' };
+                if (clean.length > VERSION_NAME_MAX) return { ok: false, message: `Use a name of at most ${VERSION_NAME_MAX} characters.` };
+                // The same version asked for again is queued once, under the name it was first given.
+                if (!versionsQueued.has(key)) versionsQueued.set(key, clean);
+                return { ok: true, queued: true, name: versionsQueued.get(key)! };
+              }
               const earlier = savedVersions.get(key);
               if (earlier) return { ...earlier };
               const r = await session.saveVersionForRun!(runId, name, () => signal.aborted);
               if (r.ok) savedVersions.set(key, r);
+              return r;
+            }
+          }
+        : {}),
+      ...(versionReadAsked && !delegation
+        ? {
+            versions: () => session.versionsInfo!(),
+            reviewVersion: async (id: string) => {
+              const r = await session.reviewVersion!(id);
+              return { ...r, ...(!ask && session.runChanged() ? { includesRunChanges: true } : {}) };
+            }
+          }
+        : {}),
+      ...(restoreAsked && !delegation && !ask
+        ? {
+            restoreVersion: async (id: string, name: string, review: VersionReview): Promise<RestoreVersionResult> => {
+              if (signal.aborted) return { ok: false, message: 'Canceled' };
+              // Only a request that may change the whole site restores it, checked as the restore runs (a scope narrowed
+              // since the tools were chosen never gets past this).
+              if (authority.kind !== 'site') return { ok: false, message: 'Restoring a saved version changes the whole site, and this request may change only part of it. Nothing was restored: the author can choose Whole site and ask again, or restore it from History, Versions.' };
+              if (restored) return { ok: false, message: `This request already restored the version "${restored.name}", its one change. Nothing was restored.` };
+              // A History step it took moved the project from where the author's review was worked out (#2012).
+              if (stepped) return { ok: false, message: `This request already ${steppedText(stepped).replace(/^./, (c) => c.toLowerCase())}, so it cannot also restore a version. Nothing was restored: the author can ask again in a new message, or restore it from History, Versions.` };
+              // Notes it pinned or resolved (#2000) are kept with its own step, which a restore lets go of.
+              if (noteStage.changes().length) return { ok: false, message: 'This request already pinned or resolved notes, which are kept with its own change, so it cannot also restore a version. Nothing was restored: the author can ask again in a new message, or restore it from History, Versions.' };
+              const r = await session.restoreVersionForRun!(runId, id, review.revision, { files: review.files, replaced: review.replaced, others: review.others }, () => signal.aborted);
+              // The restore is the author's own step, as History's is: the run let go of the project for it.
+              if (r.ok && !r.unchanged) restored = { name };
               return r;
             }
           }
@@ -2943,8 +3103,9 @@ export class Orchestrator {
               resolve: notesWanted.resolve && !ask,
               only: notesNamed(userMsg.text),
               // A request that stepped History (#1405) changes no notes: the step is the author's own, never this turn's,
-              // and what it changes after it (#2012) is only the site.
-              blocked: () => (stepped ? 'This request stepped History, so it changes no notes. The author can ask again for that.' : null)
+              // and what it changes after it (#2012) is only the site. Nor does one that restored a saved version (#1947),
+              // which let go of the project: the restore was its one change.
+              blocked: () => (stepped ? 'This request stepped History, so it changes no notes. The author can ask again for that.' : restored ? `This request restored the version "${restored.name}", its one change, so it changes no notes. The author can ask again for that.` : null)
             })
           }
         : {}),
@@ -2966,6 +3127,7 @@ export class Orchestrator {
               if (stepped) return refused('CONFLICT', `This request already ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}: one History step per request. For another, the author can ask again or use the toolbar.`, false);
               // Notes it pinned or resolved (#2000) are kept with its own step, which a History step leaves it without.
               if (noteStage.changes().length) return refused('CONFLICT', `This request already pinned or resolved notes, which are kept with its own change, so it cannot also ${direction}. The author can ${direction} from the toolbar once it finishes.`, false);
+              if (restored) return refused('CONFLICT', `This request already restored the version "${restored.name}", its one change. For a History step, the author can ask again or use the toolbar.`, false);
               const r = await session.stepHistoryForRun!(runId, direction, count);
               if (r.ok) {
                 stepped = { direction, steps: count, ...(r.label ? { label: r.label } : {}) };
@@ -2986,6 +3148,8 @@ export class Orchestrator {
         // Nothing in this run can get past these: no corrected call would be applied.
         if (ask) return refused('SCOPE_MISMATCH', READ_ONLY_REFUSAL, false);
         if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
+        // A request that restored a saved version has let go of the project: that restore was its change (#1947).
+        if (restored) return refused('CONFLICT', restoredNothingMore(restored), false);
         // Asset records are created only by the verified importer, never by the model.
         if (operations.some((o) => o.type === 'asset.add' || o.type === 'asset.relink')) return refused('SCOPE_MISMATCH', 'The assistant cannot add images. Ask the user to import them, then use search_assets.', false);
         if (operations.some((o) => o.type === 'asset.edit')) return refused('SCOPE_MISMATCH', 'The assistant cannot crop or turn images. Ask the user to do it in Assets, with Crop and rotate.', false);
@@ -3079,7 +3243,7 @@ export class Orchestrator {
           const send = (formRouting?: FormRoutingGrant) =>
             session.apply(
               { operations, expectedRevision },
-              { label, source: 'ai', runId, history: false, idempotencyKey: `${runId}:${key}`, ...(collectionWrite ? { collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}), ...(formRouting ? { formRouting } : {}), ...(guard ? { guard } : {}) }
+              { label, source: 'ai', runId, history: false, idempotencyKey: `${runId}:${key}`, ...(collectionWrite ? { collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.sourceConnect ? { sourceConnect: grants.sourceConnect } : {}), ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}), ...(formRouting ? { formRouting } : {}), ...(guard ? { guard } : {}) }
             );
           res = await send();
           // Asked once: a batch refused again, with the user's say, changes something they were not shown. Never asked of
@@ -3111,10 +3275,15 @@ export class Orchestrator {
       signal,
       ...(this.deps.inspectComponent ? { inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => this.deps.inspectComponent!(steps, signal, scheme) } : {}),
       // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
-      ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal) } : {}),
+      ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal, runId) } : {}),
+      ...(endpointHost ? { endpoints: endpointHost } : {}),
       attachedFile: (id) => attachedFiles.get(id) ?? null,
       ...(downloadAsked ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
       ask: (question, choices, widenScope, images) => askUser(question, choices, widenScope, images),
+      // The app's own question (#1964, #1974), worded by the tool from what the main process found, with what it would
+      // do (`detail`) shown whole: the author's edits wait while it is asked, so the project stays as it was when the
+      // question was worded, and the author allows exactly what it shows.
+      confirm: (question, choices, detail) => askUser(question, choices, false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, { ...(detail ? { detail } : {}) }),
       authorEdits: () => {
         const saves = run.authorEdits.splice(0);
         // What the author saved is in no page the run was refused before: such a page is sent whole again rather than
@@ -3207,6 +3376,13 @@ export class Orchestrator {
         await finish(status, summary, { error, usage, repair });
         return;
       }
+      // A saved version the run restored stays, however the run ends after it (#1947): it is the change the card reports,
+      // never one undone with the run, and the request is not one to send again.
+      if (restored) {
+        const said = `Restored the version "${restored.name}"`;
+        await finish('completed', `${said}. ${summary}`, { error, usage, changes: [{ label: said }], ...(notMade().length ? { checks: notMade() } : {}) });
+        return;
+      }
       // A History step the run took stays, however the run ends after it (#1405): it is the author's, never undone with
       // the run. What the run changed after it is (#2012), back to where the step left the project.
       if (stepped) {
@@ -3247,16 +3423,18 @@ export class Orchestrator {
         await finish('failed', `${summary} Its changes could not all be undone (${why}). Check the project before going on.`, { error: why, usage });
         return;
       }
+      // An endpoint file it wrote that was changed outside it since (#1974) is the author's now, and is left as it is.
+      const keptFiles = (r.kept ?? []).map((p): ChatCheck => ({ status: 'issue', text: `${p} was changed outside this request after it wrote it, so it was left as it is now.` }));
       if (r.conflict) {
         // The AI's edits stay in place, so list them: the card is where the user goes to review them.
-        await finish('conflicted', `${summary} A file was changed outside the app, so the AI changes were kept for you to review.`, { error, usage, changes: describeOps(executedOps, startState, session.state, opResults) });
+        await finish('conflicted', `${summary} A file was changed outside the app, so the AI changes were kept for you to review.`, { error, usage, changes: describeOps(executedOps, startState, session.state, opResults), ...(keptFiles.length ? { checks: keptFiles } : {}) });
         return;
       }
       // Pages the request still lacks are named, so "Edit and try again" knows what is left.
-      const lost = [...evidence, ...(status === 'failed' ? missing().map((w): ChatCheck => ({ status: 'issue', text: notCreated(w) })) : [])];
+      const lost = [...evidence, ...keptFiles, ...(status === 'failed' ? missing().map((w): ChatCheck => ({ status: 'issue', text: notCreated(w) })) : [])];
       // A setup failure says plainly whether the site changed, since the request is about to be sent again. Changes
       // that could not be confirmed undone are checked first, so the request is not offered again until they are.
-      const outcome = mutated && r.restored ? ' The project was restored to how it was before this request.' : repair && !mutated ? ` ${UNCHANGED}` : '';
+      const outcome = mutated && r.restored ? ' The project was restored to how it was before this request.' : mutated && keptFiles.length ? ' The rest of its changes were undone.' : repair && !mutated ? ` ${UNCHANGED}` : '';
       await finish(status, `${summary}${outcome}`, { error, usage, repair: mutated && !r.restored ? undefined : repair, ...(lost.length ? { checks: lost } : {}) });
     };
 
@@ -3314,7 +3492,7 @@ export class Orchestrator {
       }
       if (!session.runChanged()) {
         // A History step the run took is a change, which the card names (see revertAndFinish).
-        await revertAndFinish('failed', stepped ? `Stopped after ${what}.` : `Stopped after ${what} without making any changes.`, error);
+        await revertAndFinish('failed', stepped || restored ? `Stopped after ${what}.` : `Stopped after ${what} without making any changes.`, error);
         return;
       }
       this.setStatus('validating');
@@ -3341,7 +3519,7 @@ export class Orchestrator {
         return;
       }
       v.status = 'done';
-      const changes = [...describeOps(executedOps, startState, session.state, opResults), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
+      const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
       const committed = await completeRun(`AI (partial): ${cutAtWord(plainText(requestText), 60)}`);
       msg.text = '';
       // Connecting links can take the project back to how it was: then nothing is kept, and nothing is partial.
@@ -3388,7 +3566,7 @@ export class Orchestrator {
           : v.kind === 'conversation'
             ? `This conversation has grown too long for the model's ${size}. Start a new conversation to carry on, or load the model with a larger context.`
             : v.kind === 'run'
-              ? `The model's ${size} filled up while it worked on this request${stepped ? '' : ', before anything changed'}. Try a smaller request, or load the model with a larger context.`
+              ? `The model's ${size} filled up while it worked on this request${stepped || restored ? '' : ', before anything changed'}. Try a smaller request, or load the model with a larger context.`
               : `The request is too long for this model's context. If this conversation is long, start a new one. If a new conversation fails too, the model needs a larger context: ${needs} ${help}`;
       // A model loaded with too small a context is the setup's, fixed where the server and its size are set.
       await revertAndFinish('failed', summary, error, v.kind === 'setup' && ad.provider === 'local' ? 'settings' : undefined);
@@ -3769,7 +3947,7 @@ export class Orchestrator {
           const waiting = carried?.missing ?? [];
           if (signal.aborted) throw new Error('Canceled');
           // A page that was rejected or skipped and never retried counts even if nothing else changed.
-          if (!session.runChanged() && (macros.drafts.size || missing().length || waiting.length) && !nudged) {
+          if (!restored && !session.runChanged() && (macros.drafts.size || missing().length || waiting.length) && !nudged) {
             resumeForNudge(completenessNudge([], waiting, current.tools.some((t) => t.name === 'upsert_page_with_sections'), [...macros.drafts.keys()], missing(), authority.kind === 'page' ? authority.label : undefined));
             continue outer;
           }
@@ -3851,10 +4029,18 @@ export class Orchestrator {
               continue outer;
             }
             const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
-            const changes = [...describeOps(executedOps, startState, session.state, opResults), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
+            // What it did to the site's endpoints and variables (#1974) is listed with its document changes.
+            const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
             const label = turnName(finalText, userMsg.text);
-            // An unfinished request is never labelled with the model's claim that it is done.
-            const committed = await completeRun(unfinished.length ? `AI (partial): ${cutAtWord(plainText(requestText), 60)}` : `AI: ${label}`);
+            // The versions asked for as the changes leave the site (#1947) are saved only from a finished request whose last
+            // change was made: never one that left pages unbuilt or a change refused.
+            // Nor one whose reply says part of it needs Developer mode: that part was never made.
+            const partly = !!needs(finalText).needs;
+            const versions = !unfinished.length && !editRefused && !partly ? [...versionsQueued.values()] : [];
+            // An unfinished request is never labelled with the model's claim that it is done. Those it does not save are
+            // said once it is decided: until then, a Stop still undoes it, as for any request with versions queued.
+            const committed = await completeRun(unfinished.length ? `AI (partial): ${cutAtWord(plainText(requestText), 60)}` : `AI: ${label}`, versions);
+            if (versionsQueued.size) versionsNotSaved(unfinished.length ? 'this request is not finished. Ask for it again once the changes are made.' : partly ? 'part of this request needs Developer mode. Ask for it again once the changes are made.' : 'a change this request tried was not made. Ask for it again once the changes are made.');
             msg.text = finalText;
             // The model's own summary may call the request done; what is missing is the project's to say.
             // Links left on other pages say how to connect them: Continue would send the same limited request again.
@@ -3880,18 +4066,30 @@ export class Orchestrator {
             await completeRun('AI (no changes)');
             msg.text = finalText;
             const said = steppedText(stepped);
+            // A version queued for after the changes is not saved after a step that was all the request changed (#1947).
+            if (versionsQueued.size) versionsNotSaved(`this request ${steppedText(stepped).replace(/^./, (c) => c.toLowerCase())} and changed nothing after it, so no version is saved after that. The author can save one from History, Versions.`);
             // A change it tried after the step and never made, a page it did not build, or what it says waits on Developer
             // mode (#2049), leaves it partly done (#2012).
             const left = [...notMade(), ...(followUpRefused ? [{ status: 'issue', text: FOLLOW_UP_REFUSED } satisfies ChatCheck] : [])];
             const dev = needs(finalText, true);
             const review = await captureReview(left.length > 0 || !!dev.needs);
             await finish(left.length || dev.needs ? 'partial' : 'completed', `${finalText || `${said}.`}${reviewSaid(review)}`, { usage, changes: stepChanges(), ...reviewFields(review, left), ...dev });
+          } else if (restored) {
+            // The request's change was the saved version it restored (#1947): the author's own step, which Undo in the
+            // toolbar takes back, never this turn's. The run already let go of the project for it.
+            msg.text = finalText;
+            const said = `Restored the version "${restored.name}"`;
+            if (versionsQueued.size) versionsNotSaved(`this request restored the version "${restored.name}" instead, and no version is saved after that. The author can save one from History, Versions.`);
+            const left = notMade();
+            const review = await captureReview(left.length > 0);
+            await finish('completed', `${finalText || `${said}.`}${reviewSaid(review)}`, { usage, changes: [{ label: said }], ...reviewFields(review, left) });
           } else {
             // A run that changed only pinned notes (#2000) keeps them as its step, which its turn's Undo takes back.
             const noted = noteStage.changes().length > 0;
             const committed = await completeRun(noted ? `AI: ${turnName(finalText, userMsg.text)}` : 'AI (no changes)');
             const kept: { changes?: Array<{ label: string }>; canUndo?: boolean } = committed && noted ? { changes: noteChangeLabels(noteStage.changes()).map((label) => ({ label })), canUndo: true } : {};
             msg.text = finalText;
+            if (versionsQueued.size) versionsNotSaved('this request made no changes. Ask for it again to save the site as it is.');
             // Nothing landed, but the request asked for pages that a rejected or skipped change never made.
             const unfinished = [...[...macros.drafts.keys()].map((r) => `The page ${r} was not built.`), ...waiting.map((r) => `Links to ${r} do not go anywhere yet.`), ...(carried?.deferred ?? []).map(leftWaiting), ...missing().map(notCreated)];
             const review = await captureReview(unfinished.length > 0);
@@ -3980,6 +4178,13 @@ export class Orchestrator {
             changeRefused = true;
             // A page it would have made is still owed, whichever tool was to make it.
             for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, planned) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
+            continue;
+          }
+          // After a restore, a change is refused for good, never sent again (see host.apply).
+          if (revisionBound && restored && tools.some((t) => t.name === call.name)) {
+            // A page it would have made is still owed: the card names it.
+            if (call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
+            items.push(resultItem(call, stamp(toolError('CONFLICT', `Not applied: ${restoredNothingMore(restored)}`, { recoverable: false }), readRevision())));
             continue;
           }
           // A change sent beside the History step in the same response was planned against the project before it (#2012):
@@ -4088,7 +4293,8 @@ export class Orchestrator {
           if (outcome.ok && QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined) activity.label = `Asked: ${asked.text}`;
           // Once the author has answered a question, the answer from before it no longer fits what they asked for.
           if (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined) unlinked = '';
-          if (outcome.ok && QUESTION_TOOLS.has(call.name) && Array.isArray((outcome.content as { authorEdits?: unknown }).authorEdits)) authorEdited = true;
+          // So does restore_version's own question (#1947): what the author saved while it waited is theirs.
+          if (outcome.ok && (QUESTION_TOOLS.has(call.name) || call.name === 'restore_version') && Array.isArray((outcome.content as { authorEdits?: unknown }).authorEdits)) authorEdited = true;
           const key = `${call.name}:${args}`;
           if (outcome.ok) failures.delete(key);
           else {
@@ -4097,8 +4303,9 @@ export class Orchestrator {
             // Only a change that keeps failing ends the run; a read or check that fails (a preview that is
             // not running) costs a step but never throws away the work.
             // A tool this step did not offer never ran, so it says nothing about the change itself.
-            // A second History step, refused, is no failure of the change: it never ends the run and its work.
-            const counts = mutating && offered && !(stepped && call.name === 'step_history');
+            // A second History step, refused, is no failure of the change: it never ends the run and its work. After a
+            // restore every change is refused for good (#1947): that is no failure of the change itself.
+            const counts = mutating && offered && !restored && !(stepped && call.name === 'step_history');
             // A rejected batch is all or nothing: the pages it would have created are still owed.
             if (mutating && offered && call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
             const n = counts ? (failures.get(key) ?? 0) + 1 : 0;
@@ -4164,7 +4371,9 @@ const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not m
 const steppedName = (s: { steps: number; label?: string }) => (s.label ? `"${s.label}"` : `${s.steps} changes`);
 /** The step, said on the result card (#1405). */
 const steppedText = (s: { direction: 'undo' | 'redo'; steps: number; label?: string }) => `${s.direction === 'undo' ? 'Undid' : 'Redid'} ${steppedName(s)}`;
+/** What a request that restored a saved version (#1947) is told of a change it tries after: the restore was its one change. */
+const restoredNothingMore = (r: { name: string }) => `This request restored the version "${r.name}", its one change, so it can change nothing more. Tell the user what was done; they can ask for more changes in a new message.`;
 
 /** What an opening found before the site changed under a question names, for the model (#1406, #1937). */
-const STALE_OPENING: Partial<Record<EditorOpening['kind'], string>> = { entry: 'That entry was deleted', section: 'That section was deleted', outline: 'That page was deleted', pageSettings: 'That page was deleted', component: 'That component was deleted', layout: "That collection's layout was turned off, or the collection deleted," };
+const STALE_OPENING: Partial<Record<EditorOpening['kind'], string>> = { sourceSettings: 'That collection was deleted', postImport: 'That collection was deleted', entry: 'That entry was deleted', section: 'That section was deleted', outline: 'That page was deleted', pageSettings: 'That page was deleted', component: 'That component was deleted', layout: "That collection's layout was turned off, or the collection deleted," };
 

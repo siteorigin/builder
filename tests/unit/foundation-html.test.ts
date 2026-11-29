@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { STYLES_DIR, defFile, generateProject, pageFile, resolveInstanceProps } from '@generator/index';
@@ -42,6 +42,7 @@ const COMPONENTS = [
   'content.article',
   'data.table',
   'media.video',
+  'media.audio',
   'media.carousel',
   'tabs.showcase',
   'pricing.toggle',
@@ -51,6 +52,7 @@ const COMPONENTS = [
   'block.callout',
   'block.signup',
   'block.video',
+  'block.audio',
   'contact.form',
   'site.search'
 ] as const;
@@ -276,12 +278,61 @@ describe('the blocks (#664)', () => {
   });
 
   it('compact video: a figure with the player, which loads nothing from the host before Play, and a caption only when set', () => {
-    const out = authoredHtml('block.video', { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'Studio tour' });
+    const out = authoredHtml('block.video', { url: { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }, title: 'Studio tour' });
     expect(out).toMatch(/^\s*<figure class="so-video-block so-video-block--tone-default/);
     expect(tags(out, 'button')[0]).toContain('Studio tour');
     expect(out).not.toMatch(/<iframe|youtube\.com|youtube-nocookie|ytimg/);
     expect(out).not.toContain('<figcaption');
     expect(tags(authoredHtml('block.video', { caption: 'Our studio, filmed in spring' }), 'figcaption')).toEqual(['Our studio, filmed in spring']);
+  });
+});
+
+describe('the audio player (#1945)', () => {
+  const recording = { id: 'a_rec', name: 'Interview', file: 'static/assets/interview-1a2b3c4d.m4a', mime: 'audio/mp4', bytes: 5729, hash: 'h', kind: 'audio' as const, duration: 1.5, originalName: 'Interview.m4a', createdAt: '' };
+  /** As authoredHtml, in a project whose library holds the recording. */
+  const played = (componentId: 'media.audio' | 'block.audio', props: Record<string, unknown>) => {
+    const def = bundle.defs[componentId];
+    const state = { ...bundle.state, assets: { ...bundle.state.assets, assets: { ...bundle.state.assets.assets, a_rec: recording } } };
+    return html(componentId, resolveInstanceProps(def, { id: 'n_test', kind: 'instance', definitionId: def.id, props }, { state }));
+  };
+
+  it('plays a library recording in the browser’s own player, which loads only its length before Play, named by its title', () => {
+    for (const id of ['media.audio', 'block.audio'] as const) {
+      const out = played(id, { audio: { assetId: 'a_rec' }, title: 'Oral history: the mill', artist: 'Told by Ada Lee' });
+      const player = /<audio\b[^>]*>/.exec(out)?.[0] ?? '';
+      expect(player, id).toMatch(/\bcontrols\b/);
+      expect(player, id).toContain('preload="metadata"');
+      expect(player, id).toContain('src="/assets/interview-1a2b3c4d.m4a"');
+      expect(player, id).toContain('aria-label="Oral history: the mill"');
+      expect(tags(out, 'figcaption')[0], id).toMatch(/Oral history: the mill[\s\S]*Told by Ada Lee/);
+      // No transcript and no download unless asked for.
+      expect(out, id).not.toContain('<details');
+      expect(out, id).not.toContain('download=');
+    }
+  });
+
+  it('plays an https:// address as it is, and shows no player, in the site, for nothing to play or an address it cannot', () => {
+    expect(played('block.audio', { audio: { url: 'https://cdn.example.org/ep-12.mp3?dl=0' } })).toContain('src="https://cdn.example.org/ep-12.mp3?dl=0"');
+    for (const audio of [{ url: '' }, { url: 'http://cdn.example.org/ep.mp3' }, { assetId: 'a_gone' }]) {
+      const out = played('media.audio', { audio });
+      expect(out, JSON.stringify(audio)).not.toContain('<audio');
+      // The note that says where the player goes is the editor's: the site says nothing.
+      expect(out, JSON.stringify(audio)).not.toContain('Choose a recording');
+    }
+  });
+
+  it('opens a transcript under the player, and offers a download of a library recording under its own file name', () => {
+    const transcript = [{ type: 'p', spans: [{ text: 'We started at the mill in 1952.' }] }];
+    const out = played('media.audio', { audio: { assetId: 'a_rec' }, transcript, showDownload: true, downloadLabel: 'Save the episode' });
+    const details = tags(out, 'details')[0];
+    expect(details).toMatch(/<summary\b[^>]*>[\s\S]*Transcript[\s\S]*<\/summary>/);
+    expect(details).toContain('We started at the mill in 1952.');
+    const link = /<a\b[^>]*>[\s\S]*?<\/a>/.exec(out)?.[0] ?? '';
+    expect(link).toContain('href="/assets/interview-1a2b3c4d.m4a"');
+    expect(link).toContain('download="Interview.m4a"');
+    expect(link).toContain('Save the episode');
+    // An address on the web has no file name of the site's to save it under: no download link.
+    expect(played('media.audio', { audio: { url: 'https://cdn.example.org/ep.mp3' }, showDownload: true })).not.toContain('download=');
   });
 });
 
@@ -1274,7 +1325,7 @@ describe('media.video (issue #73)', () => {
   const YT = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 
   it('shows a Play button naming the video and the host it loads from, and loads nothing from the host until it is pressed', () => {
-    const out = rendered({ heading: 'Take a tour', title: 'Tour of our studio', url: YT });
+    const out = rendered({ heading: 'Take a tour', title: 'Tour of our studio', url: { url: YT } });
     expect(tags(out, 'h2')).toEqual(['Take a tour']);
     const [button] = tags(out, 'button');
     expect(button).toContain('Play video');
@@ -1283,23 +1334,23 @@ describe('media.video (issue #73)', () => {
     expect(out).toMatch(/<button type="button" class="so-video__play"/);
     // No player, thumbnail or anything else from the host before the visitor asks for it.
     expect(out).not.toMatch(/<iframe|youtube\.com|youtube-nocookie|ytimg|vimeo\.com/);
-    expect(rendered({ title: 'Kiln firing', url: 'https://vimeo.com/76979871' })).toContain('Loads the player from Vimeo');
+    expect(rendered({ title: 'Kiln firing', url: { url: 'https://vimeo.com/76979871' } })).toContain('Loads the player from Vimeo');
   });
 
   it('names a video without a title by its host, so the button is never unnamed', () => {
-    expect(tags(rendered({ title: '   ', url: YT }), 'button')[0]).toContain('Video from YouTube');
+    expect(tags(rendered({ title: '   ', url: { url: YT } }), 'button')[0]).toContain('Video from YouTube');
   });
 
   it('shows no player for an empty or unsupported address, and no editor note on the exported page', () => {
-    for (const url of ['', 'https://example.com/tour.mp4', 'javascript:alert(1)']) {
+    for (const url of [{ url: '' }, { url: 'https://example.com/tour.html' }, { url: 'http://example.com/tour.mp4' }, { url: '/assets/tour-1a2b3c4d.mp4' }, { url: 'javascript:alert(1)' }, { assetId: 'gone' }]) {
       const out = rendered({ heading: 'Take a tour', title: 'Tour', url });
       expect(tags(out, 'h2')).toEqual(['Take a tour']);
-      expect(out).not.toMatch(/<button|<iframe|so-video__|data-so-/);
+      expect(out).not.toMatch(/<button|<iframe|<video|so-video__|data-so-/);
     }
   });
 
   it('shows text as text', () => {
-    const out = rendered({ heading: '<b>Tour</b> & {x}', title: '<img src=x onerror=alert(1)>', url: YT });
+    const out = rendered({ heading: '<b>Tour</b> & {x}', title: '<img src=x onerror=alert(1)>', url: { url: YT } });
     expect(out).toContain('&lt;b>Tour&lt;/b> &amp; {x}');
     expect(out).toContain('&lt;img src=x onerror=alert(1)>');
     expect(out).not.toContain('<img');
@@ -1309,6 +1360,78 @@ describe('media.video (issue #73)', () => {
     const helper = bundle.files.get('src/lib/siteorigin/runtime/VideoPlayer.svelte')!;
     expect(helper).toMatch(/aspect-ratio: 16 \/ 9/);
     expect(helper).toMatch(/\.so-video \{[^}]*width: 100%/);
+  });
+
+  describe('video files and posters (#1899)', () => {
+    const clip: AssetRecord = { id: 'a_clip', name: 'Studio tour', file: 'static/assets/studio-tour-1a2b3c4d.mp4', mime: 'video/mp4', bytes: 1000, hash: 'h', kind: 'video', createdAt: '2026-11-29T00:00:00Z' };
+    // A picture with web-sized copies in its own format and in WebP.
+    const picture: AssetRecord = {
+      id: 'a_still',
+      name: 'Studio',
+      file: 'static/assets/studio-1a2b3c4d.jpg',
+      mime: 'image/jpeg',
+      bytes: 900_000,
+      width: 1920,
+      height: 1080,
+      hash: 'p',
+      kind: 'image',
+      createdAt: '2026-11-29T00:00:00Z',
+      variants: [640, 1280].map((width) => ({ width, file: `static/assets/studio-1a2b3c4d-${width}w.jpg` })).concat([640, 1280, 1920].map((width) => ({ width, file: `static/assets/studio-1a2b3c4d-${width}w.webp` })))
+    };
+    /** The section's HTML for these stored values, against a library that holds the clip. */
+    const withClip = (componentId: ComponentId, props: Record<string, unknown>) => {
+      const def = bundle.defs[componentId];
+      const state = { ...bundle.state, assets: { ...bundle.state.assets, assets: { ...bundle.state.assets.assets, [clip.id]: clip, [picture.id]: picture } } };
+      return bare(html(componentId, resolveInstanceProps(def, { id: 'n_test', kind: 'instance', definitionId: def.id, props }, { state })));
+    };
+    const FILE = 'https://media.example.com/tour.mp4?sig=a%2Fb&exp=1';
+
+    it('plays a video file in the browser’s own player, with its controls, named by its title', () => {
+      const out = rendered({ heading: 'Take a tour', title: 'Tour of our studio', url: { url: FILE } });
+      const [video] = out.match(/<video\b[^>]*>/) ?? [];
+      expect(video).toBeDefined();
+      expect(video).toContain(`src="${FILE.replace(/&/g, '&amp;')}"`);
+      expect(video).toMatch(/\bcontrols\b/);
+      expect(video).toMatch(/\bplaysinline\b/);
+      expect(video).toContain('preload="metadata"');
+      expect(video).toContain('aria-label="Tour of our studio"');
+      // Nothing plays or is muted until a visitor asks: no autoplay at all.
+      expect(video).not.toMatch(/\bautoplay\b|\bmuted\b|\bloop\b/);
+      expect(out).not.toMatch(/<iframe|so-video__play|Loads the player/);
+    });
+
+    it('plays a library video from the site’s own folder, and a muted loop offers the browser’s controls until the page runs', () => {
+      const out = withClip('block.video', { title: 'Tour', url: { assetId: clip.id }, playback: 'loop' });
+      const [video] = out.match(/<video\b[^>]*>/) ?? [];
+      expect(video).toContain('src="/assets/studio-tour-1a2b3c4d.mp4"');
+      expect(video).toMatch(/\bmuted\b/);
+      expect(video).toMatch(/\bloop\b/);
+      // Before the page runs (or without it), a visitor can still play it: it never starts by itself from the markup.
+      expect(video).toMatch(/\bcontrols\b/);
+      expect(video).not.toMatch(/\bautoplay\b/);
+      // Its own Pause and Play button comes with the page's script.
+      expect(out).not.toContain('so-video__toggle');
+    });
+
+    it('shows the poster in a video file’s frame, as one of its web-sized copies', () => {
+      const out = withClip('media.video', { title: 'Tour', url: { assetId: clip.id }, poster: { assetId: picture.id, alt: '', decorative: true } });
+      // The smallest WebP copy at least 1280 pixels wide, not the full-size original.
+      expect(/<video\b[^>]*\bposter="([^"]+)"/.exec(out)?.[1]).toBe('/assets/studio-1a2b3c4d-1280w.webp');
+    });
+
+    it('puts the poster behind a YouTube or Vimeo video’s Play button, from the site itself, saying nothing of it to screen readers', () => {
+      const out = withClip('block.video', { title: 'Tour', url: { url: YT }, poster: { assetId: picture.id, alt: 'Ignored', decorative: false } });
+      expect(out).toMatch(/<div class="so-video so-video--poster/);
+      const [img] = out.match(/<img\b[^>]*>/) ?? [];
+      expect(img).toContain('so-video__poster');
+      expect(img).toContain('alt=""');
+      expect(img).toMatch(/src="\/assets\//);
+      expect(tags(out, 'button')[0]).toContain('Play video');
+      // Still nothing from the host before Play.
+      expect(out).not.toMatch(/<iframe|youtube\.com|youtube-nocookie|ytimg/);
+      // No poster, no picture.
+      expect(withClip('block.video', { title: 'Tour', url: { url: YT } })).not.toMatch(/<img|so-video--poster/);
+    });
   });
 });
 

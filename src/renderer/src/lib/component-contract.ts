@@ -271,7 +271,7 @@ export function renamePropOp(def: ComponentDefinition, prop: string, label: stri
 
 /**
  * Whether a value of this type can be empty, so marking it required means something: text, rich text, a link, an
- * image, choices, a table, an enum with a blank option, a list the author fills in, or an object whose every field
+ * image, a video, choices, a table, an enum with a blank option, a list the author fills in, or an object whose every field
  * can be empty. A yes/no, a number, a site style or an icon always holds a value.
  */
 export function canBeEmpty(schema: PropSchema | ScalarPropSchema): boolean {
@@ -280,6 +280,8 @@ export function canBeEmpty(schema: PropSchema | ScalarPropSchema): boolean {
     case 'richtext':
     case 'link':
     case 'image':
+    case 'video':
+    case 'audio':
     case 'choices':
     case 'table':
       return true;

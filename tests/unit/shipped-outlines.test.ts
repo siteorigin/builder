@@ -30,6 +30,8 @@ const ELSEWHERE: Record<string, string> = {
   'media.embed': 'written by generator/markdown.ts',
   'block.map': 'written by generator/markdown.ts',
   'block.embed': 'written by generator/markdown.ts',
+  'media.audio': 'written by generator/markdown.ts',
+  'block.audio': 'written by generator/markdown.ts',
   'contact.form': 'written by generator/markdown.ts',
   'block.signup': 'written by generator/markdown.ts'
 };

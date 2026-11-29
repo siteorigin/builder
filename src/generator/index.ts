@@ -45,6 +45,7 @@ import type {
 } from '@shared/types';
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { CODE_TEXT_HOOK, CODE_TEXT_HOOK_JS } from '@shared/code-text';
+import { audioAssetPath, audioUrlProblem, isAudioValue, type ResolvedAudio } from '@shared/audio';
 import { isCollectionLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearPreset, isBinding, isBindingRef, isComparison, isContainerScope, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
 import { INTERACTION_GROUP_CLASS, groupLookup, isInteractionGroup, partInInteractionGroup } from '@shared/interaction-groups';
 import {
@@ -121,7 +122,7 @@ import { booleanStateGuard, declaredState, overlayProblem, repeatFilterProblem, 
 import { CAROUSEL_JS, CAROUSEL_SVELTE } from './carousel';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { SEARCH_HELPER_FILE, SEARCH_INDEX_FILE, SEARCH_JS, generateSearchIndex, hiddenEverywhere, searchJs, usesSiteSearch } from './search';
-import { BROWSE_COMPONENT_FILE, BROWSE_HELPER_FILE, BROWSE_SVELTE, archiveLoopIds, browseIndexFile, browseJs, browsingCollections, generateBrowseIndex, listingBrowse, usesBrowse, type BrowseControls } from './collection-browse';
+import { BROWSE_ADDRESS_FILE, BROWSE_ADDRESS_JS, BROWSE_COMPONENT_FILE, BROWSE_HELPER_FILE, BROWSE_SVELTE, archiveLoopIds, browseIndexFile, browseJs, browsingCollections, generateBrowseIndex, listingBrowse, usesBrowse, type BrowseControls } from './collection-browse';
 import { addDiscoveryFiles, hasMarkdownMirror } from './llms';
 import { MARKDOWN_MIRROR_FILE } from '@shared/llms';
 import { crawlerRules, NOAI_META, siteMount, siteRobotsTxt } from '@shared/crawler-policy';
@@ -132,18 +133,23 @@ import { ogLocale, twitterHandle, type EffectiveSeo } from '@shared/seo';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from './video';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from './embed';
+import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
 // static-pages imports this module too: only its functions are used here, at generation time, never while loading.
 import { HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds, staticPageIds, staticPageModule } from './static-pages';
 import { generateWebManifest, siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIconLinks, themeColorMeta } from './site-icons';
 import { WEB_MANIFEST } from '@shared/site-icons';
-import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout } from '@engine/tree';
+import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout, liveShell, shellMenus } from '@engine/tree';
+import { menuItems } from '@engine/header-order';
+import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
+import { languageSwitch, type LanguageSwitch } from './language-switcher';
 // checks imports this module too: only its functions are used here, at generation time, never while loading.
 import { codeImageProp, eagerCodeImage, evaluate, firstSectionImages, notFoundSectionRoutes, shippedCode } from './checks';
 import { webMcpOn } from '@shared/webmcp';
-import { headCodeWithoutComments, siteGlobalCss, siteHeadCode } from '@shared/site-code';
-import { integrationHead } from '@shared/integrations';
+import { siteGlobalCss } from '@shared/site-code';
+import { CONSENT_BANNER, CONSENT_CSS, CONSENT_KEYS, CONSENT_SETTINGS, CONSENT_TEMPLATE_ID, consentPolicy, consentScript, consentStorageKey, publishedHeadParts, showsConsent } from './privacy-consent';
+import { verificationHead } from '@shared/site-verification';
 import { adaptedForm, declaresFormTool, formTool, pageToolNames, shellToolNames, showsSiteSearch, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
 import { BREADCRUMB_CONTEXT, documentTrail, graphScript, inGenerationRun, perRun, searchPageRoute, treeShowsBreadcrumb } from './structured-data';
 import type { TrailStep } from './seo-graph';
@@ -247,7 +253,7 @@ const RESERVED_WORDS = new Set(
   ).split(' ')
 );
 /** Names a generated managed component declares itself. Properties never use them as local variables. */
-const INTERNAL_LOCALS = new Set(['variant', 'className', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_stagger', 'so_eager', 'so_pages', 'so_editing', 'globalThis', '__so', '__so_at', 'has', 'isDate', 'uid', 'children', 'SoImage', 'SoLink', 'SoRichText', 'SoIcon', 'SoAction', 'SoCarousel', 'richParagraphs', 'richList', 'thumbnail', 'stepState', 'tabKey', 'activeItem', 'stepItem', 'itemKey', 'filterKey', 'filterCategories', 'so_text', 'so_fill', 'so_visitorText', 'so_rememberSearch', 'overlayOpen', 'overlayDismissal', 'overlayClosed', 'beforeNavigate', 'so_previewing', 'SoBrowse', 'so_bar', 'so_more', 'so_matches', 'so_m', 'so_e']);
+const INTERNAL_LOCALS = new Set(['variant', 'className', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_stagger', 'so_eager', 'so_pages', 'so_editing', 'globalThis', '__so', '__so_at', 'has', 'isDate', 'uid', 'children', 'SoImage', 'SoLink', 'SoRichText', 'SoIcon', 'SoAction', 'SoCarousel', 'richParagraphs', 'richList', 'thumbnail', 'stepState', 'tabKey', 'activeItem', 'stepItem', 'itemKey', 'filterKey', 'filterCategories', 'so_text', 'so_fill', 'so_visitorText', 'so_rememberSearch', 'overlayOpen', 'overlayDismissal', 'overlayClosed', 'beforeNavigate', 'so_previewing', 'SoBrowse', 'so_address', 'browseAddress', 'so_bar', 'so_more', 'so_matches', 'so_m', 'so_e']);
 /**
  * Svelte's runes, by the name a local would hide them under: a property local named `state` would make `$state(...)`
  * read it as a store, so properties never take these names as locals either.
@@ -417,16 +423,39 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
 }
 
 /**
- * The name a visitor's download is saved under: the file the document was imported from, else its library name, with
- * the stored file's extension. Characters file systems refuse are left out.
+ * An audio property's value as a code component takes it (#1945): the address its player plays and, for a library
+ * recording, the name a download of it is saved under. A library recording is its file in the site, root-relative
+ * ("/assets/interview-1a2b3c4d.m4a", which the component puts under the site's base path), while it is a recording
+ * in Assets; one that has gone plays nothing. A pasted address reaches the code only when it is an https:// one.
+ * Nothing to play is null.
+ */
+export function resolveAudio(value: unknown, ctx: Pick<ResolveContext, 'state'>): ResolvedAudio | null {
+  if (!isAudioValue(value)) return null;
+  if ('assetId' in value) {
+    const a = Object.hasOwn(ctx.state.assets.assets, value.assetId) ? ctx.state.assets.assets[value.assetId] : undefined;
+    const src = audioAssetPath(a);
+    return src ? { src, download: downloadName(a!) } : null;
+  }
+  const url = value.url.trim();
+  return url && !audioUrlProblem(url) ? { src: url } : null;
+}
+
+/**
+ * The name a visitor's download is saved under: the file the document (or recording) was imported from, else its
+ * library name, with the stored file's extension. Characters file systems refuse are left out.
  */
 export function downloadName(doc: AssetRecord): string {
   const ext = /\.[a-z0-9]+$/i.exec(doc.file)?.[0] ?? '';
   const clean = (s: unknown) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').trim() : '');
-  let base = clean(doc.originalName).replace(/\.[a-z0-9]+$/i, '') || clean(doc.name) || 'document';
+  const noun = doc.kind === 'audio' ? 'recording' : 'document';
+  // Cut to length first, so the end of a cut name is checked as the rest is.
+  let base = (clean(doc.originalName).replace(/\.[a-z0-9]+$/i, '') || clean(doc.name) || noun).slice(0, 120);
   // A name shaped like a stored file's ("guide-1a2b3c4d") would make the website build keep that file for it.
   if (/^[a-z0-9-]*-[a-f0-9]{8}$/i.test(base)) base = base.replace(/-/g, ' ');
-  return `${base.slice(0, 120).replace(/[. ]+$/, '') || 'document'}${ext.toLowerCase()}`;
+  // Nor may one hold a stored file's name inside it ("interview-1a2b3c4d.mp3 (edited)"): a page names its download
+  // even where the download is not offered.
+  base = base.replace(/(?<=[a-z0-9])-(?=[a-f0-9]{8}(?![a-z0-9]))/gi, ' ');
+  return `${base.replace(/[. ]+$/, '') || noun}${ext.toLowerCase()}`;
 }
 
 /** A WebP or AVIF set of a picture's copies, as a page's <picture> offers it before the picture's own format. */
@@ -487,6 +516,20 @@ export function resolveImage(img: ImageValue | null | undefined, ctx: ResolveCon
   }
   if (img.decorative) out.decorative = true;
   return out;
+}
+
+/**
+ * A video property's value as a code component takes it (#1899): the address its VideoPlayer reads. A library video is
+ * its file in the site, root-relative ("/assets/tour-1a2b3c4d.mp4", which the player puts under the site's base path),
+ * while it is a video in Assets; one that has gone plays nothing. A pasted address reaches the code as written, so the
+ * editor's player can say why one it can't play shows nothing, except a path in the site: only a library video may
+ * name one, so the file it plays is counted as used.
+ */
+export function resolveVideo(value: unknown, ctx: Pick<ResolveContext, 'state'>): string {
+  if (!isVideoValue(value)) return '';
+  if ('assetId' in value) return videoAssetPath(Object.hasOwn(ctx.state.assets.assets, value.assetId) ? ctx.state.assets.assets[value.assetId] : undefined) ?? '';
+  const url = value.url.trim();
+  return parseVideoUrl(url) || !url.startsWith('/') ? url : '';
 }
 
 /**
@@ -557,6 +600,10 @@ export function resolveValue(schema: PropSchema | undefined, value: unknown, ctx
       return resolveLink((value as LinkValue) ?? schema.default, ctx);
     case 'image':
       return resolveImage((value as ImageValue) ?? schema.default, ctx);
+    case 'video':
+      return resolveVideo(value ?? schema.default, ctx);
+    case 'audio':
+      return resolveAudio(value ?? schema.default, ctx);
     case 'richtext':
       return ctx.forCode && !codeTakesBlocks(schema)
         ? richTextToParagraphs(toRichText(value ?? schema.default, schema.plainAs))
@@ -1796,8 +1843,10 @@ export function generateSiteCss(state: ProjectState): string {
   const appear = derived(state, 'usesAppear', usesAppear) ? `\n${APPEAR_CSS}` : '';
   // The visitor's Light/Dark switch, while the site has one.
   const toggle = usesThemeToggle(state) ? `\n${THEME_TOGGLE_CSS}` : '';
+  // The consent banner and its Privacy settings button, while the site asks visitors before analytics load.
+  const consent = showsConsent(state.site) ? `\n${CONSENT_CSS}` : '';
   // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS).
-  return `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${toggle}\n${DRAFT_NOTE_CSS}`;
+  return `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${toggle}${consent}\n${DRAFT_NOTE_CSS}`;
 }
 
 /** The cards that must render as their plain container, in a stable order so an unchanged answer compares equal. */
@@ -1814,6 +1863,11 @@ function sortedDefs(state: ProjectState): ComponentDefinition[] {
 interface EmitCtx {
   /** On an entry's page: the layout's rich texts that show the entry's own text, which ARTICLE_STYLE styles. */
   articleBody?: ReadonlySet<string>;
+  /**
+   * In the shared header: the placements whose menu ends with the language switcher's links (see ./language-switcher),
+   * and the expression that gives those links for the page shown.
+   */
+  menuSwitch?: { nodeIds: ReadonlySet<string>; expr: string };
   state: ProjectState;
   file: string;
   imports: Map<string, string>; // import name -> path
@@ -3850,6 +3904,8 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
       // An object is converted as the one item of a list.
       expr = schema.type === 'richtext' ? `richParagraphs(${expr})` : schema.type === 'object' ? `richParagraphs([${expr}], ${js(fields)})[0]` : `richParagraphs(${expr}, ${js(fields)})`;
     }
+    // The shared header's menu ends with the links to the site's other languages, for the page shown.
+    if (propName === 'links' && !ctx.def && ctx.menuSwitch?.nodeIds.has(node.id)) expr = `[...(${expr} ?? []), ...${ctx.menuSwitch.expr}]`;
     attrs.push(propAttr(propKey(keyed, propName), expr));
   }
   const chosen = Object.entries(selectedVariants(def, node.variants));
@@ -4807,6 +4863,59 @@ const redirectRouteIds = (state: ProjectState): string[] => liveRedirects(state)
 /** The routes of the pages served as plain HTML that show the theme's header (see ./static-pages). */
 const staticHeaderRouteIds = (state: ProjectState): string[] => staticHeaderPageIds(state).map((id) => routeId(state.pages[id].route));
 
+/**
+ * The sets of a shared part's top-level nodes the layout can show (shared/shell-languages.ts): each language's own that a
+ * page's language picks, then the unmarked ones every other page shows, last; and which set (by its mark) each language
+ * the site's pages are in picks, by lower-case code, for those that pick one of their own. A site in one language
+ * shows one set, the one its language picks.
+ */
+interface ShellSets {
+  sets: Array<{ mark: string; ids: string[] }>;
+  byLanguage: Record<string, string>;
+}
+
+function shellSets(state: ProjectState, part: ShellPart, multilingual: boolean): ShellSets {
+  const tree = state.site.shell[part];
+  if (!multilingual) return { sets: [{ mark: '', ids: shownShellRoots(tree, siteLanguage(state.site), siteLanguage(state.site)) }], byLanguage: {} };
+  const marks = shellLanguages(tree);
+  const byLanguage: Record<string, string> = {};
+  const codes = new Set([siteLanguage(state.site), ...languagesByRoute(state).map(([, language]) => language)].map((code) => code.toLowerCase()));
+  for (const code of [...codes].sort()) {
+    const mark = shellMarkFor(marks, code, siteLanguage(state.site));
+    if (mark) byLanguage[code] = mark;
+  }
+  const marked = (mark: string) => tree.rootIds.filter((id) => (shellLanguage(Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined) ?? '') === mark);
+  // A language's own nodes that no page shows (its pages all gone) are left out of the website.
+  const used = [...new Set(Object.values(byLanguage))].sort();
+  return { sets: [...used.map((mark) => ({ mark, ids: marked(mark) })), { mark: '', ids: marked('') }], byLanguage };
+}
+
+/** A shared part's markup: its one set of top-level nodes, or each language's own and the rest, by `name`'s language. */
+function emitShellSets(ctx: EmitCtx, { sets }: ShellSets, name: string): string {
+  if (sets.length === 1) return emitNodes(ctx, sets[0].ids);
+  const p = pad(ctx);
+  const own = sets.slice(0, -1).map((s, i) => `${p}${i ? '{:else if' : '{#if'} ${name} === ${js(s.mark)}}\n${emitNodes(ctx, s.ids)}`);
+  return `${own.join('\n')}\n${p}{:else}\n${emitNodes(ctx, sets[sets.length - 1].ids)}\n${p}{/if}`;
+}
+
+/** Which of a part's sets the page shown picks, as the layout's script works it out from the page's language. */
+function shellSetsJs({ sets, byLanguage }: ShellSets, name: string): string {
+  if (sets.length < 2) return '';
+  return `\n\t// The ${name === 'shellHeaderLanguage' ? 'header' : 'footer'} the page shows: its language's own, or the one every other language shows.\n\tconst ${name}s = ${js(byLanguage)};\n\tconst ${name} = $derived(Object.hasOwn(${name}s, language.toLowerCase()) ? ${name}s[language.toLowerCase()] : '');`;
+}
+
+/** The language switcher's links for the page shown, as the layout's script works them out (see ./language-switcher). */
+function switcherJs({ routes, homes }: LanguageSwitch): string {
+  return `\n\t// The links that end the header's menu, to the site's other languages: from a page to its version in each, else to\n\t// that language's Home.\n\tconst switchRoutes = ${js(routes)};\n\tconst switchHomes = ${js(homes)};\n\tconst otherLanguages = $derived(page.route.id && Object.hasOwn(switchRoutes, page.route.id) ? switchRoutes[page.route.id] : Object.hasOwn(switchHomes, language.toLowerCase()) ? switchHomes[language.toLowerCase()] : []);`;
+}
+
+/** Where the language switcher leads (./language-switcher), its links' IDs kept apart from every header menu's own. */
+function languageSwitchOf(state: ProjectState): LanguageSwitch | null {
+  const taken = new Set<string>();
+  for (const menu of shellMenus(state, 'header')) for (const item of menuItems(menu) ?? []) if (typeof item?.id === 'string') taken.add(item.id);
+  return languageSwitch(state, archiveRouteIds(state), taken);
+}
+
 export function generateLayout(state: ProjectState, opts: GenerateOptions): string {
   const file = 'src/routes/+layout.svelte';
   const mk = (shell: NodeTree, part: 'header' | 'footer'): EmitCtx => ({
@@ -4830,12 +4939,23 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
     hctx.toolNames = shell.header;
     fctx.toolNames = shell.footer;
   }
-  const header = emitNodes(hctx, state.site.shell.header.rootIds);
+  // A site in more than one language: each page names its language, and the header and footer it shows follow it.
+  const multilingual = languagesByRoute(state).length > 0;
+  const headerSets = shellSets(state, 'header', multilingual);
+  const footerSets = shellSets(state, 'footer', multilingual);
+  // The language switcher's links end the menu of each header a page can show (see ./language-switcher).
+  const switcher = multilingual && state.site.languageSwitcher === true ? derived(state, 'languageSwitch', languageSwitchOf) : null;
+  if (switcher) {
+    const shown = new Set(headerSets.sets.flatMap((s) => s.ids));
+    const menus = shellMenus(state, 'header').filter((m) => shown.has(m.node.id));
+    if (menus.length) hctx.menuSwitch = { nodeIds: new Set(menus.map((m) => m.node.id)), expr: 'otherLanguages' };
+  }
+  const header = emitShellSets(hctx, headerSets, 'shellHeaderLanguage');
   fctx.imports = hctx.imports;
   // So do their browsed listings, numbered apart and declared together (see browsedRows).
   fctx.browseData = hctx.browseData ??= [];
   fctx.browseCount = hctx.browseCount;
-  const footer = emitNodes(fctx, state.site.shell.footer.rootIds);
+  const footer = emitShellSets(fctx, footerSets, 'shellFooterLanguage');
   const imports = renderImports(hctx.imports);
   // The header's and footer's empty slots share one `so_editing`.
   hctx.usesEditing ||= fctx.usesEditing;
@@ -4867,9 +4987,9 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // the site says on its own in the language of the page they are on. The editor's preview of a site in one language
   // keeps them right as the author changes them: app.html names them only when the page first loads, and a hot update
   // never loads it again, so the canvas takes a new language or direction from this layout instead, in place.
-  const multilingual = languagesByRoute(state).length > 0;
+  const shellLanguagesJs = [shellSetsJs(headerSets, 'shellHeaderLanguage'), shellSetsJs(footerSets, 'shellFooterLanguage'), switcher && hctx.menuSwitch ? switcherJs(switcher) : ''].join('');
   const languages = multilingual
-    ? `\n\tconst pageLanguages = ${routeLanguagesJs(state, '\t')};\n\tconst pageDirections = ${routeDirectionsJs(state, '\t')};\n\t// The not-found page, at a missing address under a translated Home, says which language section it is in.\n\tlet missing = $state(null);\n\thearMissing((section) => (missing = section));\n\tconst language = $derived(missing ? missing.language : page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : ${js(siteLanguage(state.site))});\n\tspeak(() => language);\n\tconst updateLanguage = () => {\n\t\tconst id = page.route.id;\n\t\tdocument.documentElement.lang = language;\n\t\tdocument.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : ${js(siteDirection(state.site))};\n\t};\n\t$effect(updateLanguage);\n\tafterNavigate(updateLanguage);`
+    ? `\n\tconst pageLanguages = ${routeLanguagesJs(state, '\t')};\n\tconst pageDirections = ${routeDirectionsJs(state, '\t')};\n\t// The not-found page, at a missing address under a translated Home, says which language section it is in.\n\tlet missing = $state(null);\n\thearMissing((section) => (missing = section));\n\tconst language = $derived(missing ? missing.language : page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : ${js(siteLanguage(state.site))});\n\tspeak(() => language);\n\tconst updateLanguage = () => {\n\t\tconst id = page.route.id;\n\t\tdocument.documentElement.lang = language;\n\t\tdocument.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : ${js(siteDirection(state.site))};\n\t};\n\t$effect(updateLanguage);\n\tafterNavigate(updateLanguage);${shellLanguagesJs}`
     : opts.instrument
       ? `\n\t// The site's language and direction, as the author last chose them: app.html names them only on the first load.\n\t$effect.pre(() => {\n\t\tdocument.documentElement.lang = ${js(siteLanguage(state.site))};\n\t\tdocument.documentElement.dir = ${js(siteDirection(state.site))};\n\t});`
       : '';
@@ -4907,12 +5027,18 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   const menuRoutes = opts.instrument ? [] : derived(state, 'staticHeaderRoutes', staticHeaderRouteIds);
   const menuScript = menuRoutes.length ? `\n\t{#if page.data?.${STATIC_HTML_DATA} && staticHeaderRoutes.has(page.route.id ?? '')}{@html ${js(HEADER_MENU_SCRIPT)}}{/if}` : '';
   const menuRoutesDecl = menuRoutes.length ? `\n\t// The pages served as plain HTML that close the header's phone menu without its script.\n\tconst staticHeaderRoutes = new Set(${js(menuRoutes)});` : '';
-  // The site's own head code and its integrations' tags (shared/site-code.ts, shared/integrations.ts), on the published
-  // website alone: never in the editor's preview, and never under `vite dev`, which the editor's canvas runs, so the
-  // author's scripts never run while they edit and their analytics never count their own visits.
+  // The site's verification tags, its integrations' tags and its own head code (shared/site-verification.ts,
+  // shared/integrations.ts, shared/site-code.ts), on the published website alone: never in the editor's preview, and
+  // never under `vite dev`, which the editor's canvas runs, so the author's scripts never run while they edit and their
+  // analytics never count their own visits. Prerendered, so a search engine checking a page finds its tag.
+  // A site that asks visitors before analytics and marketing load shows them its banner, and a button to change their
+  // choice, on the published website alone too (./privacy-consent).
   const published = opts.instrument ? '' : publishedHead(state);
+  const consent = !opts.instrument && showsConsent(state.site);
   const publishedImport = published ? `\n\timport { dev } from '$app/env';` : '';
   const publishedTags = published ? `\n\t{#if !dev}{@html ${js(published)}}{/if}` : '';
+  const consentBanner = consent ? `{#if !dev}\n${CONSENT_BANNER}\n{/if}\n` : '';
+  const consentSettings = consent ? `{#if !dev}\n${CONSENT_SETTINGS}\n{/if}\n` : '';
   const devBridge = opts.instrument
     ? `\n\timport { onMount } from 'svelte';\n\tif (typeof window !== 'undefined' && !window.__siteoriginLiveViewer && !window.__siteoriginBridge && !window.__siteoriginHold) {\n\t\twindow.__siteoriginHold = (e) => (e.preventDefault(), e.stopImmediatePropagation());\n\t\tdocument.addEventListener('submit', window.__siteoriginHold, true);\n\t}\n\tonMount(() => {\n\t\tif (!window.__siteoriginLiveViewer) import('virtual:siteorigin-bridge');\n\t});\n\tafterNavigate(() => { if (!window.__siteoriginLiveViewer) window.dispatchEvent(new CustomEvent('siteorigin:navigated')); });`
     : '';
@@ -4958,7 +5084,7 @@ ${editing}</script>
 </svelte:head>
 
 <a class="so-skip-link" href="#main" lang={textLang('skipLink')} data-search-ignore>{text().skipLink}</a>
-{#if showHeader}
+${consentBanner}{#if showHeader}
 ${header}
 {/if}
 <main id="main">
@@ -4967,7 +5093,7 @@ ${header}
 {#if showFooter}
 ${footer}
 {/if}
-`
+${consentSettings}`
   );
 }
 
@@ -4981,11 +5107,15 @@ export function generateGlobalCss(state: ProjectState): string {
 }
 
 /**
- * What the published website adds to every page's <head>: its integrations' tags, then the author's head code without
- * its comments (see headCodeWithoutComments).
+ * What the published website adds to every page's <head>: its search engine verification tags, which never wait for
+ * a visitor's consent (a search engine checking the page must find them), then its integrations' tags and the author's
+ * head code without its comments (see headCodeWithoutComments). On a site that asks visitors for consent, what waits
+ * for it is held in a <template> instead, with the script that adds it once they accept (./privacy-consent).
  */
 export function publishedHead(state: ProjectState): string {
-  return [integrationHead(state.site), headCodeWithoutComments(siteHeadCode(state.site))].filter(Boolean).join('\n');
+  const { now, waits } = publishedHeadParts(state.site);
+  const held = waits ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits))}` : '';
+  return [verificationHead(state.site), now, held].filter(Boolean).join('\n');
 }
 
 export const LAYOUT_TS = `// Generated by SiteOrigin Builder. Every page is prerendered to static HTML.
@@ -5127,9 +5257,10 @@ const withoutKeys = <T extends object>(o: T, keys: string[]): Partial<T> => (key
 export function generateVisitorTextJs(state: ProjectState): string {
   const site = siteLanguage(state.site);
   const codes = visitorTextCodes(state);
-  // The Light/Dark switch's name goes only to a site that has the switch.
+  // The Light/Dark switch's name goes only to a site that has the switch, and the consent banner's words only to a site
+  // that shows it.
   const toggle = usesThemeToggle(state);
-  const dropped = toggle ? [] : ['themeToggle'];
+  const dropped = [...(toggle ? [] : ['themeToggle']), ...(showsConsent(state.site) ? [] : CONSENT_KEYS)];
   const resolved = codes.map((code) => [code, resolveVisitorText(state.site, code)] as const);
   const text = Object.fromEntries(resolved.map(([code, { words }]) => [code, withoutKeys(words, dropped)]));
   const english = Object.fromEntries(resolved.map(([code, r]) => [code, r.english.filter((key) => !dropped.includes(key))] as const).filter(([, keys]) => keys.length));
@@ -5292,7 +5423,7 @@ export function fillParts(text, values) {
  * The versions of a published page in each language it has, itself among them, in page order. None for a draft, for a
  * page without translations, and for a set whose pages clash on language (which the editor never lets happen).
  */
-function translationVersions(state: ProjectState, page: PageDoc): Array<{ language: string; route: string; pageId: string }> {
+export function translationVersions(state: ProjectState, page: PageDoc): Array<{ language: string; route: string; pageId: string }> {
   return distinctVersions(publishedVersions(state, page));
 }
 
@@ -5568,13 +5699,15 @@ export function publishedState(state: ProjectState): ProjectState {
   const unpublished = (e: EntryDoc | undefined) => !e || typeof e !== 'object' || isDraftEntry(e);
   const entriesOf = (c: Collection | undefined) => (c?.entries && typeof c.entries === 'object' ? c.entries : {});
   const draftEntries = Object.values(state.collections ?? {}).some((c) => Object.values(entriesOf(c)).some(unpublished));
-  if (!drafts.size && !draftEntries) return state;
+  // A language's own header or footer that only drafts show (shared/shell-languages.ts) is left out with them.
+  const shell = liveShell(state, state.site.pageOrder.flatMap((id) => (Object.hasOwn(state.pages, id) && !drafts.has(id) ? [state.pages[id]] : [])));
+  if (!drafts.size && !draftEntries && !shell) return state;
   // Each followed to where it ends, so one leading to a draft through other old addresses is left out with it, and kept
   // as leading straight there: what is left of a chain still arrives.
   const redirects = resolveRedirects(state, 'website').live.flatMap((r): SiteRedirect[] =>
     r.page ? (drafts.has(r.page.id) ? [] : [{ from: r.from, pageId: r.page.id }]) : r.entry ? (unpublished(r.entry.entry) ? [] : [{ from: r.from, entryId: r.entry.entry.id }]) : [{ from: r.from, to: r.to, ...(r.rule.archiveOf !== undefined ? { archiveOf: r.rule.archiveOf } : {}) }]
   );
-  const site = { ...state.site, pageOrder: state.site.pageOrder.filter((id) => !drafts.has(id)) };
+  const site = { ...state.site, pageOrder: state.site.pageOrder.filter((id) => !drafts.has(id)), ...(shell ? { shell } : {}) };
   if (redirects.length) site.redirects = redirects;
   else delete site.redirects;
   const collections = !draftEntries
@@ -6340,7 +6473,9 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   if (usesBrowse(state)) {
     put(`${RUNTIME_DIR}/${BROWSE_HELPER_FILE}`, () => browseJs());
     put(`${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`, () => BROWSE_SVELTE);
-    for (const id of browsingCollections(state)) put(`${RUNTIME_DIR}/${browseIndexFile(id)}`, () => file(`browse:${id}`, (s) => generateBrowseIndex(s, id)));
+    const indexes = browsingCollections(state);
+    if (indexes.length) put(`${RUNTIME_DIR}/${BROWSE_ADDRESS_FILE}`, () => BROWSE_ADDRESS_JS);
+    for (const id of indexes) put(`${RUNTIME_DIR}/${browseIndexFile(id)}`, () => file(`browse:${id}`, (s) => generateBrowseIndex(s, id)));
   }
   // The video player, while a component of the site shows a video; also written ahead of what imports it. Like
   // search, whether the site shows one decides only which files exist, and the files themselves read nothing else.

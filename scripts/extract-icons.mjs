@@ -1,18 +1,14 @@
-// Extracts a curated subset of Lucide icons (ISC licence) into static website icon data.
-// Run from the repository root: node scripts/extract-icons.mjs
+// Extracts a curated subset of Lucide icons (ISC licence), and the brand marks in icon-brands.mjs (Simple Icons, CC0),
+// into static website icon data. Run from the repository root: node scripts/extract-icons.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
-const names = ['arrow-right','arrow-up-right','check','circle-check','star','heart','leaf','house','building-2','hammer','wrench','paintbrush','palette','pen-tool','ruler','sparkles','sun','moon','shield-check','clock','calendar','phone','mail','map-pin','message-circle','users','user','briefcase','chart-line','target','lightbulb','rocket','compass','camera','image','coffee','gift','globe','lock','zap','award','handshake','thumbs-up','scissors','truck','stethoscope','graduation-cap','layers','layout-grid','quote','plus','minus','menu','x','chevron-down','sofa','trees','flower-2','dumbbell','utensils','music','book-open','code','heart-handshake','badge-check'];
+import { BRAND_PATHS } from './icon-brands.mjs';
+const names = ['arrow-right','arrow-left','arrow-up','arrow-down','arrow-up-right','chevron-right','chevron-left','chevron-up','chevron-down','external-link','link','download','upload','share-2','search','funnel','settings','refresh-cw','log-in','log-out','power','ban','info','circle-question-mark','circle-exclamation-point','triangle-exclamation-point','check','circle-check','square-check','list-checks','badge-check','circle','circle-dot','star','star-half','heart','thumbs-up','thumbs-down','sparkles','sparkle','quote','plus','minus','x','menu','layers','layout-grid','grid-3x3','list','briefcase','chart-line','chart-bar','chart-pie','trending-up','target','lightbulb','rocket','compass','award','trophy','medal','crown','shield-check','shield','lock','lock-open','key','zap','handshake','heart-handshake','presentation','calculator','scale','gavel','landmark','file-text','clipboard-list','clipboard-check','id-card','megaphone','newspaper','percent','badge-percent','shopping-cart','shopping-bag','store','tag','tags','credit-card','wallet','banknote','coins','piggy-bank','receipt','dollar-sign','euro','pound-sterling','ticket','gift','package','package-check','box','warehouse','factory','forklift','truck','phone','phone-call','headset','mail','mail-open','send','at-sign','inbox','message-circle','message-square','messages-square','contact','map-pin','map','navigation','route','globe','earth','clock','alarm-clock','hourglass','timer','history','calendar','calendar-check','calendar-days','users','user','users-round','circle-user','user-check','user-plus','house','building','building-2','hotel','castle','church','school','hospital','flag','bell','bookmark','accessibility','life-buoy','hammer','wrench','drill','hard-hat','shovel','axe','paint-roller','paintbrush','brush','spray-can','brush-cleaning','palette','pen-tool','pencil','ruler','scissors','plug','battery-charging','solar-panel','door-open','lamp','armchair','sofa','bed','bath','shower-head','camera','image','printer','code','laptop','monitor','smartphone','tablet','watch','wifi','cloud','database','server','cpu','bot','keyboard','mouse-pointer-click','mic','video','film','clapperboard','play','headphones','radio','tv','music','guitar','piano','drum','gamepad-2','puzzle','dices','book','book-open','notebook-pen','library','languages','type','coffee','utensils','chef-hat','pizza','cake','cookie','croissant','wine','beer','cup-soda','ice-cream-cone','apple','carrot','soup','sandwich','salad','fish','egg','stethoscope','heart-pulse','activity','pill','syringe','brain','eye','ear','smile','baby','dumbbell','bike','footprints','hand-heart','hand-helping','graduation-cap','car','bus','plane','train-front','ship','sailboat','fuel','ambulance','mountain','waves','tent','flame','snowflake','droplet','umbrella','thermometer','wind','cloud-sun','sun','moon','leaf','sprout','flower','flower-2','trees','tree-pine','tree-deciduous','clover','recycle','dog','cat','paw-print','bird','bone','shirt','glasses','gem','diamond','ribbon','party-popper'];
 
-// Lucide 1.x no longer ships brand icons. These outlines are from Lucide 0.5xx (ISC licence), except
-// x-twitter, an original outline of the X logo drawn on the same 24px grid and stroke style.
-const BRANDS = {
-  instagram: [['rect', { width: '20', height: '20', x: '2', y: '2', rx: '5', ry: '5' }], ['path', { d: 'M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z' }], ['line', { x1: '17.5', x2: '17.51', y1: '6.5', y2: '6.5' }]],
-  facebook: [['path', { d: 'M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z' }]],
-  linkedin: [['path', { d: 'M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z' }], ['rect', { width: '4', height: '12', x: '2', y: '9' }], ['circle', { cx: '4', cy: '4', r: '2' }]],
-  youtube: [['path', { d: 'M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17' }], ['path', { d: 'm10 15 5-3-5-3z' }]],
-  github: [['path', { d: 'M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4' }], ['path', { d: 'M9 18c-4.51 2-5-2-7-2' }]],
-  'x-twitter': [['path', { d: 'M4 4h4.5L20 20h-4.5z' }], ['path', { d: 'M20 4l-6.6 7.3' }], ['path', { d: 'M10.6 12.7 4 20' }]]
-};
+// Lucide 1.x no longer ships brand icons. The brands' own single-colour marks come from Simple Icons (CC0), filled and
+// inset to Lucide's 20px live area so a row of marks sits with the outline icons around it.
+const BRANDS = Object.fromEntries(
+  Object.entries(BRAND_PATHS).map(([k, d]) => [k, [['path', { d, fill: 'currentColor', stroke: 'none', transform: 'translate(2 2) scale(0.8333)' }]]])
+);
 
 function load(n) {
   let src = readFileSync(`node_modules/lucide-react/dist/esm/icons/${n}.mjs`, 'utf8');
@@ -37,6 +33,11 @@ if (failed.length) {
   console.error(failed.join('\n'));
   process.exit(1);
 }
+for (const k of Object.keys(BRANDS)) if (Object.hasOwn(out, k)) failed.push(`brand ${k} shadows an icon`);
+if (failed.length) {
+  console.error(failed.join('\n'));
+  process.exit(1);
+}
 Object.assign(out, BRANDS);
-writeFileSync('src/shared/icons.ts', `/* Icon data from Lucide (https://lucide.dev), ISC licence. Copyright (c) Lucide contributors. */\nexport type IconElement = [string, Record<string, string | number>];\nexport const ICONS: Record<string, IconElement[]> = ${JSON.stringify(out)};\n`);
+writeFileSync('src/shared/icons.ts', `/* Icon data from Lucide (https://lucide.dev), ISC licence, Copyright (c) Lucide contributors; brand marks from Simple Icons (https://simpleicons.org), CC0 1.0. */\nexport type IconElement = [string, Record<string, string | number>];\nexport const ICONS: Record<string, IconElement[]> = ${JSON.stringify(out)};\n`);
 console.log(Object.keys(out).length, 'icons');

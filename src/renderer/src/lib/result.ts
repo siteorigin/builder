@@ -145,7 +145,7 @@ export function changeTarget(state: ProjectState, currentPageId: string | null, 
   }
   const owner = c.pageId ? { kind: 'page' as const, id: c.pageId } : c.owner?.kind === 'shell' ? c.owner : null;
   if (!owner) return null;
-  const pageId = owner.kind === 'page' ? (state.pages[owner.id] ? owner.id : undefined) : pageShowing(state, owner.id, currentPageId);
+  const pageId = owner.kind === 'page' ? (state.pages[owner.id] ? owner.id : undefined) : pageShowing(state, owner.id, currentPageId, c.nodeId || undefined);
   if (!pageId) return { error: owner.kind === 'page' ? 'That page is no longer in the site.' : `No page shows ${partName(owner.id)}.` };
   if (!c.nodeId) return { pageId, selection: null };
   const ref: ElementRef = { owner, instancePath: [], nodeId: c.nodeId };

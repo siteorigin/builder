@@ -7,7 +7,8 @@ import type { Collection, CollectionBrowse, CollectionDoc, CollectionFieldSchema
 import { COLLECTION_FIELD_TYPES, COLLECTION_KINDS, MAX_GALLERY_PHOTOS, SCHEMA_VERSION, conditionRef, isEntryBinding } from '@shared/types';
 import type { Op } from '@shared/ops';
 import {
-  ARCHIVE_FOLDERS,
+  RESERVED_GROUPING_IDS,
+  archiveFolders,
   MAX_PAGE_SIZE,
   POSTS_COLLECTION_ID,
   archiveRouteOwner,
@@ -30,7 +31,7 @@ import {
 } from '@shared/collections';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { archivePages, archivePathTail, archiveRoute, type ArchivePage } from '@shared/archives';
-import { customFieldName, entryFieldLabel, entryFieldSchema } from '@shared/entry-fields';
+import { customFieldName, entryFieldLabel, entryFieldSchema, linkedTermsGrouping } from '@shared/entry-fields';
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
 import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
@@ -150,31 +151,46 @@ function refuseSlugTaken(state: ProjectState, c: Collection, slug: string, entry
 
 /**
  * Refuses an address for collection `collectionId`'s pages where an archive's could not have theirs: one inside
- * another collection's archive folders, or, when it has an archive (`archive`), one whose own archive folders (`page/`,
- * `category/`, `tag/`) already hold a page, an old address or another collection's pages (see ARCHIVE_FOLDERS).
+ * another collection's archive folders, or, when it has an archive (`archive`), one whose own archive folders
+ * (`folders`: `page/`, `category/`, `tag/` and its own groupings', see archiveFolders) already hold a page, an old
+ * address or another collection's pages.
  */
-function refuseArchiveClash(state: ProjectState, route: string, collectionId: string, archive = true) {
+function refuseArchiveClash(state: ProjectState, route: string, collectionId: string, archive: boolean, folders: readonly string[]) {
   const key = route.toLowerCase();
   for (const c of Object.values(state.collections)) {
     if (c.settings.id === collectionId || typeof c.settings.route !== 'string' || !hasArchivePages(c.settings)) continue;
-    const folder = ARCHIVE_FOLDERS.find((f) => key.startsWith(`${c.settings.route!.toLowerCase()}${f}/`));
+    const folder = archiveFolders(c.settings).find((f) => key.startsWith(`${c.settings.route!.toLowerCase()}${f}/`));
     if (folder) fail(`${route} is inside ${c.settings.route}${folder}/, which is kept for the ${c.settings.name} collection's archive pages. Choose another address for the collection.`);
   }
   const inside = archiveRouteOwner(state, route, collectionId);
   if (inside) fail(`${route} is inside ${inside.label}. Choose another address for the collection.`);
-  if (!archive) return;
+  if (archive) refuseFolderClash(state, route, collectionId, folders, 'Choose another address for the collection, or move that first.');
+}
+
+/** `/blog/page/`, `/blog/category/` and `/blog/tag/`: the archive folders of a collection at `route`, as a sentence names them. */
+function folderList(route: string, folders: readonly string[]): string {
+  const list = folders.map((f) => `${route}${f}/`);
+  return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : (list[0] ?? '');
+}
+
+/**
+ * Refuses archive `folders` under collection `collectionId`'s address `route` that already hold a page, an old address
+ * or another collection or its pages, saying `then` for what to do about it.
+ */
+function refuseFolderClash(state: ProjectState, route: string, collectionId: string, folders: readonly string[], then: string) {
+  if (!folders.length) return;
+  const key = route.toLowerCase();
   const mine = (o: RouteOwner) =>
     ((o.kind === 'collection' || o.kind === 'entry') && o.collectionId === collectionId) ||
-    (o.kind === 'redirect' && 'archiveOf' in o && o.archiveOf === collectionId && archivePathTail(route, o.route) === null);
+    (o.kind === 'redirect' && 'archiveOf' in o && o.archiveOf === collectionId && archivePathTail(route, o.route, folders) === null);
   // Another collection may not sit at an archive folder itself either: its entries would be in it.
-  const inFolder = (o: RouteOwner) => underArchiveFolder(route, o.route) || (o.kind === 'collection' && ARCHIVE_FOLDERS.some((f) => o.route.toLowerCase() === `${key}${f}/`));
+  const inFolder = (o: RouteOwner) => underArchiveFolder(route, o.route, folders) || (o.kind === 'collection' && folders.some((f) => o.route.toLowerCase() === `${key}${f}/`));
   const clash = routeOwners(state).find((o) => !mine(o) && inFolder(o));
-  if (clash)
-    fail(`${clash.route} is the address of ${clash.label}, and the addresses under ${route}page/, ${route}category/ and ${route}tag/ are kept for the collection's archive pages. Choose another address for the collection, or move that first.`);
+  if (clash) fail(`${clash.route} is the address of ${clash.label}, and the addresses under ${folderList(route, folders)} are kept for the collection's archive pages. ${then}`);
   // Nor one whose entries have pages there, with or without an archive of its own, or entries yet.
-  const nested = Object.values(state.collections).find((c) => c.settings.id !== collectionId && ARCHIVE_FOLDERS.some((f) => pagesPrefix(c)?.toLowerCase().startsWith(`${key}${f}/`)));
+  const nested = Object.values(state.collections).find((c) => c.settings.id !== collectionId && folders.some((f) => pagesPrefix(c)?.toLowerCase().startsWith(`${key}${f}/`)));
   if (nested)
-    fail(`${nested.settings.route} is the address of the ${nested.settings.name} collection's pages, and the addresses under ${route}page/, ${route}category/ and ${route}tag/ are kept for the collection's archive pages. Choose another address for the collection, or move that first.`);
+    fail(`${nested.settings.route} is the address of the ${nested.settings.name} collection's pages, and the addresses under ${folderList(route, folders)} are kept for the collection's archive pages. ${then}`);
 }
 
 /** A page size as given: a whole number of entries from 1 to MAX_PAGE_SIZE. */
@@ -265,9 +281,18 @@ function keepsAddress(state: ProjectState, entryId: string, from: string, publis
  * address `prefix` takes back: the index and addresses where it can generate archive pages. A nested WordPress
  * category alias follows the collection even when the archive folders move over its address.
  */
-function releaseArchiveAddresses(state: ProjectState, collectionId: string, prefix: string) {
+function releaseArchiveAddresses(state: ProjectState, collectionId: string, prefix: string, folders: readonly string[], only?: readonly string[]) {
   const list = keptAddresses(state);
-  const rest = list.filter((r) => !(r?.archiveOf === collectionId && typeof r.from === 'string' && archivePathTail(prefix, r.from) !== null));
+  // With `only`, just those in these folders (the ones a grouping it did not have takes) that a move kept, leading to
+  // the same page at another address: an imported alias there leading elsewhere is the author's to move first.
+  const takes = (from: string, to: unknown) => {
+    const tail = archivePathTail(prefix, from, folders);
+    if (tail === null) return false;
+    if (!only) return true;
+    const t = tail.toLowerCase();
+    return only.some((f) => t.startsWith(`${f}/`)) && typeof to === 'string' && to.toLowerCase().endsWith(`/${t}`);
+  };
+  const rest = list.filter((r) => !(r?.archiveOf === collectionId && typeof r.from === 'string' && takes(r.from, r.to)));
   if (rest.length !== list.length) setKeptAddresses(state, rest);
 }
 
@@ -313,7 +338,7 @@ export function archivesAtStartOf(state: ProjectState): ArchivesAtStart {
 /** Whether `route` is where one of collection `c`'s archive pages is, or would be once it has entries to list there. */
 export function isArchiveAddressOf(c: Collection, route: string): boolean {
   const prefix = c.settings.route;
-  return typeof prefix === 'string' && prefix !== '/' && hasArchivePages(c.settings) && archivePathTail(prefix, route) !== null;
+  return typeof prefix === 'string' && prefix !== '/' && hasArchivePages(c.settings) && archivePathTail(prefix, route, archiveFolders(c.settings)) !== null;
 }
 
 /**
@@ -325,7 +350,7 @@ export function isArchiveAddressOf(c: Collection, route: string): boolean {
  * one whose page is gone for now goes to where the page would be, and works again when it is back. While the archive
  * is off, one is left as it is where sending it on would lead it back to itself or to something else's address.
  */
-function keepArchiveAddresses(state: ProjectState, collectionId: string, from: string, prefix: string, before: readonly ArchivePage[], atStart?: ArchivesAtStart) {
+function keepArchiveAddresses(state: ProjectState, collectionId: string, from: string, prefix: string, before: readonly ArchivePage[], foldersBefore: readonly string[], atStart?: ArchivesAtStart) {
   const after = new Set(
     archivePages(state)
       .filter((p) => p.collectionId === collectionId)
@@ -334,22 +359,34 @@ function keepArchiveAddresses(state: ProjectState, collectionId: string, from: s
   // With its archive off, an address is only sent on where nothing else has the new one, and none is taken back: the
   // archive is not there to answer at it.
   const archived = hasArchivePages(state.collections[collectionId].settings);
+  const folders = archiveFolders(state.collections[collectionId].settings);
+  // An old address is read with the folders it had as well as those it has now: a grouping the same change removed
+  // still had its pages at the old address.
+  const read = [...new Set([...foldersBefore, ...folders])];
   const held = archived ? undefined : routeIndex(state);
+  // A page of a grouping it no longer has is sent on only where nothing else has the new address: no folder is kept
+  // for it there.
+  let index: ReturnType<typeof routeIndex> | undefined;
+  const gone = (rest: string) => {
+    const folder = /^([a-z0-9-]+)\//.exec(rest.toLowerCase())?.[1];
+    return folder !== undefined && folder !== 'page' && !folders.includes(folder);
+  };
   const list = keptAddresses(state).flatMap((r): SiteRedirect[] => {
     if (r?.archiveOf !== collectionId || typeof r.to !== 'string') return [r];
     // One leading to a page of the archive at the old address, or kept at one while the archive was off there.
-    const rest = archivePathTail(from, r.to) ?? archivePathTail(from, r.from);
+    const rest = archivePathTail(from, r.to, read) ?? archivePathTail(from, r.from, read);
     if (rest === null) return [r];
     const to = `${prefix}${rest}`;
     if (to.toLowerCase() === r.from.toLowerCase()) return archived ? [] : [r];
-    return held?.(to, { collectionId }) ? [r] : [{ ...r, to }];
+    const occupied = held ?? (gone(rest) ? (index ??= routeIndex(state)) : undefined);
+    return occupied?.(to, { collectionId }) ? [r] : [{ ...r, to }];
   });
   const holder = routeIndex({ ...state, site: { ...state.site, redirects: list } });
   const visited = before.length ? atStart?.get() : undefined;
   for (const p of before) {
     const to = archiveRoute(prefix, p.term, p.page);
     if (!after.has(to.toLowerCase()) || (visited && !visited.has(archiveAddressKey(collectionId, p.route)))) continue;
-    if (after.has(p.route.toLowerCase()) || underArchiveFolder(prefix, p.route) || holder(p.route) || archiveRouteOwner(state, p.route, collectionId)) continue;
+    if (after.has(p.route.toLowerCase()) || underArchiveFolder(prefix, p.route, folders) || holder(p.route) || archiveRouteOwner(state, p.route, collectionId)) continue;
     list.push({ from: p.route, to, archiveOf: collectionId });
   }
   if (list.length !== keptAddresses(state).length || list.some((r, i) => r !== keptAddresses(state)[i])) setKeptAddresses(state, list);
@@ -388,6 +425,8 @@ function normalizeTaxonomies(
   const out: Record<string, CollectionTaxonomy> = {};
   for (const [id, t] of entries) {
     if (!isTermId(id)) fail(`"${id.slice(0, 60)}" is not a grouping ID: use lowercase letters, numbers and hyphens.`);
+    // Its terms' archives are in a folder named after it, which these already are (see archiveFolders).
+    if (RESERVED_GROUPING_IDS.has(id)) fail(`"${id}" can't be a grouping ID: the collection's archive pages already use its folder. Choose another ID.`);
     const terms = Object.entries(t.terms ?? {});
     if (terms.length > MAX_TERMS) fail(`${t.label} can have at most ${MAX_TERMS} terms.`);
     const seen = new Set<string>();
@@ -635,16 +674,17 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   const routed = pages?.detail !== false;
   const given = op.route ?? (routed ? (preset?.route ?? `/${op.collectionId}/`) : undefined);
   const route = given !== undefined ? prefixRoute(given) : undefined;
+  const taxonomies = normalizeTaxonomies(op.taxonomies ?? preset?.taxonomies ?? {});
   if (route !== undefined && routed) {
     if (pages?.archive !== false) refuseTaken(state, route, {}, 'address for the collection');
-    refuseArchiveClash(state, route, op.collectionId, pages?.archive !== false);
+    refuseArchiveClash(state, route, op.collectionId, pages?.archive !== false, archiveFolders({ taxonomies }));
   }
   const settings: CollectionDoc = {
     schemaVersion: SCHEMA_VERSION,
     id: op.collectionId,
     name: (op.name ?? preset?.name ?? nameFromId(op.collectionId)).trim(),
     ...(route !== undefined ? { route } : {}),
-    taxonomies: normalizeTaxonomies(op.taxonomies ?? preset?.taxonomies ?? {}),
+    taxonomies,
     fields: normalizeFields(op.fields ?? {}, state, op.collectionId),
     template: { rootIds: [], nodes: {} }
   };
@@ -693,10 +733,12 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
   const moved = route !== was.route;
   // Its archive pages as they are before the move, so their old addresses can be kept working after it (#1548).
   const archivesBefore = moved && pages.detail && was.archive && pages.archive ? archivePages(state).filter((p) => p.collectionId === c.settings.id) : [];
+  // And the folders they were in, with the groupings it has before the change.
+  const foldersBefore = archiveFolders(c.settings);
   if (pages.detail && (moved || !was.detail || (pages.archive && !was.archive))) {
     const prefix = route!;
     // Old addresses where its own archive pages can be generated are taken back.
-    if (pages.archive) releaseArchiveAddresses(state, c.settings.id, prefix);
+    if (pages.archive) releaseArchiveAddresses(state, c.settings.id, prefix, archiveFolders({ taxonomies: op.taxonomies ?? c.settings.taxonomies }));
     // The collection and every entry move together: each new address must be free of everything else, apart from
     // an old address of the entry's own, which it takes back.
     const except = { collectionId: c.settings.id };
@@ -708,7 +750,8 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
       const under = was.detail ? Object.values(c.entries).find((e) => `${was.route}${e.slug}/`.toLowerCase() === prefix.toLowerCase()) : undefined;
       if (under) fail(`${prefix} is the address of the entry “${under.title}”. Choose another address for the collection.`);
     }
-    refuseArchiveClash(state, prefix, c.settings.id, pages.archive);
+    // With the groupings the change gives it, whose folders it takes as it moves.
+    refuseArchiveClash(state, prefix, c.settings.id, pages.archive, archiveFolders({ taxonomies: op.taxonomies ?? c.settings.taxonomies }));
     for (const e of Object.values(c.entries)) {
       const holder = held(`${prefix}${e.slug}/`, { ...except, entryIds: new Set([e.id]) });
       if (holder)
@@ -732,9 +775,10 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
       .filter(({ e, from }) => keepsAddress(state, e.id, from, e.draft === false, atStart, holder) && !archiveRouteOwner(state, from, c.settings.id))
       .map(({ e, from }): SiteRedirect => ({ from, entryId: e.id }));
     // An address kept working is never in the archive folders the move gives the collection: it would stop its index there.
-    const stranded = pages.archive ? kept.find((k) => underArchiveFolder(prefix, k.from)) : undefined;
+    const folders = archiveFolders({ taxonomies: op.taxonomies ?? c.settings.taxonomies });
+    const stranded = pages.archive ? kept.find((k) => underArchiveFolder(prefix, k.from, folders)) : undefined;
     if (stranded) {
-      const folder = ARCHIVE_FOLDERS.find((f) => stranded.from.toLowerCase().startsWith(`${prefix.toLowerCase()}${f}/`));
+      const folder = folders.find((f) => stranded.from.toLowerCase().startsWith(`${prefix.toLowerCase()}${f}/`));
       fail(`Moving the collection to ${prefix} would keep “${c.entries[stranded.entryId!].title}”'s address ${stranded.from} working inside ${prefix}${folder}/, which is kept for the collection's archive pages. Choose another address for the collection.`);
     }
     if (kept.length) setKeptAddresses(state, [...keptAddresses(state), ...kept]);
@@ -747,7 +791,7 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
   // Once the rest of the change is made, which can change what its archive has (its page size, its categories). The
   // old addresses an earlier move kept follow it however it moves, its archive on or off.
   const from = was.route;
-  const keepArchive = moved && from !== undefined && route !== undefined ? () => keepArchiveAddresses(state, c.settings.id, from, route, archivesBefore, archivesAtStart) : undefined;
+  const keepArchive = moved && from !== undefined && route !== undefined ? () => keepArchiveAddresses(state, c.settings.id, from, route, archivesBefore, foldersBefore, archivesAtStart) : undefined;
   if (op.archiveTemplate !== undefined) {
     // The archive pages' own layout, a fresh one to design, or back to the ready-made cards.
     if (op.archiveTemplate === null) delete c.settings.archiveTemplate;
@@ -770,6 +814,14 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
   }
   if (op.taxonomies !== undefined || op.fields !== undefined) {
     const taxonomies = op.taxonomies !== undefined ? normalizeTaxonomies(op.taxonomies, c.settings.taxonomies) : c.settings.taxonomies;
+    // A grouping it did not have takes its folder under the collection's address for its terms' archives (#1874).
+    if (op.taxonomies !== undefined && typeof c.settings.route === 'string' && hasDetailPages(c.settings) && hasArchivePages(c.settings)) {
+      const had = new Set(archiveFolders(c.settings));
+      const added = archiveFolders({ taxonomies }).filter((f) => !had.has(f));
+      // Old addresses of its own archive pages there (kept when it moved away and the grouping went) are taken back.
+      if (added.length) releaseArchiveAddresses(state, c.settings.id, c.settings.route, archiveFolders({ taxonomies }), added);
+      refuseFolderClash(state, c.settings.route, c.settings.id, added, 'Choose another ID for the grouping, or move that first.');
+    }
     const fields = op.fields !== undefined ? normalizeFields(op.fields, state, c.settings.id) : c.settings.fields;
     // A custom field the layout shows can't go, or become another kind, while it does: every entry's value would be
     // dropped below, even if a later change in the same batch brought the field back. A layout that follows the
@@ -784,8 +836,10 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     }
     // A grouping likewise, while the layout shows its terms.
     for (const f of follows ? [] : layoutReads(c)) {
-      const before = f.startsWith('terms.') ? own(c.settings.taxonomies ?? {}, f.slice(6)) : undefined;
-      if (before && !own(taxonomies, f.slice(6))) fail(`The ${name} layout shows ${before.label}. Unbind it in the layout before removing it.`);
+      // Its terms' names, or their links (`terms.<id>.links`).
+      const id = f.startsWith('terms.') ? (linkedTermsGrouping(f) ?? f.slice(6)) : undefined;
+      const before = id !== undefined ? own(c.settings.taxonomies ?? {}, id) : undefined;
+      if (before && !own(taxonomies, id!)) fail(`The ${name} layout shows ${before.label}. Unbind it in the layout before removing it.`);
     }
     settleEntries(state, c, taxonomies, fields);
     c.settings.taxonomies = taxonomies;
@@ -808,18 +862,16 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     c.settings.template = defaultLayout(state, c.settings);
     installLayoutComponents(state, c.settings.template);
   }
-  if (op.categoryDescription !== undefined) {
-    const { termId } = op.categoryDescription;
-    const terms = c.settings.taxonomies?.categories?.terms;
-    if (!terms || !Object.hasOwn(terms, termId)) fail(`${name} has no category "${termId.slice(0, 60)}".`);
-    const description = descriptionOf(op.categoryDescription.description);
-    terms[termId] = description ? { ...terms[termId], description } : { label: terms[termId].label };
-  }
-  if (op.tagSearch !== undefined) {
-    const { termId, description, noindex } = op.tagSearch;
-    const terms = c.settings.taxonomies?.tags?.terms;
-    if (!terms || !Object.hasOwn(terms, termId)) fail(`${name} has no tag "${termId.slice(0, 60)}".`);
-    if (description === undefined && noindex === undefined) fail('Say what to change about the tag: its description, or whether search engines may list it.');
+  if (op.termSearch !== undefined) {
+    const { taxonomyId, termId, description, noindex } = op.termSearch;
+    const t = own(c.settings.taxonomies ?? {}, taxonomyId);
+    const terms = t?.terms;
+    const kind = taxonomyId === 'categories' ? 'category' : taxonomyId === 'tags' ? 'tag' : `${t?.label ?? taxonomyId} term`;
+    if (!t) fail(`${name} has no grouping "${taxonomyId.slice(0, 60)}".`);
+    if (!terms || !Object.hasOwn(terms, termId)) fail(`${name} has no ${kind} "${termId.slice(0, 60)}".`);
+    if (description === undefined && noindex === undefined) fail(`Say what to change about the ${kind}: its description${taxonomyId === 'tags' ? ', or whether search engines may list it' : ''}.`);
+    // Only a tag's archive can ask search engines not to list it (see archiveNoindex).
+    if (noindex !== undefined && taxonomyId !== 'tags') fail(`Only a tag's archive can ask search engines not to list it, not a ${kind}'s.`);
     const next = { ...terms[termId] };
     if (description !== undefined) {
       const text = descriptionOf(description);
@@ -926,6 +978,23 @@ function sameValue(a: unknown, b: unknown): boolean {
  * collection is refused on its own (see collectionRemove). `except` leaves out a collection, or several: the one a sync
  * writes, or those only restores of saved versions change (#1474). Worded to follow "This" or "it".
  */
+/**
+ * Why `after` leaves an entry that says a source wrote it in a collection that `before` had synced from that source and
+ * `after` no longer does (#1964), or null: an undo of a first sync, say, with an entry a later sync brought in. Detaching
+ * makes every entry local, so no collection holds such an entry; its next sync would refuse the collection. Worded to
+ * follow "it".
+ */
+export function strandedSyncedEntry(before: ProjectState, after: ProjectState): string | null {
+  for (const c of Object.values(after.collections ?? {})) {
+    if (!c?.settings || isSyncedCollection(c.settings)) continue;
+    const was = own(before.collections ?? {}, c.settings.id);
+    if (!was || !isSyncedCollection(was.settings)) continue;
+    const kept = Object.values(c.entries ?? {}).find((e) => e?.source);
+    if (kept) return `would leave “${kept.title}”, which a sync of its source brought in, in the ${c.settings.name} collection once it is no longer synced. Detach the collection from its source instead, keeping its entries.`;
+  }
+  return null;
+}
+
 /** Whether `after` is `before` with each entry given where it came from (`source`, from `sourceId`) and nothing else. */
 function sameEntriesBut(before: Record<string, EntryDoc>, after: Record<string, EntryDoc>, sourceId: string): boolean {
   const ids = Object.keys(after);
@@ -1365,7 +1434,7 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
     }
     const taxonomies = s.taxonomies && typeof s.taxonomies === 'object' ? s.taxonomies : {};
     const fields = s.fields && typeof s.fields === 'object' ? s.fields : {};
-    if (taxonomies !== s.taxonomies || Object.entries(taxonomies).some(([id, t]) => !isTermId(id) || typeof t?.label !== 'string' || !t.terms || typeof t.terms !== 'object'))
+    if (taxonomies !== s.taxonomies || Object.entries(taxonomies).some(([id, t]) => !isTermId(id) || RESERVED_GROUPING_IDS.has(id) || typeof t?.label !== 'string' || !t.terms || typeof t.terms !== 'object'))
       out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `${name}: its groupings are damaged.`, owner });
     const damaged = (f: CollectionFieldSchema | undefined) => fieldDamaged(state, f);
     const fieldsDamaged = fields !== s.fields || Object.values(fields).some(damaged);
@@ -1500,6 +1569,9 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
     if (o.kind === 'collection') continue;
     const archive = archiveRouteOwner(state, o.route);
     if (!archive || archive.kind !== 'collection' || (o.kind === 'entry' && o.collectionId === archive.collectionId)) continue;
+    // Nor an imported alias the collection owns at an address its archive pages never have (see refuseFolderClash).
+    const owner = state.collections[archive.collectionId].settings;
+    if (o.kind === 'redirect' && 'archiveOf' in o && o.archiveOf === archive.collectionId && archivePathTail(owner.route!, o.route, archiveFolders(owner)) === null) continue;
     // A draft is left out of the website, where an archive page can show at its address instead; anything else there
     // stops the archive pages before it.
     const draftEntry = (id: string | undefined) => (id ? findEntry(state, id)?.entry.draft !== false : false);

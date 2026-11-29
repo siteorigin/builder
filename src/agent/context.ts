@@ -7,7 +7,8 @@ import { toolOverrides, webMcpOn } from '@shared/webmcp';
 import { searchService } from '@shared/site-search';
 import { hasCode } from '@shared/site-code';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
-import { fathomSiteId } from '@shared/integrations';
+import { asksConsent, usableIntegrations } from '@shared/integrations';
+import { verificationCodes } from '@shared/site-verification';
 import { crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
 import type { CollectionFieldSchema, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, SlotDef } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
@@ -400,16 +401,29 @@ function agentDiscoverySummary(site: ProjectState['site']): { agentDiscovery?: R
 }
 
 /**
- * The site's own code and integrations, only while it has some: how long each piece of code is (read_project with the
- * siteCode section gives it in full) and each integration's settings.
+ * The site's own code, only while it has some: how long each piece is (read_project with the siteCode section gives it
+ * in full).
  */
 function siteCodeSummary(site: ProjectState['site']): { siteCode?: Record<string, unknown> } {
   const out: Record<string, unknown> = {};
   if (hasCode(site.headCode)) out.headCode = { characters: site.headCode.length };
   if (hasCode(site.globalCss)) out.globalCss = { characters: site.globalCss.length };
-  const fathom = fathomSiteId(site);
-  if (fathom) out.integrations = { fathom: { siteId: fathom } };
   return Object.keys(out).length ? { siteCode: out } : {};
+}
+
+/**
+ * The site's integrations and search engine verification codes as the website uses them, each only while it has some,
+ * in the shape site.update takes them (update_site_seo takes Fathom's as fathomSiteId).
+ */
+function integrationsSummary(site: ProjectState['site']): { integrations?: Record<string, unknown>; privacyConsent?: true; verification?: Record<string, string> } {
+  const integrations = usableIntegrations(site);
+  const verification = verificationCodes(site);
+  return {
+    ...(integrations.length ? { integrations: Object.fromEntries(integrations.map(({ integration, settings }) => [integration.id, settings])) } : {}),
+    // Whether visitors are asked before the integrations and the head code's scripts load (site.update privacyConsent).
+    ...(asksConsent(site) ? { privacyConsent: true as const } : {}),
+    ...(verification ? { verification: { ...verification } } : {})
+  };
 }
 
 /** The site's crawler policy as the website follows it, only while it differs from the default (every crawler let in). */
@@ -458,6 +472,8 @@ export function projectSummary(state: ProjectState, revision: number) {
       seo: siteSeoSummary(state),
       // Who publishes the site, as its pages tell search engines (site.update identity changes it).
       ...(state.site.identity ? { identity: state.site.identity } : {}),
+      // The header menu's links to the site's other languages, while on (site.update languageSwitcher).
+      ...(state.site.languageSwitcher === true ? { languageSwitcher: true } : {}),
       // The not-found page's wording (visitor text notFoundHeading, notFoundMessage, notFoundLinkLabel) in the site's
       // language, and in each language section's: at a missing address under a translated Home it reads in that Home's
       // language and leads to it.
@@ -471,7 +487,9 @@ export function projectSummary(state: ProjectState, revision: number) {
       ...crawlerPolicySummary(state.site),
       // Which pieces of visitor text have the author's own wording, by language; their words are not repeated here (read_project sections ["visitorText"] has them).
       ...visitorTextSummary(state),
-      // The site's own head code and CSS, and its integrations (site.update headCode, globalCss, integrations).
+      // Its integrations and search engine verification codes (update_site_seo or site.update integrations, verification).
+      ...integrationsSummary(state.site),
+      // The site's own head code and CSS (site.update headCode, globalCss: Developer mode).
       ...siteCodeSummary(state.site)
     },
     theme: { id: theme.id, name: theme.name },
@@ -661,6 +679,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
   const n = tree.nodes[id];
   if (!n) return { id, missing: true };
   const base: Record<string, unknown> = { id: n.id, name: displayName(state, n) };
+  // A language's own header or footer (shell.localize): its top-level nodes show on that language's pages alone.
+  if (typeof n.language === 'string' && n.language) base.language = n.language;
   switch (n.kind) {
     case 'instance': {
       const def = state.components[n.definitionId];

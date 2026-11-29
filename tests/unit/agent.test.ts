@@ -3,15 +3,16 @@ import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AiEvent, ChatContext, ChatMessage, Conversation } from '@shared/api';
+import type { AiEvent, ChatContext, ChatMessage, Conversation, VersionReview } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
 import { LIMITS, plainFailure, pointsThroughEditor } from '@agent/orchestrator';
+import { restoreQuestion } from '@agent/version-tools';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
-import { asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
+import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
 import { openingInSite } from '@shared/editor-opening';
 import { answerOnly } from '../../src/renderer/src/lib/result';
 import type { ReviewEditionManifest, ReviewEditionResult, ReviewWidth } from '@shared/review-edition';
@@ -766,7 +767,7 @@ describe('opening entries, sections and editor views, and saving versions, from 
   });
 
   it('saves the named version and opens Export without exporting (the issue\'s second request)', async () => {
-    const { session, run, adapter, events } = await setup([() => [call('v', 'save_version', { name: 'Before spring launch' })], () => [call('x', 'open_in_editor', { view: 'export' })], () => finish('Saved "Before spring launch" and opened Export.')]);
+    const { session, run, adapter, events } = await setup([() => [call('v', 'save_version', { name: 'Before spring launch' , when: 'now' })], () => [call('x', 'open_in_editor', { view: 'export' })], () => finish('Saved "Before spring launch" and opened Export.')]);
     const revision = session.revision;
     const { result } = await run('Save a version snapshot called Before spring launch and export my website');
     expect(offered(adapter)).toEqual(expect.arrayContaining(['save_version', 'open_in_editor']));
@@ -783,7 +784,7 @@ describe('opening entries, sections and editor views, and saving versions, from 
   });
 
   it('saves a version asked for twice in one request once', async () => {
-    const { session, run, adapter } = await setup([() => [call('v1', 'save_version', { name: 'Launch' })], () => [call('v2', 'save_version', { name: ' launch ' })], () => finish('Saved.')]);
+    const { session, run, adapter } = await setup([() => [call('v1', 'save_version', { name: 'Launch' , when: 'now' })], () => [call('v2', 'save_version', { name: ' launch ' , when: 'now' })], () => finish('Saved.')]);
     await run('Save a version called Launch');
     expect(session.versionsInfo().list).toHaveLength(1);
     const [first, second] = [lastResult(adapter, 1), lastResult(adapter, 2)];
@@ -792,22 +793,23 @@ describe('opening entries, sections and editor views, and saving versions, from 
   });
 
   it('says a version it saved was kept when the request fails after it', async () => {
-    const { session, run } = await setup([() => [call('v', 'save_version', { name: 'Kept' })], () => [{ type: 'error', code: 'unknown', message: 'The provider failed.' }]]);
+    const { session, run } = await setup([() => [call('v', 'save_version', { name: 'Kept' , when: 'now' })], () => [{ type: 'error', code: 'unknown', message: 'The provider failed.' }]]);
     const { result } = await run('Save a version called Kept, then add a Services page');
     expect(result?.status).toBe('failed');
     expect(result?.versionsSaved).toEqual(['Kept']);
     expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['Kept']);
   });
 
-  it('refuses to save a version once the request has changed the site, and keeps the change', async () => {
+  it('refuses a version saved "now" once the request has changed the site, and keeps the change', async () => {
     let session!: ProjectSession;
     const { session: s, run, adapter } = await setup([
       () => [call('e1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] })],
-      () => [call('v', 'save_version', { name: 'After' })],
+      () => [call('v', 'save_version', { name: 'After', when: 'now' })],
       () => finish('Renamed Home; the version could not be saved yet.')
     ]);
     session = s;
     const { result } = await run('Rename Home to Welcome, then save a version called After');
+    expect(adapter.requests[0].system).toContain('when "after_changes"');
     expect(lastResult(adapter, 2)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/already changed the site/) } });
     expect(session.versionsInfo().list).toHaveLength(0);
     expect(result?.status).toBe('completed');
@@ -1428,6 +1430,238 @@ describe('asksForReviewEdition (#1984)', () => {
     expect(asksToSaveVersion('Take a snapshot of the site, then capture client sign-off snapshots')).toBe(true);
     expect(asksToSaveVersion('Before updating the client logo, save a snapshot of the site called Launch')).toBe(true);
     expect(asksToSaveVersion('After we notify the client save a snapshot of the site called Launch')).toBe(true);
+  });
+});
+
+describe('saved versions from Chat: after the changes, listed, compared and restored (#1947)', () => {
+  const lastResult = (adapter: FakeAdapter, i: number) => JSON.parse((adapter.requests[i].items.at(-1) as { content: string }).content);
+  const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
+  const home = (session: ProjectSession) => session.state.pages[session.state.site.homePageId];
+  const rename = (session: ProjectSession, title: string) => call(`e_${title}`, 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title }] });
+  const named = (session: ProjectSession, name: string) => session.versionsInfo().list.find((v) => v.name === name)!;
+  /** Whether saved version `name` holds the site as it is now. */
+  const matchesNow = async (session: ProjectSession, name: string) => (await session.reviewVersion(named(session, name).id)).review!.unchanged;
+  /** Wait for the run's question, and give it `answer`. */
+  const answerWith = async (env: Awaited<ReturnType<typeof setup>>, runId: string, answer: string) => {
+    const asked = () => env.events.find((e) => e.message?.questions?.length)?.message?.questions?.[0];
+    for (let i = 0; i < 300 && !asked(); i++) await new Promise((res) => setTimeout(res, 10));
+    const q = asked()!;
+    expect(env.orch.answer(runId, q.id!, answer)).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    return q;
+  };
+
+  it('saves a version asked for after the changes as they leave the site, and one asked for first as it was (the issue\'s first request)', async () => {
+    let session!: ProjectSession;
+    const env = await setup([
+      () => [call('v1', 'save_version', { name: 'Before security', when: 'now' })],
+      () => [call('v2', 'save_version', { name: 'Security v2', when: 'after_changes' })],
+      () => [rename(session, 'Security')],
+      // The same version asked for again is saved once.
+      () => [call('v3', 'save_version', { name: ' security V2 ', when: 'after_changes' })],
+      () => finish('Renamed Home to Security; "Security v2" will be saved once the changes are kept.')
+    ]);
+    session = env.session;
+    const { result } = await env.run('Save a backup called Before security first, then rename Home to Security and save a version called Security v2 when you\'re done');
+    expect(offered(env.adapter)).toContain('save_version');
+    expect(lastResult(env.adapter, 2)).toMatchObject({ ok: true, queued: { name: 'Security v2', when: 'after_changes' } });
+    expect(lastResult(env.adapter, 2).note).toMatch(/never say it was saved/);
+    expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['Security v2', 'Before security']);
+    // The version asked for after holds the validated change; the backup asked for first holds the site before it.
+    expect(home(session).title).toBe('Security');
+    expect(await matchesNow(session, 'Security v2')).toBe(true);
+    expect((await session.reviewVersion(named(session, 'Before security').id)).review!.pages.changed).toEqual(['Home']);
+    expect(result).toMatchObject({ status: 'completed', canUndo: true, versionsSaved: ['Before security', 'Security v2'] });
+    expect(result?.checks).toContainEqual({ status: 'pass', text: 'Saved the version "Security v2" (History, Versions).' });
+    // One AI step in History: the version is no change of its own, and Undo of the step leaves it.
+    expect(session.historyInfo().entries.map((e) => e.label)).toEqual([expect.stringMatching(/^AI: /)]);
+  });
+
+  it('saves no version asked for after the changes when a change was refused, the request stopped short, or nothing changed', async () => {
+    let session!: ProjectSession;
+    const refused = await setup([
+      () => [call('v', 'save_version', { name: 'Final', when: 'after_changes' })],
+      () => [rename(session, 'Welcome')],
+      () => [call('bad', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: 'pg_missing', title: 'Nowhere' }] })],
+      () => finish('Done.')
+    ]);
+    session = refused.session;
+    const r1 = await refused.run('Rename Home to Welcome and the Nowhere page to Nowhere, then save a version called Final');
+    expect(session.versionsInfo().list).toEqual([]);
+    expect(r1.result?.checks).toContainEqual({ status: 'issue', text: 'The version "Final" was not saved: a change this request tried was not made. Ask for it again once the changes are made.' });
+    expect(home(session).title).toBe('Welcome');
+
+    const failed = await setup([() => [call('v', 'save_version', { name: 'Final', when: 'after_changes' })], () => [{ type: 'error', code: 'unknown', message: 'The provider failed.' }]]);
+    const r2 = await failed.run('Rename Home to Welcome, then save a version called Final');
+    expect(r2.result?.status).toBe('failed');
+    expect(failed.session.versionsInfo().list).toEqual([]);
+    expect(r2.result?.checks).toContainEqual({ status: 'issue', text: 'The version "Final" was not saved: this request did not finish. Ask for it again once the changes are made.' });
+
+    const unchanged = await setup([() => [call('v', 'save_version', { name: 'Final', when: 'after_changes' })], () => finish('Home is already called Home.')]);
+    const r3 = await unchanged.run('Rename Home to Home, then save a version called Final');
+    expect(unchanged.session.versionsInfo().list).toEqual([]);
+    expect(r3.result?.checks).toContainEqual({ status: 'issue', text: 'The version "Final" was not saved: this request made no changes. Ask for it again to save the site as it is.' });
+  });
+
+  it('saves the version in the same turn as the commit, so an author edit queued behind it is not in it', async () => {
+    const { session } = await setup([]);
+    await session.beginRun('r1');
+    const homeId = session.state.site.homePageId;
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: homeId, title: 'By the AI' }] }, { label: 'AI', source: 'ai', runId: 'r1', history: false })).ok).toBe(true);
+    const done = session.completeRunWithVersions('AI: rename', ['After AI']);
+    // Sent while the commit is under way: it waits its turn behind the version.
+    const author = session.apply({ operations: [{ type: 'page.update', pageId: homeId, title: 'By the author' }] }, { label: 'Rename', source: 'user' });
+    const [r, edit] = await Promise.all([done, author]);
+    expect(r).toMatchObject({ committed: true, versions: [{ name: 'After AI', ok: true }] });
+    expect(edit.ok).toBe(true);
+    expect(home(session).title).toBe('By the author');
+    const review = (await session.reviewVersion(named(session, 'After AI').id)).review!;
+    expect(review.pages.changed).toEqual(['By the AI']);
+    expect(session.historyInfo().entries.map((e) => e.label)).toEqual(['AI: rename', 'Rename']);
+    // A run that kept nothing saves nothing.
+    await session.beginRun('r2');
+    expect(await session.completeRunWithVersions('AI (no changes)', ['Nothing new'])).toEqual({ committed: false, versions: [] });
+    expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['After AI']);
+    // Stopped once the changes are kept: they stay, and no version not yet saved is captured.
+    await session.beginRun('r3');
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: homeId, title: 'Stopped after' }] }, { label: 'AI', source: 'ai', runId: 'r3', history: false })).ok).toBe(true);
+    expect(await session.completeRunWithVersions('AI: again', ['One', 'Two'], undefined, () => true)).toEqual({ committed: true, versions: [{ name: 'One', ok: false, message: 'Canceled' }, { name: 'Two', ok: false, message: 'Canceled' }] });
+    expect(home(session).title).toBe('Stopped after');
+    expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['After AI']);
+  });
+
+  it('restores nothing for a run stopped while the work it replaces is saved, and the run holds the project again', async () => {
+    const { session } = await setup([]);
+    expect(await session.saveVersion('Launch')).toMatchObject({ ok: true });
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Rebranded' }] }, { label: 'Rename', source: 'user' })).ok).toBe(true);
+    const review = (await session.reviewVersion(named(session, 'Launch').id)).review!;
+    await session.beginRun('r1');
+    // Not stopped as the restore begins, stopped by the time its backup is saved.
+    let asked = 0;
+    const r = await session.restoreVersionForRun('r1', named(session, 'Launch').id, review.revision, { files: review.files, replaced: review.replaced, others: review.others }, () => ++asked > 1);
+    expect(r).toMatchObject({ ok: false, message: 'Canceled', backup: { name: 'Before restoring “Launch”' } });
+    expect(home(session).title).toBe('Rebranded');
+    expect(session.historyInfo().entries.map((e) => e.label)).toEqual(['Rename']);
+    expect(session.activeRun?.id).toBe('r1');
+    // Stopped later, once the way back is saved but before anything is written: still nothing restored.
+    let later = 0;
+    const r2 = await session.restoreVersionForRun('r1', named(session, 'Launch').id, review.revision, { files: review.files, replaced: review.replaced, others: review.others }, () => ++later > 2);
+    expect(r2).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(later).toBe(3);
+    expect(home(session).title).toBe('Rebranded');
+    expect(session.historyInfo().entries.map((e) => e.label)).toEqual(['Rename']);
+    expect(session.activeRun?.id).toBe('r1');
+    // A run that has changed the site restores nothing, and a review from before a change is refused with the revision now.
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'By the AI' }] }, { label: 'AI', source: 'ai', runId: 'r1', history: false })).ok).toBe(true);
+    expect(await session.restoreVersionForRun('r1', named(session, 'Launch').id, review.revision, { files: review.files, replaced: review.replaced, others: review.others })).toMatchObject({ ok: false, message: expect.stringMatching(/already changed the site/) });
+  });
+
+  it('asks about a restore in words that say what Undo does, and names a change no line describes', () => {
+    const v = { id: 'v1', name: 'Launch', time: '2026-11-21T10:34:00.000Z', auto: false, pages: 3, bytes: 0, missing: [] };
+    const none = { back: [], gone: [], changed: [] };
+    const base: VersionReview = { revision: 1, pages: none, entries: none, collections: none, site: false, styles: false, components: 0, library: false, tasks: false, documents: true, files: [], replaced: [], left: [], others: [], missing: [], unchanged: false };
+    expect(restoreQuestion(v, { ...base, documents: false, files: ['static/logo.svg'] })).toMatch(/puts back 1 file the site uses\. .*It puts back files only, so Undo can’t take it back\.$/);
+    expect(restoreQuestion(v, { ...base, styles: true, files: ['static/logo.svg'], replaced: ['static/logo.svg'] })).toMatch(/Undo takes back its changes to pages and settings, but not the files it replaces\.$/);
+    expect(restoreQuestion(v, base)).toMatch(/Restoring it changes other project settings\./);
+    // Named even beside the files a restore leaves alone, which say nothing of the settings it replaces.
+    expect(restoreQuestion(v, { ...base, others: ['src/routes/extra/+page.svelte'] })).toMatch(/^Restore “Launch” .*\? Restoring it changes other project settings; doesn’t copy 1 other file/);
+  });
+
+  it('lists the saved versions and says what changed since one, in a question (the issue\'s second request)', async () => {
+    const env = await setup([() => [call('l', 'list_versions', {})], () => [call('r', 'review_version', { version: 'before rebrand' })], () => finish('Since Before Rebrand, Home was renamed Rebranded.')]);
+    expect(await env.session.saveVersion('Before Rebrand')).toMatchObject({ ok: true });
+    expect((await env.session.apply({ operations: [{ type: 'page.update', pageId: env.session.state.site.homePageId, title: 'Rebranded' }] }, { label: 'Rename', source: 'user' })).ok).toBe(true);
+    const revision = env.session.revision;
+    const { result } = await env.run('What changed since Before Rebrand?', { mode: 'ask' });
+    expect(offered(env.adapter)).toEqual(expect.arrayContaining(['list_versions', 'review_version']));
+    expect(offered(env.adapter)).not.toContain('restore_version');
+    expect(env.adapter.requests[0].system).toContain('call list_versions');
+    const v = named(env.session, 'Before Rebrand');
+    expect(lastResult(env.adapter, 1)).toMatchObject({ ok: true, total: 1, nextOffset: null, versions: [{ id: v.id, name: 'Before Rebrand', time: v.time, auto: false, pages: v.pages }] });
+    expect(lastResult(env.adapter, 2)).toMatchObject({ ok: true, version: { id: v.id }, unchanged: false, summary: ['Changes 1 page: “Home”'], pages: { back: [], gone: [], changed: ['Home'] } });
+    expect(result?.status).toBe('no-changes');
+    expect(env.session.revision).toBe(revision);
+  });
+
+  it('asks before restoring a saved version, then restores it as History does, with its backup and Undo (the issue\'s third request)', async () => {
+    let session!: ProjectSession;
+    const env = await setup([
+      () => [call('x', 'restore_version', { version: 'Before Rebrand' })],
+      // Nothing more after the restore: it was the request's one change.
+      () => [rename(session, 'Again')],
+      () => finish('Restored Before Rebrand.')
+    ]);
+    session = env.session;
+    expect(await session.saveVersion('Before Rebrand')).toMatchObject({ ok: true });
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Rebranded' }] }, { label: 'Rename', source: 'user' })).ok).toBe(true);
+    const r = await env.orch.send('Restore the Before Rebrand version', { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    const q = await answerWith(env, r.runId!, 'Restore');
+    expect(offered(env.adapter)).toEqual(expect.arrayContaining(['restore_version', 'list_versions', 'review_version']));
+    expect(q.text).toMatch(/^Restore “Before Rebrand” \(saved .+\)\? Restoring it changes 1 page: “Home”\. Your work as it is now is kept in Saved versions first\. Undo takes the restore back\.$/);
+    expect(q.choices).toEqual(['Restore', 'Cancel']);
+    expect(home(session).title).toBe('Home');
+    expect(lastResult(env.adapter, 1)).toMatchObject({ ok: true, restored: { name: 'Before Rebrand' }, backup: { name: 'Before restoring “Before Rebrand”' }, undo: true });
+    expect(lastResult(env.adapter, 2)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/restored the version "Before Rebrand"/) } });
+    // The same backup version and the same History step as History, Versions makes: the author's, which Undo takes back.
+    expect(named(session, 'Before restoring “Before Rebrand”')).toMatchObject({ auto: true });
+    expect((await session.reviewVersion(named(session, 'Before restoring “Before Rebrand”').id)).review!.pages.changed).toEqual(['Rebranded']);
+    const step = session.historyInfo().entries.at(-1)!;
+    expect(step).toMatchObject({ label: 'Restore “Before Rebrand”', source: 'user' });
+    const result = env.events.filter((e) => e.kind === 'message' && e.message?.result).at(-1)!.message!.result!;
+    expect(result).toMatchObject({ status: 'completed', changes: [{ label: 'Restored the version "Before Rebrand"' }], canUndo: false });
+    expect(session.activeRun).toBeNull();
+    expect((await session.undo()).ok).toBe(true);
+    expect(home(session).title).toBe('Rebranded');
+  });
+
+  it('restores nothing when the author cancels, and never offers a restore to a question or a request limited to a page', async () => {
+    const env = await setup([() => [call('x', 'restore_version', { version: 'Before Rebrand' })], () => finish('Left it as it is.')]);
+    expect(await env.session.saveVersion('Before Rebrand')).toMatchObject({ ok: true });
+    expect((await env.session.apply({ operations: [{ type: 'page.update', pageId: env.session.state.site.homePageId, title: 'Rebranded' }] }, { label: 'Rename', source: 'user' })).ok).toBe(true);
+    const revision = env.session.revision;
+    const r = await env.orch.send('Roll back to Before Rebrand', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    await answerWith(env, r.runId!, 'Cancel');
+    expect(lastResult(env.adapter, 1)).toMatchObject({ ok: true, restored: false, answer: 'Cancel' });
+    expect(env.session.revision).toBe(revision);
+    expect(home(env.session).title).toBe('Rebranded');
+    expect(env.session.versionsInfo().list.map((v) => v.name)).toEqual(['Before Rebrand']);
+
+    const asked = await setup([() => [call('x', 'restore_version', { version: 'Before Rebrand' })], () => finish('Switch to Edit.')]);
+    expect(await asked.session.saveVersion('Before Rebrand')).toMatchObject({ ok: true });
+    await asked.run('Restore Before Rebrand', { mode: 'ask' });
+    expect(offered(asked.adapter)).toEqual(expect.arrayContaining(['list_versions', 'review_version']));
+    expect(offered(asked.adapter)).not.toContain('restore_version');
+    expect(lastResult(asked.adapter, 1)).toMatchObject({ ok: false });
+    expect(asked.session.historyInfo().entries).toEqual([]);
+
+    const page = await setup([() => finish('Choose Whole site.')]);
+    await page.run('Restore Before Rebrand', { scope: 'page' });
+    expect(offered(page.adapter)).not.toContain('restore_version');
+  });
+});
+
+describe('asksAboutVersions and asksToRestoreVersion (#1947)', () => {
+  it.each(['List all saved versions', 'What changed since Before Rebrand?', 'How is the site different from the Launch snapshot?', 'Restore Before Rebrand', 'Roll back to the version from Monday', 'Which backups do I have?'])('hears "%s" as asking about saved versions', (text) => {
+    expect(asksAboutVersions(text)).toBe(true);
+  });
+  it('hears a restore only when one is asked for, never a client review edition or a how-to', () => {
+    expect(asksToRestoreVersion('Restore Before Rebrand', ['Before Rebrand'])).toBe(true);
+    expect(asksToRestoreVersion('Please roll back to v2', ['v2'])).toBe(true);
+    expect(asksToRestoreVersion('Roll back to the version from Monday')).toBe(true);
+    expect(asksToRestoreVersion('Go back to the saved version Launch')).toBe(true);
+    // Any saved version's name, however short, or its ID, and the same name in another Unicode spelling.
+    expect(asksToRestoreVersion('Restore A', ['A'])).toBe(true);
+    expect(asksToRestoreVersion('Restore v_0123abcd', ['v_0123abcd'])).toBe(true);
+    expect(asksToRestoreVersion('Restore Cafe\u0301 menu', ['Caf\u00e9 menu'])).toBe(true);
+    // Restoring something else is an edit: no saved version is named.
+    expect(asksToRestoreVersion('Restore Before Rebrand')).toBe(false);
+    expect(asksToRestoreVersion('Revert the button colour', ['Launch'])).toBe(false);
+    expect(asksToRestoreVersion('Restore the original heading text', ['Before Rebrand'])).toBe(false);
+    expect(asksToRestoreVersion('Restore the client review edition', ['Launch'])).toBe(false);
+    expect(asksToRestoreVersion('What changed since Before Rebrand?')).toBe(false);
+    expect(asksToRestoreVersion('How do I restore a saved version?')).toBe(false);
+    expect(asksAboutVersions('Capture a client review edition of Home')).toBe(false);
+    expect(asksAboutVersions('Make the hero bigger')).toBe(false);
   });
 });
 
@@ -4668,12 +4902,12 @@ describe('values the assistant commonly gets wrong', () => {
     throw new Error('No feature grid in the starter');
   };
 
-  it('refuses an unknown icon name and lists the valid ones', () => {
+  it('refuses an unknown icon name and names some valid ones', () => {
     const state = createStarterState('business', 'Test', false);
     const { pageId, node } = featureCards(state);
     const item = (node.props.items as Array<{ id: string }>)[0];
     const op = (icon: string) => ({ type: 'instance.setProp' as const, owner: { kind: 'page' as const, id: pageId }, nodeId: node.id, prop: 'items', itemId: item.id, field: 'icon', value: icon });
-    expect(() => applyOperations(state, [op('flux-capacitor')])).toThrow(/not an available icon.*Use one of: .*sparkles/);
+    expect(() => applyOperations(state, [op('flux-capacitor')])).toThrow(/not an available icon.*Icons include .*sparkles.*read_project with sections \["icons"\] lists all \d+\.$/);
     expect(() => applyOperations(state, [op('leaf')])).not.toThrow();
   });
 
@@ -5809,7 +6043,10 @@ describe('search and AI-agent settings (#598)', () => {
                 markdownMirrors: true,
                 llmsSummary: 'A neighbourhood bakery in Riverside.',
                 identity: { kind: 'LocalBusiness', name: 'Riverside Bakery Pty Ltd', logo: photo.id, sameAs: ['https://www.wikidata.org/wiki/Q42'], telephone: '+61 2 5550 1234', openingHours: ['Mo-Fr 07:00-15:00'], geo: { latitude: -33.86, longitude: 151.2 } },
-                crawlerPolicy: { preset: 'custom', base: 'block-ai-training', overrides: [{ token: 'GPTBot', access: 'allow' }], disallowPaths: ['/drafts/'] }
+                crawlerPolicy: { preset: 'custom', base: 'block-ai-training', overrides: [{ token: 'GPTBot', access: 'allow' }], disallowPaths: ['/drafts/'] },
+                // Settings, not code: the whole tag the author pasted, of which the code is kept, and an integration.
+                verification: { google: '<meta name="google-site-verification" content="gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2" />', bing: '0123456789ABCDEF0123456789ABCDEF' },
+                fathomSiteId: 'ABCDEFGH'
               })
             ];
           },
@@ -5838,6 +6075,8 @@ describe('search and AI-agent settings (#598)', () => {
       expect(site).toMatchObject({ description: 'Bread, pastries and coffee in Riverside, baked each morning.', baseUrl: 'https://riverside.example', language: 'en-AU', socialImage: photo.id, llmsTxt: false, llmsFull: true, markdownMirrors: true, llmsSummary: 'A neighbourhood bakery in Riverside.' });
       expect(site.identity).toEqual({ kind: 'LocalBusiness', name: 'Riverside Bakery Pty Ltd', logo: photo.id, sameAs: ['https://www.wikidata.org/wiki/Q42'], telephone: '+61 2 5550 1234', openingHours: ['Mo-Fr 07:00-15:00'], geo: { latitude: -33.86, longitude: 151.2 } });
       expect(site.crawlerPolicy).toMatchObject({ preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow' }, disallowPaths: ['/drafts/'] });
+      expect(site.verification).toEqual({ google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2', bing: '0123456789ABCDEF0123456789ABCDEF' });
+      expect(site.integrations).toEqual({ fathom: { siteId: 'ABCDEFGH' } });
       // The whole request is one step of history, and one undo takes all of it back.
       expect(env.session.historyInfo().entries.length).toBe(steps + 1);
       expect((await env.session.undoGroup(runId)).ok).toBe(true);
@@ -5884,16 +6123,19 @@ describe('search and AI-agent settings (#598)', () => {
       () => [call('c4', 'update_site_seo', { identity: { kind: '' } })],
       () => {
         look();
-        return [call('c5', 'update_site_seo', { identity: null, crawlerPolicy: null })];
+        return [call('c5', 'update_site_seo', { identity: null, crawlerPolicy: null, verification: { google: '' }, fathomSiteId: '' })];
       },
       () => finish('Cleared.')
     ]);
     await withPhoto(env);
     const home = env.session.state.site.homePageId;
-    await env.session.apply({ operations: [{ type: 'site.update', socialImage: photo.id }, { type: 'page.update', pageId: home, seoTitle: 'Old title', socialImage: photo.id, canonical: 'https://elsewhere.example/' }] }, { label: 'Set', source: 'user' });
+    await env.session.apply({ operations: [{ type: 'site.update', socialImage: photo.id, verification: { google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' }, integrations: { fathom: { siteId: 'ABCDEFGH' } } }, { type: 'page.update', pageId: home, seoTitle: 'Old title', socialImage: photo.id, canonical: 'https://elsewhere.example/' }] }, { label: 'Set', source: 'user' });
     const { result } = await env.run('Tidy the search settings');
     expect(result?.status).toBe('completed');
     const [first, second, third] = seen;
+    // Still there before the call that clears them.
+    expect(third.site.verification).toEqual({ google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' });
+    expect(third.site.integrations).toEqual({ fathom: { siteId: 'ABCDEFGH' } });
     expect(first.site.identity).toEqual({ kind: 'LocalBusiness', name: 'Riverside Bakery', email: 'hello@riverside.example', sameAs: ['https://github.com/riverside'], priceRange: '$$', openingHours: ['Mo-Fr 07:00-15:00'] });
     expect(first.site.crawlerPolicy).toMatchObject({ preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow', ClaudeBot: 'disallow' } });
     // GPTBot is back to what the base does with it (kept out, as an AI training crawler); the base itself stays.
@@ -5908,6 +6150,8 @@ describe('search and AI-agent settings (#598)', () => {
     expect(page.seo.canonical).toBeUndefined();
     expect(env.session.state.site.identity).toBeUndefined();
     expect(env.session.state.site.crawlerPolicy).toBeUndefined();
+    expect(env.session.state.site.verification).toBeUndefined();
+    expect(env.session.state.site.integrations).toBeUndefined();
   });
 
   it('refuses a crawler named twice, an unknown image or an empty call, and applies nothing', async () => {
@@ -5947,12 +6191,22 @@ describe('search and AI-agent settings (#598)', () => {
       },
       (req) => {
         keep(req);
+        // Another search engine's tag, pasted into Google's field.
+        return [call('d9', 'update_site_seo', { description: 'Fresh bread daily.', verification: { google: '<meta name="msvalidate.01" content="0123456789ABCDEF0123456789ABCDEF" />' } })];
+      },
+      (req) => {
+        keep(req);
+        // No service named is no change.
+        return [call('d10', 'update_site_seo', { verification: {} })];
+      },
+      (req) => {
+        keep(req);
         return finish('Nothing changed.');
       }
     ]);
     const before = structuredClone(env.session.state);
     const { result } = await env.run('Update search settings');
-    expect(results.map((r) => (r as { error?: { code: string } }).error?.code)).toEqual(['VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'INVALID_ARGUMENT']);
+    expect(results.map((r) => (r as { error?: { code: string } }).error?.code)).toEqual(['VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'INVALID_ARGUMENT', 'INVALID_ARGUMENT', 'VALIDATION_FAILED']);
     expect(JSON.stringify(results[0])).toMatch(/crawlerPolicy\.overrides\[1\]\.token.*already in overrides\[0\]/);
     expect(JSON.stringify(results[1])).toMatch(/identity\.logo: no library image has the assetId \\"a_missing0\\"/);
     expect(JSON.stringify(results[1])).toMatch(/socialImage: no library image has the assetId \\"a_missing1\\"/);
@@ -5962,6 +6216,8 @@ describe('search and AI-agent settings (#598)', () => {
     expect(JSON.stringify(results[5])).toMatch(/send at least one setting/);
     expect(JSON.stringify(results[6])).toMatch(/crawlerPolicy\.overrides: name each crawler to change/);
     expect(JSON.stringify(results[7])).toMatch(/language/);
+    expect(JSON.stringify(results[8])).toMatch(/Google Search Console: This is the tag Bing Webmaster Tools gives/);
+    expect(JSON.stringify(results[9])).toMatch(/send at least one setting/);
     expect(result?.status).toBe('no-changes');
     expect(env.session.state.site).toEqual(before.site);
     expect(env.session.state.pages).toEqual(before.pages);

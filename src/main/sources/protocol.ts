@@ -91,6 +91,12 @@ export interface SyncRequest {
   secrets: Record<string, string>;
   /** A sample's pictures' addresses checked as written, never looked up by name (the assistant's test: nothing it wrote is asked anything). */
   offline?: boolean;
+  /**
+   * Fetch only pictures whose addresses the records the source sent hold, as written (#1964): an AI run's sync of a
+   * source put in shape by a converter, which could otherwise make up an address that carries a record's details to a
+   * host no one chose.
+   */
+  imagesFromRecords?: boolean;
   /** The content hash each record had when it was last synced, by external ID: their pictures are not fetched again. */
   known: Record<string, string>;
   /**

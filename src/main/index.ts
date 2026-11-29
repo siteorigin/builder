@@ -577,7 +577,8 @@ const orchestrator = new Orchestrator({
   captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
   notes: { list: () => controller.notesForAi(), make: (draft) => controller.noteForAi(draft) },
   inspectComponent: (steps, signal, scheme) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) }, signal),
-  sources: (signal) => controller.agentSources(signal),
+  sources: (signal, runId) => controller.agentSources(signal, runId),
+  endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
   onBusyChange: (busy) => {
     perf.mark(busy ? 'ai.runStart' : 'ai.runEnd');
     controller.broadcast();
@@ -941,7 +942,7 @@ function registerIpc() {
       ? learnHistory('history', () => controller.stepHistory(entryId, direction, expected, key))
       : { ok: false, revision: controller.session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to step to.', recoverable: false } }
   );
-  const kindOf = (only: unknown) => (only === 'image' || only === 'font' || only === 'document' ? only : undefined);
+  const kindOf = (only: unknown) => (only === 'image' || only === 'font' || only === 'document' || only === 'video' || only === 'audio' ? only : undefined);
   const pathList = (paths: unknown) => (Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : undefined);
   handle('project:reviewImport', (paths?: unknown, only?: unknown, single?: unknown) => controller.reviewImport(pathList(paths), kindOf(only), single === true));
   handle('project:importAssets', (paths?: unknown, only?: unknown, choices?: unknown) => {
@@ -1066,8 +1067,8 @@ function registerIpc() {
   handle('project:reviewEditions', () => controller.reviewEditions());
   handle('project:captureReviewEdition', (request: unknown) => {
     if (readOnlyReason()) return { ok: false, message: readOnlyReason() };
-    const r = request && typeof request === 'object' ? (request as { routes?: unknown; widths?: unknown; id?: unknown }) : {};
-    return controller.captureReviewEdition({ routes: r.routes, ...(r.widths === undefined ? {} : { widths: r.widths }), ...(r.id === undefined ? {} : { id: r.id }) });
+    const r = request && typeof request === 'object' ? (request as { routes?: unknown; widths?: unknown; id?: unknown; drafts?: unknown }) : {};
+    return controller.captureReviewEdition({ routes: r.routes, ...(r.widths === undefined ? {} : { widths: r.widths }), ...(r.id === undefined ? {} : { id: r.id }), ...(r.drafts === undefined ? {} : { drafts: r.drafts }) });
   });
   handle('project:stopReviewCapture', (id: unknown) => controller.stopReviewCapture(id));
   handle('project:exportReviewSheet', (editionId: unknown) => controller.exportReviewSheet(editionId));
