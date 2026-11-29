@@ -161,7 +161,7 @@ async function show(admitted: AdmittedRemote): Promise<void> {
   transport.use(entry.remote);
   // Nothing of this computer's own live session is shown over the host's project (none runs: no project is open),
   // and no dialog or mode of another opening is left open over it.
-  setState({ live: IDLE_LIVE, liveClock: null, remoteReload: { seq: 0, revision: null }, remoteAi: null, modal: null, definitionMode: null, templateMode: null });
+  setState({ live: IDLE_LIVE, liveClock: null, remoteReload: { seq: 0, revision: null }, remoteAi: null, remoteAiDraft: null, modal: null, definitionMode: null, templateMode: null });
   // This join's own AI requests, as the main process holds them (an editor page loaded part way through a join).
   void api.remote
     .ai(joinId)
@@ -253,12 +253,26 @@ function unsentIn(entry: Shown): UnsentText[] {
     // A held edit being written is the send above while the host has not answered; once it has, the host has it.
     ...s.heldEdits.filter((h) => h.workspace === opening && h.text !== null && !(h.writing && ![...entry.sending].some((t) => t.key === h.key))).map((h) => ({ key: h.key, label: h.label, text: h.text! })),
     ...readUnsent(),
+    // The request to the host's AI on its way, and the one being written, held for the join whether or not the guest's
+    // role has the AI panel (#1841).
+    ...aiRequestsIn(s, entry.joinId),
     ...keptDraftsIn(opening).map((k) => ({ key: k.field, label: k.name ? `Edit ${k.name}` : 'Something you typed', text: k.text })),
     // Text already offered to copy (its field went away): the notice goes as the project closes, so the words are kept.
     ...s.toasts.flatMap((t) => (t.action?.copies ? [t.action.copies] : []))
   ];
   // The same text read from two places (a field showing text it keeps, a held edit being written) counts once.
   return found.filter((f, i) => f.text.trim() && found.findIndex((o) => sameUnsent(o, f)) === i);
+}
+
+/**
+ * A join's requests to the host's AI the host may not have: the one on its way as the session ended (it may have
+ * arrived, so it is said to be uncertain), and the words in the composer, unless they are that same request.
+ */
+export function aiRequestsIn(s: Pick<State, 'remoteAiDraft'>, joinId: string): UnsentText[] {
+  const d = s.remoteAiDraft;
+  if (d?.joinId !== joinId) return [];
+  const sending = d.sending?.trim() ? [{ label: 'AI request', text: d.sending, uncertain: true }] : [];
+  return d.text.trim() && d.text.trim() !== d.sending?.trim() ? [...sending, { label: 'AI request', text: d.text }] : sending;
 }
 
 /**
@@ -280,7 +294,7 @@ function end(ended: { reason: string; message: string } | null, projectName: str
   else endEditingHold();
   transport.use(null);
   // A dialog about the host's project (Delete page, say) never stays open for whatever opens next.
-  setState({ remotePresence: null, remoteAi: null, remoteReload: { seq: 0, revision: null }, modal: null });
+  setState({ remotePresence: null, remoteAi: null, remoteAiDraft: null, remoteReload: { seq: 0, revision: null }, modal: null });
   if (!ended || !forced) return;
   // The text says why it was not sent, so it stands in for the notice; with nothing typed, the notice alone.
   if (unsent.length) keepUnsent(unsent, ended.message, projectName ?? entry.live?.state.site.name ?? 'the host’s project');
