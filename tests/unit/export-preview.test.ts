@@ -222,7 +222,7 @@ describe('recent exports', () => {
   type Internals = {
     previews: InstanceType<typeof StaticPreviews>;
     recordExport(s: unknown, r: object): boolean;
-    previewAndRecord(s: unknown, r: object, base: string): Promise<string | undefined>;
+    previewAndRecord(s: unknown, r: object, base: string, snapshot: unknown): Promise<{ previewUrl?: string; later: { laterEdits?: true } }>;
   };
 
   it('warns that an exported source project leaves out buttons without a link', async () => {
@@ -292,15 +292,16 @@ describe('recent exports', () => {
     const { c } = await openProject();
     const internals = c as unknown as Internals;
     const record = (path: string) => ({ kind: 'site', format: 'folder', path, revision: 1, exportedAt: new Date().toISOString() });
-    const live = await internals.previewAndRecord(c.session, record(site('Open')), '');
+    const { previewUrl: live, later } = await internals.previewAndRecord(c.session, record(site('Open')), '', c.session!.state);
     expect(live).toBeTruthy();
+    expect(later).toEqual({});
     await expectProof(live!, 'Open');
     expect(c.snapshot()!.recentExports.map((e) => e.previewUrl)).toEqual([live]);
     // The project closed while its export was being put in place: no preview, nothing listed, nothing left serving.
     const stale = c.session;
     await c.close();
     const size = internals.previews.size;
-    expect(await internals.previewAndRecord(stale, record(site('Closed')), '')).toBeUndefined();
+    expect(await internals.previewAndRecord(stale, record(site('Closed')), '', stale!.state)).toEqual({ later: {} });
     expect(internals.previews.size).toBe(size);
     expect(await refused(live!)).toBe('ECONNREFUSED');
   });

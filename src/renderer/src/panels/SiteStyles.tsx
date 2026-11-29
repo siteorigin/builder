@@ -46,7 +46,7 @@ import { redirectRecords } from '@shared/redirects';
 import { itemStyleRecords } from '@shared/item-styles';
 import { checkPublicUrl, publicUrl } from '@shared/public-url';
 import { isLanguageCode, siteDirection, siteLanguage, siteLanguageProblem } from '@shared/languages';
-import { carrySiteName, siteNameNote, siteNameText } from '@shared/site-name';
+import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
 import { ENTITY_KIND_LABELS, ENTITY_KINDS, IDENTITY_LIMITS, checkCoordinates, checkEmail, checkHoursList, checkProfileUrl, checkProfiles, checkTelephone, checkTwitterHandle, coordinatesText, isEntityKind, type Checked, type IdentityPatch } from '@shared/site-identity';
 import './SiteStyles.css';
@@ -2338,7 +2338,7 @@ export function SiteStyles() {
             Website
           </div>
           <CheckedField key={`name-${snap?.workspaceKey}`} id="site-name" label="Site name" info={siteNameNote(st)} value={site.name} check={siteNameCheck(st)} unusable="" onCommit={(v) => (v.trim() ? updSite({ name: v.trim() }) : false)} />
-          <Field label="Default description">
+          <Field label="Default description" info={siteDescriptionNote(st)}>
             <DraftInput id="site-description" multiline limit={TEXT_LIMITS.siteDescription} keep="site:description" value={site.description} onCommit={(v) => updSite({ description: v })} />
           </Field>
           {/* Keyed by the project's opening: text one project refused never shows in the next. */}

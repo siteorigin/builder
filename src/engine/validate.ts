@@ -19,7 +19,7 @@ import { isLanguageCode, languageKey, pageLanguage, shownValue, translationClash
 import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/variants';
 import { EngineError, allTrees, childLists, displayName, instancesOf, subtreeIds, templateTrees } from './tree';
 import { normalizeTable } from './table';
-import { normalizeObject } from './values';
+import { normalizeObject, tableCell } from './values';
 import { slotAccepts, slotDecl, slotDeclProblem, slotFill } from './slots';
 import { trackedNestingChecker, type NestingProblem } from './semantic-tags';
 import { requiredDefaults, requiredPlacementProblems, type RequiredProblem } from './required';
@@ -71,6 +71,12 @@ export interface Diagnostic {
    * health can list it in short under its page and section. No part of telling it apart either.
    */
   sample?: SampleNaming;
+  /**
+   * For text a placement's design makes hard to read (engine/element-contrast.ts): the placement's site style property
+   * its colour comes from, so Project health opens that control. Where to fix it, not what the problem is: no part of
+   * telling it apart.
+   */
+  prop?: string;
 }
 
 /** A sample finding's short name (Diagnostic.sample). */
@@ -534,7 +540,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
           // A pure check of a saved value: whatever it throws, the project still opens and says what is wrong.
           let problem: string | null = null;
           try {
-            if (sortedJson(normalizeTable(n.props[k], schema.label)) !== sortedJson(n.props[k])) problem = 'it is not saved in the form the editor shows';
+            if (sortedJson(normalizeTable(n.props[k], schema.label, tableCell(state))) !== sortedJson(n.props[k])) problem = 'it is not saved in the form the editor shows';
           } catch (e) {
             problem = e instanceof EngineError ? e.message : 'it has a value that is not a table';
           }
@@ -923,7 +929,7 @@ export function formConnectionDiagnostic(state: ProjectState, owner: OwnerRef, l
   // A setting written by hand that cannot be read as text is not this check's to report, and must not stop the others.
   const problemOf = (props: () => Record<string, unknown>) => {
     try {
-      return formConnectionProblem(def, props());
+      return formConnectionProblem(def, props(), state.site);
     } catch {
       return undefined;
     }
@@ -986,7 +992,7 @@ export function searchSocketNote(state: ProjectState): ExportNote | null {
 }
 
 /** A heading's words, quoted, for a message. */
-const quoted = (text: string) => (text ? `“${text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text}”` : 'an empty heading');
+export const headingQuote = (text: string) => (text ? `“${text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text}”` : 'an empty heading');
 
 /**
  * Each page's heading outline, as warnings to review: they never block a save or an export, since a second Heading 1
@@ -1011,7 +1017,7 @@ function pageHeadingDiagnostics(state: ProjectState, id: string, page: PageDoc):
     out.push({ severity: 'warning', code: 'HEADING_MISSING_H1', message: `${page.title}: no heading is a Heading 1, so the page has no title for screen readers to announce. Make the page’s main heading Heading 1.`, owner });
   if (review.extraTitles) {
     const titles = review.titles.map((i) => outline[i]);
-    const names = listed([...new Set(titles.map((h) => quoted(h.text)))]);
+    const names = listed([...new Set(titles.map((h) => headingQuote(h.text)))]);
     const lead = titles.length === 1 ? `the Heading 1 ${names} is shown more than once` : `${titles.length} headings are Heading 1s (${names})`;
     const second = titles[1] ?? titles[0];
     out.push({
@@ -1027,7 +1033,7 @@ function pageHeadingDiagnostics(state: ProjectState, id: string, page: PageDoc):
     out.push({
       severity: 'warning',
       code: 'HEADING_LEVEL_SKIP',
-      message: `${page.title}: ${quoted(h.text)} is a Heading ${h.level} right after a Heading ${skip.after}, so the outline skips a level. Make it Heading ${skip.suggest}.`,
+      message: `${page.title}: ${headingQuote(h.text)} is a Heading ${h.level} right after a Heading ${skip.after}, so the outline skips a level. ${h.rich && skip.suggest < 3 ? `Text holds only Heading 3 and 4 subheadings, so add a Heading ${skip.suggest} above it${h.level > 3 ? ', then make it Heading 3' : ''}.` : `Make it Heading ${skip.suggest}.`}`,
       owner,
       nodeId: h.nodeId
     });
@@ -1557,8 +1563,10 @@ function linksOf(schema: PropSchema | undefined, v: unknown): Array<{ type: unkn
       return link(v);
     case 'richtext':
       return (Array.isArray(v) ? v : []).flatMap((b) => {
-        const block = (b && typeof b === 'object' ? b : {}) as { spans?: unknown; items?: unknown };
-        const spans = [...(Array.isArray(block.spans) ? block.spans : []), ...(Array.isArray(block.items) ? block.items.flatMap((it) => (Array.isArray(it) ? it : [])) : [])];
+        const block = (b && typeof b === 'object' ? b : {}) as { spans?: unknown; items?: unknown; rows?: unknown };
+        // A table's cells are runs as a list's items are.
+        const cells = Array.isArray(block.rows) ? block.rows.flatMap((r) => (Array.isArray(r) ? r : [])) : [];
+        const spans = [...(Array.isArray(block.spans) ? block.spans : []), ...[...(Array.isArray(block.items) ? block.items : []), ...cells].flatMap((it) => (Array.isArray(it) ? it : []))];
         return spans.flatMap((sp) => link((sp as { link?: unknown } | null)?.link));
       });
     case 'list':

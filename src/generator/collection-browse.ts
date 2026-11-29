@@ -15,11 +15,11 @@ import type { Collection, EntryDoc, NodeTree, ProjectState } from '@shared/types
 import { isCollectionLoop } from '@shared/types';
 import { archiveTerms } from '@shared/archives';
 import { browseFilterKind, browseSortKind, collectionBrowse, type BrowseFilterKind, type BrowseSortKind } from '@shared/collection-browse';
-import { hasArchivePages } from '@shared/collections';
+import { collectionKind, hasArchivePages } from '@shared/collections';
 import { normalizeConnection } from '@shared/collection-rows';
 import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
 import { entryFieldLabel, entryFieldValue, type EntryReadContext } from '@shared/entry-fields';
-import { entryRow, publishedEntries } from '@shared/entry-feed';
+import { entryRow, publishedEntries, recordFacts, type RecordFact } from '@shared/entry-feed';
 import { allTrees, childLists } from '@engine/tree';
 import { hasArchiveLayout, siteArchives } from './archive';
 import { prepareLoops } from './collection-loops';
@@ -65,6 +65,8 @@ export interface BrowseEntry extends BrowseMatch {
   date: string;
   dateLabel: string;
   byline: string;
+  /** A record's facts, as its card on the index shows them (none for an article). */
+  facts: RecordFact[];
   image: Record<string, unknown> | null;
   categories: Array<{ label: string; route: string | null }>;
 }
@@ -261,6 +263,7 @@ export function buildBrowseIndex(state: ProjectState, collectionId: string): Bro
       .map((p) => [p.term!.id, p.route])
   );
   const terms = new Map(archiveTerms(collection, 'categories').map((t) => [t.id, t.label]));
+  const records = collectionKind(settings) === 'structured';
   return publishedEntries(state, collection).map((entry) => {
     const m = read(entry);
     const { row } = m;
@@ -269,9 +272,9 @@ export function buildBrowseIndex(state: ProjectState, collectionId: string): Bro
       route: `${settings.route}${entry.slug}/`,
       title: row.title,
       excerpt: row.excerpt,
-      date: row.date,
-      dateLabel: row.dateLabel,
-      byline: row.byline,
+      // A record's card shows its facts where an article's shows its date and author (#1857).
+      ...(records ? { date: '', dateLabel: '', byline: '' } : { date: row.date, dateLabel: row.dateLabel, byline: row.byline }),
+      facts: recordFacts(state, collection, entry),
       image: row.image?.assetId ? resolveImage(row.image, { state }) : null,
       categories: m.categories.map((t) => ({ label: terms.get(t)!, route: archives.get(t) ?? null })),
       values: m.values,
@@ -445,17 +448,22 @@ export const BROWSE_SVELTE = String.raw`<script>
 	 * language of the page; the fields' names are the author's.
 	 */
 	import { tick } from 'svelte';
-	import { browse, isActive, sortChoices } from './collection-browse.js';
+	import { bound, browse, isActive, sortChoices } from './collection-browse.js';
 	import { rememberSearch } from './search-history.js';
-	import { fill, visitorText } from './visitor-text.js';
+	import { fill, visitorText, visitorTextLang } from './visitor-text.js';
 
 	let { controls, load, size = 10, name = '', results, children, content, frame } = $props();
+	const uid = $props.id();
 	const text = visitorText();
+	const textLang = visitorTextLang();
 	let query = $state('');
 	let choices = $state({});
 	let yesno = $state({});
 	let min = $state({});
 	let max = $state({});
+	// The number filter being typed in whose reversed range is not pointed out yet.
+	let typing = $state(null);
+	let pause;
 	let sort = $state('');
 	// How many pages of matches show beyond the first.
 	let more_pages = $state(0);
@@ -473,16 +481,24 @@ export const BROWSE_SVELTE = String.raw`<script>
 	const criteria = $derived({ query, choices, yesno, min, max, sort });
 	const active = $derived(isActive(criteria));
 	const locale = $derived(ready ? document.documentElement.lang : '');
-	const found = $derived(active && entries ? browse(entries, controls, criteria, locale) : null);
+	// A number filter whose minimum is above its maximum is a mistake to point out, not a search that found nothing.
+	const reversed = $derived(controls.filters.filter((f) => f.kind === 'range' && above(bound(min[f.key]), bound(max[f.key]))));
+	// While one is, nothing is listed, whether or not the entries have loaded.
+	const found = $derived(!active ? null : reversed.length ? [] : entries ? browse(entries, controls, criteria, locale) : null);
 	const sorts = $derived(sortChoices(controls, text(), fill));
+	// A range is often reversed only until its number is typed in full, so it is pointed out once the typing pauses.
+	const pointed = $derived(reversed.filter((f) => f.key !== typing));
+	// With several number filters, what is announced says which.
+	const several = $derived(controls.filters.filter((f) => f.kind === 'range').length > 1);
 	const status = $derived(
-		!active ? '' : failed ? text().browseFailed : !found ? text().browseLoading : !found.length ? text().browseNone : fill(found.length === 1 ? text().browseOne : text().browseMany, { count: found.length })
+		!active || reversed.length ? '' : failed ? text().browseFailed : !found ? text().browseLoading : !found.length ? text().browseNone : fill(found.length === 1 ? text().browseOne : text().browseMany, { count: found.length })
 	);
 
 	$effect(() => {
 		ready = true;
 		return () => {
 			alive = false;
+			clearTimeout(pause);
 		};
 	});
 
@@ -491,6 +507,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 		capture: () => ({ criteria: $state.snapshot(criteria), morePages: more_pages }),
 		restore: (saved) => {
 			({ query, choices, yesno, min, max, sort } = saved.criteria);
+			settle();
 			more_pages = saved.morePages;
 		}
 	}));
@@ -522,6 +539,26 @@ export const BROWSE_SVELTE = String.raw`<script>
 			});
 	}
 
+	function above(lowest, highest) {
+		return lowest !== null && highest !== null && lowest > highest;
+	}
+
+	/** Nothing is being typed any more, so a reversed range is pointed out. */
+	function settle() {
+		clearTimeout(pause);
+		typing = null;
+	}
+
+	/** A number typed into one end of a range. One already pointed out stays so until it is put right. */
+	function number(f, end, value) {
+		const said = pointed.includes(f);
+		end[f.key] = value;
+		settle();
+		typing = !said && reversed.includes(f) ? f.key : null;
+		if (typing) pause = setTimeout(settle, 1000);
+		changed();
+	}
+
 	/** Any change of what is asked for lists the matches from the first again. */
 	function changed() {
 		more_pages = 0;
@@ -540,6 +577,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 		min = {};
 		max = {};
 		sort = '';
+		settle();
 		changed();
 		await tick();
 		form?.querySelector('input, select')?.focus();
@@ -584,7 +622,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 				<input class="so-browse__input" type="search" form={detached} bind:value={query} oninput={changed} />
 			</label>
 		{/if}
-		{#each controls.filters as f (f.key)}
+		{#each controls.filters as f, i (f.key)}
 			{#if f.kind === 'choice'}
 				<fieldset class="so-browse__group">
 					<legend class="so-browse__label">{f.label}</legend>
@@ -613,38 +651,43 @@ export const BROWSE_SVELTE = String.raw`<script>
 					</select>
 				</label>
 			{:else}
+				{@const error = pointed.includes(f) ? uid + '-range-' + i : undefined}
 				<fieldset class="so-browse__group so-browse__group--range">
 					<legend class="so-browse__label">{f.label}</legend>
-					<label class="so-browse__bound">
-						<span>{text().browseMin}</span>
-						<input
-							form={detached}
-							class="so-browse__input"
-							type="number"
-							step="any"
-							inputmode="decimal"
-							value={min[f.key] ?? ''}
-							oninput={(e) => {
-								min[f.key] = e.currentTarget.value;
-								changed();
-							}}
-						/>
-					</label>
-					<label class="so-browse__bound">
-						<span>{text().browseMax}</span>
-						<input
-							form={detached}
-							class="so-browse__input"
-							type="number"
-							step="any"
-							inputmode="decimal"
-							value={max[f.key] ?? ''}
-							oninput={(e) => {
-								max[f.key] = e.currentTarget.value;
-								changed();
-							}}
-						/>
-					</label>
+					<!-- Above the fields, so the row's inputs stay in line. -->
+					{#if error}
+						<p class="so-browse__error" id={error} lang={textLang('browseRange')} dir="auto">{text().browseRange}</p>
+					{/if}
+					<div class="so-browse__bounds">
+						<label class="so-browse__bound">
+							<span>{text().browseMin}</span>
+							<input
+								form={detached}
+								class="so-browse__input"
+								type="number"
+								step="any"
+								inputmode="decimal"
+								value={min[f.key] ?? ''}
+								aria-invalid={error ? 'true' : undefined}
+								aria-describedby={error}
+								oninput={(e) => number(f, min, e.currentTarget.value)}
+							/>
+						</label>
+						<label class="so-browse__bound">
+							<span>{text().browseMax}</span>
+							<input
+								form={detached}
+								class="so-browse__input"
+								type="number"
+								step="any"
+								inputmode="decimal"
+								value={max[f.key] ?? ''}
+								aria-invalid={error ? 'true' : undefined}
+								aria-describedby={error}
+								oninput={(e) => number(f, max, e.currentTarget.value)}
+							/>
+						</label>
+					</div>
 				</fieldset>
 			{/if}
 		{/each}
@@ -662,8 +705,9 @@ export const BROWSE_SVELTE = String.raw`<script>
 		<button type="button" form={detached} class="so-browse__button" disabled={!active} onclick={clear}>{text().browseClear}</button>
 	</fieldset>
 	<div class="so-browse__status">
-		<p role="status" tabindex="-1" bind:this={said}>{status}</p>
-		{#if active && failed}
+		<!-- A reversed range is read out here and shown by its own fields. -->
+		<p role="status" tabindex="-1" class={pointed.length ? 'so-browse__unseen' : undefined} bind:this={said}>{#each pointed as f, i (f.key)}{i ? ' ' : ''}{several ? f.label + ': ' : ''}<span lang={textLang('browseRange')}>{text().browseRange}</span>{:else}{status}{/each}</p>
+		{#if active && failed && !reversed.length}
 			<button type="button" form={detached} class="so-browse__button" onclick={fetchEntries}>{text().browseRetry}</button>
 		{/if}
 	</div>
@@ -740,6 +784,15 @@ export const BROWSE_SVELTE = String.raw`<script>
 		margin-block-end: var(--so-space-2xs, 0.25rem);
 		padding: 0;
 	}
+	.so-browse__group--range {
+		display: block;
+	}
+	.so-browse__bounds {
+		clear: both;
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--so-space-xs, 0.5rem) var(--so-space-md, 1rem);
+	}
 	.so-browse__label {
 		font-family: var(--so-text-small-family, inherit);
 		font-size: var(--so-text-small-size, 0.875rem);
@@ -770,6 +823,21 @@ export const BROWSE_SVELTE = String.raw`<script>
 	.so-browse__group--range .so-browse__input {
 		inline-size: 8rem;
 	}
+	/* Marked without changing its size, so nothing beside it moves. */
+	.so-browse__input[aria-invalid='true'] {
+		border-color: currentColor;
+		box-shadow: 0 0 0 1px currentColor;
+	}
+	/* Wraps within the width of the two fields rather than widening them. */
+	.so-browse__error {
+		clear: both;
+		contain: inline-size;
+		overflow-wrap: anywhere;
+		margin: 0 0 var(--so-space-2xs, 0.25rem);
+		font-family: var(--so-text-small-family, inherit);
+		font-size: var(--so-text-small-size, 0.875rem);
+		font-weight: 600;
+	}
 	.so-browse__button {
 		min-block-size: 2.75rem;
 		padding-inline: var(--so-space-md, 1rem);
@@ -790,6 +858,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 		outline-offset: 2px;
 	}
 	.so-browse__status {
+		position: relative;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
@@ -798,6 +867,14 @@ export const BROWSE_SVELTE = String.raw`<script>
 	}
 	.so-browse__status p {
 		margin: 0;
+	}
+	.so-browse__status .so-browse__unseen {
+		position: absolute;
+		inline-size: 1px;
+		block-size: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 	.so-browse__status p:focus-visible {
 		outline: 2px solid var(--so-surface-ink, var(--so-color-focus, currentColor));

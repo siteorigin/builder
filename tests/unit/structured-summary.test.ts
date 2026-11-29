@@ -194,12 +194,25 @@ describe('the sections of a graph', () => {
       ...graph,
       '@graph': [
         ...graph['@graph'].map((n) => (n['@type'] === 'WebPage' ? { ...n, speakableSummary: 'Classes by the river' } : n)),
-        { '@type': 'Course', '@id': `${SERVICES}#course`, name: 'Wheel course', provider: { '@id': `${ROOT}#organization` }, offers: { '@type': 'Offer', price: '10', priceCurrency: 'EUR' } }
+        { '@type': 'Recipe', '@id': `${SERVICES}#recipe`, name: 'Slip glaze', provider: { '@id': `${ROOT}#organization` }, offers: { '@type': 'Offer', price: '10', priceCurrency: 'EUR' } }
       ]
     });
     expect(rows(at(list, 'This page'))['Speakable summary']).toBe('Classes by the river');
-    expect(at(list, 'Course').statement).toBe('The graph also describes an entity of the type Course.');
-    expect(rows(at(list, 'Course'))).toEqual({ Name: 'Wheel course', Provider: 'Riverside Studio', Offers: 'Price: 10; Price currency: EUR' });
+    expect(at(list, 'Recipe').statement).toBe('The graph also describes an entity of the type Recipe.');
+    expect(rows(at(list, 'Recipe'))).toEqual({ Name: 'Slip glaze', Provider: 'Riverside Studio', Offers: 'Price: 10; Price currency: EUR' });
+  });
+
+  it('says an entry’s course, person and local business with the facts their fields state (#1913)', () => {
+    const graph = documentGraph(publishedState(seoSite().state), PAGE)!;
+    const entity = (n: GraphNode) => summarizeGraph({ ...graph, '@graph': [...graph['@graph'], n] });
+    const course = at(entity({ '@type': 'Course', '@id': `${SERVICES}#course`, name: 'Wheel course', courseCode: 'W1', offers: { '@type': 'Offer', price: '10', priceCurrency: 'EUR' } }), 'Course');
+    expect(course.statement).toBe('The page is about the course “Wheel course”.');
+    expect(rows(course)).toEqual({ Name: 'Wheel course', 'Course code': 'W1', Price: '10 EUR' });
+    const person = at(entity({ '@type': 'Person', '@id': `${SERVICES}#person`, name: 'Ana Ruiz', jobTitle: 'Potter', image: { '@type': 'ImageObject', url: `${ROOT}ana.jpg` } }), 'Person');
+    expect(person.statement).toBe('The page is about the person “Ana Ruiz”.');
+    expect(rows(person)).toEqual({ Name: 'Ana Ruiz', Image: `${ROOT}ana.jpg`, 'Job title': 'Potter' });
+    const shop = at(entity({ '@type': 'LocalBusiness', '@id': `${SERVICES}#localbusiness`, name: 'Dock Road shop', address: '42 Dock Rd', telephone: '+1 555 0100' }), 'Local business');
+    expect(rows(shop)).toEqual({ Name: 'Dock Road shop', Address: '42 Dock Rd', Telephone: '+1 555 0100' });
   });
 });
 

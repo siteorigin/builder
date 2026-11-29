@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Bold, Italic, Link, List, ListOrdered, Minus, Plus, Unlink } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bold, Heading3, Heading4, Italic, Link, List, ListOrdered, Minus, Plus, Quote, Unlink } from 'lucide-react';
 import type { RichListType, RichPages } from '@shared/richtext';
 import type { LinkRel } from '@shared/types';
 import { linkFromTarget, parseRichText, sameRichText } from '@shared/richtext';
-import { addItem, applyTextEdit, linkAt, listState, moveItem, removeItem, removeLink, setLink, toggleList, typedLink, type LinkAt, type TextAt, type TextEdit } from '../lib/richtext-commands';
+import { addItem, applyTextEdit, blockState, linkAt, listState, moveItem, removeItem, removeLink, setLink, toggleBlock, toggleList, typedLink, type LinkAt, type TextAt, type TextEdit, type BlockKind } from '../lib/richtext-commands';
 import { linkTokens, type LinkToken, type RichSpan } from '@shared/richtext';
 import { isImeComposing } from '../lib/ime';
 import { appliesLanded, isSettling, reportRefused } from '../lib/pending';
@@ -14,20 +14,25 @@ import { shortcutLabel } from '../lib/shortcut-keys';
 import { collectionIndexRoutes } from '@shared/archives';
 import './RichTextField.css';
 
-type Command = 'bold' | 'italic' | 'link' | 'ul' | 'ol' | 'add' | 'remove' | 'up' | 'down';
+type Command = 'bold' | 'italic' | 'link' | BlockKind | 'ul' | 'ol' | 'add' | 'remove' | 'up' | 'down';
 interface Tool {
   cmd: Command;
   label: string;
   icon: React.ReactNode;
   keys?: string;
 }
-/** The toolbar's groups, in the post writer's order: marks, links, lists, then the list item commands. */
+/** The toolbar's groups, in the post writer's order: marks, links, subheadings and quotes, lists, then the list item commands. */
 const GROUPS: Tool[][] = [
   [
     { cmd: 'bold', label: 'Bold', icon: <Bold />, keys: '⌘B' },
     { cmd: 'italic', label: 'Italic', icon: <Italic />, keys: '⌘I' }
   ],
   [{ cmd: 'link', label: 'Link', icon: <Link />, keys: '⌘K' }],
+  [
+    { cmd: 'h3', label: 'Heading 3', icon: <Heading3 /> },
+    { cmd: 'h4', label: 'Heading 4', icon: <Heading4 /> },
+    { cmd: 'blockquote', label: 'Quote', icon: <Quote /> }
+  ],
   [
     { cmd: 'ul', label: 'Bulleted list', icon: <List /> },
     { cmd: 'ol', label: 'Numbered list', icon: <ListOrdered /> }
@@ -231,13 +236,14 @@ interface LinkDraft {
 }
 
 /**
- * A rich text field: its text form in a textarea, with buttons for bold, italic, links and lists, so none needs typed
+ * A rich text field: its text form in a textarea, with buttons for bold, italic, links, subheadings, quotes and lists, so none needs typed
  * syntax. Each button is one change: one step of the field's own Undo, and one project Undo step once applied.
  */
-export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy, invalid, ariaLabel, placeholder, rows = 4, copyOnly }: { value: string; onCommit: (v: string, edit?: PendingEdit) => unknown; pages: RichPages; plainAs?: RichListType; id?: string; describedBy?: string; invalid?: boolean; ariaLabel?: string; placeholder?: string; rows?: number; /** A live session's copy editor's field (#1318): bold and italic only, never a link or a list changed. */ copyOnly?: boolean }) {
+export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy, invalid, ariaLabel, placeholder, rows = 4, copyOnly, paragraphs }: { value: string; onCommit: (v: string, edit?: PendingEdit) => unknown; pages: RichPages; plainAs?: RichListType; id?: string; describedBy?: string; invalid?: boolean; ariaLabel?: string; placeholder?: string; rows?: number; /** A live session's copy editor's field (#1318): bold and italic only, never a link or a list changed. */ copyOnly?: boolean; /** Code is handed this text as paragraphs (see asCodeTakes): no subheading or quote would show. */ paragraphs?: boolean }) {
   // Locked (editing paused): the text is read-only, and no command changes it either.
   const locked = useLockedFields();
-  const offered = (cmd: Command) => !locked && (!copyOnly || cmd === 'bold' || cmd === 'italic');
+  const shows = (cmd: Command) => (copyOnly ? cmd === 'bold' || cmd === 'italic' : !paragraphs || (cmd !== 'h3' && cmd !== 'h4' && cmd !== 'blockquote'));
+  const offered = (cmd: Command) => !locked && shows(cmd);
   const field = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const handle = useRef<DraftHandle | null>(null);
   const linkInput = useRef<HTMLInputElement>(null);
@@ -297,10 +303,11 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   /** Which commands have nothing to work on where the selection is. */
   const offAt = (a: TextAt): Record<Command, boolean> => {
     const l = listState(a);
-    return { bold: !toggleMark(a, 'bold', pages), italic: !toggleMark(a, 'italic', pages), link: !linkAt(a, pages) && !link, ul: false, ol: false, add: !l.item, remove: !l.item, up: !l.up, down: !l.down };
+    return { bold: !toggleMark(a, 'bold', pages), italic: !toggleMark(a, 'italic', pages), link: !linkAt(a, pages) && !link, h3: false, h4: false, blockquote: false, ul: false, ol: false, add: !l.item, remove: !l.item, up: !l.up, down: !l.down };
   };
   const list = listState(at);
   const found = linkAt(at, pages);
+  const block = blockState(at);
   const disabled = offAt(at);
   /** Why a command is off where the selection is: its tooltip, and what a press of it says. */
   const why = (cmd: Command, a: TextAt): string => {
@@ -312,7 +319,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
     if (!l.item) return 'Put the caret in a list item first.';
     return cmd === 'up' ? 'This item is already first.' : 'This item is already last.';
   };
-  const pressed: Partial<Record<Command, boolean>> = { bold: !!markAt(at, 'bold', pages), italic: !!markAt(at, 'italic', pages), link: found?.kind === 'link' || !!link, ul: list.kind === 'ul', ol: list.kind === 'ol' };
+  const pressed: Partial<Record<Command, boolean>> = { bold: !!markAt(at, 'bold', pages), italic: !!markAt(at, 'italic', pages), link: found?.kind === 'link' || !!link, h3: block === 'h3', h4: block === 'h4', blockquote: block === 'blockquote', ul: list.kind === 'ul', ol: list.kind === 'ol' };
 
   /** Apply one edit as typing would (so the field's Undo takes it back), then save it as its own step. */
   const apply = (edit: TextEdit | null, focusAfter: HTMLElement | null) => {
@@ -402,7 +409,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
       return;
     }
     const edit =
-      cmd === 'bold' || cmd === 'italic' ? toggleMark(before, cmd, pages) : cmd === 'ul' || cmd === 'ol' ? toggleList(before, cmd) : cmd === 'add' ? addItem(before) : cmd === 'remove' ? removeItem(before) : moveItem(before, cmd === 'up' ? -1 : 1);
+      cmd === 'bold' || cmd === 'italic' ? toggleMark(before, cmd, pages) : cmd === 'h3' || cmd === 'h4' || cmd === 'blockquote' ? toggleBlock(before, cmd) : cmd === 'ul' || cmd === 'ol' ? toggleList(before, cmd) : cmd === 'add' ? addItem(before) : cmd === 'remove' ? removeItem(before) : moveItem(before, cmd === 'up' ? -1 : 1);
     apply(edit, back);
   };
   const press = (cmd: Command, e: React.MouseEvent<HTMLButtonElement>) => {
@@ -499,7 +506,7 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   return (
     <div className="rich-field">
       <div className="rich-tools" role="toolbar" aria-label="Text formatting" aria-controls={id} onKeyDown={roam}>
-        {GROUPS.map((g) => g.filter((t) => !copyOnly || t.cmd === 'bold' || t.cmd === 'italic')).filter((g) => g.length).map((g, i) => (
+        {GROUPS.map((g) => g.filter((t) => shows(t.cmd))).filter((g) => g.length).map((g, i) => (
           <span key={i} className="rich-tools-group">
             {g.map((t) => {
               const label = t.cmd === 'link' && found?.kind === 'link' ? 'Edit link' : t.label;
@@ -512,7 +519,8 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
                   title={(t.keys ? `${label} (${shortcutLabel(t.keys, api.platform)})` : label) + (disabled[t.cmd] ? ` — ${why(t.cmd, at)}` : '')}
                   aria-label={label}
                   aria-keyshortcuts={t.keys ? (api.platform === 'darwin' ? 'Meta+' : 'Control+') + t.keys.slice(-1) : undefined}
-                  tabIndex={t.cmd === stop ? 0 : -1}
+                  // The one Tab stop moves to Bold when the button that held it is no longer offered.
+                  tabIndex={t.cmd === (shows(stop) ? stop : 'bold') ? 0 : -1}
                   aria-disabled={disabled[t.cmd] || undefined}
                   aria-pressed={t.cmd in pressed ? !!pressed[t.cmd] : undefined}
                   aria-expanded={t.cmd === 'link' ? !!link : undefined}

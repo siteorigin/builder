@@ -11,6 +11,7 @@ import { codeImports } from '@engine/code-imports';
 import { publicUrl } from '@shared/public-url';
 import { BRIEF_FILE } from '@shared/brief';
 import { isNotFoundTextKey } from '@shared/visitor-text';
+import { TASKS_FILE } from '@shared/tasks';
 import { CUSTOM_SOURCE_RE, DOC_DIR, MANIFEST_FILE, collectionDocPath, collectionPathOf, componentDocPath, entryDocPath, sourcePathOf } from './documents';
 
 /** A document's two versions: absent (null) when the step added or deleted it. Each is the parsed document. */
@@ -218,6 +219,7 @@ export function docChanges({ path, before, after }: DocVersions, state: ProjectS
     const out = fields.filter(([f]) => text(a, f) !== text(b, f)).map(([f, property]): StepChange => ({ owner: 'Project brief', property, change: !text(a, f) ? 'added' : !text(b, f) ? 'removed' : 'changed' }));
     return out.length ? out : existence('Project brief', 'Details');
   }
+  if (path === TASKS_FILE) return taskChanges(a, b);
   if (path === `${DOC_DIR}/assets.json`) {
     const names = (d: Obj | null) => new Map(Object.values(isObj(d?.assets) ? d.assets : {}).flatMap((x) => (isObj(x) && typeof x.id === 'string' ? [[x.id, words(x.name) ?? x.id] as const] : [])));
     const [p, q] = [names(a), names(b)];
@@ -234,6 +236,33 @@ export function docChanges({ path, before, after }: DocVersions, state: ProjectS
   const source = sourcePathOf(path);
   if (source !== null) return existence(words((b ?? a)?.name) ?? source, 'External source');
   return existence(path, 'File');
+}
+
+/**
+ * How the project's to-do list changed (#1927): how many tasks were added, removed, ticked off, opened again or edited,
+ * and whether they were reordered. Like the brief, never what a task says or where it leads.
+ */
+function taskChanges(a: Obj | null, b: Obj | null): StepChange[] {
+  const items = (d: Obj | null) => new Map((Array.isArray(d?.items) ? d.items : []).filter(isObj).map((t) => [String(t.id), t] as const));
+  const [p, q] = [items(a), items(b)];
+  const owner = 'Project tasks';
+  const count = (n: number) => (n === 1 ? '1 task' : `${n} tasks`);
+  const out: StepChange[] = [];
+  const added = [...q.keys()].filter((id) => !p.has(id)).length;
+  const removed = [...p.keys()].filter((id) => !q.has(id)).length;
+  const kept = [...q.keys()].filter((id) => p.has(id));
+  const was = (id: string, f: string) => JSON.stringify(p.get(id)![f] ?? null) !== JSON.stringify(q.get(id)![f] ?? null);
+  const done = kept.filter((id) => was(id, 'done') && q.get(id)!.done === true).length;
+  const reopened = kept.filter((id) => was(id, 'done') && q.get(id)!.done !== true).length;
+  const edited = kept.filter((id) => was(id, 'title') || was(id, 'note') || was(id, 'target')).length;
+  if (added) out.push({ owner, property: added === 1 ? 'Task' : count(added), change: 'added' });
+  if (removed) out.push({ owner, property: removed === 1 ? 'Task' : count(removed), change: 'removed' });
+  if (done) out.push({ owner, property: 'Done', change: 'changed', detail: `${count(done)} ticked off` });
+  if (reopened) out.push({ owner, property: 'Done', change: 'changed', detail: `${count(reopened)} to do again` });
+  if (edited) out.push({ owner, property: edited === 1 ? 'Task' : count(edited), change: 'changed' });
+  const order = (m: Map<string, Obj>, other: Map<string, Obj>) => [...m.keys()].filter((id) => other.has(id));
+  if (JSON.stringify(order(p, q)) !== JSON.stringify(order(q, p))) out.push({ owner, property: 'Order', change: 'changed' });
+  return out.length ? out : [{ owner, property: 'To-do list', change: !a ? 'added' : !b ? 'removed' : 'changed' }];
 }
 
 /** What a document holds, by name, when nothing more can be said of how it changed. */

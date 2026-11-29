@@ -1,4 +1,6 @@
-import type { Collection, EntryDoc, EntrySeo, ProjectState } from '@shared/types';
+import type { Collection, EntryDoc, EntrySeo, EntryStructuredType, ProjectState } from '@shared/types';
+import { ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, collectionEntryType, isEntryStructuredType } from '@shared/entry-structured-data';
+import { hasDetailPages } from '@shared/collections';
 import { entryRoute } from '@shared/collections';
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
@@ -135,6 +137,31 @@ export function PostSearchFields({
       <div data-entry-field="canonical" style={{ display: 'contents' }}>
         <CanonicalUrlField keep={`${home}:canonical`} keepWhile={alive} value={seo.canonical} ownUrl={ownUrl} what={noun} onTyped={on.canonical} onCommit={(url) => change({ kind: 'canonical', url })} />
       </div>
+      {/* What its page is about (#1913): its collection's type, or one of its own, read with that type's fields. */}
+      {hasDetailPages(collection.settings) && (
+        <div data-entry-field="structuredType" style={{ display: 'contents' }}>
+          <Field
+            label="Search engines read it as"
+            controlId={ids && `${ids}-type`}
+            hint={isEntryStructuredType(seo.structuredType) ? `Its own choice. Its facts are read from the ${ENTRY_STRUCTURED_TYPE_LABELS[seo.structuredType].toLowerCase()} fields chosen in the ${collection.settings.name} settings.` : `As every ${noun} of ${collection.settings.name} is, set in its settings.`}
+          >
+            <select
+              id={ids && `${ids}-type`}
+              className="select"
+              disabled={locked}
+              value={isEntryStructuredType(seo.structuredType) ? seo.structuredType : ''}
+              onChange={(e) => void change({ kind: 'structuredType', type: (e.target.value || null) as EntryStructuredType | null })}
+            >
+              <option value="">{`As its collection says (${ENTRY_STRUCTURED_TYPE_LABELS[collectionEntryType(collection.settings)]})`}</option>
+              {ENTRY_STRUCTURED_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {ENTRY_STRUCTURED_TYPE_LABELS[t]}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+      )}
     </>
   );
 }

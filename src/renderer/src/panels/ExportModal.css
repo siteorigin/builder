@@ -151,11 +151,18 @@
   .export-progress { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-strong), 0 6px 14px -10px rgb(28 39 66 / 0.45); font-size: 13px; }
   :where(:root[data-appearance='dark']) { .export-progress { box-shadow: inset 0 0 0 1px var(--border-strong), 0 8px 16px -8px rgb(0 0 0 / 0.6); } }
   /* While a job runs, scrolling to a focused control keeps it clear of the banner (WCAG 2.4.11). */
-  .modal-body:has(.export-progress:not(:empty)) { scroll-padding-top: 76px; }
-  .export-progress:empty { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); box-shadow: none; }
+  .modal-body:has(.export-progress:not(.is-idle)) { scroll-padding-top: 76px; }
+  .export-progress.is-idle { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); box-shadow: none; }
   .export-progress .spinner { width: 16px; height: 16px; }
+  .export-progress-text, .export-progress-text > [role='status'] { display: block; }
   .export-progress strong { display: block; font-weight: 600; color: var(--text); }
-  .export-progress span span { display: block; font-size: 12px; color: var(--text-2); }
+  .export-progress [role='status'] > span, .export-progress .export-progress-count { display: block; font-size: 12px; color: var(--text-2); }
+  .export-progress .export-progress-count { margin-top: 2px; color: var(--text); font-variant-numeric: tabular-nums; }
+
+  /* A website export called off (#1891): a quiet note, always mounted so it is announced, out of sight when empty. */
+  .export-cancelled { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); font-size: 13px; color: var(--text); }
+  .export-cancelled > svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--text-2); }
+  .export-cancelled:empty { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); box-shadow: none; }
 
   /* The result. A failure and its report share one red card; the report sits outside the alert node. */
   .export-outcome { display: flex; flex-direction: column; }
@@ -208,6 +215,15 @@
   .export-row-notes-title { margin: 0; font-size: 12px; font-weight: 600; color: var(--text); }
   .export-row-notes { display: flex; flex-direction: column; gap: 6px; color: var(--text-2); }
   .export-row-notes[hidden] { display: none; }
+  .export-browser-check { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
+  .export-browser-check:focus { outline: none; }
+  .export-browser-check-how { margin: 0; color: var(--text-2); text-wrap: pretty; }
+  .export-browser-check-list { margin: 0; padding: 6px 8px 6px 22px; max-height: 180px; overflow: auto; border-radius: 6px; background: var(--panel-2); color: var(--text-2); font-size: 12px; user-select: text; }
+  .export-browser-check-list[hidden] { display: none; }
+  /* A list item of its own, never one of Recent exports' rows it sits in. */
+  .export-browser-check-list li { display: list-item; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow-wrap: anywhere; }
+  .export-browser-check-list li.is-failed code { color: var(--red); }
+  .export-browser-check-list code { color: var(--text); }
   .export-row-notes .export-note-line { position: relative; padding-left: 14px; text-indent: 0; }
   .export-row-notes .export-note-line::before { content: ''; position: absolute; left: 3px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
   /* Folded notes open under their disclosure's label. */

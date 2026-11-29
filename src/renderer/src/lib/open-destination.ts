@@ -24,7 +24,7 @@ const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'],
   webmcp: { section: 'site-agents', focus: '#site-webmcp' },
   crawlerPolicy: { section: 'site-crawlers', focus: '#site-crawler-preset' },
   // The first redirect with a problem, by its Edit button.
-  redirects: { section: 'site-redirects', focus: '.so-redirect.has-problem .so-redirect-edit' },
+  redirects: { section: 'site-redirects', focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' },
   search: { section: 'site-search', focus: '#site-search-endpoint' },
   headCode: { section: 'site-code', focus: '#site-head-code' }
 };
@@ -37,7 +37,21 @@ const PAGE_SEO_FIELDS: Record<Extract<EditorDestination, { kind: 'pageSeo' }>['f
   canonical: '#page-seo-canonical',
   socialImage: '[data-seo-field="socialImage"] button',
   structuredData: '#page-structured-type',
-  pageTitle: '[data-seo-field="pageTitle"] input'
+  pageTitle: '[data-seo-field="pageTitle"] input',
+  route: '[aria-label="Page address"]',
+  draft: '#page-draft',
+  showHeader: '#page-show-header',
+  showFooter: '#page-show-footer'
+};
+
+/** The page Inspector section each page setting is in. */
+const PAGE_SECTIONS: Partial<Record<Extract<EditorDestination, { kind: 'pageSeo' }>['field'], string>> = {
+  structuredData: 'page-structured-data',
+  pageTitle: 'page-basic',
+  route: 'page-basic',
+  draft: 'page-basic',
+  showHeader: 'page-shell',
+  showFooter: 'page-shell'
 };
 
 /** What Site styles is asked to show by SHOW_COLORS_EVENT: a palette, and a colour's row in Colors. */
@@ -80,8 +94,13 @@ export function openEditorDestination(dest: EditorDestination) {
     // what the page is) opened at the field.
     selectPage(dest.pageId, null);
     setState({ modal: null, rightTab: 'inspect', dockOpen: true });
-    const section = dest.field === 'structuredData' ? 'page-structured-data' : dest.field === 'pageTitle' ? 'page-basic' : 'page-seo';
-    return revealWhenShown(section, PAGE_SEO_FIELDS[dest.field]);
+    const section = PAGE_SECTIONS[dest.field] ?? 'page-seo';
+    // Every page's settings have the same controls: once another page or an element is chosen, its field is not this one.
+    const stillShown = () => {
+      const now = getState();
+      return now.pageId === dest.pageId && !now.selection;
+    };
+    return revealWhenShown(section, PAGE_SEO_FIELDS[dest.field], stillShown);
   }
   if (dest.kind === 'entry') {
     const collection = Object.hasOwn(snap.state.collections ?? {}, dest.collectionId) ? snap.state.collections[dest.collectionId] : undefined;
@@ -114,6 +133,15 @@ export function openEditorDestination(dest: EditorDestination) {
   // The Inspector of the form takes the request: it opens Content (and a field's row) and focuses the setting once it shows.
   const at = field.itemId ? { itemId: field.itemId, field: field.field } : {};
   setState({ modal: null, selection: ref, rightTab: 'inspect', dockOpen: true, inspectorFocus: inspectorFocusRequest({ opening: snap.workspaceKey, owner, nodeId, prop: field.prop, ...at, label: field.label }) });
+}
+
+/**
+ * Redirects in Site styles, as the command menu opens it (#1809): its section expanded, at a redirect being written,
+ * else at Add redirect, which a site with none still has. For Chat (#1937).
+ */
+export function openRedirects() {
+  openSiteStyles();
+  requestAnimationFrame(() => openSection('site-redirects', { focus: '.so-redirect-form input, #site-redirects-add' }));
 }
 
 /**
@@ -198,7 +226,8 @@ const POST_FIELDS: Record<string, string> = {
   excerpt: '[data-entry-field="excerpt"] textarea',
   seoTitle: '[data-entry-field="seoTitle"] input',
   seoDescription: '[data-entry-field="seoDescription"] textarea',
-  canonical: '[data-entry-field="canonical"] input'
+  canonical: '[data-entry-field="canonical"] input',
+  structuredType: '[data-entry-field="structuredType"] select'
 };
 
 /** Focus a field of the open post once the writer shows it, its details opened first when it is one of them. */
@@ -222,9 +251,10 @@ function revealInWriter(control: string) {
  * Open a section of the Inspector once the new selection's Inspector shows it, then scroll to and focus one control
  * in it. Nothing happens when it never shows (the selection changed again, say).
  */
-function revealWhenShown(section: string, control: string) {
+function revealWhenShown(section: string, control: string, still: () => boolean = () => true) {
   let frames = 0;
   const step = () => {
+    if (!still()) return;
     if (document.querySelector(`#dock-panel-inspect ${control}`)) return openSection(section, { focus: control });
     // Opened while waiting: a section closed before shows its controls only once it is open.
     openSection(section, { scroll: false });

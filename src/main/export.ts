@@ -98,7 +98,7 @@ import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
 import { isPageModule, ownRouteFiles } from './project/page-module';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
-import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportLayoutTarget, type ExportNote, type MissingAssetFiles } from '@shared/api';
+import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportCheckedPage, type ExportLayoutTarget, type ExportNote, type MissingAssetFiles } from '@shared/api';
 import { headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { decodeEntities } from './posts-import/html';
 import { siteMount } from '@shared/crawler-policy';
@@ -111,15 +111,17 @@ const EXCLUDE_TOP = new Set(['node_modules', '.siteorigin', '.svelte-kit', 'buil
 
 
 /**
- * Copy the project's source from `src` to `dest`. The project brief (#518) is private to the project and is left out
- * unless `keepBrief` says the copy is the project itself (Duplicate project), so no export ever carries it. External
+ * Copy the project's source from `src` to `dest`. The project brief (#518) and to-do list (#1927) are private to the
+ * project and are left out unless `keepPrivate` says the copy is the project itself (Duplicate project), so no export
+ * ever carries them. External
  * sources' settings (#676) are never copied: a copy that keeps them writes the project's own (writeExportedSources).
  */
-export async function copyProjectSource(src: string, dest: string, opts: { keepBrief?: boolean } = {}) {
+export async function copyProjectSource(src: string, dest: string, opts: { keepPrivate?: boolean } = {}) {
   // An entry's own type says whether it is a link, which is never copied, so nothing is looked at twice.
   await copyTree(src, dest, (p, e) => {
     if (e.isSymbolicLink() || !sourcePathKept(src, p)) return false;
-    if (!opts.keepBrief && isProjectBrief(src, p)) return false;
+    // A folder is never the brief or the list, whatever its name.
+    if (!opts.keepPrivate && !e.isDirectory() && isPrivateProjectFile(src, p)) return false;
     // Sources' settings are written from the project's own (writeExportedSources), never copied as the folder has them.
     return !isSourcesFolder(src, p);
   });
@@ -200,6 +202,25 @@ const BRIEF_COPY_RE = /^siteorigin\/(?:[.#]?brief\.json(?:[~#]|\.[^/]+)?)$/i;
 /** Is `p` the project brief of the project in `root`, or a copy of it an editor left beside it? */
 export function isProjectBrief(root: string, p: string): boolean {
   return BRIEF_COPY_RE.test(relative(root, p).split(sep).join('/'));
+}
+
+/**
+ * The project's to-do list (#1927), or a copy an editor or a file manager left beside it, however it named it
+ * (`tasks.json~`, `.tasks.json.swp`, `#tasks.json#`, `tasks (1).json`, `tasks - Copy.json`, `Copy of tasks.json`): a
+ * JSON file at the top of `siteorigin/` named for tasks, as the starter's .gitignore leaves out. The documents of the
+ * site there are named otherwise, and a folder is never one. Without case: on a case-insensitive disk, another
+ * spelling is the same file.
+ */
+const TASKS_COPY_RE = /^siteorigin\/[^/]*tasks[^/]*\.json[^/]*$/i;
+
+/** Is `p` the to-do list of the project in `root`, or a copy of it left beside it? */
+export function isProjectTasks(root: string, p: string): boolean {
+  return TASKS_COPY_RE.test(relative(root, p).split(sep).join('/'));
+}
+
+/** Is `p` one of the files private to the project in `root`, which no export carries: its brief or to-do list, or a copy of either? */
+export function isPrivateProjectFile(root: string, p: string): boolean {
+  return isProjectBrief(root, p) || isProjectTasks(root, p);
 }
 
 /** Is `p` the external sources' folder of the project in `root`, or inside it? Without case, as the disk may be. */
@@ -437,7 +458,7 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
       // website's build runs their converters.
       if (!authoring && rel.toLowerCase() === 'siteorigin' && e.name.toLowerCase() !== 'sources') continue;
       if (e.isDirectory()) await walk(child);
-      else if (e.isFile() && searched(e.name) && !media.has(child) && !documents.has(child) && child !== 'siteorigin/assets.json' && !isProjectBrief(copy, join(copy, child))) await look(child);
+      else if (e.isFile() && searched(e.name) && !media.has(child) && !documents.has(child) && child !== 'siteorigin/assets.json' && !isPrivateProjectFile(copy, join(copy, child))) await look(child);
     }
   };
   await walk('').catch(() => (unreadable = true));
@@ -1058,9 +1079,9 @@ function inlineBytes(params: string, payload: string): Buffer {
  *
  * Each file is read once. `inspect` is given every file read whole (every HTML file and script among them), as the
  * build wrote it, before it is cleaned. With `unrewritten`, nothing is written: the files that would have been cleaned
- * are listed there instead.
+ * are listed there instead. Once `signal` calls it off, no more files are looked at: what it returns then is not to be used.
  */
-export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes: Buffer) => void, opts: { unrewritten?: string[] } = {}): Promise<string[]> {
+export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes: Buffer) => void, opts: { unrewritten?: string[]; signal?: AbortSignal } = {}): Promise<string[]> {
   const failed: string[] = [];
   // A Node.js server's build records each file's size and hash as it is built (adapter-node), so nothing is rewritten
   // in it: a file that would be is listed instead, and the export stops on it.
@@ -1070,6 +1091,8 @@ export async function cleanBuiltSite(dir: string, inspect?: (rel: string, bytes:
   };
   const inlineFailed: string[] = [];
   for (const rel of (await listFiles(dir)).map((f) => f.split(sep).join('/'))) {
+    // Called off (#1891): the rest is left as it is, and nothing of it is used.
+    if (opts.signal?.aborted) break;
     const path = join(dir, rel);
     const host = INLINE_HOST.test(rel);
     // A file read whole anyway shows its first bytes; any other is looked at by them alone (rasterFiles).
@@ -1173,21 +1196,23 @@ export function locationKeptNote(located: string[]): string | undefined {
  * into a folder that appears meanwhile; the files go to a private folder beside it, which replaces the empty claimed
  * folder only once `beforeCommit` allows. Anything someone else puts in `dest` is never removed. With `move`, `from`
  * is the caller's to give up (a staging folder): it is moved there when it is on the same disk, and copied otherwise.
+ * Once `stopped` says so, a copy under way copies nothing more (#1891); `beforeMove` runs at the very last moment, just
+ * before the move into `dest` (replaceEmptyFolder), and may still call it off.
  */
-export async function publishFolder(from: string, dest: string, beforeCommit?: () => Promise<void>, opts: { move?: boolean } = {}) {
+export async function publishFolder(from: string, dest: string, beforeCommit?: () => Promise<void>, opts: { move?: boolean; stopped?: () => boolean; beforeMove?: () => void } = {}) {
   await fs.mkdir(dest);
   const tmp = `${dest}.${randomUUID()}.tmp`;
   try {
     // Only a folder that holds nothing but folders and files no other name shares is moved: then the result is the copy's.
     const moved = !!opts.move && (await plainTree(from).catch(() => false)) && (await fs.rename(from, tmp).then(() => true, () => false));
-    if (!moved) await fs.cp(from, tmp, { recursive: true });
+    if (!moved) await fs.cp(from, tmp, { recursive: true, ...(opts.stopped ? { filter: () => !opts.stopped!() } : {}) });
     // The last chance to call the export off.
     await beforeCommit?.();
-    await replaceEmptyFolder(tmp, dest);
+    await replaceEmptyFolder(tmp, dest, opts.beforeMove);
   } catch (e) {
     await fs.rm(tmp, { recursive: true, force: true }).catch(() => undefined);
     // Removed only while it is still the empty folder claimed above.
-    await fs.rmdir(dest).catch(() => undefined);
+    if (!(e as { claimReleased?: boolean }).claimReleased) await fs.rmdir(dest).catch(() => undefined);
     throw e;
   }
 }
@@ -1226,7 +1251,12 @@ export async function replaceEmptyFolder(tmp: string, dest: string, beforeMove?:
   await fs.rmdir(dest).catch((e: NodeJS.ErrnoException) => {
     if (e.code !== 'ENOENT') occupied(e, ['ENOTEMPTY', 'ENOTDIR', 'EEXIST']);
   });
-  beforeMove?.();
+  try {
+    beforeMove?.();
+  } catch (e) {
+    // Called off with the claimed folder already gone: the name is no longer this export's to remove.
+    throw Object.assign(e as Error, { claimReleased: true });
+  }
   await fs.rename(tmp, dest).catch((e) => occupied(e, ['EEXIST', 'EPERM', 'ENOTEMPTY']));
 }
 
@@ -2355,8 +2385,8 @@ const COMPONENTS_LISTED = 6;
 export function brokenPagesStop(live: ProjectState, broken: Array<{ page: ReviewPage; check: Extract<PageCheck, { status: 'error-page' }> }>): { message: string; warnings: string[]; details: string; layout?: ExportLayoutTarget } {
   const [{ page, check }] = broken;
   const message = `${namedPage(page)} shows “${check.heading}” in place of its content once it opens in a browser, so visitors would see an error page. Fix it, then export again.`;
-  const cause = check.cause?.split('\n').find((l) => l.trim())?.trim();
-  const warnings = [cause ? `The browser reported: ${cause.length > 300 ? `${cause.slice(0, 300)}…` : cause}` : 'The browser was not told what went wrong.'];
+  const cause = browserCause(check);
+  const warnings = [cause ? `The browser reported: ${cause}` : 'The browser was not told what went wrong.'];
   const code = routeCodeComponents(live, page.route);
   const named = code.slice(0, COMPONENTS_LISTED).map((c) => `the “${c.name}” component (${c.file})`);
   const more = code.length - named.length;
@@ -2383,14 +2413,26 @@ export function brokenPagesStop(live: ProjectState, broken: Array<{ page: Review
   return { message, warnings, details, ...(layout ? { layout } : {}) };
 }
 
-/** A warning for the pages the export could not open in a browser to check (brokenPagesStop), or null when it checked them all. */
-export function uncheckedPagesWarning(unchecked: Array<{ page: ReviewPage; detail: string }>): string | null {
-  if (!unchecked.length) return null;
-  const [first] = unchecked;
-  const why = first.detail.trim().replace(/\.$/, '');
-  const reason = why.charAt(0).toLowerCase() + why.slice(1);
-  if (unchecked.length === 1) return `${namedPage(first.page)} could not be opened in a browser to check that it still shows its content once it starts: ${reason}.`;
-  return `${unchecked.length} pages could not be opened in a browser to check that they still show their content once they start, such as ${namedPage(first.page)}: ${reason}.`;
+/**
+ * A page the browser check left to do, for the export's result (#1890): its reason in lower case with no closing full
+ * stop, as the result lists it after the page ("The page did not finish starting in time." → "the page did not finish
+ * starting in time").
+ */
+export function checkedPage(page: ReviewPage, detail: string): ExportCheckedPage {
+  const why = detail.trim().replace(/\.$/, '');
+  return { route: page.route, title: page.title, detail: why.charAt(0).toLowerCase() + why.slice(1) };
+}
+
+/** What a page that shows the site's error page in a browser is listed with: what it shows, and what the browser said. */
+export function errorPageDetail(check: Extract<PageCheck, { status: 'error-page' }>): string {
+  const cause = browserCause(check);
+  return `it shows “${check.heading}” in place of its content${cause ? `. The browser reported: ${cause}` : ''}`;
+}
+
+/** The first line of what the browser said went wrong on a page, at most 300 characters of it: never a whole stack. */
+function browserCause(check: Extract<PageCheck, { status: 'error-page' }>): string | undefined {
+  const cause = check.cause?.split('\n').find((l) => l.trim())?.trim();
+  return cause && cause.length > 300 ? `${cause.slice(0, 300)}…` : cause;
 }
 
 /** Markup and code only the editor's preview may carry. */

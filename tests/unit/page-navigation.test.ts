@@ -53,17 +53,20 @@ function lookbook(edit: (s: ProjectState, id: string) => EditOperation[] = () =>
 describe('labels a page rename leaves behind', () => {
   it('offers the page heading and the header link that still say the old name, and changes only them', () => {
     const { s, id } = lookbook();
-    // The issue's repro: Pages says Portfolio while the heading and header link still say Lookbook.
+    // The issue's repro: Pages says Portfolio while the heading and the menu links still say Lookbook.
     expect(h1(s, id)).toEqual(['Lookbook']);
     expect(labels(s, 'header')).toEqual(['Home', 'About', 'Contact', 'Lookbook']);
+    expect(labels(s, 'footer')).toEqual(['Home', 'About', 'Contact', 'Lookbook']);
     const found = renameLabels(s, id, 'Lookbook');
     expect(found.map((l) => [l.where, l.preselect])).toEqual([
       ['Page introduction heading', true],
-      ['Header menu link', true]
+      ['Header menu link', true],
+      ['Footer link', true]
     ]);
     const after = apply(s, found.map((l) => l.op)).state;
     expect(h1(after, id)).toEqual(['Portfolio']);
     expect(labels(after, 'header')).toEqual(['Home', 'About', 'Contact', 'Portfolio']);
+    expect(labels(after, 'footer')).toEqual(['Home', 'About', 'Contact', 'Portfolio']);
     // The address is kept, and the link still goes to the page.
     expect(after.pages[id].route).toBe('/lookbook/');
     expect(links(after, 'header')[3].link).toEqual({ type: 'page', target: id });
@@ -84,15 +87,20 @@ describe('labels a page rename leaves behind', () => {
 
   it('offers the release’s page introduction heading that still says the old name', () => {
     const { s, id } = lookbook(undefined, () => createStarterState('business', 'Test Studio', false));
-    expect(renameLabels(s, id, 'Lookbook').filter((l) => l.where !== 'Header menu link').map((l) => [l.where, l.preselect])).toEqual([['Page introduction heading', true]]);
+    expect(renameLabels(s, id, 'Lookbook').filter((l) => l.where !== 'Header menu link').map((l) => [l.where, l.preselect])).toEqual([
+      ['Page introduction heading', true],
+      ['Footer link', true]
+    ]);
   });
 
   it('leaves labels the author changed, even only in case or spacing', () => {
     const { s, id } = lookbook((s, id) => {
       const header = menuOf(s, 'header');
+      const footer = menuOf(s, 'footer');
       return [
         { type: 'instance.setProp', owner: { kind: 'page', id }, nodeId: intro(s, id).id, prop: 'heading', value: 'LOOKBOOK' },
-        { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', itemId: links(s, 'header')[3].id, field: 'label', value: 'Lookbook ' }
+        { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', itemId: links(s, 'header')[3].id, field: 'label', value: 'Lookbook ' },
+        { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.id, prop: 'links', itemId: links(s, 'footer')[3].id, field: 'label', value: 'LookBook' }
       ];
     });
     expect(renameLabels(s, id, 'Lookbook')).toEqual([]);
@@ -102,8 +110,8 @@ describe('labels a page rename leaves behind', () => {
     const { s, id } = lookbook((s, id) => {
       const footer = menuOf(s, 'footer');
       const header = menuOf(s, 'header');
+      // The footer's link to the page came with it, when it was added to the menus.
       return [
-        { type: 'instance.listInsert', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.id, prop: 'links', item: { label: 'Lookbook', link: { type: 'page', target: id } } },
         { type: 'instance.listInsert', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', item: { label: 'Lookbook', link: { type: 'page', target: id, anchor: 'top' } } },
         // The same words on a link to another page name that page.
         { type: 'instance.listInsert', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.id, prop: 'links', item: { label: 'Lookbook', link: { type: 'page', target: pageId(s, 'About') } } }
@@ -127,7 +135,8 @@ describe('labels a page rename leaves behind', () => {
     const own = lookbook((_, id) => [{ type: 'page.update', pageId: id, navLabel: 'Looks' }]);
     expect(renameLabels(own.s, own.id, 'Lookbook').map((l) => [l.where, l.preselect])).toEqual([
       ['Page introduction heading', true],
-      ['Header menu link', false]
+      ['Header menu link', false],
+      ['Footer link', false]
     ]);
     // One that matches the old title is offered, with the links named by it, but unticked.
     const same = lookbook((_, id) => [{ type: 'page.update', pageId: id, navLabel: 'Lookbook' }]);
@@ -135,6 +144,7 @@ describe('labels a page rename leaves behind', () => {
     expect(found.map((l) => [l.where, l.preselect])).toEqual([
       ['Page introduction heading', true],
       ['Header menu link', false],
+      ['Footer link', false],
       ['Menu label for new menu links', false]
     ]);
     const after = apply(same.s, found.map((l) => l.op)).state;
@@ -144,10 +154,10 @@ describe('labels a page rename leaves behind', () => {
 
   it('offers only a heading that visitors read as the page title, on that page', () => {
     const { s, id } = lookbook((s, id) => [{ type: 'instance.setProp', owner: { kind: 'page', id }, nodeId: intro(s, id).id, prop: 'headingLevel', value: 'h2' }]);
-    expect(renameLabels(s, id, 'Lookbook').map((l) => l.where)).toEqual(['Header menu link']);
+    expect(renameLabels(s, id, 'Lookbook').map((l) => l.where)).toEqual(['Header menu link', 'Footer link']);
     // Another page's heading with the same words is that page's own.
     const other = apply(s, [{ type: 'page.create', title: 'Lookbook', route: '/lookbook-2/', starter: 'intro' }]).state;
-    expect(renameLabels(other, id, 'Lookbook').map((l) => l.where)).toEqual(['Header menu link']);
+    expect(renameLabels(other, id, 'Lookbook').map((l) => l.where)).toEqual(['Header menu link', 'Footer link']);
   });
 
   it('offers nothing when the title did not change or the page is gone', () => {
@@ -159,13 +169,16 @@ describe('labels a page rename leaves behind', () => {
   });
 
   it('offers labels with any of the page’s old names, saying which each one holds', () => {
-    // The title was changed elsewhere to Team (and the header link with it) before the author's rename replaced it.
-    const { s, id } = lookbook((s) => [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menuOf(s, 'header').id, prop: 'links', itemId: links(s, 'header')[3].id, field: 'label', value: 'Team' }]);
+    // The title was changed elsewhere to Team (and the menu links with it) before the author's rename replaced it.
+    const { s, id } = lookbook((s) =>
+      (['header', 'footer'] as const).map((part) => ({ type: 'instance.setProp', owner: { kind: 'shell', id: part }, nodeId: menuOf(s, part).id, prop: 'links', itemId: links(s, part)[3].id, field: 'label', value: 'Team' }) as EditOperation)
+    );
     expect(renameLabels(s, id, 'Lookbook').map((l) => [l.where, l.text])).toEqual([['Page introduction heading', 'Lookbook']]);
     const found = renameLabels(s, id, ['Lookbook', 'Team']);
     expect(found.map((l) => [l.where, l.text])).toEqual([
       ['Page introduction heading', 'Lookbook'],
-      ['Header menu link', 'Team']
+      ['Header menu link', 'Team'],
+      ['Footer link', 'Team']
     ]);
     expect(labels(apply(s, found.map((l) => l.op)).state, 'header')[3]).toBe('Portfolio');
     // The current title is never an old name.
@@ -180,7 +193,7 @@ describe('labels a page rename leaves behind', () => {
     const eyebrow = Object.values(tree.nodes).find((n) => n.name === 'Eyebrow') as { tag: string };
     eyebrow.tag = 'h1';
     expect(h1(crossed, id)).toEqual(['Team']);
-    expect(renameLabels(crossed, id, ['Lookbook', 'Team']).map((l) => l.where)).toEqual(['Header menu link']);
+    expect(renameLabels(crossed, id, ['Lookbook', 'Team']).map((l) => l.where)).toEqual(['Header menu link', 'Footer link']);
   });
 
   it('finds a title written with doubled spaces, and a hero’s Heading 1 as well as an introduction’s', () => {
@@ -385,13 +398,17 @@ describe('the footer’s links copied from the header menu (#575)', () => {
   const shell = (part: 'header' | 'footer') => ({ kind: 'shell' as const, id: part });
   /** Each link as visitors read it: its label and where it goes. */
   const shown = (s: ProjectState, part: 'header' | 'footer') => links(s, part).map((l) => ({ label: l.label, link: l.link }));
-  /** The issue's site: built from scratch, with About and Contact added from Pages with Add to header menu checked. */
+  /**
+   * The issue's site: built from scratch, with About and Contact added from Pages with Add to header menu checked, and
+   * the footer's links then cut back to its first Home link (added pages join the footer too since #1882).
+   */
   function scratchSite(more: EditOperation[] = []) {
-    return apply(createStarterState('blank', 'Test Studio', false), [
+    const s = apply(createStarterState('blank', 'Test Studio', false), [
       { type: 'page.create', pageId: 'pg_about001', title: 'About', addToNavigation: true },
       { type: 'page.create', pageId: 'pg_contact1', title: 'Contact', addToNavigation: true },
       ...more
     ]).state;
+    return apply(s, [{ type: 'instance.setProp', owner: shell('footer'), nodeId: menuOf(s, 'footer').id, prop: 'links', value: links(s, 'footer').slice(0, 1) as never }]).state;
   }
 
   it('replaces the footer’s links with the header’s, labels and destinations alike, in one edit', () => {

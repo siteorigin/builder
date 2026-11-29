@@ -959,6 +959,8 @@ export interface BuildOutcome {
   logs: string[];
   /** Whether the worker had exited when the build settled: one that had not may still be writing where it ran. */
   exited?: boolean;
+  /** The build was called off (its signal) before it finished: the worker was stopped, and nothing it made is used. */
+  cancelled?: boolean;
 }
 
 /**
@@ -1054,10 +1056,12 @@ export function serveBuiltServer(dir: string, opts: { cwd?: string; signal?: Abo
 
 /**
  * Run a production build of the project in a one-shot worker. It always settles: on the build's result, the
- * worker exiting, an error the worker reports without exiting, or a time limit. The worker never outlives it.
+ * worker exiting, an error the worker reports without exiting, a time limit, or `signal` calling it off (#1891). The
+ * worker never outlives it.
  */
-export function buildProject(dir: string): Promise<BuildOutcome> {
+export function buildProject(dir: string, signal?: AbortSignal): Promise<BuildOutcome> {
   return new Promise((resolve) => {
+    if (signal?.aborted) return resolve({ ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true });
     const proc = utilityProcess.fork(workerPath(), [], { cwd: dir, env: projectEnv(BUILD_ENV), execArgv: [`--js-flags=${BUILD_V8_FLAGS.join(' ')}`], serviceName: 'SiteOrigin project build', stdio: 'pipe' });
     let done = false;
     let exited = false;
@@ -1105,6 +1109,7 @@ export function buildProject(dir: string): Promise<BuildOutcome> {
       if (done) return;
       done = true;
       for (const t of timers) clearTimeout(t);
+      signal?.removeEventListener('abort', calledOff);
       // The streams can still be delivering when the worker reports, so they are read only once the worker has gone.
       const result = (): BuildOutcome => (outcome.ok ? outcome : { ...outcome, logs: [...outcome.logs, ...later, ...stdout.read(), ...stderr.read()] });
       let settled = false;
@@ -1160,6 +1165,11 @@ export function buildProject(dir: string): Promise<BuildOutcome> {
       for (const fn of onExit.splice(0)) fn();
     });
     timers.push(setTimeout(() => finish({ ok: false, error: 'The build took too long and was stopped.', logs: [] }), BUILD_LIMITS.timeoutMs));
+    // Called off: the worker is stopped as a build out of time is, and settles once it has gone.
+    function calledOff() {
+      finish({ ok: false, cancelled: true, error: 'The build was called off.', logs: [] });
+    }
+    signal?.addEventListener('abort', calledOff, { once: true });
     proc.postMessage({ type: 'build', dir });
   });
 }

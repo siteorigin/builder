@@ -72,17 +72,20 @@ interface ReadInfo {
   entryId?: string;
   /** inspect_layout: the elements it was narrowed to (see layoutScope), absent for a check of the whole page. */
   scope?: string;
+  /** read_attached_file: the characters of the file it returned, from the first to just past the last. */
+  range?: [number, number];
 }
 
 /** What read_project adds to the summary on request; pages and the shared header and footer come with every read. */
-export const PROJECT_SECTIONS = ['tokens', 'catalogue', 'components', 'siteCode'] as const;
+export const PROJECT_SECTIONS = ['tokens', 'catalogue', 'components', 'siteCode', 'visitorText'] as const;
 const PROJECT_EXTRAS: readonly string[] = PROJECT_SECTIONS;
 
 function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, index: number, args: Record<string, any>): ReadInfo | null {
   const body = parse(item.content);
   if (item.isError || body?.[SUPERSEDED] !== undefined) return null;
   // A result cut short still has its revision, beside what it left out.
-  const partial = body?.truncated === true;
+  // A visitor-wording read that names what it left out is cut short too, as a result cut by the size limit is.
+  const partial = body?.truncated === true || (Array.isArray(body?.visitorText?.notShown) && body.visitorText.notShown.length > 0) || (Array.isArray(body?.visitorText?.languages) && body.visitorText.languages.some((l: Record<string, unknown>) => Array.isArray(l?.moreKeys) && l.moreKeys.length > 0));
   const revision = body?.revision;
   const base = { index, name: item.name, ...(partial ? { partial } : {}), ...(typeof revision === 'number' && Number.isFinite(revision) ? { revision } : {}) };
   if (item.name === 'read_page') {
@@ -106,6 +109,8 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   if (item.name === 'read_project') {
     // A read of the site's own code holds that alone (tools.ts): it stands in only for another such read, never a summary.
     if (Array.isArray(args.sections) && args.sections.includes('siteCode')) return { ...base, target: 'project:siteCode', extras: [] };
+    // The site's visitor wording is read alone too, by language: a read of one language never stands in for another's.
+    if (Array.isArray(args.sections) && args.sections.includes('visitorText')) return { ...base, target: `project:visitorText:${typeof args.language === 'string' ? args.language.toLowerCase() : ''}:${Array.isArray(args.keys) ? [...new Set(args.keys)].sort().join(',') : ''}`, extras: [] };
     const extras = PROJECT_EXTRAS.filter((s) => Array.isArray(args.sections) && args.sections.includes(s));
     return { ...base, target: 'project', extras };
   }
@@ -133,7 +138,8 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const viewport = body?.viewport ?? args.viewport;
     // A check of chosen elements stays its own read: only a whole-page check, or one of the same elements, replaces it.
     const scope = layoutScope(args.refs);
-    return pageId && viewport ? { ...base, target: `layout:${pageId}:${viewport}`, pageId: String(pageId), ...(scope !== undefined ? { scope } : {}) } : null;
+    // A check in one palette never stands in for one in the other (#2001).
+    return pageId && viewport ? { ...base, target: `layout:${pageId}:${viewport}${darkSuffix(body, args)}`, pageId: String(pageId), ...(scope !== undefined ? { scope } : {}) } : null;
   }
   if (item.name === 'inspect_component') {
     // A component measured with its default content or a placement's, and which window of its cases: a theme
@@ -141,7 +147,7 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const id = body?.definitionId ?? args.definitionId ?? args.componentId;
     if (!id) return null;
     // A check that left some of its cases unmeasured never stands in for one that measured them.
-    return { ...base, ...(body?.incomplete === true ? { partial: true } : {}), target: `component-check:${componentSample(body, args)}:${id}:${Number(body?.offset ?? args.offset ?? 0)}` };
+    return { ...base, ...(body?.incomplete === true ? { partial: true } : {}), target: `component-check:${componentSample(body, args)}:${id}:${Number(body?.offset ?? args.offset ?? 0)}${darkSuffix(body, args)}` };
   }
   if (item.name === 'read_collection_entry' || item.name === 'list_collection_entries') {
     // Each part of a long post, and each page of a list, is its own read: a later part never stands in for an earlier one.
@@ -161,6 +167,15 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const pillar = body?.scope?.pillar ?? args.pillar ?? null;
     return { ...base, target: `seo-audit:${JSON.stringify([pageId, pillar, Number(args.offset ?? 0), Number(args.linkOffset ?? 0)])}` };
   }
+  if (item.name === 'read_attached_file') {
+    // A part of a file the user attached (#1925): only a later read that returned at least the same characters stands in
+    // for it. One cut short says nothing certain about what it returned, so it never stands in for another.
+    const fileId = String(body?.fileId ?? args.fileId ?? '');
+    if (!fileId) return null;
+    const from = Number(body?.offset ?? args.offset ?? 0);
+    const range: [number, number] = [from, typeof body?.text === 'string' ? from + body.text.length : from];
+    return { ...base, ...(typeof body?.text === 'string' ? {} : { partial: true }), target: `attached:${fileId}`, range };
+  }
   if (item.name === 'audit_performance') {
     // The page it was narrowed to, the part it showed, and the measurement it read: a newer export is a new read.
     const route = body?.scope?.route ?? args.route ?? null;
@@ -168,6 +183,9 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   }
   return null;
 }
+
+/** A check measured in a dark palette, as the result names it or, for one that could not run, as it was asked (#2001). */
+const darkSuffix = (body: Record<string, any> | null, args: Record<string, any>) => ((body?.scheme ?? args.scheme) === 'dark' ? ':dark' : '');
 
 /** Whose content an inspect_component result was measured with: the defaults, or one placement's. */
 function componentSample(body: Record<string, any> | null, args: Record<string, any>): string {
@@ -181,6 +199,8 @@ function replaces(newer: ReadInfo, older: ReadInfo): boolean {
   if (newer.name === 'read_project') return older.extras!.every((s) => newer.extras!.includes(s));
   // A check of some elements never stands in for one of the page, nor of other elements.
   if (newer.name === 'inspect_layout' && newer.scope !== undefined) return newer.scope === older.scope;
+  // A part of an attached file is replaced only by one that returned all of its characters.
+  if (newer.name === 'read_attached_file') return !newer.partial && newer.range![0] <= older.range![0] && newer.range![1] >= older.range![1];
   // Only a complete read is known to show every line it covers.
   if (newer.name === 'read_source') return !newer.partial && newer.lines![0] <= older.lines![0] && newer.lines![1] >= older.lines![1];
   return true;
@@ -218,12 +238,12 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
   }
   if (read.name === 'inspect_layout') {
     const n = Array.isArray(args.refs) ? args.refs.length : 0;
-    return `inspect_layout ${body?.pageId ?? args.pageId} ${body?.viewport ?? args.viewport}${n ? `, ${n} element${n === 1 ? '' : 's'} only` : ''}. Measure it again if you need it.`;
+    return `inspect_layout ${body?.pageId ?? args.pageId} ${body?.viewport ?? args.viewport}${darkSuffix(body, args) ? ' in dark mode' : ''}${n ? `, ${n} element${n === 1 ? '' : 's'} only` : ''}. Measure it again if you need it.`;
   }
   if (read.name === 'inspect_component') {
     const sample = componentSample(body, args);
     const offset = Number(body?.offset ?? args.offset ?? 0);
-    return `inspect_component ${body?.definitionId ?? args.definitionId ?? args.componentId}${sample === 'defaults' ? '' : ` placed at ${sample}`}${offset ? ` from offset ${offset}` : ''}${rev}. Inspect it again if you need it.`;
+    return `inspect_component ${body?.definitionId ?? args.definitionId ?? args.componentId}${sample === 'defaults' ? '' : ` placed at ${sample}`}${offset ? ` from offset ${offset}` : ''}${darkSuffix(body, args) ? ' in dark mode' : ''}${rev}. Inspect it again if you need it.`;
   }
   if (read.name === 'read_collection_entry') {
     const at = Number(body?.offset ?? args.offset ?? 0);
@@ -235,6 +255,13 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     const at = Number(body?.offset ?? args.offset ?? 0);
     const total = typeof body?.total === 'number' ? `, ${body.total} entries` : '';
     return `list_collection_entries ${String(body?.collectionId ?? args.collectionId).slice(0, 60)}${at ? ` from offset ${at}` : ''}${total}${rev}. List it again for the current entries.`;
+  }
+  if (read.name === 'read_attached_file') {
+    const at = Number(body?.offset ?? args.offset ?? 0);
+    const end = typeof body?.text === 'string' ? at + body.text.length : at;
+    const of = typeof body?.chars === 'number' ? ` of ${body.chars}` : '';
+    const name = typeof body?.name === 'string' ? ` "${body.name.slice(0, 60)}"` : '';
+    return `read_attached_file${name} (fileId ${String(body?.fileId ?? args.fileId).slice(0, 40)}), characters ${at}–${end}${of}. Read this part again (offset ${at}) before relying on its text.`;
   }
   if (read.name === 'audit_seo') {
     // A page the model named that no result confirmed is shown as far as a line allows.
@@ -282,6 +309,11 @@ export function applyContextBudget(
     isMutation: (toolName: string) => boolean;
     /** The project's revision now. Some changes (links connected when a page is created) are not a tool's result. */
     revision?: number;
+    /**
+     * Whether parts of attached files may go when the request would not fit otherwise (default true). A run first sheds
+     * its earlier conversation, which can be summarised, and only then the parts, which the model has to read again.
+     */
+    evictAttached?: boolean;
   }
 ): BudgetResult {
   const { contextWindowTokens: window, maxOutputTokens } = opts.capabilities;
@@ -361,11 +393,50 @@ export function applyContextBudget(
         if (collapsed.has(r) || r.index >= protectedFrom || estimate <= available * HARD_LIMIT) continue;
         if ((r.name === 'read_component' || r.name === 'read_source') && r.index < lastMutation) collapse(r);
       }
+      // A part of a file the user attached never goes stale, and the model may need several parts at once, so they go
+      // last, oldest first, and only while the request would otherwise not fit: a small window can then still read a
+      // long file through, and parts that fit together are never given up (#1925).
+      for (const r of reads) {
+        if (opts.evictAttached === false || collapsed.has(r) || r.index >= protectedFrom || window - estimate >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) continue;
+        if (r.name === 'read_attached_file') {
+          collapse(r);
+          collapsed.add(r);
+        }
+      }
     }
   }
   // The compaction target leaves generous room; the hard limit is whether a useful answer still fits at all.
   const room = window - estimate;
   return { estimate, available, tombstoned, overflow: room < Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens), maxOutputTokens: Math.max(1, Math.min(maxOutputTokens, room)) };
+}
+
+/**
+ * After the provider refused a request as too long, by its own count: the oldest part of an attached file outside the
+ * latest turns, collapsed as the budget collapses one, so the request can be asked again smaller (#1925). False when
+ * there is none left to give up.
+ */
+export function collapseOldestAttached(items: CanonicalItem[], revision?: number): boolean {
+  const argsByCall = new Map<string, Record<string, any>>();
+  const assistants: number[] = [];
+  items.forEach((it, i) => {
+    if (it.kind !== 'assistant') return;
+    assistants.push(i);
+    for (const c of it.toolCalls) argsByCall.set(c.id, parse(c.arguments) ?? {});
+  });
+  const protectedFrom = assistants.length ? assistants[Math.max(0, assistants.length - PROTECTED_TURNS)] : 0;
+  for (let i = 0; i < protectedFrom; i++) {
+    const it = items[i];
+    if (it.kind !== 'tool_result' || it.name !== 'read_attached_file') continue;
+    const args = argsByCall.get(it.callId) ?? {};
+    const read = describeRead(it, i, args);
+    if (!read) continue;
+    const text = tombstoneFor(read, it.content, args).replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ');
+    const line = JSON.stringify({ ok: true, revision: read.revision ?? revision ?? 0, [SUPERSEDED]: text });
+    if (line.length >= it.content.length) continue;
+    it.content = line;
+    return true;
+  }
+  return false;
 }
 
 /** Room for a request's reads and edits as well as its first reply: the window the local default profile assumes. */

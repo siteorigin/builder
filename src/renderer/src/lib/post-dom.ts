@@ -1,11 +1,12 @@
 /**
  * The Posts writer's editable text, to and from a post's stored text. The writer shows an article as the site will:
- * paragraphs, section headings (h2 to h4), quotes, lists and pictures with their captions, with links kept as their
+ * paragraphs, section headings (h2 to h4), quotes, lists (and lists inside their items), code, blocks of code, tables,
+ * horizontal rules and pictures with their captions, with links kept as their
  * destinations (a page by its address, a post as `entry:` and its ID). Pictures are single blocks the text flows
  * around: they are chosen and described in a dialog, never typed into.
  */
 import type { LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from '@shared/types';
-import { isImageBlock, isListBlock, linkQuery, MAX_LINK_QUERY, linkToTarget } from '@shared/richtext';
+import { isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits } from '@shared/richtext';
 import { linkRels, relsFromAttribute } from '@shared/link-rel';
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { collectionIndexRoutes } from '@shared/archives';
@@ -49,6 +50,7 @@ function appendSpans(parent: HTMLElement, spans: RichSpan[], state: ProjectState
     }
     if (s.strong) host = host.appendChild(document.createElement('strong'));
     if (s.em) host = host.appendChild(document.createElement('em'));
+    if (s.code) host = host.appendChild(document.createElement('code'));
     appendText(host, s.text);
   }
   // A block that ends with a line break needs one more to show the empty line after it, as the site's text does.
@@ -97,16 +99,39 @@ export function fillFigure(fig: HTMLElement, state: ProjectState, devUrl: string
   fig.title = 'Click to change this picture, its description or its caption';
 }
 
+/** A table as the writer shows it: its heading row in a head of its own, every cell a line to type in. */
+function tableElement(rows: RichSpan[][][], head: boolean, state: ProjectState): HTMLElement {
+  const table = document.createElement('table');
+  const section = (tag: 'thead' | 'tbody', list: RichSpan[][][], cell: 'th' | 'td') => {
+    if (!list.length) return;
+    const el = table.appendChild(document.createElement(tag));
+    for (const r of list) {
+      const tr = el.appendChild(document.createElement('tr'));
+      for (const c of r) appendSpans(tr.appendChild(document.createElement(cell)), c, state);
+    }
+  };
+  if (head) section('thead', rows.slice(0, 1), 'th');
+  section('tbody', head ? rows.slice(1) : rows, 'td');
+  return table;
+}
+
+/** A block of code as the writer shows it: its text as written, every line and space of it. */
+function preElement(text: string): HTMLElement {
+  const pre = document.createElement('pre');
+  pre.textContent = text;
+  // An empty block still holds a line to type in.
+  if (!text) pre.appendChild(document.createElement('br'));
+  return pre;
+}
+
 function blockElement(b: RichBlock, state: ProjectState, devUrl: string | null): HTMLElement {
   if (isImageBlock(b)) return figureElement(b, state, devUrl);
+  if (b.type === 'hr') return document.createElement('hr');
+  if (isTableBlock(b)) return tableElement(b.rows, !!b.head, state);
+  if (b.type === 'pre') return preElement(b.spans.map((s) => s.text).join(''));
   if (isListBlock(b)) {
-    const list = document.createElement(b.type === 'ol' ? 'ol' : 'ul');
-    if (b.type === 'check') list.className = CHECK_CLASS;
-    for (const item of b.items) {
-      const li = document.createElement('li');
-      appendSpans(li, item, state);
-      list.appendChild(li);
-    }
+    const list = newList(document, b.type);
+    for (const item of b.items) appendSpans(list.appendChild(document.createElement('li')), item, state);
     return list;
   }
   const el = document.createElement(b.type);
@@ -114,11 +139,52 @@ function blockElement(b: RichBlock, state: ProjectState, devUrl: string | null):
   return el;
 }
 
+/**
+ * Lists drawn as the site draws them: a list one level deeper goes inside the last item of the list above it, and the
+ * items after it at that level go on in the same list (see RichListBlock).
+ */
+class ListNest {
+  private stack: HTMLElement[] = [];
+  constructor(private doc: Document) {}
+  /** Nothing drawn after this goes inside the lists drawn so far. */
+  reset(): void {
+    this.stack = [];
+  }
+  /** A new item of a list of `kind` at `depth`; a list that starts at the top is given to `top` to place. */
+  item(kind: ArticleListKind, depth: number, top: (list: HTMLElement) => void): HTMLElement {
+    const d = Math.max(0, Math.min(depth, this.stack.length));
+    this.stack = this.stack.slice(0, d + 1);
+    let list = this.stack[d];
+    if (!list || listKind(list) !== kind) {
+      list = newList(this.doc, kind);
+      if (d === 0) top(list);
+      else {
+        const above = this.stack[d - 1];
+        let host = above.lastElementChild as HTMLElement | null;
+        if (!host) host = above.appendChild(this.doc.createElement('li'));
+        host.appendChild(list);
+      }
+      this.stack[d] = list;
+    }
+    return list.appendChild(this.doc.createElement('li'));
+  }
+}
+
 /** Show `body` in the writer's editable root, in place of whatever it held. An empty post starts with one paragraph. */
 export function renderArticle(root: HTMLElement, body: RichText, state: ProjectState, devUrl: string | null): void {
-  const els = body.map((b) => blockElement(b, state, devUrl));
-  if (!els.length || isImageBlock(body[body.length - 1])) {
-    // Room to type after the last picture, and in an empty post.
+  const els: HTMLElement[] = [];
+  const lists = new ListNest(root.ownerDocument);
+  for (const b of body) {
+    if (isListBlock(b)) {
+      for (const item of b.items) appendSpans(lists.item(b.type, b.depth ?? 0, (l) => els.push(l)), item, state);
+      continue;
+    }
+    lists.reset();
+    els.push(blockElement(b, state, devUrl));
+  }
+  const last = body[body.length - 1];
+  if (!els.length || (last && !isListBlock(last) && !(isTextBlock(last) && last.type !== 'pre'))) {
+    // Room to type after the last picture, rule, table or block of code, and in an empty post.
     const p = document.createElement('p');
     p.appendChild(document.createElement('br'));
     els.push(p);
@@ -199,10 +265,10 @@ export { articleProblem } from '@shared/richtext';
 
 /** Pasted elements dropped with everything inside them: nothing active, and no pictures (they come from the library). */
 const PASTE_DROP = new Set(['head', 'title', 'meta', 'link', 'base', 'style', 'script', 'template', 'noscript', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'svg', 'math', 'canvas', 'img', 'picture', 'video', 'audio', 'map', 'area', 'form', 'input', 'select', 'textarea', 'button', 'option', 'dialog']);
-/** Pasted elements the writer has a block of its own for, by the name it reads them with. */
-const PASTE_KEEP = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li', 'br']);
+/** Pasted elements the writer has a block or a mark of its own for, by the name it reads them with. */
+const PASTE_KEEP = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li', 'br', 'pre', 'code', 'kbd', 'samp', 'tt', 'hr', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th']);
 /** Pasted blocks the writer has no kind of its own for: their words stay, as paragraphs. */
-const PASTE_AS_BLOCK = new Set(['div', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'address', 'pre', 'figure', 'figcaption', 'dl', 'dt', 'dd', 'table', 'tr', 'caption', 'details', 'summary', 'hr', 'center', 'hgroup', 'fieldset', 'legend']);
+const PASTE_AS_BLOCK = new Set(['div', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'address', 'figure', 'figcaption', 'dl', 'dt', 'dd', 'details', 'summary', 'center', 'hgroup', 'fieldset', 'legend']);
 const HTML_NS = 'http://www.w3.org/1999/xhtml';
 
 /** A pasted node as the small copy blocksFromDom reads: only what the writer can hold, every element a new one. */
@@ -225,8 +291,6 @@ function pastedNodes(n: Node, pre: boolean, preview: string | null): RichDomNode
   const inPre = pre || tag === 'pre';
   const children = [...el.childNodes].flatMap((c) => pastedNodes(c, inPre, preview));
   const out: Exclude<RichDomNode, string> = { tag: PASTE_KEEP.has(tag) ? tag : PASTE_AS_BLOCK.has(tag) ? 'div' : tag === 'a' ? 'a' : 'span', children };
-  // A table cell's words stay apart from the next cell's.
-  if (tag === 'td' || tag === 'th') children.unshift(' ');
   // Bold and italic as marks the element's own style can take back: Google Docs wraps a whole copy in
   // <b style="font-weight:normal"> and marks its bold words with a style instead.
   const style = (el as HTMLElement).style;
@@ -320,15 +384,24 @@ export function pastedArticle(html: string, state: ProjectState, preview: string
   if (body.getElementsByTagName('*').length > MAX_PASTED_ELEMENTS) return [];
   const nodes = [...body.childNodes].flatMap((c) => pastedNodes(c, false, preview));
   const blocks = blocksFromDom(nodes, state.pages, pastedLinks(state)).blocks.filter((b) => !isImageBlock(b));
-  const chars = blocks.reduce((n, b) => n + (isListBlock(b) ? b.items.flat() : (b as RichTextBlock).spans).reduce((m, sp) => m + sp.text.length, 0), 0);
-  return blocks.length > MAX_ENTRY_BLOCKS || chars > MAX_ENTRY_CHARS ? [] : blocks;
+  const chars = blocks.reduce((n, b) => n + spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0), 0);
+  // A table larger than a table holds is more than the post can keep too.
+  return blocks.length > MAX_ENTRY_BLOCKS || chars > MAX_ENTRY_CHARS || blocks.some((b) => isTableBlock(b) && !tableFits(b.rows)) ? [] : blocks;
 }
 
-/** A block of text, or one item of a list, as a paste splits and joins them; a picture is carried as it is. */
-type PasteLine = { kind: RichTextBlock['type'] | 'li'; list?: RichListBlock['type']; spans: RichSpan[] } | { kind: 'image'; block: RichImageBlock };
+/**
+ * A block of text, or one item of a list (with its depth), as a paste splits and joins them; a picture, a block of code,
+ * a table and a rule are carried as they are.
+ */
+type TextLine = { kind: RichTextBlock['type'] | 'li'; list?: RichListBlock['type']; depth?: number; spans: RichSpan[] };
+type PasteLine = TextLine | { kind: 'image'; block: RichImageBlock } | { kind: 'block'; block: RichBlock };
 
 const linesOf = (blocks: RichText): PasteLine[] =>
-  blocks.flatMap((b): PasteLine[] => (isImageBlock(b) ? [{ kind: 'image', block: b }] : isListBlock(b) ? b.items.map((spans) => ({ kind: 'li', list: b.type, spans })) : [{ kind: b.type, spans: b.spans }]));
+  blocks.flatMap((b): PasteLine[] => {
+    if (isImageBlock(b)) return [{ kind: 'image', block: b }];
+    if (isListBlock(b)) return b.items.map((spans) => ({ kind: 'li', list: b.type, depth: b.depth ?? 0, spans }));
+    return isTextBlock(b) && b.type !== 'pre' ? [{ kind: b.type, spans: b.spans }] : [{ kind: 'block', block: b }];
+  });
 const spansWords = (spans: RichSpan[]) => /\S/.test(spans.map((s) => s.text).join(''));
 /** Characters, a line break counting as one, as caretAtChar counts them in the drawn block. */
 const spansLength = (spans: RichSpan[]) => spans.reduce((n, s) => n + s.text.length, 0);
@@ -387,6 +460,8 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   const doc = root.ownerDocument;
   const sel = doc.getSelection();
   if (!pasted.length || !sel?.rangeCount || !root.contains(sel.getRangeAt(0).commonAncestorContainer)) return false;
+  // A block of code takes the copy's plain text alone, as written.
+  if (caretPre(root)) return false;
   const only = pasted.length === 1 ? pasted[0] : null;
   if (only && !isImageBlock(only) && !isListBlock(only) && only.type === 'p') {
     // Words alone: the browser puts them in place of the selection, and nothing else in the text is drawn again.
@@ -424,18 +499,26 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   let host: Node = mark;
   while (host.parentNode && host.parentNode !== root) host = host.parentNode;
   const lines = host instanceof HTMLElement && host.parentNode === root && SPLITS.has(host.tagName) ? linesOf(readArticleNodes(host, state)) : [];
-  const at = lines.findIndex((l) => l.kind !== 'image' && splitAt(l.spans, markText));
+  const at = lines.findIndex((l) => 'spans' in l && splitAt(l.spans, markText));
   if (at < 0) {
     const parent = mark.parentNode;
     mark.remove();
     parent?.normalize();
     return false;
   }
-  const line = lines[at] as Exclude<PasteLine, { kind: 'image' }>;
+  const line = lines[at] as TextLine;
   const [before, after] = splitAt(line.spans, markText)!;
   const head = { ...line, spans: before };
   const tail = { ...line, spans: after };
-  const middle = linesOf(pasted);
+  // Pasted into a list inside a list item, a pasted list goes in at that depth and deeper.
+  const base = line.kind === 'li' ? (line.depth ?? 0) : 0;
+  // Only the items it starts with: after another block, the lists it holds start at the top.
+  let leading = true;
+  const middle = linesOf(pasted).map((l) => {
+    if (l.kind !== 'li') leading = false;
+    // No deeper than the text keeps lists.
+    return l.kind === 'li' && leading && base ? { ...l, depth: Math.min((l.depth ?? 0) + base, MAX_LIST_DEPTH) } : l;
+  });
   let caret: { line: PasteLine; offset: number };
   if (middle[0].kind === 'p' && spansWords(before)) head.spans = [...head.spans, ...(middle.shift() as { spans: RichSpan[] }).spans];
   const last = middle[middle.length - 1];
@@ -443,24 +526,26 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
     middle.pop();
     tail.spans = [...last.spans, ...tail.spans];
     caret = { line: tail, offset: spansLength(last.spans) };
-  } else caret = { line: last, offset: last.kind === 'image' ? 0 : spansLength(last.spans) };
+  } else caret = { line: last, offset: 'spans' in last ? spansLength(last.spans) : 0 };
   const out: PasteLine[] = [...lines.slice(0, at), ...(spansWords(head.spans) ? [head] : []), ...middle, ...(spansWords(tail.spans) ? [tail] : []), ...lines.slice(at + 1)];
 
-  // Drawn as the writer draws its text, items of the same kind side by side in one list.
+  // Drawn as the writer draws its text, items of the same kind side by side in one list, a deeper one inside its item.
   const drawn = doc.createDocumentFragment();
-  let list: HTMLElement | null = null;
+  const lists = new ListNest(doc);
   let caretEl: HTMLElement | null = null;
   for (const l of out) {
     let el: HTMLElement;
     if (l.kind === 'image') {
-      list = null;
+      lists.reset();
       el = drawn.appendChild(figureElement(l.block, state, devUrl));
+    } else if (l.kind === 'block') {
+      lists.reset();
+      el = drawn.appendChild(blockElement(l.block, state, devUrl));
     } else if (l.kind === 'li') {
-      if (!list || listKind(list) !== l.list) list = drawn.appendChild(newList(doc, l.list!));
-      el = list.appendChild(doc.createElement('li'));
+      el = lists.item(l.list!, l.depth ?? 0, (list) => drawn.appendChild(list));
       appendSpans(el, l.spans, state);
     } else {
-      list = null;
+      lists.reset();
       el = drawn.appendChild(doc.createElement(l.kind));
       appendSpans(el, l.spans, state);
     }
@@ -477,7 +562,11 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   };
   join(lastEl, lastEl?.nextSibling);
   join(firstEl?.previousSibling, firstEl);
-  if (caretEl?.isConnected) caretAtChar(caretEl, caret.offset);
+  // After a pasted block of code, table or rule, the caret goes on in the block after it (a new paragraph at the end).
+  if (caret.line.kind === 'block' && caretEl?.isConnected) {
+    if (!caretEl.nextElementSibling) caretEl.after(emptyParagraph(doc));
+    caretTo(caretEl.nextElementSibling!, 0);
+  } else if (caretEl?.isConnected) caretAtChar(caretEl, caret.offset);
   return true;
 }
 
@@ -599,23 +688,64 @@ function wordsOf(el: Element): string {
  * the save left out). The paragraph or item selected in, or null when the words are no longer in the text.
  */
 export function revealWords(root: HTMLElement, at: { block: number; item?: number; start: number; end: number; words: string }): HTMLElement | null {
-  const block = root.children[at.block];
-  const hinted = at.item === undefined ? block : block?.children[at.item];
-  if (hinted instanceof HTMLElement && wordsOf(hinted).slice(at.start, at.end) === at.words) {
+  const runs = textRuns(root);
+  const hinted = runs.find((r) => r.block === at.block && r.item === at.item)?.el;
+  if (hinted && wordsOf(hinted).slice(at.start, at.end) === at.words) {
     selectWords(hinted, at.start, at.end);
     return hinted;
   }
   if (!at.words) return null;
-  // A picture's caption is not text Find reads, so it is never where the words went.
-  for (const b of Array.from(root.children).filter((b) => b.tagName !== 'FIGURE')) {
-    for (const el of b.tagName === 'UL' || b.tagName === 'OL' ? Array.from(b.children) : [b]) {
-      const i = wordsOf(el).indexOf(at.words);
-      if (i < 0 || !(el instanceof HTMLElement)) continue;
-      selectWords(el, i, i + at.words.length);
-      return el;
-    }
+  for (const { el } of runs) {
+    const i = wordsOf(el).indexOf(at.words);
+    if (i < 0) continue;
+    selectWords(el, i, i + at.words.length);
+    return el;
   }
   return null;
+}
+
+/**
+ * The runs of text the writer shows, each with the block and item the stored text gives it (as Find counts them): a
+ * list item by its list block (a list inside an item is a block of its own, and the items after it another), a table
+ * cell by its place in reading order. What the text does not keep (an empty paragraph, an empty item) counts nothing.
+ * A picture's caption is not text Find reads.
+ */
+function textRuns(root: HTMLElement): Array<{ block: number; item?: number; el: HTMLElement }> {
+  const out: Array<{ block: number; item?: number; el: HTMLElement }> = [];
+  let block = -1;
+  const has = (el: Element) => !!wordsOf(el).trim();
+  const ownWords = (li: Element) => [...li.childNodes].some((c) => !(c instanceof Element && listKind(c)) && !!(c.textContent ?? '').trim());
+  // A list the text keeps: one with an item that has words, or holds such a list.
+  const keeps = (l: Element): boolean => [...l.children].some((li) => li.tagName === 'LI' && (ownWords(li) || [...li.children].some((c) => !!listKind(c) && keeps(c))));
+  const list = (el: Element) => {
+    // A list block counts only once it keeps an item (a list of empty items is not kept).
+    let opened = false;
+    let item = 0;
+    for (const li of el.children) {
+      if (li.tagName !== 'LI') continue;
+      const inner = [...li.children].filter((c) => listKind(c) && keeps(c));
+      if (!ownWords(li) && !inner.length) continue;
+      if (!opened) {
+        block++;
+        item = 0;
+        opened = true;
+      }
+      out.push({ block, item: item++, el: li as HTMLElement });
+      for (const c of inner) list(c);
+      // The items after a list inside this one go on in a block of their own.
+      if (inner.length) opened = false;
+    }
+  };
+  for (const b of root.children) {
+    if (listKind(b)) list(b);
+    else if (b.tagName === 'TABLE') {
+      if (!has(b)) continue;
+      block++;
+      [...b.querySelectorAll<HTMLElement>(':scope > * > tr > :is(td, th)')].forEach((el, item) => out.push({ block, item, el }));
+    } else if (b.tagName === 'FIGURE' || b.tagName === 'HR') block++;
+    else if (b instanceof HTMLElement && has(b)) out.push({ block: ++block, el: b });
+  }
+  return out;
 }
 
 /**
@@ -678,7 +808,7 @@ export function insertFigure(root: HTMLElement, at: HTMLElement | null, fig: HTM
   return fig;
 }
 
-export type ArticleBlockTag = 'p' | 'h2' | 'h3' | 'h4' | 'blockquote';
+export type ArticleBlockTag = 'p' | 'h2' | 'h3' | 'h4' | 'blockquote' | 'pre';
 export type ArticleListKind = 'ul' | 'ol' | 'check';
 
 const listKind = (el: Element): ArticleListKind | null => (el.tagName === 'OL' ? 'ol' : el.tagName === 'UL' ? (el.classList.contains(CHECK_CLASS) ? 'check' : 'ul') : null);
@@ -689,13 +819,98 @@ function newList(doc: Document, kind: ArticleListKind): HTMLElement {
   return list;
 }
 
-/** The list item the caret is in, in a list that is a block of `root`. */
+/** The list item the caret is in (the innermost, in a list inside an item), with the list it is an item of. */
 function caretItem(root: HTMLElement): { list: HTMLElement; li: HTMLElement } | null {
   const block = blockAtCaret(root);
   if (!block || !listKind(block)) return null;
   const node = root.ownerDocument.getSelection()?.anchorNode;
   const li = (node instanceof Element ? node : node?.parentElement)?.closest('li');
-  return li && block.contains(li) ? { list: block, li } : null;
+  const list = li?.parentElement;
+  return li && list && block.contains(li) && listKind(list) ? { list, li } : null;
+}
+
+/** The text of an element as a block of code keeps it: a `<br>` and each line of its own a new line. */
+function lineText(el: Element): string {
+  let out = '';
+  const walk = (n: Node) => {
+    if (n.nodeType === Node.TEXT_NODE) return void (out += (n as Text).data);
+    if (n.nodeName === 'BR') return void (out += '\n');
+    const line = n.nodeName === 'DIV' || n.nodeName === 'P';
+    if (line && out && !out.endsWith('\n')) out += '\n';
+    n.childNodes.forEach(walk);
+  };
+  el.childNodes.forEach(walk);
+  return out.replace(/\n$/, '');
+}
+
+/** A block's words as `el` holds them: a block of code's lines as line breaks, or the other way round. */
+function moveText(from: Element, to: HTMLElement): HTMLElement {
+  if (to.tagName === 'PRE') {
+    to.textContent = lineText(from);
+    if (!to.textContent) to.appendChild(to.ownerDocument.createElement('br'));
+    return to;
+  }
+  if (from.tagName !== 'PRE') return moveInto(from, to);
+  appendText(to, lineText(from));
+  if (!to.childNodes.length) to.appendChild(to.ownerDocument.createElement('br'));
+  return to;
+}
+
+/** Whether the caret is in a list inside a list item. */
+const nested = (list: HTMLElement) => list.parentElement?.tagName === 'LI';
+
+/**
+ * Make the item the caret is in an item of a list inside the item before it (Tab), joining a list of the same kind
+ * that item already ends with. False when it is the first item of its list, which has no item before it to go in.
+ */
+export function indentItem(root: HTMLElement): boolean {
+  const item = caretItem(root);
+  const prev = item?.li.previousElementSibling as HTMLElement | null;
+  if (!item || !prev || prev.tagName !== 'LI') return false;
+  // As deep as an article's lists go.
+  let depth = 0;
+  for (let l: HTMLElement | null = item.list; l && nested(l); l = l.parentElement!.parentElement) depth++;
+  // With the lists it holds, which go one level deeper with it.
+  let below = 0;
+  for (const l of item.li.querySelectorAll('ul, ol')) {
+    let d = 1;
+    for (let p = l.parentElement; p && p !== item.li; p = p.parentElement) if (p.tagName === 'UL' || p.tagName === 'OL') d++;
+    below = Math.max(below, d);
+  }
+  if (depth + below >= MAX_LIST_DEPTH) return false;
+  const kind = listKind(item.list)!;
+  keepingCaret(item.li, () => {
+    const end = prev.lastElementChild as HTMLElement | null;
+    const into = end && listKind(end) === kind ? end : prev.appendChild(newList(root.ownerDocument, kind));
+    into.appendChild(item.li);
+    return item.li;
+  });
+  return true;
+}
+
+/**
+ * Take the item the caret is in out of the list inside an item, to follow that item in the list above it (Shift+Tab).
+ * The items after it go with it, as a list inside it. False when its list is not inside an item.
+ */
+export function outdentItem(root: HTMLElement): boolean {
+  const item = caretItem(root);
+  if (!item || !nested(item.list)) return false;
+  const parent = item.list.parentElement!;
+  keepingCaret(item.li, () => {
+    const after = [...item.list.children].slice([...item.list.children].indexOf(item.li) + 1);
+    // The lists its item holds after this one come along too, so the text reads in the same order.
+    const later = [...parent.children].slice([...parent.children].indexOf(item.list) + 1).filter((c) => listKind(c));
+    if (after.length) {
+      const rest = item.list.cloneNode(false) as HTMLElement;
+      rest.append(...after);
+      item.li.appendChild(rest);
+    }
+    item.li.append(...later);
+    parent.after(item.li);
+    if (!item.list.children.length) item.list.remove();
+    return item.li;
+  });
+  return true;
 }
 
 /**
@@ -707,11 +922,25 @@ function keepingCaret(from: Element, move: () => HTMLElement): HTMLElement {
   const sel = from.ownerDocument.getSelection();
   const node = sel?.rangeCount ? sel.anchorNode : null;
   const at = sel?.anchorOffset ?? 0;
-  const offset = caretOffset(from) ?? 0;
+  // Counted with a line break as one character, as a block of code holds it: the same place on either side of a change
+  // between the two (see moveText).
+  const offset = lineOffset(from);
   const to = move();
   if (sel && node && node !== from && node.isConnected && to.contains(node)) sel.collapse(node, Math.min(at, node.nodeType === Node.TEXT_NODE ? (node as Text).length : node.childNodes.length));
-  else caretTo(to, offset);
+  else caretAtChar(to, offset);
   return to;
+}
+
+/** How far into `el` the caret is, a `<br>` counting as one character as caretAtChar counts it; 0 when it is not inside. */
+function lineOffset(el: Element): number {
+  const sel = el.ownerDocument.getSelection();
+  const node = sel?.rangeCount ? sel.anchorNode : null;
+  if (!sel || !node || !el.contains(node)) return 0;
+  const range = el.ownerDocument.createRange();
+  range.selectNodeContents(el);
+  range.setEnd(node, sel.anchorOffset);
+  const part = range.cloneContents();
+  return (part.textContent ?? '').length + part.querySelectorAll('br').length;
 }
 
 /** Give a block's content to a new element, keeping a line to type in when it is empty. */
@@ -741,25 +970,34 @@ function liftItem(list: HTMLElement, li: HTMLElement, el: HTMLElement): void {
  */
 export function setBlock(root: HTMLElement, tag: ArticleBlockTag): boolean {
   const doc = root.ownerDocument;
+  // An item of a list inside an item comes out to the top first: only a list's own items become blocks.
+  while (caretItem(root) && nested(caretItem(root)!.list)) outdentItem(root);
   const item = caretItem(root);
   if (item) {
+    // The lists inside it go on after it, at the top.
+    const inner = [...item.li.children].filter((c) => listKind(c)) as HTMLElement[];
     keepingCaret(item.li, () => {
-      const el = moveInto(item.li, doc.createElement(tag));
+      inner.forEach((l) => l.remove());
+      const el = moveText(item.li, doc.createElement(tag));
       liftItem(item.list, item.li, el);
+      el.after(...inner);
       return el;
     });
     return true;
   }
   const block = blockAtCaret(root);
-  if (!block || block.tagName === 'FIGURE' || listKind(block)) return false;
+  if (!block || !SETS.has(block.tagName)) return false;
   if (block.tagName.toLowerCase() === tag) return true;
   keepingCaret(block, () => {
-    const el = moveInto(block, doc.createElement(tag));
+    const el = moveText(block, doc.createElement(tag));
     block.replaceWith(el);
     return el;
   });
   return true;
 }
+
+/** The blocks setBlock turns into another kind: never a picture, a table or a rule. */
+const SETS = new Set(['P', 'DIV', 'H2', 'H3', 'H4', 'BLOCKQUOTE', 'PRE']);
 
 /**
  * Put the block the caret is in into a list of `kind` (joining a list of that kind just before it), take its item out of
@@ -779,9 +1017,9 @@ export function toggleList(root: HTMLElement, kind: ArticleListKind): boolean {
     return true;
   }
   const block = blockAtCaret(root);
-  if (!block || block.tagName === 'FIGURE' || listKind(block)) return false;
+  if (!block || !SETS.has(block.tagName)) return false;
   keepingCaret(block, () => {
-    const li = moveInto(block, doc.createElement('li'));
+    const li = moveText(block, doc.createElement('li'));
     const prev = block.previousElementSibling;
     if (prev && listKind(prev) === kind) {
       prev.appendChild(li);
@@ -842,4 +1080,192 @@ export function markdownShortcut(root: HTMLElement): (() => boolean) | null {
  */
 export function spaceShortcut(root: HTMLElement, e: Pick<InputEvent, 'inputType' | 'data' | 'isComposing'>): (() => boolean) | null {
   return e.inputType === 'insertText' && e.data === ' ' && !e.isComposing ? markdownShortcut(root) : null;
+}
+
+/**
+ * Put a block in the text after the block the caret is in (in place of an empty paragraph), with a paragraph after it
+ * to go on typing in when it ends the text. False when the caret is in no block of the text.
+ */
+function placeBlock(root: HTMLElement, el: HTMLElement): boolean {
+  const at = blockAtCaret(root);
+  if (!at && root.childNodes.length) return false;
+  const empty = at && at.tagName === 'P' && !at.textContent?.trim() && !at.querySelector('img');
+  if (!at) root.appendChild(el);
+  else if (empty) at.replaceWith(el);
+  else at.after(el);
+  if (!el.nextElementSibling) el.after(emptyParagraph(root.ownerDocument));
+  return true;
+}
+
+/** A paragraph with nothing in it but a line to type on. */
+function emptyParagraph(doc: Document): HTMLElement {
+  const p = doc.createElement('p');
+  p.appendChild(doc.createElement('br'));
+  return p;
+}
+
+/** Put a horizontal rule after the block the caret is in, and the caret in the block after it. */
+export function insertRule(root: HTMLElement): boolean {
+  const hr = root.ownerDocument.createElement('hr');
+  if (!placeBlock(root, hr)) return false;
+  caretTo(hr.nextElementSibling!, 0);
+  return true;
+}
+
+/** Put a table of `columns` and `rows` (its first row of headings) after the block the caret is in, and the caret in its first heading. */
+export function insertTable(root: HTMLElement, columns = 3, rows = 3): boolean {
+  const doc = root.ownerDocument;
+  const empty = (n: number) => Array.from({ length: n }, () => [] as RichSpan[]);
+  const table = doc.createElement('table');
+  const head = table.appendChild(doc.createElement('thead')).appendChild(doc.createElement('tr'));
+  for (const _ of empty(columns)) head.appendChild(doc.createElement('th')).appendChild(doc.createElement('br'));
+  const body = table.appendChild(doc.createElement('tbody'));
+  for (const _ of empty(rows - 1)) {
+    const tr = body.appendChild(doc.createElement('tr'));
+    for (const __ of empty(columns)) tr.appendChild(doc.createElement('td')).appendChild(doc.createElement('br'));
+  }
+  if (!placeBlock(root, table)) return false;
+  caretTo(head.firstElementChild!, 0);
+  return true;
+}
+
+/** The table cell the caret is in, in a table that is a block of `root`. */
+function caretCell(root: HTMLElement): HTMLTableCellElement | null {
+  const block = blockAtCaret(root);
+  const node = root.ownerDocument.getSelection()?.anchorNode;
+  const cell = (node instanceof Element ? node : node?.parentElement)?.closest('td, th');
+  return block?.tagName === 'TABLE' && cell && block.contains(cell) ? (cell as HTMLTableCellElement) : null;
+}
+
+/**
+ * Move the caret to the next table cell (Tab) or the one before (Shift+Tab). Tab in the last cell adds a row. False when
+ * the caret is in no cell, or Shift+Tab is in the first.
+ */
+export function tableTab(root: HTMLElement, back: boolean): boolean {
+  const cell = caretCell(root);
+  if (!cell) return false;
+  const table = cell.closest('table')!;
+  const cells = [...table.querySelectorAll<HTMLElement>(':scope > * > tr > :is(td, th)')];
+  const at = cells.indexOf(cell);
+  let to = cells[at + (back ? -1 : 1)];
+  if (!to && back) return false;
+  if (!to) {
+    const doc = root.ownerDocument;
+    const width = cell.parentElement!.children.length;
+    // No row past what a table holds: Tab moves on out of it.
+    if (cells.length + width > MAX_TABLE_CELLS) return false;
+    const body = table.tBodies[0] ?? table.appendChild(doc.createElement('tbody'));
+    const tr = body.appendChild(doc.createElement('tr'));
+    for (let i = 0; i < width; i++) tr.appendChild(doc.createElement('td')).appendChild(doc.createElement('br'));
+    to = tr.firstElementChild as HTMLElement;
+  }
+  const range = root.ownerDocument.createRange();
+  range.selectNodeContents(to);
+  // A cell with words has them chosen, as Tab does in a table elsewhere; an empty one takes the caret.
+  if (!to.textContent) range.collapse(true);
+  const sel = root.ownerDocument.getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(range);
+  return true;
+}
+
+/** The block of code the caret is in, as a block of `root`. */
+const caretPre = (root: HTMLElement) => {
+  const block = blockAtCaret(root);
+  return block?.tagName === 'PRE' ? block : null;
+};
+
+/**
+ * What Enter does in a block of code: a new line, or on an empty last line, leave the block for a paragraph after it.
+ * Null when the caret is not in a block of code.
+ */
+export function codeEnter(root: HTMLElement): (() => boolean) | null {
+  const pre = caretPre(root);
+  const sel = root.ownerDocument.getSelection();
+  if (!pre || !sel?.rangeCount) return null;
+  return () => {
+    const doc = root.ownerDocument;
+    const after = doc.createRange();
+    after.selectNodeContents(pre);
+    after.setStart(sel.focusNode!, sel.focusOffset);
+    const text = lineText(pre);
+    // At the end of the block, on a last line left empty: that line goes, and the text goes on in a paragraph.
+    if (sel.isCollapsed && !after.toString().replace(/\n$/, '') && (text === '' || text.endsWith('\n'))) {
+      pre.textContent = text.replace(/\n+$/, '');
+      const p = emptyParagraph(doc);
+      pre.after(p);
+      if (!pre.textContent) pre.remove();
+      caretTo(p, 0);
+      return true;
+    }
+    return doc.execCommand('insertText', false, '\n');
+  };
+}
+
+/**
+ * What Enter does in a paragraph holding only a Markdown marker for a block of its own: "```" (and a language name) a
+ * block of code, "---" a horizontal rule. Null for any other paragraph.
+ */
+export function enterShortcut(root: HTMLElement): (() => boolean) | null {
+  const block = blockAtCaret(root);
+  const sel = root.ownerDocument.getSelection();
+  if (!block || block.tagName !== 'P' || block.querySelector('img, br:not(:last-child)') || !sel?.isCollapsed || caretOffset(block) !== (block.textContent ?? '').length) return null;
+  const words = (block.textContent ?? '').trim();
+  // A language's name may follow the backticks ("```js"), never other words.
+  const to = /^-{3,}$/.test(words) ? root.ownerDocument.createElement('hr') : /^`{3,}[\w+#.-]*$/.test(words) ? preElement('') : null;
+  if (!to) return null;
+  return () => {
+    block.replaceWith(to);
+    if (!to.nextElementSibling) to.after(emptyParagraph(root.ownerDocument));
+    caretTo(to.tagName === 'HR' ? to.nextElementSibling! : to, 0);
+    return true;
+  };
+}
+
+/** The code element the selection is in, if it is in one. */
+function heldCode(root: HTMLElement): HTMLElement | null {
+  const node = root.ownerDocument.getSelection()?.anchorNode;
+  const code = (node instanceof Element ? node : node?.parentElement)?.closest('code');
+  return code && root.contains(code) ? (code as HTMLElement) : null;
+}
+
+/** Whether the caret is in code within a line. */
+export const codeAtCaret = (root: HTMLElement): boolean => !!heldCode(root);
+
+/**
+ * Make the words chosen code within a line, or the code the caret is in words again. False when nothing can change: no
+ * words chosen, a choice across blocks, cells or list items, or one in a block of code.
+ */
+export function toggleCode(root: HTMLElement): boolean {
+  const doc = root.ownerDocument;
+  const sel = doc.getSelection();
+  if (!sel?.rangeCount) return false;
+  const held = heldCode(root);
+  if (held) {
+    const parent = held.parentElement as HTMLElement;
+    // Counted within the element the code's words stay in.
+    keepingCaret(parent, () => {
+      held.replaceWith(...held.childNodes);
+      parent.normalize();
+      return parent;
+    });
+    return true;
+  }
+  const range = sel.getRangeAt(0);
+  if (range.collapsed || caretPre(root)) return false;
+  const holder = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest('li, td, th, p, h2, h3, h4, blockquote, div');
+  const a = holder(range.startContainer);
+  if (!a || a !== holder(range.endContainer) || !root.contains(a)) return false;
+  const code = doc.createElement('code');
+  const words = range.extractContents();
+  // Code holds no code, nor any line break of the words chosen.
+  words.querySelectorAll('code').forEach((c) => c.replaceWith(...c.childNodes));
+  words.querySelectorAll('br').forEach((br) => br.replaceWith(' '));
+  code.appendChild(words);
+  range.insertNode(code);
+  const after = doc.createRange();
+  after.selectNodeContents(code);
+  sel.removeAllRanges();
+  sel.addRange(after);
+  return true;
 }

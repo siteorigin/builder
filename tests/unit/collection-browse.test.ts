@@ -162,7 +162,15 @@ describe('the browse index', () => {
     const rows = buildBrowseIndex(s, 'homes');
     expect(rows.map((r) => r.id)).toEqual(['en_cafe', 'en_quay', 'en_orchard', 'en_dune', 'en_harbour', 'en_cliff']);
     const cliff = rows.find((r) => r.id === 'en_cliff')!;
-    expect(cliff).toMatchObject({ route: '/homes/cliff-cottage/', title: 'Cliff Cottage', excerpt: 'Sea views from every room.', date: '2026-01-01', image: null });
+    // A record's card shows its first facts, never its publication date (#1857); a number as the site writes it.
+    expect(cliff).toMatchObject({ route: '/homes/cliff-cottage/', title: 'Cliff Cottage', excerpt: 'Sea views from every room.', date: '', dateLabel: '', byline: '', image: null });
+    expect(cliff.facts).toEqual([
+      { label: 'Price', value: '450,000' },
+      { label: 'Bedrooms', value: '2' },
+      { label: 'Status', value: 'For sale' }
+    ]);
+    // No price (zero) is left out, as its page leaves it out, and the next fact takes its place.
+    expect(rows.find((r) => r.id === 'en_orchard')!.facts.map((f) => f.label)).toEqual(['Bedrooms', 'Status', 'Seller motive']);
     expect(cliff.values).toEqual({ 'terms.region': ['north'], 'field.status': ['sale'], 'field.garden': true, 'field.price': 450000, 'field.bedrooms': 2, publishedAt: '2026-01-01', title: 'Cliff Cottage', 'field.agent': 'Zoë', 'field.listed': '2026-01-05' });
     // Defaults read as the entry's own: no status is the default, no garden is no.
     expect(rows.find((r) => r.id === 'en_dune')!.values).toMatchObject({ 'field.status': ['sale'], 'field.garden': true, 'field.agent': '', 'field.listed': '2026-03-02' });
@@ -170,6 +178,25 @@ describe('the browse index', () => {
     // No price reads as the field's default, zero, which is a price.
     expect(rows.find((r) => r.id === 'en_orchard')!.values['field.price']).toBe(0);
     expect(rows.find((r) => r.id === 'en_quay')!.values['field.price']).toBe(0);
+  });
+
+  it('gives a record no author, and keeps an article\u2019s date and author with no facts, in the index and its results (#1857)', () => {
+    const s = run(homes(FULL), { type: 'entry.update', collectionId: 'homes', entryId: 'en_cliff', author: 'Zoë Lane' } as EditOperation);
+    expect(buildBrowseIndex(s, 'homes').find((r) => r.id === 'en_cliff')).toMatchObject({ byline: '', date: '' });
+    const records = generateProject(s).get(archiveFile('/homes/'))!;
+    expect(records).toContain('{#each entry.facts as fact');
+    expect(records).not.toContain('{#if entry.date || entry.byline}');
+    const posts = run(
+      createStarterState('business', 'Coast Realty', false),
+      { type: 'collection.create', collectionId: 'posts', fields: { price: { type: 'string', label: 'Price', default: '' } } } as EditOperation,
+      { type: 'collection.update', collectionId: 'posts', browse: { search: true } } as EditOperation,
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_hello', title: 'Hello', draft: false, publishedAt: '2026-03-01', author: 'Ana', body: ['Hi.'], values: { price: '£5' } } as EditOperation
+    );
+    expect(buildBrowseIndex(posts, 'posts')[0]).toMatchObject({ date: '2026-03-01', dateLabel: expect.stringContaining('2026'), byline: 'Ana', facts: [] });
+    const blog = generateProject(posts).get(archiveFile('/blog/'))!;
+    expect(blog).toContain('{#if entry.date || entry.byline}');
+    expect(blog).not.toContain('entry.facts');
+    expect(blog).not.toContain('so-archive__facts');
   });
 
   it('finds an entry by what the site shows of it: never by a field no control shows', () => {

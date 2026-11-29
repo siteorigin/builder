@@ -1,13 +1,13 @@
 import type { ChoiceOption, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
 import { canonicalRels } from '@shared/link-rel';
-import { cleanBlocks, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
+import { asPlainLine, articleLines, articleOnly, cleanBlocks, cleanSpans, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, isTableBlock, startsAfresh, tableFits, type ArticleLinesState, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
 import { collectionRoutes, findEntry } from '@shared/collections';
 import { collectionIndexRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
 import { newId } from '@shared/ids';
-import { fail } from './tree';
+import { fail, topLevelCount } from './tree';
 import { ICONS } from '@shared/icons';
-import { normalizeTable } from './table';
+import { normalizeTable, TABLE_LIMITS, type CellReader } from './table';
 import { declaredTokens } from './tokens';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from '@shared/required';
@@ -25,6 +25,8 @@ export interface LinkScope {
    * article's length. Absent: it is wherever entry links are kept. An entry's rich text field is not.
    */
   article?: boolean;
+  /** Whether a link may download a library document: a table cell's can, where text elsewhere cannot yet. */
+  documents?: boolean;
 }
 
 /** The collection whose index is at `path` (as written, or escaped as a browser copies it), while the website has it. */
@@ -68,6 +70,20 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
   const l = v as Partial<LinkValue>;
   const type = l.type ?? 'none';
   const target = String(l.target ?? '').trim();
+  // A page or web link whose target is really an internal address (`pg_x#team`, `/about/#team`, `/#team`, `#team`) is
+  // read as the string shorthand is, so the section lands in `anchor` and the link stays on this site.
+  const internal =
+    type === 'page' ? target.includes('#') || (target.startsWith('/') && !Object.hasOwn(state.pages, target))
+    : type === 'url' ? (target.startsWith('/') && !target.startsWith('//')) || target.startsWith('#')
+    : false;
+  if (internal) {
+    const r = normalizeLink(target, state, label, scope);
+    // A page link points at a page: an address that turns out to be anything else is not one.
+    if (type === 'page' && r.type !== 'page') fail(`${label}: page "${target.slice(0, 60)}" does not exist.`);
+    // The explicit anchor field fills in a section the address did not name.
+    if (r.type === 'page' && !r.anchor && l.anchor) r.anchor = anchorOf(String(l.anchor).replace(/^#/, ''), label);
+    return l.newTab ? { ...r, newTab: true } : r;
+  }
   switch (type) {
     case 'none':
       return { type: 'none', target: '' };
@@ -176,7 +192,7 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   const link = (target: string, newTab: boolean, rel: LinkRel[] = []): LinkValue | null => {
     const t = target.trim();
     // A download as a link field writes it (#1924): text cannot keep one, and it never stays behind as plain text.
-    if (t.startsWith(DOCUMENT_LINK_PREFIX)) fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
+    if (t.startsWith(DOCUMENT_LINK_PREFIX)) return scope.documents ? normalizeLink(t, state, label) : fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
     // An entry by its ID, refused where entry links are not kept, so it never stays behind as plain text.
     if (t.startsWith(ENTRY_LINK_PREFIX)) return normalizeLink({ type: 'entry', ...entryTarget(t.slice(ENTRY_LINK_PREFIX.length)), newTab }, state, label, scope);
     // Or by its address (a path of this site, never a //host one), while no page has it.
@@ -203,10 +219,11 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     const out: RichSpan = { text: s.text };
     if (s.strong) out.strong = true;
     if (s.em) out.em = true;
+    if (s.code) out.code = true;
     if (s.link) {
       const l = normalizeLink(s.link, state, label, scope);
       // Text is edited on the page, where a link is only its address: a download could not survive that edit.
-      if (l.type === 'document') fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
+      if (l.type === 'document' && !scope.documents) fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
       if (l.type !== 'none') out.link = l;
     }
     return out;
@@ -228,22 +245,54 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     if (text.length > MAX_CAPTION) fail(`${label}: a picture's caption: ${tooLongMessage(text.length, MAX_CAPTION)}`);
     return { type: 'image', assetId: img.assetId!, alt: img.alt, ...(text ? { caption: text } : {}), ...(decorative ? { decorative: true as const } : {}) };
   };
+  const run = (it: unknown) => (Array.isArray(it) ? it : [it]).map(span);
   const block = (raw: RichBlock): RichBlock => {
     if (isImageBlock(raw)) return figure(raw as unknown as Record<string, unknown>);
-    if (isListBlock(raw)) return { type: raw.type, items: raw.items.map((it) => (Array.isArray(it) ? it : [it]).map(span)) };
+    if (raw.type === 'hr') return { type: 'hr' };
+    if (raw.type === 'table') {
+      return { type: 'table', rows: raw.rows.map((r) => r.map(run)), ...(raw.head ? { head: true as const } : {}) };
+    }
+    if (isListBlock(raw)) return { type: raw.type, items: raw.items.map(run), ...(raw.depth ? { depth: raw.depth } : {}) };
     if (raw.type === 'h2') article('h2');
+    if (raw.type === 'pre') {
+      // A block of code is its text alone: no marks and no links.
+      const spans = raw.spans.map(span);
+      if (spans.some((s) => s.strong || s.em || s.code || s.link)) fail(`${label}: a block of code holds plain text only: no bold, italic or links.`);
+      return { type: 'pre', spans: [{ text: spans.map((s) => s.text).join('') }] };
+    }
     return { type: raw.type, spans: raw.spans.map(span) };
   };
   let blocks: RichBlock[];
   if (typeof v === 'string') blocks = fromText(v);
-  else if (Array.isArray(v))
-    blocks = v.flatMap((x) => {
-      if (typeof x === 'string' || typeof x === 'number') return fromText(String(x));
+  else if (Array.isArray(v)) {
+    // In an article, lines side by side are read together: a fenced block of code or a table takes several, and an
+    // item indented under another belongs to it. A line that ends in a break, or a table that starts with its line of
+    // dashes (one without headings), still starts afresh, as it did on its own.
+    const parts: unknown[] = [];
+    let at: ArticleLinesState | null = null;
+    for (const x of v) {
+      const text = typeof x === 'string' || typeof x === 'number' ? String(x) : null;
+      if (isArticle && text !== null && at && typeof parts[parts.length - 1] === 'string') parts[parts.length - 1] += `${startsAfresh(at, text) ? '\n\n' : '\n'}${text}`;
+      else parts.push(text ?? x);
+      // Only the lines just added are read: a long text is read once.
+      at = isArticle && text !== null ? articleLines(text, at ?? undefined) : null;
+    }
+    blocks = parts.flatMap((x) => {
+      if (typeof x === 'string') return fromText(x);
       if (isRichBlock(x)) return [block(x)];
       return fail(`${label}: expected text or blocks such as { type: "p", spans: [{ text }] } or { type: "ul", items: [[{ text }]] }.`);
     });
+  }
   else fail(`${label}: expected text, paragraphs or rich text blocks.`);
   const out = mergeLists(cleanBlocks(blocks!));
+  // A table's size is counted with every row as wide as the widest, as it is kept.
+  if (out.some((b) => isTableBlock(b) && !tableFits(b.rows))) fail(`${label}: a table has at most ${MAX_TABLE_COLUMNS} columns and ${MAX_TABLE_CELLS} cells.`);
+  // Code, tables, rules and lists inside lists belong to an article, as its headings and pictures do.
+  if (!isArticle)
+    for (const b of out) {
+      const what = articleOnly(b);
+      if (what) fail(`${label}: ${what} can only be placed in a collection entry's text.`);
+    }
   // Every character counts, the line breaks inside a block included; the gaps between blocks do not.
   const chars = out.reduce((n, b) => n + (isImageBlock(b) ? b.alt.length + (b.caption?.length ?? 0) : spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0)), 0);
   // Said with the limit, so text refused on the canvas says how far to shorten it (#1447).
@@ -252,6 +301,28 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   if (out.length > maxBlocks) fail(`${label}: text is too long: it has more than ${maxBlocks} paragraphs, headings and lists.`);
   if (chars > maxChars) fail(`${label}: text is too long: it is longer than ${maxChars} characters.`);
   return out;
+}
+
+/**
+ * A table cell in its stored form, its words as spans: from the text form (one line with **bold**, *italic* and
+ * [label](/route/) links; a line marker such as "- " is its words), a number, or spans. Links are checked as rich
+ * text's are, a page's stored by its ID, and may also download a library document. A cell is one line: a line break
+ * becomes a space.
+ */
+export function tableCell(state: ProjectState): CellReader {
+  return (raw, what) => {
+    if (raw === undefined || raw === null || raw === '') return [];
+    let blocks: RichText;
+    // A cell's link may download a library document ([Menu](document:<asset ID>)).
+    const scope: LinkScope = { documents: true };
+    if (typeof raw === 'string' || typeof raw === 'number') blocks = normalizeRichText(asPlainLine(String(raw).replace(/\s*\n\s*/g, ' ')), state, what, undefined, scope);
+    else if (Array.isArray(raw)) blocks = normalizeRichText([{ type: 'p', spans: raw }], state, what, undefined, scope);
+    else return fail(`${what}: expected text, or spans such as [{ text: "Book", link: "/visit/" }].`);
+    const spans = cleanSpans(blocks.flatMap((b) => spanRuns(b).flat()).map((sp) => ({ ...sp, text: sp.text.replace(/\n/g, ' ') })));
+    const chars = spans.reduce((n, sp) => n + sp.text.length, 0);
+    if (chars > TABLE_LIMITS.cell) fail(`${what}: text is longer than ${TABLE_LIMITS.cell} characters.`);
+    return spans;
+  };
 }
 
 /** The most answers one set of choices offers, and the longest label one of them has. */
@@ -364,6 +435,19 @@ const wasEmpty = (schema: PropSchema, stored: unknown): boolean => stored !== un
  * value that was empty already (`stored`: a property made required after it was left empty, or an empty default) may
  * stay empty, so an edit of something else beside it still goes through: the project reports it until it is filled.
  */
+/**
+ * Refuses a menu list (`after`) showing more top-level links than its `maxTopLevel` allows, when it shows more than it
+ * did (`before`): a list over the limit can still be edited down to it (#1931).
+ */
+export function refuseTopLevelGrowth(schema: Extract<PropSchema, { type: 'list' }>, before: unknown, after: ReadonlyArray<unknown>, label: string): void {
+  const most = schema.maxTopLevel;
+  if (most === undefined) return;
+  const now = topLevelCount(schema, after);
+  if (now <= most || now <= (Array.isArray(before) ? topLevelCount(schema, before) : 0)) return;
+  const sub = schema.fields.sub?.type === 'boolean' ? ' Show the rest under a link above (sub: true).' : '';
+  fail(`${label}: at most ${most} items at the top level.${sub}`);
+}
+
 export function requireValue<T>(schema: PropSchema, v: T, label: string, stored?: unknown): T {
   if (schema.required && isEmptyPropValue(schema, v) && !wasEmpty(schema, stored)) fail(requiredMessage(schema, label), REQUIRED_REFUSAL);
   return v;
@@ -462,7 +546,7 @@ export function normalizeItem(schema: Extract<PropSchema, { type: 'list' }>, ite
 
 /** `stored` is the property's current value, so unchanged legacy values inside it stay accepted. */
 export function normalizeProp(schema: PropSchema, v: unknown, state: ProjectState, label: string, stored?: unknown): unknown {
-  if (schema.type === 'table') return requireValue(schema, normalizeTable(v, label), label, stored);
+  if (schema.type === 'table') return requireValue(schema, normalizeTable(v, label, tableCell(state)), label, stored);
   if (schema.type === 'object') return requireValue(schema, normalizeObject(schema, v, state, label, stored), label, stored);
   if (schema.type === 'list') {
     if (!Array.isArray(v)) fail(`${label}: expected a list.`);
@@ -486,6 +570,7 @@ export function normalizeProp(schema: PropSchema, v: unknown, state: ProjectStat
       seen.add(n.id);
       return n;
     });
+    refuseTopLevelGrowth(schema, stored, items, label);
     return requireValue(schema, items, label, stored);
   }
   return normalizeScalar(schema, v, state, label, stored);

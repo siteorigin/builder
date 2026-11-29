@@ -369,9 +369,10 @@ function previewStart(m: Collector, trace: Trace, prefix: string, req: PerfRecor
  * Open the fixture from its recent-project card on Welcome, to the preview showing the home hero's heading, editable.
  * With `leadMs`, the pointer rests on the card that long before the click (#1767), from the `open.pointed` mark.
  */
-async function openFromWelcome(ctx: ScenarioContext, leadMs = 0): Promise<void> {
+async function openFromWelcome(ctx: ScenarioContext, leadMs = 0, dir?: string): Promise<void> {
   const { win, fixture } = ctx;
-  const card = win.locator('.recent-card', { hasText: fixture.spec.title }).first();
+  // A copy of the fixture shares its title: its card is told apart by the folder it opens.
+  const card = dir ? win.locator(`.recent-card[data-warm=${JSON.stringify(dir)}]`) : win.locator('.recent-card', { hasText: fixture.spec.title }).first();
   if (leadMs > 0) {
     // Marked first, so the mark is in the trace before anything the pointing starts, however long marking takes.
     await ctx.mark('open.pointed', { scenario: 'open', leadMs });
@@ -386,13 +387,14 @@ async function openFromWelcome(ctx: ScenarioContext, leadMs = 0): Promise<void> 
   await frame.getByRole('heading', { name: fixture.heading, exact: true, level: 1 }).first().waitFor({ timeout: 30_000 });
 }
 
-/** The fixture opened whole and writable, from its own folder: its pages, posts, images, components and home hero. */
-async function checkOpened(ctx: ScenarioContext): Promise<void> {
+/** The fixture opened whole and writable, from its own folder (or `dir`, a copy of it): its pages, posts, images,
+ *  components and home hero. */
+async function checkOpened(ctx: ScenarioContext, dir = ctx.projectDir): Promise<void> {
   const { win, fixture } = ctx;
   const snap = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
   expect(snap, 'no project is open');
   expect(!snap.readOnly, `the project opened read-only: ${snap.readOnly?.reason ?? ''}`);
-  expect(snap.dir === ctx.projectDir, `another project opened: ${snap.dir}`);
+  expect(snap.dir === dir, `another project opened: ${snap.dir}`);
   const facts = { pages: Object.keys(snap.state.pages).length, entries: Object.values(snap.state.collections ?? {}).reduce((n, c) => n + Object.keys((c as { entries?: object }).entries ?? {}).length, 0), assets: Object.keys(snap.state.assets.assets).length, projectComponents: Object.values(snap.state.components).filter((c) => c.owner === 'project').length };
   for (const k of ['pages', 'entries', 'assets', 'projectComponents'] as const) expect(facts[k] === fixture[k], `the project opened with ${facts[k]} ${k}, not ${fixture[k]}`);
   expect(snap.state.site.homePageId === fixture.homePageId, 'the project opened with another home page');
@@ -2889,6 +2891,124 @@ export const quickReopen: Scenario = {
     }
     if (gaps.length === QUICK_REOPENS) m.ms('quickReopen.gapMs', median(gaps));
     if (times.length === QUICK_REOPENS) m.ms('quickReopen.reopenCanvasReady', median(times));
+    return m;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// welcomeReopens
+// ---------------------------------------------------------------------------
+
+/** How many times `welcomeReopens` opens a project from its card on Welcome and closes it again (#1941): past the 31st,
+ *  where the editor's renderer was once seen to step up. */
+export const WELCOME_REOPENS = 32;
+/** The closes after which `welcomeReopens` reads the app at rest on Welcome: the first, either side of the 31st, and the last. */
+export const WELCOME_REOPEN_CLOSES = [1, 30, 31, 32] as const;
+/** The readings `welcomeReopens` takes, in order, all at rest: Welcome before the first open, the canvas of each copy's
+ *  first open (the project still open), and Welcome after each of the closes above. */
+export const WELCOME_REOPEN_READINGS: readonly string[] = ['welcome', 'canvas1', 'canvas2', ...WELCOME_REOPEN_CLOSES.map((n) => `closed${n}`)];
+/** What its growths compare. */
+export const WELCOME_REOPEN_GROWTHS = [
+  ['firstClose', 'welcome', 'closed1'],
+  ['step31', 'closed30', 'closed31'],
+  ['laterCloses', 'closed1', 'closed32'],
+  ['overWelcome', 'welcome', 'closed32']
+] as const;
+/** How long after a close `welcomeReopens` reads the editor renderer's resident set, as #1941 read it: before the
+ *  reading at rest, which collects garbage first. */
+export const WELCOME_RSS_AFTER_MS = 16_000;
+
+/** The editor window's renderer, as the main process gives it: its pid and its resident set (Electron's working set, in
+ *  bytes), or null with no editor window. */
+async function editorRenderer(ctx: ScenarioContext): Promise<{ pid: number; workingSet: number } | null> {
+  const editorUrl = ctx.win.url().split('#')[0];
+  return ctx.app.evaluate(({ app, BrowserWindow }, url) => {
+    const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && !w.webContents.isDestroyed() && w.webContents.getURL().split('#')[0] === url);
+    if (!win) return null;
+    const pid = win.webContents.getOSProcessId();
+    const metric = app.getAppMetrics().find((m) => m.pid === pid);
+    return metric ? { pid, workingSet: metric.memory.workingSetSize * 1024 } : null;
+  }, editorUrl);
+}
+
+export const welcomeReopens: Scenario = {
+  name: 'welcomeReopens',
+  after: 'launch',
+  memory: true,
+  deadlineMs: 25 * 60_000,
+  description: `The memory of every process of the app, the editor's renderer above all, as the fixture and a copy of it are opened in turn from their cards on Welcome and closed again ${WELCOME_REOPENS} times, Welcome left ${CLOSED_AFTER_MS / 1000} s after each close: read on a fresh Welcome, on the canvas of each copy's first open, and on Welcome after closes ${WELCOME_REOPEN_CLOSES.join(', ')}, with the editor's resident set ${WELCOME_RSS_AFTER_MS / 1000} s after each of those closes (#1941).`,
+  async run(ctx) {
+    const { win, fixture } = ctx;
+    const probe = ctx.memory;
+    if (!probe) throw new Error('the welcomeReopens scenario was run without a memory probe');
+    const other = ctx.otherProjectDir;
+    expect(other, 'no second copy of the fixture was prepared to open in turn');
+    const dirs = [ctx.projectDir, other];
+    // One renderer throughout: what it holds after the closes is what the earlier opens left in it.
+    const first = await editorRenderer(ctx);
+    expect(first, 'the editor window has no renderer to read');
+    const sameEditor = async (when: string) => {
+      const now = await editorRenderer(ctx);
+      expect(now && now.pid === first.pid, `the editor's renderer is not the one it was at launch ${when} (${first.pid}, now ${now?.pid ?? 'none'})`);
+      return now;
+    };
+    await probe.rest('welcome');
+    const wait = ctx.restoredAt + FILES_SETTLE_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    for (let cycle = 1; cycle <= WELCOME_REOPENS; cycle++) {
+      // Opened as `open` opens it, to the canvas reporting this open's home page ready to edit: the cycle-th open of
+      // the launch, never an earlier one's.
+      const dir = dirs[(cycle - 1) % 2];
+      await openFromWelcome(ctx, 0, dir);
+      const ready = (t: Trace) => {
+        const asked = t.all('open.requested', inProc('renderer'));
+        return asked.length === cycle ? t.first('canvas.ready', homeReady(fixture), asked[cycle - 1].t) : undefined;
+      };
+      expect(ready(await ctx.waitTrace((t) => !!ready(t), 15_000)), `the canvas never reported the home page ready to edit in open ${cycle}`);
+      await checkOpened(ctx, dir);
+      if (cycle <= 2) await probe.rest(`canvas${cycle}`);
+      const closed = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.projects.close());
+      expect(closed.ok, `the project did not close after open ${cycle}`);
+      await win.locator('.welcome').waitFor({ timeout: 60_000 });
+      const closedAt = Date.now();
+      expect((await snapshotOf(win)) === null, `a project is still open after close ${cycle}`);
+      const read = (WELCOME_REOPEN_CLOSES as readonly number[]).includes(cycle);
+      if (read) {
+        await sleep(Math.max(0, closedAt + WELCOME_RSS_AFTER_MS - Date.now()));
+        const editor = await sameEditor(`after close ${cycle}`);
+        // A figure the system could not give (Electron reports 0 then) is no reading: never a resident set of nothing.
+        expect(Number.isFinite(editor.workingSet) && editor.workingSet > 0, `the editor's resident set could not be read after close ${cycle}`);
+        await ctx.mark('welcomeReopens.editorWorkingSet', { scenario: 'welcomeReopens', close: cycle, bytes: editor.workingSet });
+      }
+      // Welcome is left at least as long after every close, read or not: never a run of reopens made at once (that is
+      // quickReopen's).
+      await sleep(Math.max(0, closedAt + CLOSED_AFTER_MS - Date.now()));
+      if (read) await probe.rest(`closed${cycle}`);
+    }
+    await sameEditor('after the last close');
+  },
+  measure(trace, _fixture, readings = []) {
+    const m = new Collector();
+    const reading = (label: string) => readings.find((r) => r.label === label && r.kind === 'rest');
+    for (const label of WELCOME_REOPEN_READINGS) readingMetrics(m, label, reading(label));
+    for (const [name, from, to] of WELCOME_REOPEN_GROWTHS) growthMetrics(m, name, reading(from), reading(to));
+    // The editor's resident set 16 s after the closes read, before any collection of the reading's: the figure #1941 saw.
+    // A mark without a figure is missing, never a zero.
+    const resident = new Map<number, number>();
+    for (const close of WELCOME_REOPEN_CLOSES) {
+      const what = `welcomeReopens.editorWorkingSet (close ${close})`;
+      const mark = trace.first('welcomeReopens.editorWorkingSet', (r) => forScenario('welcomeReopens', 'main')(r) && r.attrs?.close === close);
+      const bytes = typeof mark?.attrs?.bytes === 'number' && Number.isFinite(mark.attrs.bytes) && mark.attrs.bytes > 0 ? mark.attrs.bytes : undefined;
+      if (bytes === undefined) {
+        m.need(what, undefined);
+        continue;
+      }
+      resident.set(close, bytes);
+      m.count(`welcomeReopens.closed${close}.editorWorkingSet`, bytes, 'memory');
+    }
+    // Signed, as a growth is (results.ts isGrowthMetric): never read as a percentage of itself.
+    const [before, after] = [resident.get(30), resident.get(31)];
+    if (before !== undefined && after !== undefined) m.count('welcomeReopens.step31.growth.editorWorkingSet', after - before, 'memory');
     return m;
   }
 };
@@ -8022,7 +8142,7 @@ export const sourceSync: Scenario = {
 /** The scenarios that show every panel, Insert among them, before `thumbs` could run in the same launch. */
 const PANEL_TOURS = ['firstShow', 'panels', 'panelsInUse'] as const;
 
-export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, cmdk, assets, importPhotos, importOriginals, importHeic, history, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads];
+export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, cmdk, assets, importPhotos, importOriginals, importHeic, history, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads];
 
 /**
  * The scenarios to run in one launch for those asked for: each with every one it follows, in the order of SCENARIOS

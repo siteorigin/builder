@@ -383,14 +383,14 @@ describe('a typed edit held while the AI works', () => {
 });
 
 describe('the AI and typed page facts', () => {
-  it('lets a run limited to the page change them, and offers the model no write schema for them', () => {
+  it('lets a run limited to the page change them, and offers the model the write schema for them (#1938)', () => {
     const s = typed(seoSite().state, { type: 'Product' });
     const authority = { kind: 'page' as const, pageId: 'pg_services', label: 'the Services page' };
     expect(checkAuthority(s, [{ type: 'page.update', pageId: 'pg_services', structuredData: { price: '10' } }], authority)).toBeNull();
     for (const operations of [undefined, PAGE_OPERATIONS, FOCUSED_PAGE_OPERATIONS]) {
       const apply = toolDefinitions({ codeEnabled: false, operations }).find((t) => t.name === 'apply_operations')!;
       expect(JSON.stringify(apply.parameters)).toContain('"page.update"');
-      expect(JSON.stringify(apply.parameters)).not.toContain('structuredData');
+      expect(JSON.stringify(apply.parameters)).toContain('structuredData');
     }
   });
 });

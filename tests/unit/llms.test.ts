@@ -22,6 +22,7 @@ import { projectSummary } from '../../src/agent/context';
 import { run, seoSite } from './fixtures/seo-site';
 import { createStarterState } from '@catalogue/starters';
 import { markdownDesigns } from './fixtures/llms-designs';
+import { richTextMarkdown } from '@generator/markdown';
 
 const SECRET = 'PRIVATE-SENTINEL-7f3a';
 
@@ -217,6 +218,18 @@ describe('Markdown copies', () => {
     const footerWords = [...s.site.shell.footer.rootIds].flatMap((id) => Object.values((s.site.shell.footer.nodes[id] as InstanceNode).props ?? {})).filter((v): v is string => typeof v === 'string' && v.length > 6);
     expect(footer.length + footerWords.length).toBeGreaterThan(0);
     for (const words of footerWords) expect(md).not.toContain(words);
+  });
+
+  it('writes a table column’s alignment, and its cells’ marks and links, keeping each cell on its row (issue #1901)', () => {
+    const { s: s0, home, services } = richHome({ release: true });
+    const table = Object.entries(s0.pages[home].nodes).find(([, n]) => n.kind === 'instance' && (n.props as Record<string, unknown>)?.heading === 'Timetable')![0];
+    const owner = { kind: 'page' as const, id: home };
+    const s = applyOperations(s0, [
+      { type: 'instance.editTable', owner, nodeId: table, prop: 'table', action: 'alignColumn', columnId: 'col_class', value: 'end' },
+      { type: 'instance.editTable', owner, nodeId: table, prop: 'table', action: 'setCell', rowId: 'row_mon', columnId: 'col_class', value: `**Wheel** | *beginners*, [book](${s0.pages[services].route})` }
+    ]).state;
+    const md = files(s).get('static/index.html.md')!;
+    expect(md).toContain('| Day | Class \\| level |\n| --- | ---: |\n| Monday | **Wheel** \\| *beginners*, [book](https://example.com/studio/services/) |\n|   | Glazing |');
   });
 
   it('writes the table’s heading at the level its placement chooses', () => {
@@ -713,5 +726,38 @@ describe('a Markdown copy edited outside the app', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('an article\'s code, tables, rules and lists inside lists in its Markdown copy (#1880)', () => {
+  const state = createStarterState('business', 'Riverside Pottery', false);
+  const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
+  const md = (blocks: RichText) => richTextMarkdown({ state, route: '/posts/x/', listedPage: () => true, listedEntry: () => true, href: (p) => p }, blocks);
+
+  it('writes code, fenced blocks of code, tables, rules and nested lists as Markdown reads them', () => {
+    const text = md([
+      { type: 'p', spans: [{ text: 'Run ' }, { text: 'a `b` c', code: true }, { text: ' then *this*.' }] },
+      { type: 'pre', spans: [{ text: '```\n<b>raw</b> *not em*' }] },
+      { type: 'hr' },
+      { type: 'table', head: true, rows: [[[{ text: 'Plan' }], [{ text: 'Price | tax' }]], [[{ text: 'Basic', strong: true }], [{ text: 'See', link: { type: 'page', target: about.id } }]], [[], [{ text: 'two\nlines' }]]] },
+      { type: 'table', rows: [[[{ text: 'x' }], [{ text: 'y' }]]] },
+      { type: 'ul', items: [[{ text: 'One' }]] },
+      { type: 'ol', depth: 1, items: [[{ text: 'Step' }], []] },
+      { type: 'check', depth: 2, items: [[{ text: 'Deep' }]] },
+      { type: 'ul', items: [[{ text: 'Two' }]] }
+    ]);
+    expect(text).toBe(
+      [
+        'Run ``a `b` c`` then \\*this\\*.',
+        '````\n```\n<b>raw</b> *not em*\n````',
+        '---',
+        '| Plan | Price \\| tax |\n| --- | --- |\n| **Basic** | [See](/about/) |\n|   | two<br>lines |',
+        '|   |   |\n| --- | --- |\n| x | y |',
+        '- One',
+        '  1. Step\n  2. ',
+        '     - [x] Deep',
+        '- Two'
+      ].join('\n\n')
+    );
   });
 });

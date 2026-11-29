@@ -63,7 +63,18 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   setState({ mode: 'edit', selection: target.selection, rightTab: 'inspect', dockOpen: true });
   // Content may have been closed: open it once the new selection's inspector is there (and again, in case it was late).
   const openContent = (frame: number) => (frame === 1 || frame === 12) && openSection(target.section);
-  const { reveal, focus } = target;
+  const { reveal, focus, table } = target;
+  if (table) {
+    // A cell's value in the grid opens its row with the cell's field focused; a column's name is in the Columns list.
+    const at = () => {
+      const editor = panel()?.querySelector(`[data-table="${CSS.escape(table.prop)}"]`);
+      return table.rowId
+        ? editor?.querySelector<HTMLElement>(`td[data-cell="${CSS.escape(`${table.rowId} ${table.columnId}`)}"]`)
+        : controlIn(editor?.querySelector(`[data-column="${CSS.escape(table.columnId)}"]`));
+    };
+    whenShown(target.selection, () => at() ?? undefined, (el) => (table.rowId ? el.click() : el.focus()), openContent);
+    return;
+  }
   if (!reveal) {
     if (focus) whenShown(target.selection, () => controlIn(panel()?.querySelector(anchor(focus))), (el) => el.focus(), openContent);
     else whenShown(target.selection, () => (openSection(target.section), panel()), () => undefined);

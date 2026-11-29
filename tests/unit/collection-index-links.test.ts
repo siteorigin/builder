@@ -246,12 +246,14 @@ describe('links to a collection index', () => {
     expect(visibleReach([rename], worded, applyOperations(worded, [rename]).state).shared).toBe(false);
   });
 
-  it('leaves a full menu as it is, and still starts the blog', () => {
+  it('leaves a menu with a full top level as it is, and still starts the blog', () => {
     const start = site();
     let s = start;
     const menu = headerMenu(s)!;
-    const max = menu.schema.max!;
+    // The blog's link goes at the top level, so a full top level has no room for it, whatever room its submenus have.
+    const max = menu.schema.maxTopLevel!;
     expect(max).toBeGreaterThan(0);
+    expect(menu.schema.max).toBeGreaterThan(max);
     const full = Array.from({ length: max }, (_, i) => ({ label: `Link ${i + 1}`, link: { type: 'page', target: s.site.homePageId } }));
     s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menu.node.id, prop: 'links', value: full });
     const r = applyOperations(s, [{ type: 'collection.create', collectionId: 'posts', addToNavigation: true }]);
