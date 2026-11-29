@@ -23,7 +23,7 @@ import { insertChoices, insertLanding } from '../lib/command-inserts';
 import { useAskAiKeys } from '../lib/ask-ai-key';
 import { LEFT_TABS } from './LeftTabs';
 import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
-import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
+import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteRightTabs, shellRole } from '../lib/remote-session';
 import { guestCanSend } from '../lib/seoHandoff';
 import type { ContentField } from '../lib/find-content';
 
@@ -246,7 +246,7 @@ export function CommandMenu() {
       { id: 'ai:new', label: 'New AI conversation', keywords: 'chat assistant fresh start clear', action: 'Start a new AI conversation', group: 'AI', icon: <Plus />, run: () => aiConversationCommand('new') },
       { id: 'ai:manage', label: 'Find, rename or delete AI conversations…', keywords: 'chat assistant earlier history search manage', action: 'Manage AI conversations', group: 'AI', icon: <History />, run: () => aiConversationCommand('manage') },
       { id: 'ai:ask', label: 'Ask AI a question…', keywords: 'chat assistant question help how where', action: 'Ask the AI a question', group: 'AI', icon: <MessageSquareText />, run: () => aiChatMode('ask') },
-      { id: 'ai:site', label: 'Edit whole site with AI…', keywords: 'chat assistant change everywhere all pages', action: 'Edit the whole site with the AI', group: 'AI', icon: <Sparkles />, run: () => aiChatMode('site') },
+      ...(snap.readOnly ? [] : [{ id: 'ai:site', label: 'Edit whole site with AI…', keywords: 'chat assistant change everywhere all pages', action: 'Edit the whole site with the AI', group: 'AI', icon: <Sparkles />, run: () => aiChatMode('site') }]),
       // Get started, once hidden, comes back from here (#951): only in a project that has the list.
       ...(getStartedHidden ? [{ id: 'getstarted', label: 'Show Get started', keywords: 'first steps checklist help onboarding start', action: 'Show the Get started list in Pages', group: 'View', icon: <ListChecks />, run: () => showGetStarted() }] : []),
       { id: 'styles', label: 'Site styles', keywords: 'colors colours fonts typography spacing theme', action: 'Open site styles', group: 'View', icon: <Palette />, run: () => openSiteStyles() },
@@ -460,9 +460,9 @@ export function CommandMenu() {
   const typedText = q.trim();
   const handoff: Cmd[] = typedText
     ? [
-        ...(readOnly ? [] : [{ id: 'handoff:edit', label: `Edit with AI: “${typedText}”`, verb: 'Edit with AI: ', action: 'Put it in the AI chat as a change to make', keywords: '', group: 'AI', icon: <Sparkles />, rank: 5, run: () => void openSeoChat({ mode: 'edit', scope: 'site', text: typedText }) }]),
-        { id: 'handoff:ask', label: `Ask AI: “${typedText}”`, verb: 'Ask AI: ', action: 'Put it in the AI chat as a question', keywords: '', group: 'AI', icon: <MessageSquareText />, rank: 5, run: () => void openSeoChat({ mode: 'ask', text: typedText }) }
-      ].filter((c) => !role || c.id === 'handoff:ask' || guestCanSend({ mode: 'edit', scope: 'site', text: '' }))
+        ...(readOnly ? [] : [{ id: 'handoff:edit', label: `Edit with AI: “${typedText}”`, action: 'Put it in the AI chat as a change to make', keywords: '', group: 'AI', icon: <Sparkles />, rank: 5, run: () => void openSeoChat({ mode: 'edit', scope: 'site', text: typedText }) }]),
+        { id: 'handoff:ask', label: `Ask AI: “${typedText}”`, action: 'Put it in the AI chat as a question', keywords: '', group: 'AI', icon: <MessageSquareText />, rank: 5, run: () => void openSeoChat({ mode: 'ask', text: typedText }) }
+      ].filter((c) => !role || (remoteRightTabs(role).has('chat') && (c.id === 'handoff:ask' || guestCanSend({ mode: 'edit', scope: 'site', text: '' }))))
     : [];
   const ranked = exactPage.length ? exactPage : [...exactName, ...onSite, ...matched.filter((c) => !exactName.includes(c)), ...handoff];
   // Past the row cap, the weakest answers are the ones left out, wherever they would have been listed.

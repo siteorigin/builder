@@ -1458,10 +1458,17 @@ export function Chat() {
   useEffect(() => {
     if (!chatCommand) return;
     if (chatCommand.workspaceKey !== snap.workspaceKey) return void setState({ chatCommand: null });
+    // Asked from the menu a moment ago: one that waited longer (the chat put away meanwhile) is let go.
+    if (Date.now() - chatCommand.at > CHAT_FOCUS_WAIT_MS) return void setState({ chatCommand: null });
     if (!(dockOpen && rightTab === 'chat') || !conversation) return;
     setState({ chatCommand: null });
     if (clearingHistory || sending) return void toast('Try again when the AI finishes.', 'info');
-    if (chatCommand.kind === 'new') return startFresh();
+    if (chatCommand.kind === 'new') {
+      // As the New conversation button does: a draft stays with the conversation it was written in.
+      if (!configured) return toast('Set up an AI provider to start a conversation.', 'info');
+      if (msgs.length === 0) return void focusComposer();
+      return show(api.ai.newConversation());
+    }
     void api.ai.conversations().then(
       ({ list }) => {
         if (!stillOpen()) return;

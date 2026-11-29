@@ -1343,7 +1343,11 @@ export function aiConversationCommand(kind: 'new' | 'manage') {
 export function aiChatMode(mode: 'ask' | 'site') {
   const s = getState();
   if (mode === 'ask') setState({ chatMode: 'ask' });
-  else setState({ chatMode: 'edit', selection: null, chatContextEnabled: { page: true, scope: 'site' } });
+  else {
+    // A component edited everywhere, a layout or a workspace would make the request about that, as in openSeoChat.
+    if (s.snapshot && (s.definitionMode || s.templateMode || activeWorkspace(s))) selectPage(keepPagesValid(s.snapshot.state, s.definitionMode?.returnPageId ?? s.pageId, null).pageId ?? s.snapshot.state.site.homePageId, null);
+    setState({ chatMode: 'edit', selection: null, chatContextEnabled: { page: true, scope: 'site' } });
+  }
   saveLocal({ chatMode: mode === 'ask' ? 'ask' : 'edit' });
   setState({ rightTab: 'chat', dockOpen: true, ...(s.snapshot && s.pageId ? { chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId: s.pageId, at: Date.now() } } : {}) });
 }
