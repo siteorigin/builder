@@ -18,6 +18,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { catalogueComponent, catalogueEntries } from '@catalogue/index';
 import { hasCollections, listsEntries } from '@shared/entry-feed';
+import { FORM_SERVICES, readsFormServices } from '@shared/form-contract';
 import { applyOperation } from '@engine/apply';
 import { headerMenuSlot, itemLinkPairs } from '@engine/tree';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -1047,9 +1048,6 @@ export function focusedListing(state: ProjectState, def: ComponentDefinition): C
   return { ...def, variantAxes: Object.fromEntries(Object.entries(axes).map(([axis, a]) => [axis, { ...a, options: Object.fromEntries(Object.entries(a.options).filter(([id]) => !dropped(a, id))) }])) };
 }
 
-/** Tool schema for one project: each section is typed by its component, with closed props. */
-/** `only`: the route of the one page a run may build; the call then cannot link the page to a translation either. */
-/** `focused`: a small model's run, whose tool lists only what focusedListing keeps. */
 /** The page's structured data as a JSON schema, for the tool schema built by hand. */
 function structuredDataSchema(): JsonSchema {
   const schema = z.toJSONSchema(STRUCTURED_DATA_PATCH_BRIEF, { unrepresentable: 'any', io: 'input' }) as JsonSchema;
@@ -1057,6 +1055,23 @@ function structuredDataSchema(): JsonSchema {
   return { ...schema, description: STRUCTURED_DATA_DESCRIPTION };
 }
 
+/**
+ * A contact form's props with each service's setting named for the one `provider` that reads it (#2018): a model
+ * otherwise takes the Netlify form name for the form's own name, and sets it on a form that sends with something else.
+ */
+function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSchema {
+  if (!readsFormServices(def)) return props;
+  const properties = { ...(props.properties as Record<string, JsonSchema>) };
+  for (const [provider, service] of Object.entries(FORM_SERVICES)) {
+    if (!Object.hasOwn(properties, service.prop)) continue;
+    properties[service.prop] = { ...properties[service.prop], description: `Read only when provider is "${provider}"; leave it out otherwise.` };
+  }
+  return { ...props, properties };
+}
+
+/** Tool schema for one project: each section is typed by its component, with closed props. */
+/** `only`: the route of the one page a run may build; the call then cannot link the page to a translation either. */
+/** `focused`: a small model's run, whose tool lists only what focusedListing keeps. */
 export function upsertToolSchema(state: ProjectState, only?: string, focused = false): JsonSchema {
   // A section that lists a collection's posts shows nothing until the project has a collection: it is offered from then.
   const offered = (d: ComponentDefinition) => hasCollections(state) || !listsEntries(d);
@@ -1085,7 +1100,7 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
           index: { type: 'integer', minimum: 0 },
           ...(variants.length ? { variant: { type: 'string', enum: variants } } : {}),
           ...(byAxis ? { variants: byAxis } : {}),
-          props: compactPropsSchema(d)
+          props: formServiceNotes(d, compactPropsSchema(d))
         },
         required: ['componentId'],
         additionalProperties: false

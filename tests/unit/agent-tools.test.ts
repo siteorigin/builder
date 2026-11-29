@@ -226,6 +226,18 @@ describe('upsert_page_with_sections', () => {
     expect(schema.required).not.toContain('draft');
   });
 
+  it('names the one form service that reads each of a contact form’s settings, and nothing else’s (#2018)', () => {
+    const schema = upsertToolSchema(createStarterState('blank', 'Forms', false)) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; props: { properties: Record<string, { type?: string; description?: string }> } } }> } } } };
+    const propsOf = (id: string) => schema.properties.sections.items.oneOf.find((o) => o.properties.componentId.enum[0] === id)!.properties.props.properties;
+    const form = propsOf('contact.form');
+    expect(form.formName).toEqual({ type: 'string', description: 'Read only when provider is "netlify"; leave it out otherwise.' });
+    expect(form.endpoint.description).toBe('Read only when provider is "endpoint"; leave it out otherwise.');
+    expect(form.accessKey.description).toBe('Read only when provider is "web3forms"; leave it out otherwise.');
+    expect(form.heading.description).toBeUndefined();
+    // Any other section keeps its types alone.
+    expect(JSON.stringify(propsOf('intro.page'))).not.toContain('description');
+  });
+
   it('puts a child page’s header link under its parent’s link, and leaves the footer flat (#169)', async () => {
     const { session, run } = await setup([
       () => [call('c1', 'upsert_page_with_sections', { slug: '/about/team/', title: 'Team', addToHeaderNav: true, addToFooterNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Our team' } }] })],

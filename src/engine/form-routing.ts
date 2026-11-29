@@ -15,6 +15,9 @@ import { allTrees, childLists } from './tree';
 
 type Instance = Extract<GraphNode, { kind: 'instance' }>;
 
+/** The setting only Netlify Forms reads: the name a form's messages are listed under on the site it is published on. */
+const NETLIFY_NAME = FORM_SERVICES.netlify.prop;
+
 /**
  * One way a batch changes where a form sends: a placement's `setting`, a design's `default` (which new placements
  * start with), a placement swapped into or out of a `design` that decides it, or the `code` of one that does.
@@ -285,6 +288,16 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
     };
     return Object.values(d.tree?.nodes ?? {}).flatMap((m) => (m.kind === 'instance' ? walk(state, m, d.tree, inner, depth + 1, budget) : []));
   };
+  /**
+   * Whether a placement is a form itself that sends with a service of its own choosing other than Netlify Forms, so its
+   * Netlify form name is read by nothing (#2018). That name is no one's address (FORM_DESTINATIONS) either, and a switch
+   * to Netlify Forms is a change of service, asked about with the name it then sends under.
+   */
+  const namesNothing = (state: ProjectState, n: Instance): boolean => {
+    if (!sendsFormMessages(def(state, n.definitionId))) return false;
+    const provider = resolved(state, n, 'provider');
+    return typeof provider === 'string' && provider !== 'netlify' && Object.hasOwn(FORM_SERVICES, provider);
+  };
   // The designs that place a form at all, a setting of their own or not, worked out only if something needs them.
   let bearing: { before: Set<string>; after: Set<string> } | undefined;
   const bears = () => (bearing ??= { before: formBearing(before, was), after: formBearing(after, is) });
@@ -382,6 +395,7 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
         return (where_ = was.length || is.length ? { sends: { ...(was.length ? { was } : {}), ...(is.length ? { is } : {}) } } : {});
       };
       const report = (p: string) => {
+        if (p === NETLIFY_NAME && namesNothing(after, n) && (!prior || namesNothing(before, prior))) return;
         // What it sent with before: the placement's value then, where it was there and its design had the setting.
         const then = prior && (p === VARIANTS || Object.hasOwn(def(before, prior.definitionId)?.properties ?? {}, p)) ? { was: withList(resolved(before, prior, p), had!.tree, prior.id) } : {};
         add({ kind: 'setting', definitionId: n.definitionId, name, where, prop: p, label: labelOf(n.definitionId, p), value: withList(resolved(after, n, p), tree, n.id), ...then, ...(prior ? {} : { added: true }), placement, ...sends() }, valueOf(after, tree, scope, n, p, true), placement);
