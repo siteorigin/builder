@@ -147,6 +147,16 @@ describe('explaining a failed production build', () => {
     expect(r.pageId).toBe(Object.values(s.pages).find((p) => p.route === '/about/')!.id);
   });
 
+  it('keeps the page an error was raised in under the public address path, even when its own route starts with that path (#1851)', () => {
+    const s = state();
+    s.site.baseUrl = 'https://open-doors.example/visit/';
+    const contact = Object.values(s.pages).find((p) => p.route === '/contact/')!;
+    s.pages.pg_visitcontact = { ...structuredClone(contact), id: 'pg_visitcontact', title: 'Visit contact', route: '/visit/contact/' };
+    const r = explainBuildFailure(s, { error: 'x', failure: { message: 'Build failed', cause: { message: 'Unexpected token', id: '<project>/src/routes/visit/contact/+page.svelte', loc: { line: 7 } } }, logs: [] }, ctx);
+    expect(r.message).toBe('The production build failed while building the Visit contact page (/visit/contact/).');
+    expect(r.pageId).toBe('pg_visitcontact');
+  });
+
   it('names a route that is not one of the pages', () => {
     expect(explainBuildFailure(state(), { error: 'Prerendering failed', logs: ['404 /old-page (linked from /)'] }, ctx).message).toBe('The production build failed while building /old-page.');
   });

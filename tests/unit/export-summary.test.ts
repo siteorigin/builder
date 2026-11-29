@@ -259,6 +259,7 @@ describe('the page a failed website export offers to open (#1851)', () => {
       const at = baseUrl.endsWith('/visit/') ? '/visit/contact/' : '/contact/';
       const r = explainBuildFailure(s, { ...failure, logs: ['Error: boom', `Failed to prerender \`${at}\``] });
       expect(r.message).toBe(`The production build failed while building the Contact page (${at}).`);
+      expect(r.pageId).toBe(contactOf(s).id);
       expect(failedExportPage({ ok: false, ...r }, s.pages)?.id).toBe(contactOf(s).id);
     }
   });
@@ -267,6 +268,9 @@ describe('the page a failed website export offers to open (#1851)', () => {
     const s = createStarterState('business', 'Open Doors', false);
     const contact = contactOf(s);
     expect(failedExportPage({ ok: false, message: '“Contact” (/contact/) shows “Error” in place of its content.' }, s.pages)?.id).toBe(contact.id);
+    // Two pages at the address a message names leave no way to tell which it means.
+    const twin = { ...s.pages, pg_twin: { ...contact, id: 'pg_twin', title: 'Contact copy' } };
+    expect(failedExportPage({ ok: false, message: '“Contact” (/contact/) shows “Error” in place of its content.' }, twin)).toBeNull();
     const { [contact.id]: _gone, ...rest } = s.pages;
     // Another page now at the address the message names is not the page the build was working on.
     const other = Object.values(rest)[0];
