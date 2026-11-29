@@ -171,6 +171,21 @@ describe('exported-site previews', () => {
     // An existing file beside the exported folder, reached by climbing out of it.
     expect(await get(`${url}..%2f${basename(secret)}%2fkey.txt`)).toMatchObject({ status: 404, body: expect.not.stringContaining('private') });
   });
+
+  it('issue 1875: refuses a form sent to a page, as a static host does, rather than answer it with the page', async () => {
+    const url = await previews().serve(site('Contact'), '/docs');
+    // A Netlify form posts to its own page: a 200 with the page is what the form takes for its message delivered.
+    const r = await fetch(`${url}about/`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'form-name=contact&email=a%40b.c' });
+    const body = await r.text();
+    expect(r.ok).toBe(false);
+    expect(r.status).toBe(405);
+    expect(r.headers.get('allow')).toBe('GET, HEAD');
+    expect(body).not.toContain('<title>Contact · About</title>');
+    expect(body).toContain('Export preview');
+    expect(body).toMatch(/Netlify/);
+    // Reading the page is unchanged.
+    await expectProof(url, 'Contact', '/docs');
+  });
 });
 
 describe('recent exports', () => {
