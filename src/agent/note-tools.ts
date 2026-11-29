@@ -71,7 +71,7 @@ const NOTES_NAMED =
 /** A request to settle them: resolve or tick them off, or address or work through them (and so resolve those done). */
 const RESOLVES = /\b(?:resolve|resolving|tick(?:\s+(?:them|it|these|those))?\s+off|check(?:\s+(?:them|it|these|those))?\s+off|close|mark\b[^.?!\n]{0,60}?\b(?:done|resolved|complete|completed|addressed|fixed|closed)|address|work\s+through|go\s+through|handle|deal\s+with|action|fix)\b/iu;
 /** Asked to leave them as they are: "without resolving them", "don't mark them done". */
-const KEEPS_OPEN = /\b(?:don['’]?t|do\s+not|never|without|no\s+need\s+to|not)\b[^.?!\n]{0,40}?\b(?:resolv\w*|mark\w*|tick\w*|clos\w*|check\w*\s+off)\b|\b(?:leave|keep)\s+(?:them|it|these|those|the\s+(?:\w+\s+)?notes?)\s+(?:open|unresolved)\b/iu;
+const KEEPS_OPEN = /\b(?:don['’]?t|do\s+not|never|without|no\s+need\s+to|not)\b(?:(?!\b(?:then|and|but|also)\b)[^.?!\n,;]){0,40}?\b(?:resolv\w*|mark\w*|tick\w*|clos\w*|check\w*\s+off)\b|\b(?:leave|keep)\s+(?:them|it|these|those|the\s+(?:\w+\s+)?notes?)\s+(?:open|unresolved)\b/iu;
 /** A request to pin one: "pin a note on Home", "leave a note on the hero for me". */
 const PINS = /\bpin\s+(?:a|an|another|one|this|that)\s+(?:\S+\s+){0,2}?(?:note|reminder)\b|\bleave\s+(?:a|an|another)\s+(?:pinned\s+)?(?:feedback\s+)?note\s+(?:on|for)\s+(?!(?:my|the|this|our)\s+(?:project\s+)?(?:brief|(?:working\s+|project\s+)?notes)\b)/iu;
 /** Asked not to ("don't pin it"). */
@@ -215,6 +215,8 @@ type NoteHost = { state(): ProjectState; revision(): number; notes?: NoteToolHos
 
 /** The most notes one listing gives; the rest are counted, to narrow by page or status. */
 const LIST_MAX = 25;
+/** The most a listing's notes take, in characters, well inside a tool result (MAX_RESULT_CHARS). */
+const LIST_CHARS = 14_000;
 
 export async function executeNoteTool(name: NoteToolName, args: unknown, host: NoteHost, findPage: (state: ProjectState, ref: string) => { ok: true; pageId: string } | { ok: false; message: string }): Promise<ToolOutcome> {
   const notes = host.notes;
@@ -231,7 +233,15 @@ export async function executeNoteTool(name: NoteToolName, args: unknown, host: N
       const chosen = all.filter((n) => (status === 'all' || n.resolved === (status === 'resolved')) && (!page || n.pageId === page.pageId));
       const open = all.filter((n) => !n.resolved).length;
       const from = a.start ?? 0;
-      const shown = chosen.slice(from, from + LIST_MAX);
+      // As many as fit well inside one result (each note's words and place can be long), at least one.
+      const shown: LiveNote[] = [];
+      let size = 0;
+      for (const n of chosen.slice(from, from + LIST_MAX)) {
+        const row = JSON.stringify(noteRow(state, n)).length;
+        if (shown.length && size + row > LIST_CHARS) break;
+        shown.push(n);
+        size += row;
+      }
       return {
         ok: true,
         content: {

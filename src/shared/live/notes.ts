@@ -127,7 +127,8 @@ export function applyNoteChanges(notes: readonly LiveNote[], changes: readonly N
     if (c.kind === 'pin') {
       const there = next.some((n) => n.id === c.note.id);
       if (direction === 'forward' && !there && next.length < MAX_NOTES) next = [c.note, ...next];
-      else if (direction === 'back' && there) next = next.filter((n) => n.id !== c.note.id);
+      // Taken back only as it was pinned: one someone resolved since is theirs now, and stays.
+      else if (direction === 'back' && next.some((n) => n.id === c.note.id && n.resolved === c.note.resolved)) next = next.filter((n) => n.id !== c.note.id);
     } else {
       const from = direction === 'forward' ? !c.resolved : c.resolved;
       if (next.some((n) => n.id === c.id && n.resolved === from)) next = next.map((n) => (n.id === c.id ? { ...n, resolved: !from } : n));
@@ -138,16 +139,17 @@ export function applyNoteChanges(notes: readonly LiveNote[], changes: readonly N
 
 /**
  * A note quoted in a request as feedback (#2000): who left it and in what role, then its words in curly quotes, with
- * any quote marks of their own made plain. `withoutNoteFeedback` takes the whole quote back out of a request, its
- * author's name too, so nothing a participant wrote decides which tools the author's request is offered.
+ * any quote marks of their own made plain, and where it is pinned (`place`: the page and element, named as the
+ * project names them, which a collaborator may have named). `withoutNoteFeedback` takes the whole quote back out of a
+ * request, its author's name and place too, so nothing a participant wrote decides which tools the request is offered.
  */
-export function quoteNoteFeedback(authorName: string, role: string, text: string): string {
+export function quoteNoteFeedback(authorName: string, role: string, text: string, place?: string): string {
   // Quote marks made plain, so the quote ends where it should; an @ made plain, so it names no page or section.
-  const plain = (t: string) => t.replace(/["“”]/g, "'").replace(/@/g, '(at)');
-  return `Feedback note from ${plain(authorName)} (${role}): “${plain(text)}”`;
+  const plain = (t: string) => t.replace(/["“”]/g, "'").replace(/@/g, '(at)').replace(/\s+/g, ' ');
+  return `Feedback note from ${plain(authorName)} (${role})${place ? `, pinned on ${plain(place)}` : ''}: “${plain(text)}”`;
 }
 
-const QUOTED_FEEDBACK = /\bFeedback note from [^“”\n]{1,200}? \((?:host|viewer|copy editor|collaborator)\): “[^”]*”/gu;
+const QUOTED_FEEDBACK = /\bFeedback note from [^“”\n]{1,200}? \((?:host|viewer|copy editor|collaborator)\)(?:, pinned on [^“”\n]{1,800}?)?: “[^”]*”/gu;
 export function withoutNoteFeedback(text: string): string {
   return text.replace(QUOTED_FEEDBACK, '(quoted feedback)');
 }
