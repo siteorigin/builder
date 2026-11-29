@@ -1,4 +1,4 @@
-import type { AltReview, ProjectState, ValuePlace } from '@shared/types';
+import type { AltReview, EntryPlace, ProjectState, ValuePlace } from '@shared/types';
 import { allTrees } from './tree';
 
 /** The value a path leads to: through objects by key, and through lists by item ID, or by position (see ValuePlace). */
@@ -12,8 +12,12 @@ export function valueAt(root: unknown, path: ReadonlyArray<string | number>): un
   return v;
 }
 
-/** The element or component property a place starts from, as the project holds it now. */
-export function placeRoot(state: ProjectState, place: ValuePlace): unknown {
+/** The element, component property or collection entry a place starts from, as the project holds it now. */
+export function placeRoot(state: ProjectState, place: ValuePlace | EntryPlace): unknown {
+  if ('collectionId' in place) {
+    const c = Object.hasOwn(state.collections ?? {}, place.collectionId) ? state.collections[place.collectionId] : undefined;
+    return c?.entries && Object.hasOwn(c.entries, place.entryId) ? c.entries[place.entryId] : undefined;
+  }
   if ('definitionId' in place) return Object.hasOwn(state.components, place.definitionId) ? state.components[place.definitionId].properties : undefined;
   const t = allTrees(state).find((x) => x.owner.kind === place.owner.kind && x.owner.id === place.owner.id);
   return t && Object.hasOwn(t.tree.nodes, place.nodeId) ? t.tree.nodes[place.nodeId] : undefined;

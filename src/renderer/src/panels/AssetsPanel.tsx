@@ -491,8 +491,10 @@ const editable = (state: ProjectState, definitionId: string) => state.components
 
 /** Where a use in an element or a component goes: that element (in Component Studio for a design), or where the
  *  component's starting value is changed. None for a theme component's, which can't be changed. */
-function goToPlace(state: ProjectState, p: Pick<PlaceLabel, 'at' | 'field' | 'what' | 'definitionId' | 'prop' | 'part'>): (() => void) | undefined {
+function goToPlace(state: ProjectState, p: Pick<PlaceLabel, 'at' | 'field' | 'what' | 'definitionId' | 'prop' | 'part' | 'post'>): (() => void) | undefined {
   if (p.at) return revealUse(p.at.owner, p.at.nodeId, p.field, p.what);
+  const post = p.post;
+  if (post) return () => void openPost(post.collectionId, post.entryId, post.n);
   return p.definitionId && editable(state, p.definitionId) ? openComponentDefaults(p.definitionId, p.prop, 'image', p.part) : undefined;
 }
 
@@ -501,9 +503,7 @@ function goToPlace(state: ProjectState, p: Pick<PlaceLabel, 'at' | 'field' | 'wh
  * a component's starting image is changed, its page's settings, or Site styles.
  */
 export function showUse(state: ProjectState, u: ImageUseRow): (() => void) | undefined {
-  if (u.at || u.definitionId) return goToPlace(state, u);
-  const post = u.post;
-  if (post) return () => void openPost(post.collectionId, post.entryId, post.n);
+  if (u.at || u.definitionId || u.post) return goToPlace(state, u);
   if (u.setting === 'site') return openSiteStyles;
   const pageId = u.setting?.pageId;
   return pageId ? () => showPageSettings(pageId) : undefined;

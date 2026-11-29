@@ -27,7 +27,7 @@ import type {
   RichText,
   VariantAxis
 } from '@shared/types';
-import type { BackgroundImageValue, Binding, EntryDoc, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
+import type { BackgroundImageValue, Binding, EntryDoc, EntryPlace, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
 import { withAuthoredRel } from '@shared/link-rel';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
@@ -594,8 +594,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       // Collections' uses have no place a replacement can name yet, so they change only with every other use: each
       // entry's featured image and the pictures in its text, their picture fields' defaults, each entry's value and
       // each photo of its galleries.
-      // A description that was the old image's suggestion follows the new one, as above; entries have no place in the
-      // review list yet.
+      // A description that was the old image's suggestion follows the new one, as above. A picture in a post's text is
+      // listed for the author to check as a page's is (#1862); the other entry uses have no place in the list yet.
       if (!op.uses) {
         for (const e of collectionEntries(state)) {
           // An entry's description of its featured image is always its own words, never a copy of a suggestion, so it
@@ -609,9 +609,14 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         }
         // A picture in an article keeps its description on one line, as it stores it: compared and written that way.
         const line = (t: string) => t.replace(/\s+/g, ' ').trim();
-        for (const v of entryBodyImages(state, op.assetId)) {
+        for (const { value: v, place } of entryBodyImages(state, op.assetId)) {
           v.assetId = op.withAssetId;
-          if (!op.keepAlt && !v.decorative && line(typeof v.alt === 'string' ? v.alt : '') === line(was)) v.alt = line(now);
+          if (op.keepAlt || v.decorative) continue;
+          const alt = line(typeof v.alt === 'string' ? v.alt : '');
+          if (alt === line(was)) v.alt = line(now);
+          const left = typeof v.alt === 'string' ? v.alt : '';
+          if (!line(left)) altReview.push({ ...place, reason: 'missing', alt: left });
+          else if (alt !== line(was) && alt !== line(now)) altReview.push({ ...place, reason: 'custom', alt: left });
         }
       }
       return { altReview };
@@ -636,8 +641,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       if (a.kind !== 'image') return {};
       // Another picture now shows wherever the image is used, so its suggested alt text, written for the old one, goes.
       // Every description a use carries over is listed for the author to check against the new picture (one with none
-      // too), as a replacement lists them; a decorative use and a background describe nothing. Collections' uses have no
-      // place in the list yet.
+      // too), as a replacement lists them; a decorative use and a background describe nothing. A picture in a post's
+      // text is listed too; the other entry uses have no place in the list yet.
       delete a.altSuggestion;
       const altReview: AltReview[] = [];
       for (const u of imageUses(state, op.assetId)) {
@@ -645,6 +650,11 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         if (!u.place || !v || u.background || v.decorative) continue;
         const alt = typeof v.alt === 'string' ? v.alt : '';
         altReview.push({ ...u.place, reason: alt.trim() ? 'custom' : 'missing', alt });
+      }
+      for (const { value: v, place } of entryBodyImages(state, op.assetId)) {
+        if (v.decorative) continue;
+        const alt = typeof v.alt === 'string' ? v.alt : '';
+        altReview.push({ ...place, reason: alt.trim() ? 'custom' : 'missing', alt });
       }
       return { altReview };
     }
@@ -821,9 +831,15 @@ const entrySharingImage = (e: EntryDoc): string | undefined => {
   return typeof id === 'string' && id ? id : undefined;
 };
 
-/** The pictures in entries' text showing `assetId`, as the values a replacement changes. */
-function entryBodyImages(state: ProjectState, assetId: string): Array<{ assetId: string | null; alt: string; decorative?: boolean }> {
-  return collectionEntries(state).flatMap((e) => (Array.isArray(e.body) ? e.body.filter((b) => b && typeof b === 'object' && b.type === 'image' && b.assetId === assetId) : [])) as Array<{ assetId: string; alt: string; decorative?: boolean }>;
+/** The pictures in entries' text showing `assetId`, as the values a replacement changes, each with its place. */
+function entryBodyImages(state: ProjectState, assetId: string): Array<{ value: { assetId: string | null; alt: string; decorative?: boolean }; place: EntryPlace }> {
+  const out: Array<{ value: { assetId: string | null; alt: string; decorative?: boolean }; place: EntryPlace }> = [];
+  for (const [collectionId, c] of Object.entries(state.collections ?? {}))
+    for (const [entryId, e] of Object.entries(c.entries))
+      (Array.isArray(e.body) ? e.body : []).forEach((b, i) => {
+        if (b && typeof b === 'object' && b.type === 'image' && b.assetId === assetId) out.push({ value: b, place: { collectionId, entryId, path: ['body', i] } });
+      });
+  return out;
 }
 
 /**
