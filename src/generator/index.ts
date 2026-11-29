@@ -142,7 +142,8 @@ import { webMcpOn } from '@shared/webmcp';
 import { headCodeWithoutComments, siteGlobalCss, siteHeadCode } from '@shared/site-code';
 import { integrationHead } from '@shared/integrations';
 import { adaptedForm, declaresFormTool, formTool, pageToolNames, shellToolNames, showsSiteSearch, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
-import { graphScript, inGenerationRun, perRun } from './structured-data';
+import { BREADCRUMB_CONTEXT, documentTrail, graphScript, inGenerationRun, perRun, searchPageRoute, treeShowsBreadcrumb } from './structured-data';
+import type { TrailStep } from './seo-graph';
 import { RSS_PATH, feedLink, generateRssFeed } from './rss';
 import { siteTwitterHandle } from '@shared/site-identity';
 
@@ -4614,6 +4615,18 @@ function heroPreload(ctx: EmitCtx): string | null {
   return `\t<link rel="preload" as="image" fetchpriority="high"${attrs} />`;
 }
 
+/**
+ * The lines of a document's script that hand its trail from Home (structured-data.ts documentTrail) to the sections
+ * that show it, as the Svelte context BREADCRUMB_CONTEXT: only while `tree` shows a component that reads it, and the
+ * document has somewhere above it to lead back to. Empty otherwise, so every other page is written as before.
+ */
+export function breadcrumbContext(state: ProjectState, tree: NodeTree, steps: (state: ProjectState) => TrailStep[]): { imports: string; script: string } | null {
+  if (!treeShowsBreadcrumb(state, tree)) return null;
+  const trail = steps(state);
+  if (!trail.length) return null;
+  return { imports: `\timport { setContext as so_setContext } from 'svelte';`, script: `\tso_setContext(${js(BREADCRUMB_CONTEXT)}, ${js(trail)});` };
+}
+
 export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
   const file = pageFile(page);
   const { tree, loops } = prepareLoops(state, page, { state, pageId: page.id });
@@ -4662,8 +4675,10 @@ export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateO
   // its FAQ and contact sections. A page search engines are asked not to list, or one with no public URL, has none.
   const graph = graphScript(state, { kind: 'page', pageId: page.id });
   if (graph) head.push(`\t{@html ${js(graph)}}`);
-  const imports = [renderImports(ctx.imports), hero ? HERO_ASSET_IMPORT : ''].filter(Boolean).join('\n');
-  const script = [imports, editingState(ctx).trimEnd()].filter(Boolean).join('\n\n');
+  // The trail from Home, for a breadcrumb the page shows (intro.page's).
+  const crumbs = breadcrumbContext(state, page, (s) => documentTrail(s, { kind: 'page', pageId: page.id }));
+  const imports = [renderImports(ctx.imports), hero ? HERO_ASSET_IMPORT : '', crumbs?.imports ?? ''].filter(Boolean).join('\n');
+  const script = [imports, crumbs?.script ?? '', editingState(ctx).trimEnd()].filter(Boolean).join('\n\n');
   return (
     HEADER_NOTE(`siteorigin/pages/${page.id}.json`) +
     (script ? `<script>\n${script}\n</script>\n\n` : '') +
@@ -4695,8 +4710,10 @@ export function generateIsolatedInstance(state: ProjectState, file: string, node
     fallbackShown: node.id
   };
   const markup = emitNode(ectx, node.id);
-  const imports = renderImports(ectx.imports);
-  return `<!-- SiteOrigin Builder's isolated preview of one component. Editor-only: never part of the website. -->\n<script>\n${imports}\n${editingState(ectx)}</script>\n\n<main id="main">\n${markup}\n</main>\n`;
+  // A placement on a page shows that page's breadcrumb, as the page does.
+  const crumbs = pageId ? breadcrumbContext(state, ectx.tree, (s) => documentTrail(s, { kind: 'page', pageId })) : null;
+  const imports = [renderImports(ectx.imports), crumbs?.imports ?? ''].filter(Boolean).join('\n');
+  return `<!-- SiteOrigin Builder's isolated preview of one component. Editor-only: never part of the website. -->\n<script>\n${imports}\n${crumbs ? `${crumbs.script}\n` : ''}${editingState(ectx)}</script>\n\n<main id="main">\n${markup}\n</main>\n`;
 }
 
 /**
@@ -5014,6 +5031,9 @@ const ENGLISH = ${JSON.stringify(english)};
 /** Home in each language it has a version in besides the default Home, by lower-case language code. */
 const HOME = ${JSON.stringify(home, null, '\t')};
 
+/** The page that searches the site for the words in its address ("?q="), where the header's search link leads, or null. */
+const SEARCH = ${js(searchPageRoute(state))};
+
 const LANGUAGE = 'siteorigin:visitor-language';
 
 /** Makes the components below the caller speak the language \`language()\` gives. The site's layout calls it. */
@@ -5051,6 +5071,14 @@ export function visitorHome() {
 		const code = String(language?.() ?? SITE).toLowerCase();
 		return Object.hasOwn(HOME, code) ? HOME[code] : '/';
 	};
+}
+
+/**
+ * The address of the site's search page (structured-data.ts searchPageRoute): the first page in site order that shows
+ * a search reading the words in its address, or null while there is none. It goes through resolve() from $app/paths.
+ */
+export function visitorSearch() {
+	return SEARCH;
 }
 
 /** The language whose wording the page uses: its own, or the site's when the site has none in it. */
@@ -5197,8 +5225,9 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
   const graph = graphScript(state, { kind: 'entry', collectionId, entryId });
   if (graph) head.push(`\t{@html ${js(graph)}}`);
   if (hasMarkdownMirror(state, { kind: 'entry', collectionId, entryId })) head.push(MARKDOWN_ALTERNATE);
-  const imports = [renderImports(ctx.imports), hero ? HERO_ASSET_IMPORT : ''].filter(Boolean).join('\n');
-  const script = [imports, editingState(ctx).trimEnd()].filter(Boolean).join('\n\n');
+  const crumbs = breadcrumbContext(state, tree, (s) => documentTrail(s, { kind: 'entry', collectionId, entryId }));
+  const imports = [renderImports(ctx.imports), hero ? HERO_ASSET_IMPORT : '', crumbs?.imports ?? ''].filter(Boolean).join('\n');
+  const script = [imports, crumbs?.script ?? '', editingState(ctx).trimEnd()].filter(Boolean).join('\n\n');
   // An entry's text, whatever it holds, gets the article's rules.
   const article = toRichText(entry.body).length > 0;
   return (

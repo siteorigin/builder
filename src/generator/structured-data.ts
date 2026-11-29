@@ -12,21 +12,22 @@
  * Only what visitors are shown or the author set for the public is written: nothing from the project's private brief
  * or notes.
  */
-import type { NodeTree, ProjectState } from '@shared/types';
-import type { SeoSubject } from '@shared/seo';
+import type { ComponentDefinition, InstanceNode, NodeTree, ProjectState } from '@shared/types';
+import { isBindingRef } from '@shared/types';
+import type { EffectiveSeo, SeoSubject } from '@shared/seo';
 import { isArticleDate } from '@shared/articles';
 import { partsShown } from '@shared/page-shell';
 import { isHomeVersion } from '@shared/languages';
 import { seoText } from '@shared/seo';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
-import { buildArchiveGraph, buildSeoGraph, graphScriptText, type GraphContribution, type GraphContributor, type JsonValue, type SeoGraph } from './seo-graph';
+import { buildArchiveGraph, buildSeoGraph, graphScriptText, trail, type GraphContribution, type GraphContributor, type JsonValue, type SeoGraph, type TrailStep } from './seo-graph';
 import { derived } from './cache';
 import { archiveMetadata, createSeoResolver, type SeoResolver } from './seo-metadata';
 import { siteArchives } from './archive';
 import type { ArchivePage } from '@shared/archives';
 import { publicUrl } from '@shared/public-url';
-import { structuredContent } from './checks';
-import { searchesFromAddress } from './search';
+import { codeReaches, structuredContent, walkRendered } from './checks';
+import { hiddenEverywhere, searchesFromAddress } from './search';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
 
 /** One value, or several. */
@@ -161,15 +162,47 @@ const typedPage: GraphContributor = ({ state, meta, ids }) => {
   return { nodes: [{ ...entity('howto'), step: facts.steps!.map((text, i) => ({ '@type': 'HowToStep', position: i + 1, text })), publisher }] };
 };
 
-/** Whether a tree shows a component that searches from its page's address, in its own content or a design inside it. */
-function treeSearches(state: ProjectState, tree: NodeTree | undefined, seen = new Set<string>()): boolean {
+/**
+ * Whether a tree places code that `picks` takes, anywhere in it: in its own content, a design inside it, or the code of
+ * a design converted to code that places one (which `reaches` takes). A plain scan of what is stored, so it also finds
+ * what only shows in a loop, for some visitor state or in an unused slot fallback.
+ */
+function placesCode(
+  state: ProjectState,
+  tree: NodeTree | undefined,
+  picks: (def: ComponentDefinition, n: InstanceNode) => boolean,
+  reaches: (def: ComponentDefinition) => boolean,
+  reached = new Map<string, boolean>(),
+  seen = new Set<string>()
+): boolean {
   for (const n of Object.values(tree?.nodes ?? {})) {
-    if (n?.kind !== 'instance' || typeof n.definitionId !== 'string' || seen.has(n.definitionId)) continue;
-    seen.add(n.definitionId);
+    if (n?.kind !== 'instance' || typeof n.definitionId !== 'string') continue;
     const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-    if (searchesFromAddress(def) || (def?.tree && treeSearches(state, def.tree, seen))) return true;
+    if (!def) continue;
+    if (picks(def, n)) return true;
+    if (seen.has(def.id)) continue;
+    seen.add(def.id);
+    if (def.kind === 'code' ? codeReaches(state, def, reaches, reached) : placesCode(state, def.tree, picks, reaches, reached, seen)) return true;
   }
   return false;
+}
+
+/**
+ * Whether a tree shows a component that searches from its page's address where visitors see it: placed there
+ * (placesCode, a cheap scan first), and rendered, which leaves out a branch its condition leaves out, a slot's fallback
+ * while the slot is filled, and a layer hidden at every screen size (search.ts hiddenEverywhere).
+ */
+function treeSearches(state: ProjectState, tree: NodeTree | undefined, reached = new Map<string, boolean>()): boolean {
+  if (!tree || !Array.isArray(tree.rootIds) || !tree.nodes || !placesCode(state, tree, (def) => searchesFromAddress(def), searchesFromAddress, reached)) return false;
+  let found = false;
+  walkRendered(state, tree, {
+    kept: true,
+    prune: (n) => found || (!!n && typeof n === 'object' && hiddenEverywhere(n.kind === 'instance' ? n.overrides?.root : n.styles)),
+    code: (def) => {
+      if (!found && (searchesFromAddress(def) || (def.kind === 'code' && codeReaches(state, def, searchesFromAddress, reached)))) found = true;
+    }
+  });
+  return found;
 }
 
 /**
@@ -177,16 +210,99 @@ function treeSearches(state: ProjectState, tree: NodeTree | undefined, seen = ne
  * site order that shows a search reading them, in its content or the shared header or footer it shows, preferring one
  * search engines may list. None when no page on the website shows one.
  */
-export function searchPageUrl(state: ProjectState, resolver: SeoResolver): string | null {
-  let fallback: string | null = null;
+function searchPage(state: ProjectState, resolver: SeoResolver): EffectiveSeo | null {
+  // Nothing installed searches, or leads to code that does: no page can.
+  const reached = new Map<string, boolean>();
+  if (!Object.values(state.components).some((d) => !!d && (searchesFromAddress(d) || (d.kind === 'code' && codeReaches(state, d, searchesFromAddress, reached))))) return null;
+  // The shared header and footer, each read once for every page that shows it.
+  const shell = new Map<string, boolean>();
+  const shellSearches = (part: string) => shell.get(part) ?? shell.set(part, treeSearches(state, state.site.shell[part as keyof typeof state.site.shell], reached)).get(part)!;
+  let fallback: EffectiveSeo | null = null;
   for (const doc of resolver.published()) {
-    if (doc.subject.kind !== 'page' || !doc.url) continue;
+    if (doc.subject.kind !== 'page') continue;
     const page = state.pages[doc.subject.pageId];
-    if (!treeSearches(state, page) && !partsShown(page).some((part) => treeSearches(state, state.site.shell[part]))) continue;
-    if (doc.visibility.indexable) return doc.url;
-    fallback ??= doc.url;
+    if (!treeSearches(state, page, reached) && !partsShown(page).some(shellSearches)) continue;
+    if (doc.visibility.indexable) return doc;
+    fallback ??= doc;
   }
   return fallback;
+}
+
+/** The search page's public URL (searchPage), for the website's SearchAction: none without a public URL. */
+export function searchPageUrl(state: ProjectState, resolver: SeoResolver): string | null {
+  return searchPage(state, resolver)?.url ?? null;
+}
+
+/**
+ * The search page's address on the site ("/search/"), whether or not the site has a public URL yet: where the shared
+ * header's search link leads. Null when no page on the website shows a search that reads the words in its address.
+ */
+export function searchPageRoute(state: ProjectState): string | null {
+  return derived(state, 'search-page-route', (t) => searchPage(t, resolverFor(t))?.route ?? null, { opaque: true });
+}
+
+/** The Svelte context a document hands its trail from Home to the sections that show it (see breadcrumbContext). */
+export const BREADCRUMB_CONTEXT = 'siteorigin:breadcrumb';
+/** Code that reads the trail: it names the context, however it quotes it. */
+const READS_TRAIL = /['"`]siteorigin:breadcrumb['"`]/;
+
+/** Whether a code component shows its document's trail from Home: its code reads BREADCRUMB_CONTEXT. */
+export function readsBreadcrumb(def: ComponentDefinition | undefined): boolean {
+  return !!def && def.kind === 'code' && typeof def.source === 'string' && READS_TRAIL.test(def.source);
+}
+
+/**
+ * Whether a tree shows a breadcrumb: it places a component that reads its document's trail (placesCode), switched on
+ * where it has a Show breadcrumb switch (theme's intro.page). A switch bound to anything (a design's property, state)
+ * counts as on, and so does a reader placed by a design converted to code, whatever that code sets.
+ */
+export function treeShowsBreadcrumb(state: ProjectState, tree: NodeTree | undefined): boolean {
+  const on = (def: ComponentDefinition, n: InstanceNode) => {
+    if (!readsBreadcrumb(def)) return false;
+    const schema = Object.hasOwn(def.properties ?? {}, BREADCRUMB_SWITCH) ? def.properties[BREADCRUMB_SWITCH] : undefined;
+    if (!schema) return true;
+    const value = Object.hasOwn(n.props ?? {}, BREADCRUMB_SWITCH) ? n.props[BREADCRUMB_SWITCH] : schema.default;
+    return value === true || isBindingRef(value);
+  };
+  return placesCode(state, tree, on, readsBreadcrumb);
+}
+
+/** The switch that shows a theme component's breadcrumb. */
+const BREADCRUMB_SWITCH = 'showBreadcrumbs';
+
+/**
+ * The trail from Home a page or entry shows its visitors (seo-graph.ts trail, the same steps as its BreadcrumbList),
+ * with or without a public URL, drafts included so the editor shows a draft's. Empty on Home, which has nowhere above
+ * it to lead back to. Worked out once per project state in a cached run, as the graph is.
+ */
+export function documentTrail(state: ProjectState, subject: SeoSubject): TrailStep[] {
+  const key = subject.kind === 'page' ? `trail:page:${subject.pageId}` : `trail:entry:${subject.collectionId}:${subject.entryId}`;
+  return derived(
+    state,
+    key,
+    (t) => {
+      const resolver = resolverFor(t);
+      const meta = resolver.resolve(subject);
+      const steps = meta ? trail(t, resolver, meta) : [];
+      return steps.length > 1 ? steps : [];
+    },
+    { opaque: true }
+  );
+}
+
+/** The trail from Home one page of a collection's index or category archive shows, as documentTrail's. */
+export function archiveTrail(state: ProjectState, collectionId: string, route: string): TrailStep[] {
+  return derived(
+    state,
+    `trail:archive:${collectionId}:${route}`,
+    (t) => {
+      const resolver = resolverFor(t);
+      const archive = archiveAt(t, resolver, collectionId, route);
+      const steps = archive ? trail(t, resolver, archiveMetadata(t, archive)) : [];
+      return steps.length > 1 ? steps : [];
+    },
+    { opaque: true }
+  );
 }
 
 /** The search page each resolver's project has, worked out once for all the documents it resolves. */

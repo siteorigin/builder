@@ -122,11 +122,20 @@ export function graphIds(root: string, url: string, kind: EntityKind = 'Organiza
 /** The collection indexes of each resolver's project, worked out once for every entry's trail it resolves. */
 const archivesOf = new WeakMap<SeoResolver, ReturnType<typeof siteArchives>>();
 
+/** One step of a document's trail from Home: the name it goes by and its address on the site ("/systems/"). */
+export interface TrailStep {
+  name: string;
+  route: string;
+}
+
 /**
  * The trail from the Home page to a document: Home (in the document's language, when the Home page has a version in
- * it), the published pages its address is inside, its collection's index.
+ * it), the published pages its address is inside, its collection's index, and the document itself last. Home alone on
+ * Home. The graph's BreadcrumbList and the breadcrumb a page shows its visitors (intro.page) both read it, so the two
+ * always name the same steps. A Home with no name, on a site with none, goes by `homeName` (the graph's is its address;
+ * a visitor's breadcrumb says Home in the page's language).
  */
-function trail(state: ProjectState, resolver: SeoResolver, meta: GraphDocument, root: string): Array<{ name: string; url: string }> {
+export function trail(state: ProjectState, resolver: SeoResolver, meta: GraphDocument, homeName = ''): TrailStep[] {
   const site = state.site;
   const pageName = (id: string) => {
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
@@ -138,12 +147,12 @@ function trail(state: ProjectState, resolver: SeoResolver, meta: GraphDocument, 
   const route = meta.route.toLowerCase();
   // The Home page in another language heads its language's trail: a page's own language picks it, and an entry or
   // archive page (which is in the site's language) takes the one whose address its own is inside.
-  const versions = resolver.published().filter((d) => d.subject.kind === 'page' && d.subject.pageId !== site.homePageId && isHomeVersion(state, d.subject.pageId) && !!d.url);
+  const versions = resolver.published().filter((d) => d.subject.kind === 'page' && d.subject.pageId !== site.homePageId && isHomeVersion(state, d.subject.pageId));
   const pageOf = (d: GraphDocument) => (d.subject.kind === 'page' ? d.subject.pageId : '');
   const ofPage = () => (languageKey(meta.language) === languageKey(pageLanguage(site, home ?? {})) ? undefined : versions.find((d) => languageKey(d.language) === languageKey(meta.language)));
   const inside = () => versions.filter((d) => route.startsWith(d.route.toLowerCase())).sort((a, b) => b.route.length - a.route.length)[0];
   const local: GraphDocument | undefined = atHome ? (here === site.homePageId ? undefined : meta) : meta.subject.kind === 'page' ? ofPage() : inside();
-  const out = [local ? { name: pageName(pageOf(local)) || local.title, url: local.url! } : { name: (home && pageName(home.id)) || seoText(site.name) || root, url: root }];
+  const out: TrailStep[] = [local ? { name: pageName(pageOf(local)) || local.title, route: local.route } : { name: (home && pageName(home.id)) || seoText(site.name) || homeName, route: '/' }];
   if (atHome) return out;
   const steps: Array<{ route: string; name: string }> = [];
   for (const doc of resolver.published()) {
@@ -176,15 +185,14 @@ function trail(state: ProjectState, resolver: SeoResolver, meta: GraphDocument, 
   // Pages above a Home page in another language are above its whole trail.
   const top = local?.route.toLowerCase();
   if (top && route.startsWith(top)) steps.splice(0, steps.length, ...steps.filter((s) => s.route.length > top.length));
-  const base = root.replace(/\/$/, '');
-  for (const s of steps) out.push({ name: s.name, url: base + routeUrl(s.route) });
+  for (const s of steps) out.push({ name: s.name, route: s.route });
   const name =
     meta.subject.kind === 'page'
       ? pageName(meta.subject.pageId)
       : meta.subject.kind === 'archive'
         ? archiveWords(state, meta.subject).name
         : seoText(state.collections[meta.subject.collectionId]?.entries[meta.subject.entryId]?.title);
-  out.push({ name: name || meta.title, url: meta.url! });
+  out.push({ name: name || meta.title, route: meta.route });
   return out;
 }
 
@@ -258,7 +266,7 @@ function coreNodes(state: ProjectState, resolver: SeoResolver, meta: GraphDocume
   const breadcrumb: GraphNode = {
     '@type': 'BreadcrumbList',
     '@id': ids.breadcrumb,
-    itemListElement: trail(state, resolver, meta, root).map((step, i) => ({ '@type': 'ListItem', position: i + 1, name: step.name, item: step.url }))
+    itemListElement: trail(state, resolver, meta, root).map((step, i) => ({ '@type': 'ListItem', position: i + 1, name: step.name, item: root.replace(/\/$/, '') + routeUrl(step.route) }))
   };
   return [organization, website, webpage, breadcrumb];
 }

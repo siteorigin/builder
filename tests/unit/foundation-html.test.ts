@@ -905,6 +905,74 @@ describe('shell.header', () => {
       expect(empty).not.toContain('<span');
     }
   });
+
+  describe('search link (#1935)', () => {
+    const searchLink = (out: string) => /<a class="so-header__search\b[^"]*"[^>]*>[\s\S]*?<\/a>/.exec(out)?.[0];
+
+    it('shows only when set to, leading to the page with the site’s search and named for screen readers', () => {
+      expect(searchLink(html('shell.header'))).toBeUndefined();
+      expect(searchLink(html('shell.header', { showSearch: false }))).toBeUndefined();
+      // The Site search in this project is on Home.
+      const link = searchLink(html('shell.header', { showSearch: true }))!;
+      expect(link).toMatch(/^<a class="so-header__search\b[^"]*" href="\/"/);
+      expect(link).toMatch(/<svg\b[^>]*aria-hidden="true"/);
+      expect(link).toMatch(/<span class="so-visually-hidden[^"]*">Search this site<\/span>/);
+      expect(bundle.defs['shell.header'].properties.showSearch).toMatchObject({ type: 'boolean', default: false, label: 'Show search' });
+    });
+
+    it('marks the link current on the search page itself', () => {
+      const route = globalThis as { soTestRouteId?: string };
+      try {
+        route.soTestRouteId = '/';
+        expect(searchLink(html('shell.header', { showSearch: true }))).toMatch(/aria-current="page"/);
+        route.soTestRouteId = '/about';
+        expect(searchLink(html('shell.header', { showSearch: true }))).not.toMatch(/aria-current/);
+      } finally {
+        delete route.soTestRouteId;
+      }
+    });
+  });
+});
+
+describe('intro.page breadcrumb (#1935)', () => {
+  /** A business site with Systems and Flight control under it, each opening with a Page introduction. */
+  function nestedSite(showBreadcrumbs: boolean) {
+    const s = createStarterState('business', 'Test Studio', false);
+    return applyOperations(s, [
+      { type: 'site.update', baseUrl: '' },
+      { type: 'page.create', pageId: 'pg_systems', title: 'Systems', route: '/systems/' },
+      { type: 'page.create', pageId: 'pg_flight', title: 'Flight control', route: '/systems/flight-control/' },
+      { type: 'node.insert', owner: { kind: 'page', id: 'pg_flight' }, componentId: 'intro.page', index: 0, props: { showBreadcrumbs, heading: 'Flight control' } },
+      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'intro.page', index: 0, props: { showBreadcrumbs, heading: 'Welcome' } }
+    ]).state;
+  }
+  const crumbs = (out: string) => /<nav class="intro__breadcrumb\b[^"]*"[^>]*>[\s\S]*?<\/nav>/.exec(out)?.[0];
+
+  it('shows the trail from Home above the heading, every step but the page itself a link, with no public URL set', async () => {
+    const s = nestedSite(true);
+    const out = await renderRoute(s, 'pg_flight');
+    const nav = crumbs(out)!;
+    expect(nav).toBeTruthy();
+    // Named by a hidden element, and before the page's heading.
+    const named = /aria-labelledby="([^"]+)"/.exec(nav)![1];
+    expect(nav).toContain(`<span id="${named}" hidden="">Breadcrumb</span>`);
+    expect(out.indexOf('<nav class="intro__breadcrumb')).toBeLessThan(out.indexOf('<h1'));
+    const items = [...tags(nav, 'li')].map((li) => li.replace(/\s+/g, ' ').trim());
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatch(/^<a class="intro__crumb-link[^"]*" href="\/">[^<]+<\/a><span class="intro__crumb-sep[^"]*" aria-hidden="true">\/<\/span>$/);
+    expect(items[1]).toMatch(/^<a class="intro__crumb-link[^"]*" href="\/systems\/">Systems<\/a><span class="intro__crumb-sep[^"]*" aria-hidden="true">\/<\/span>$/);
+    expect(items[2]).toBe('<span aria-current="page">Flight control</span>');
+    expect(tags(nav, 'ol')).toHaveLength(1);
+  }, 60_000);
+
+  it('shows nothing while switched off, which it is by default, and nothing on Home', async () => {
+    expect(crumbs(await renderRoute(nestedSite(false), 'pg_flight'))).toBeUndefined();
+    const on = nestedSite(true);
+    expect(crumbs(await renderRoute(on, on.site.homePageId))).toBeUndefined();
+    // Without a page to hand it down (the component on its own), there is nothing to show either.
+    expect(crumbs(html('intro.page', { showBreadcrumbs: true }))).toBeUndefined();
+    expect(bundle.defs['intro.page'].properties.showBreadcrumbs).toMatchObject({ type: 'boolean', default: false, label: 'Show breadcrumb' });
+  }, 60_000);
 });
 
 describe('content.pages', () => {

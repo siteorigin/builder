@@ -59,7 +59,7 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.hero.centered': ['c6faf57b71670f091572bd3389043f32588c1cd828dace42bea0e0be36f84fea', '0c1a6f6586a9b18fba51e3deb1f51d4e455a71058e26e73218a496bcbd1b566e'],
   'foundation.hero.split': ['6e98286832e2e15f22bee32a5bd3455d7ade7ee41885403c3791e37224ff8214', '3adc804f83e05c8da7a313146762aa065f36de8951c358bdfa293eb76c2dcd57'],
   'foundation.hero.screenshot': ['d5ac31847e9795b4505d45f55f2b0a7248b2596964e1e13deb664452728cb420', 'aac48df502c2e450bc12cd269ee456978a29382199abd20130e60ebd1aca552d'],
-  'foundation.intro.page': ['5bcbc729da290f2897d9433bfed879b64f16018a1c320cf161ec949f1103ba2c', '9b8e7823abe333e11e403a147ff966f8d2f222d87e2cb427fe6a55a246468597'],
+  'foundation.intro.page': ['8f61514129fa0f8acfdd3d0685ef71f919b03cfa407fbf2e4adbbd8dfcceb28c', '41a8dd89675136a08fedc2b8c1b1c3051278f236aa0444e88bb68ae7b989ce82'],
   'foundation.content.text': ['3e48ad8808d88494b62f1eac246106098c15ff32bc62ee6d0be1e1ff4ad84a78', '4a819288230bcc5da1fbf598ed8bcfd38a2da47f9abf8c1788d52f2eaac31280'],
   'foundation.content.media': ['a4d6a86c1920ef3f2bc99a54e9e0d79014228865b441f110e05242d9035e29b3', 'ff605cdd827aa839d700274369dfe189187a49bfd75102bec7d8293bcaa2e7b5'],
   'foundation.content.article': ['8f7f98c470ffff32e854871e6658dfddd28bb9ec67e84b39fc53200aa6b3382d', 'd23d3541f1fd90a549c4ce694ef433e1ef7d2929fcfb15891f517e0a5ee20155'],
@@ -101,17 +101,19 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
  * no notice while it sticks (headerNotice).
  */
 export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.shell.header': ['8105a7dbf7c63077b79bdba2092d9bc38fbadeb1939d2ad29a78087efb95c097', '5c2ff40e7c0875d2da11917d3ee939fdcf61220579628f0be883e0698433ff32']
+  'foundation.shell.header': ['38bae4abc503364201308ec842a95781d85565dc845f3a5a852b77a7560fccff', 'da6586a09076be3c364f1911e1534b9430c1b14236c271c91e0ff2940e408429']
 };
 /**
  * What the checked header's script does for its phone menu, for a page served as plain HTML that shows the header
  * (staticHeaderPageIds), where that script never runs: choosing a link in the header closes the menu before the browser
  * follows it, so a section on the same page is not left under it (a link in its menu or notice, as the script's own
  * choice does: the brand, which that script leaves alone, keeps it open); Escape closes it, back to its button from inside the
- * header (or from nowhere); a press or focus outside the header closes it. One classic script in the page's head,
+ * header (or from nowhere); a press or focus outside the header closes it. Cmd+K or Ctrl+K outside a field follows the
+ * header's search link, as its script does, heard on the window after the page's own listeners. One classic script in
+ * the page's head,
  * listening on the document, so it needs no markup of its own and does nothing on a page where no menu is open.
  */
-export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const h=e.target instanceof Element?e.target.closest('.so-header__nav a[href], .so-header__notice a[href]')?.closest('.so-header'):null;if(h)close(h);});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);})();</script>`;
+export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const h=e.target instanceof Element?e.target.closest('.so-header__nav a[href], .so-header__notice a[href]')?.closest('.so-header'):null;if(h)close(h);});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);addEventListener('keydown',(e)=>{if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.shiftKey||!(e.key==='k'||e.key==='K')||e.ctrlKey===e.metaKey||e.composedPath().some((t)=>t instanceof Element&&t.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="searchbox"]')))return;const seen=(el)=>typeof el.checkVisibility==='function'?el.checkVisibility({visibilityProperty:true}):el.getClientRects().length>0;const a=[...d.querySelectorAll('.so-header__search')].find(seen);if(!a||[...d.querySelectorAll('dialog[open], [aria-modal="true"]')].some(seen))return;e.preventDefault();a.click();});})();</script>`;
 
 const STATIC_DIGESTS: ReadonlySet<string> = new Set(Object.values(STATIC_CODE).flat());
 const HEADER_DIGESTS: ReadonlySet<string> = new Set(Object.values(HEADER_CODE).flat());

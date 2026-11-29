@@ -15,11 +15,11 @@ import { BROWSE_COMPONENT_FILE, browseControls, browseIndexFile, browsesIndex, c
 import { siteLanguage } from '@shared/languages';
 import { routeDir } from '@shared/routes';
 import { visitorTextFor } from '@shared/visitor-text';
-import type { ProjectState } from '@shared/types';
+import type { NodeTree, ProjectState } from '@shared/types';
 import { derived } from './cache';
-import { HEADER_NOTE, RUNTIME_DIR, emitArchiveLayout, js, relImport, resolveImage, seoHead, type GenerateOptions } from './index';
+import { HEADER_NOTE, RUNTIME_DIR, breadcrumbContext, emitArchiveLayout, js, relImport, resolveImage, seoHead, type GenerateOptions } from './index';
 import { archiveMetadata } from './seo-metadata';
-import { archiveGraphScript } from './structured-data';
+import { archiveGraphScript, archiveTrail } from './structured-data';
 
 /** The route file of an archive page. */
 export function archiveFile(route: string): string {
@@ -200,7 +200,10 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   ];
   // The layout's own imports, each once (the layout may show pictures too).
   for (const line of layout?.imports ?? []) if (!imports.includes(line)) imports.push(line);
-  const script = [imports.join('\n'), layout?.script ?? ''].filter(Boolean).join('\n\n');
+  // The trail from Home, for a breadcrumb the layout shows (intro.page's).
+  const crumbs = layout ? breadcrumbContext(state, collection.settings.archiveTemplate as NodeTree, (s) => archiveTrail(s, collectionId, route)) : null;
+  if (crumbs) imports.push(crumbs.imports);
+  const script = [imports.join('\n'), crumbs?.script ?? '', layout?.script ?? ''].filter(Boolean).join('\n\n');
   if (here.term) uses.add('eyebrow');
   if (index) uses.add('trail');
   if (here.page > 1) uses.add('count');
