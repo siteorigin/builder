@@ -179,7 +179,8 @@ const INEXACT = 'it is a number too long to read exactly: write it in quotes, as
 const isBlank = (v: unknown) => v === null || (typeof v === 'string' && !v.trim());
 
 /** A number as a spreadsheet's cell holds one: digits with a point for any fraction ("1200", "-12.5", "3e2"), and nothing else. */
-const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+// Each run of digits has one place to end, so no cell, however long, takes the pattern long to read.
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const YES = /^(true|yes|y|1)$/i;
 const NO = /^(false|no|n|0)$/i;
 /** A day, alone or with a time of day after it ("2026-11-18", "2026-11-18T09:00:00Z", "2026-11-18 09:00+13:00"). */
@@ -300,20 +301,27 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
   const planned = new Set<string>();
   const given = new Map<number, string>();
   let untitled = 0;
-  // Whether a link or formatted text was left for the engine's check, which then runs whatever else is said.
+  // Whether a link or formatted text was left for the engine's check, which runs once nothing else is said.
   let deferred = false;
   const firstWith = new Map<string, number>();
+  // The records whose slug is refused: planned no further, since the slug is what says which entry they are.
+  const refused = new Set<number>();
   if (slugAt >= 0)
-    rows.forEach((cells, row) => {
+    table.rows.forEach((cells, row) => {
+      // As the file has it: a slug names an entry exactly, so nothing is taken off it (not even a formula's apostrophe).
       const cell = cells[slugAt];
       if (cell === undefined || isBlank(cell)) return;
-      // A JSON number is no slug: one written with more digits than a number holds would be read as another's.
-      if (typeof cell === 'number') return void problems.push(`${at(row, slugAt)}: a slug is text: write it in quotes.`);
-      const raw = textOf(cell)?.trim() ?? '';
-      const slug = raw ? normalizeRoute(raw).slice(1, -1) : '';
-      if (!slug || slug.includes('/') || validateSegment(slug)) return void problems.push(`${at(row, slugAt)}: “${raw.slice(0, 80)}” is not a slug. Use up to 60 lowercase letters, numbers and hyphens, starting with a letter or number.`);
+      const refuse = (message: string) => {
+        refused.add(row);
+        problems.push(message);
+      };
+      // Only text names an entry: a JSON number (which may be read as another's) or a yes-or-no names none.
+      if (typeof cell !== 'string') return refuse(`${at(row, slugAt)}: a slug is text: write it in quotes.`);
+      const raw = cell.trim();
+      const slug = normalizeRoute(raw).slice(1, -1);
+      if (!slug || slug.includes('/') || validateSegment(slug)) return refuse(`${at(row, slugAt)}: “${raw.slice(0, 80)}” is not a slug. Use up to 60 lowercase letters, numbers and hyphens, starting with a letter or number.`);
       const first = firstWith.get(lower(slug));
-      if (first !== undefined) return void problems.push(`${recordName(table, first)} and ${recordName(table, row).toLowerCase()} both have the slug “${slug}”: give each its own.`);
+      if (first !== undefined) return refuse(`${recordName(table, first)} and ${recordName(table, row).toLowerCase()} both have the slug “${slug}”: give each its own.`);
       firstWith.set(lower(slug), row);
       given.set(row, slug);
       if (bySlug.has(lower(slug))) return;
@@ -321,7 +329,7 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
       if (prefix !== undefined) {
         const route = `${prefix}${slug}/`;
         const holder = taken.get(lower(route)) ?? archiveRouteOwner(state, route);
-        if (holder) return void problems.push(`${at(row, slugAt)}: ${route} is already the address of ${holder.label}. Give the entry another slug.`);
+        if (holder) return refuse(`${at(row, slugAt)}: ${route} is already the address of ${holder.label}. Give the entry another slug.`);
       }
       planned.add(lower(slug));
     });
@@ -332,6 +340,7 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
     return !taken.has(lower(route)) && !archiveRouteOwner(state, route);
   };
   rows.forEach((cells, row) => {
+    if (refused.has(row)) return;
     const slug = given.get(row);
     const entry = slug !== undefined ? bySlug.get(lower(slug)) : undefined;
     if (entry) {
@@ -427,7 +436,10 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
     problems.unshift(
       `${untitled === rows.length ? (untitled === 1 ? 'The record' : `All ${untitled.toLocaleString('en')} records`) : `${untitled.toLocaleString('en')} of the records`} would be new entries, which need a title: choose the column with each entry’s title.`
     );
-  if (check && (!problems.length || deferred)) checkRecordImport(state, table, plan);
+  // The engine checks the whole import once nothing else stops it: checked beside other problems, a record left out for
+  // one would make the links to its entry look broken. Links and formatted text it alone can check are said to wait.
+  if (check && !problems.length) checkRecordImport(state, table, plan);
+  else if (check && deferred) problems.push('The links and formatted text in the file are checked once the problems above are fixed.');
   return plan;
 }
 

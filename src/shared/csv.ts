@@ -8,23 +8,31 @@
 /** The separators a spreadsheet's file is read with, the first winning a tie. */
 const SEPARATORS = [',', ';', '\t'] as const;
 
+/** How much of a file its separator is told from: its first row, which is never longer. */
+const SEPARATOR_SAMPLE = 64 * 1024;
+
 /**
- * The separator `text`'s first row is read with into the most fields, as parseCsv reads it with each: a comma unless
- * another gives more.
+ * The separator `text`'s first row is read with as parseCsv reads it: one that leaves no quote stray in a field (a
+ * quote a field only holds when another separator cut a quoted field apart) before one that does, then the one that
+ * gives the most fields. A comma unless another reads the row better.
  */
 export function csvSeparator(text: string): string {
+  const sample = text.slice(0, SEPARATOR_SAMPLE);
   let best: string = ',';
-  let most = 0;
+  let score = -1;
   for (const separator of SEPARATORS) {
-    let fields = 0;
+    let row: string[] | undefined;
     try {
-      fields = parseCsv(text, { separator, max: 1 })[0]?.length ?? 0;
+      row = parseCsv(sample, { separator, max: 1 })[0];
     } catch {
       // Read with this separator, the first row never ends: it is not the file's.
     }
-    if (fields > most) {
+    if (!row) continue;
+    const clean = !row.some((f) => f.includes('"'));
+    const s = (clean ? 1_000_000 : 0) + row.length;
+    if (s > score) {
       best = separator;
-      most = fields;
+      score = s;
     }
   }
   return best;

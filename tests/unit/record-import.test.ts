@@ -288,23 +288,39 @@ describe('planning an import into a structured collection', () => {
     expect(toEntry.collections.courses.entries.en_summer01.values.site).toEqual({ type: 'entry', target: 'en_summer01', newTab: true });
   });
 
-  it('refuses a JSON number as a slug, and one too long to read exactly as text', () => {
-    const s = applyOperations(courses(), [{ type: 'entry.create', collectionId: 'courses', entryId: 'en_one00001', title: 'One', slug: '1' }] as EditOperation[]).state;
-    // 1.0000000000000001 is read as 1, another entry's slug: no number names an entry.
-    const table = readJsonTable('c.json', '[{"slug":1.0000000000000001,"title":"A"},{"title":"B","code":12345678901234567890,"excerpt":9007199254740993}]');
-    expect(planRecordImport(s, 'courses', table, ['slug', 'title', 'field:code', 'excerpt'], 'update').problems).toEqual([
+  it('names an entry by a slug written as text alone, exactly as the file has it', () => {
+    const s = applyOperations(courses(), [
+      { type: 'entry.create', collectionId: 'courses', entryId: 'en_one00001', title: 'One', slug: '1' },
+      { type: 'entry.create', collectionId: 'courses', entryId: 'en_true0001', title: 'True', slug: 'true' }
+    ] as EditOperation[]).state;
+    // 1.0000000000000001 is read as 1, another entry's slug: no number, nor yes-or-no, names an entry.
+    const table = readJsonTable('c.json', '[{"slug":1.0000000000000001,"title":"A"},{"title":"B","code":12345678901234567890,"excerpt":9007199254740993},{"slug":true,"title":"C"}]');
+    const p = planRecordImport(s, 'courses', table, ['slug', 'title', 'field:code', 'excerpt'], 'update');
+    expect(p.problems).toEqual([
       'Record 1, slug: a slug is text: write it in quotes.',
+      'Record 3, slug: a slug is text: write it in quotes.',
       'Record 2, excerpt: it is a number too long to read exactly: write it in quotes, as text.',
       'Record 2, code: it is a number too long to read exactly: write it in quotes, as text.'
     ]);
+    // A refused slug's record is planned no further: not as a new entry, nor as the entry it might have meant.
+    expect(p.records).toEqual([]);
+    // A spreadsheet's apostrophe is part of a slug cell: it names no entry, and the slug is refused.
+    expect(plan(courses(), [['slug', 'title'], ["'\tsummer", 'X']], 'update').problems).toEqual(['Row 2, slug: “\'\tsummer” is not a slug. Use up to 60 lowercase letters, numbers and hyphens, starting with a letter or number.']);
+  });
+
+  it('reads a long cell that is no number at once', () => {
+    const started = Date.now();
+    const p = plan(courses(), [['title', 'tuition'], ['A', `${'1'.repeat(32 * 1024)}a`]]);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(p.problems[0]).toMatch(/^Row 2, tuition: “1{40}” is not a number/);
   });
 
   it('says a link the engine refuses beside the other problems, keeps a link turned off, and an own value of spaces', () => {
     const s = courses();
+    // Checked beside another problem, a link would be checked against an import missing that problem's record: it waits, and says so.
     const both = plan(s, [['title', 'site', 'tuition'], ['A', 'nowhere', '1'], ['B', '', '1,200']]);
-    expect(both.problems).toHaveLength(2);
-    expect(both.problems[0]).toMatch(/^Row 3, tuition: /);
-    expect(both.problems[1]).toMatch(/^Row 2: “A” → Course site: "nowhere"/);
+    expect(both.problems).toEqual(['Row 3, tuition: “1,200” is not a number written with digits and a point, such as 1200 or 12.5.', 'The links and formatted text in the file are checked once the problems above are fixed.']);
+    expect(plan(s, [['title', 'site', 'tuition'], ['A', 'nowhere', '1'], ['B', '', '1200']]).problems[0]).toMatch(/^Row 2: “A” → Course site: "nowhere"/);
     const off = planRecordImport(s, 'courses', readJsonTable('c.json', '[{"title":"A","site":{"type":"none","target":""}}]'), ['title', 'field:site'], 'skip');
     expect(off.problems).toEqual([]);
     const lines = applyOperations(courses(), [{ type: 'collection.update', collectionId: 'courses', fields: { notes: { type: 'string', label: 'Notes', default: 'None yet', multiline: true } } }, { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', values: { notes: '\n' } }] as EditOperation[]).state;

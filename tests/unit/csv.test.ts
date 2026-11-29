@@ -36,6 +36,10 @@ describe('reading a CSV file', () => {
     expect(csvSeparator('5" size;title\n')).toBe(';');
     expect(csvSeparator('"a;b;c ""x"" d",e\n')).toBe(',');
     expect(csvSeparator('title;5,"wide;duration\nA;1;2\n')).toBe(';');
+    // A quoted field holding semicolons is one field: a comma file, though semicolons would cut it into more.
+    expect(csvSeparator('slug,title,"S;M;L;XL"\n')).toBe(',');
+    // Told from the first row alone, however long the file.
+    expect(csvSeparator(`a;b\n"${'x'.repeat(5_000_000)}`)).toBe(';');
     expect(parseCsv('title;5,"wide;duration\nA;1;2\n')).toEqual([['title', '5,"wide', 'duration'], ['A', '1', '2']]);
   });
 
