@@ -501,6 +501,8 @@ export interface LocalWorkspaceState {
   chatDrafts?: Record<string, string>;
   /** Library images attached to those unsent messages, by asset ID, keyed the same way. */
   chatImages?: Record<string, string[]>;
+  /** Text files attached to those unsent messages (#1925), keyed the same way: kept whole, since nothing else holds them. */
+  chatTextFiles?: Record<string, ChatTextFile[]>;
   /** The AI conversations in which the author allowed the whole site, by ID (#1412): they keep it when reopened. */
   chatSiteGrants?: Record<string, true>;
   /** The AI conversation that was open, shown again (with its draft) when the project reopens. */
@@ -875,6 +877,11 @@ export interface ChatContext {
   viewport: number;
   /** Library images the author attached to the request, by asset ID. The AI is told their names and IDs alone, never the pictures or their files (search_assets reads what the library says about them). */
   assetIds?: string[];
+  /**
+   * Text files the author attached as source copy (#1925), each its name and exact text as it was when attached. The
+   * AI is given their names and text like the message's own words; they are never imported into Assets or exported.
+   */
+  textFiles?: ChatTextFile[];
   /** Absent in messages sent before questions existed, which were all edits. */
   mode?: ChatMode;
   /** What the request is for, when the editor says: "component" builds a new project component (Create component). */
@@ -905,6 +912,14 @@ export interface ChatImageRef {
   kind?: 'document';
   /** What a document is ("PDF", "Excel spreadsheet"). */
   format?: string;
+}
+
+/** A text file attached to a message as source copy (#1925): its name and its text as read when it was attached. */
+export interface ChatTextFile {
+  /** `tf_` and a short random ID: two files with the same name are told apart by it. */
+  id: string;
+  name: string;
+  text: string;
 }
 
 export interface ChatActivity {
@@ -1396,6 +1411,8 @@ export interface PostImportResult {
   firstEntryId?: string;
   /** Whether the new blog's link joined the header menu; absent when none was asked for. */
   addedToNavigation?: boolean;
+  /** Whether it joined the footer's links (#1882); absent when none was asked for. */
+  addedToFooter?: boolean;
   /** The pictures that did not come through (the library refused them): the file, the posts that show it, and why. */
   notes?: Array<{ file: string; posts: string[]; reason: string }>;
   message?: string;
@@ -2045,6 +2062,12 @@ export interface BuilderApi {
      * `recipient` is the model the composer named for it: a run that would go to another one sends nothing.
      */
     send(text: string, context: ChatContext, conversationId?: string, recipient?: Recipient): Promise<{ ok: boolean; runId?: string; message?: string }>;
+    /**
+     * Choose text files to attach to a message (#1925): Markdown, text, CSV, TSV or JSON, each read and checked once.
+     * `files` are those that can be attached (without IDs: the message gives them theirs); `refused` says why each
+     * other one can't be. Null when nothing was chosen.
+     */
+    chooseTextFiles(): Promise<{ files: Array<{ name: string; text: string }>; refused: string[] } | null>;
     /** Stop the AI. Given the request's ID, resolves once that request has ended and its changes are
      *  rolled back; `stopped` is false when it had already ended (or another request is running). */
     stop(): Promise<void>;

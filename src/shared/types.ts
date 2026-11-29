@@ -5,7 +5,7 @@
  * Svelte routes, components and stylesheets are derived from them by the generator.
  */
 import { LATEST_SCHEMA_VERSION } from './migrations';
-import type { RichListType, RichText } from './richtext';
+import type { RichListType, RichSpan, RichText } from './richtext';
 import type { CrawlerPolicy } from './crawler-policy';
 import type { CollectionQuery } from './collection-query';
 
@@ -414,17 +414,26 @@ export interface PageTeaser {
   image?: string;
 }
 /**
- * A table of plain text: named columns and rows whose cells are keyed by column ID, so moving or removing a
- * column keeps every other cell where it belongs. IDs are local to the table (`col_…`, `row_…`).
+ * A table: named columns and rows whose cells are keyed by column ID, so moving or removing a column keeps every
+ * other cell where it belongs. IDs are local to the table (`col_…`, `row_…`). A column's name is plain text; a cell
+ * is one line of words that may be bold, italic or linked (a booking page, a PDF on another site).
  */
 export interface TableColumn {
   id: string;
   label: string;
+  /**
+   * Where the column's header and cells sit across it. Absent: at the start, as text reads. `end` lines figures up
+   * on their last digit (prices, times, capacities) with every digit the same width.
+   */
+  align?: TableAlign;
 }
+/** A column's alignment other than the start (the default, which is stored as no alignment at all). */
+export type TableAlign = 'center' | 'end';
+export const TABLE_ALIGNS: readonly TableAlign[] = ['center', 'end'];
 export interface TableRow {
   id: string;
-  /** One text per column, keyed by column ID. */
-  cells: Record<string, string>;
+  /** One cell per column, keyed by column ID: its words as spans, as one paragraph of rich text holds them (`[]` when empty). */
+  cells: Record<string, RichSpan[]>;
 }
 export interface TableValue {
   columns: TableColumn[];
@@ -587,8 +596,9 @@ export interface IconNode extends NodeBase {
 }
 /**
  * How a divider is drawn: `line` (the default, also when absent) is a plain rule, a real separator. The others are
- * decorative bands drawn as inline SVG in the divider's text color, hidden from assistive technology: `angle` and
- * `wave` are section transitions, `icon` is a hairline either side of an icon.
+ * decorative rules inside content, drawn in the divider's text color and hidden from assistive technology: `wave` a
+ * fine wavy line and `angle` a fine zigzag one (see the generator's BAND_PATHS), `icon` a hairline either side of an
+ * icon.
  */
 export const DIVIDER_SHAPES = ['line', 'angle', 'wave', 'icon'] as const;
 export type DividerShape = (typeof DIVIDER_SHAPES)[number];

@@ -1,0 +1,233 @@
+/**
+ * The shared footer keeps up with the site (#1882): a page or collection added to the site's menus joins the footer's
+ * links as well as the header's, and the footer's tagline follows the site's description while it says it.
+ */
+import { describe, expect, it } from 'vitest';
+import type { InstanceNode, LinkValue, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { shellMenu } from '@engine/tree';
+import { followNote, followsSiteDescription, siteDescriptionNote } from '@shared/site-name';
+import { visibleReach } from '@agent/preview-check';
+
+const apply = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops);
+const run = (s: ProjectState, ...ops: EditOperation[]) => apply(s, ...ops).state;
+type Row = { id: string; label: string; link: LinkValue; sub?: boolean };
+const links = (s: ProjectState, part: 'header' | 'footer') => {
+  const menu = shellMenu(s, part)!;
+  return (menu.node.props.links ?? menu.schema.default) as Row[];
+};
+const labels = (s: ProjectState, part: 'header' | 'footer') => links(s, part).map((l) => l.label);
+const footer = (s: ProjectState) => s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+const setFooterLinks = (s: ProjectState, value: unknown) => run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer(s).id, prop: 'links', value: value as LinkValue[] });
+
+describe('pages and collections added to the site menus', () => {
+  it('fills a Blank site’s footer links as its header menu fills, the blog’s link included', () => {
+    let s = createStarterState('blank', 'Harbour Bakery', false);
+    expect(labels(s, 'footer')).toEqual(['Home']);
+    const about = apply(s, { type: 'page.create', title: 'About', addToNavigation: true });
+    expect(about.results[0]).toMatchObject({ addedToNavigation: true, addedToFooter: true });
+    s = run(about.state, { type: 'page.create', title: 'Contact', addToNavigation: true });
+    const made = apply(s, { type: 'collection.create', collectionId: 'posts', addToNavigation: true });
+    expect(made.results[0]).toMatchObject({ addedToNavigation: true, addedToFooter: true });
+    s = made.state;
+    expect(labels(s, 'header')).toEqual(['Home', 'About', 'Contact', 'Blog']);
+    expect(labels(s, 'footer')).toEqual(['Home', 'About', 'Contact', 'Blog']);
+    const row = links(s, 'footer')[1];
+    expect(row.link).toEqual({ type: 'page', target: about.results[0].pageId });
+    expect(row.sub).not.toBe(true);
+    expect(links(s, 'footer')[3].link).toEqual({ type: 'collection', target: 'posts' });
+    // Each row is the footer's own, with an ID of its own.
+    expect(new Set(links(s, 'footer').map((l) => l.id)).size).toBe(4);
+  });
+
+  it('keeps the footer as it is when the page or collection is not added to the menus', () => {
+    const s = createStarterState('blank', 'Harbour Bakery', false);
+    const page = apply(s, { type: 'page.create', title: 'About' });
+    expect(page.results[0]).not.toHaveProperty('addedToFooter');
+    const blog = apply(page.state, { type: 'collection.create', collectionId: 'posts' });
+    expect(blog.results[0]).not.toHaveProperty('addedToFooter');
+    expect(links(blog.state, 'footer')).toEqual(links(s, 'footer'));
+  });
+
+  it('keeps the footer’s own links, and its order, and adds the new one after them', () => {
+    let s = createStarterState('business', 'Riverside Studio', false);
+    const [home, , contact] = links(s, 'footer');
+    s = setFooterLinks(s, [contact, { label: 'Privacy', link: { type: 'url', target: 'https://example.com/privacy' } }, home]);
+    const before = links(s, 'footer');
+    s = run(s, { type: 'page.create', title: 'Services', addToNavigation: true });
+    expect(labels(s, 'footer')).toEqual(['Contact', 'Privacy', 'Home', 'Services']);
+    expect(links(s, 'footer').slice(0, 3)).toEqual(before);
+  });
+
+  it('leaves a page inside another out of the footer, which lists the top level, and says nothing about it', () => {
+    let s = createStarterState('business', 'Riverside Studio', false);
+    const about = s.site.pageOrder.find((id) => s.pages[id].title === 'About')!;
+    const r = apply(s, { type: 'page.create', title: 'Team', route: '/about/team/', addToNavigation: true });
+    expect(r.results[0]).toMatchObject({ addedToNavigation: true });
+    expect(r.results[0]).not.toHaveProperty('addedToFooter');
+    s = r.state;
+    expect(labels(s, 'footer')).toEqual(['Home', 'About', 'Contact']);
+    // The header takes it under About's link, as before.
+    expect(links(s, 'header').find((l) => l.label === 'Team')).toMatchObject({ sub: true });
+    expect(links(s, 'header').findIndex((l) => l.label === 'Team')).toBe(links(s, 'header').findIndex((l) => (l.link as { target?: string }).target === about) + 1);
+  });
+
+  it('adds the link to the footer when the header menu is full, and to neither menu the other can’t take', () => {
+    let s = createStarterState('business', 'Riverside Studio', false);
+    const header = shellMenu(s, 'header')!;
+    const max = header.schema.max!;
+    expect(max).toBeGreaterThan(0);
+    const home = links(s, 'header')[0];
+    const full = Array.from({ length: max }, (_, i) => ({ label: `Link ${i + 1}`, link: home.link }));
+    s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.node.id, prop: 'links', value: full as never });
+    const page = apply(s, { type: 'page.create', title: 'Services', addToNavigation: true });
+    expect(page.results[0]).toMatchObject({ addedToNavigation: false, addedToFooter: true });
+    expect(labels(page.state, 'header')).toHaveLength(max);
+    expect(labels(page.state, 'footer')).toEqual(['Home', 'About', 'Contact', 'Services']);
+    const blog = apply(s, { type: 'collection.create', collectionId: 'posts', addToNavigation: true });
+    expect(blog.results[0]).toMatchObject({ addedToNavigation: false, addedToFooter: true });
+    expect(labels(blog.state, 'footer')).toEqual(['Home', 'About', 'Contact', 'Blog']);
+  });
+
+  it('writes no link into a footer list filled from somewhere else', () => {
+    let s = run(createStarterState('business', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts' });
+    // Connected to the blog's posts, the list shows them: a link stored in it would never show.
+    s = run(s, { type: 'instance.setListSource', owner: { kind: 'shell', id: 'footer' }, nodeId: footer(s).id, prop: 'links', source: { query: { collectionId: 'posts' }, fields: { label: 'title', link: 'entryLink' } } });
+    expect(Object.keys(footer(s).listSources ?? {})).toEqual(['links']);
+    const before = structuredClone(footer(s).props.links);
+    const r = apply(s, { type: 'page.create', title: 'Services', addToNavigation: true });
+    expect(r.results[0]).toMatchObject({ addedToNavigation: true, addedToFooter: false });
+    expect(footer(r.state).props.links).toEqual(before);
+  });
+
+  it('starts a footer on its design’s links from them, and leaves the design as it is', () => {
+    const s = createStarterState('business', 'Riverside Studio', false);
+    delete footer(s).props.links;
+    const def = s.components[footer(s).definitionId];
+    (def.properties.links as { default: unknown }).default = [{ id: 'd1', label: 'Shop', link: { type: 'url', target: 'https://shop.example.com' } }];
+    const defaults = structuredClone((def.properties.links as { default: unknown }).default) as Row[];
+    const next = run(s, { type: 'page.create', title: 'Services', addToNavigation: true });
+    expect(labels(next, 'footer')).toEqual(['Shop', 'Services']);
+    expect(links(next, 'footer')[0]).toEqual(defaults[0]);
+    expect((next.components[def.id].properties.links as { default: unknown }).default).toEqual(defaults);
+  });
+});
+
+describe('the footer’s tagline and the site’s description', () => {
+  const business = () => createStarterState('business', 'Riverside Studio', false);
+  const tagline = (s: ProjectState) => footer(s).props.tagline;
+
+  it('starts the Business footer’s tagline as the site’s description, and changes it with the description', () => {
+    const s = business();
+    expect(tagline(s)).toBe(s.site.description);
+    expect(followsSiteDescription(s, footer(s), 'tagline')).toBe(true);
+    const home = s.site.homePageId;
+    const next = run(s, { type: 'site.update', name: 'Marlow & Daughters', description: 'Furniture repair and restoration in Marlow.' });
+    expect(tagline(next)).toBe('Furniture repair and restoration in Marlow.');
+    expect(footer(next).props.siteName).toBe('Marlow & Daughters');
+    // The Home page's own search description is its own: the site's default is what changed.
+    expect(next.pages[home].seo.description).toBe(s.pages[home].seo.description);
+    expect(followNote(next, footer(next), 'tagline')).toMatchObject({ follows: true });
+    expect(siteDescriptionNote(next)).toBe('The footer’s tagline shows it too.');
+  });
+
+  it('keeps a tagline of the author’s own, and one the description comes to match, through later changes', () => {
+    let s = business();
+    s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer(s).id, prop: 'tagline', value: 'Repairs since 1962.' });
+    s = run(s, { type: 'site.update', description: 'Furniture repair in Marlow.' });
+    expect(tagline(s)).toBe('Repairs since 1962.');
+    expect(followNote(s, footer(s), 'tagline')).toMatchObject({ follows: false });
+    expect(siteDescriptionNote(s)).toBeUndefined();
+    // The description comes to say the tagline's words: the tagline is still the author's, and stays.
+    s = run(s, { type: 'site.update', description: 'Repairs since 1962.' });
+    expect(followsSiteDescription(s, footer(s), 'tagline')).toBe(false);
+    s = run(s, { type: 'site.update', description: 'Repairs and restoration since 1962.' });
+    expect(tagline(s)).toBe('Repairs since 1962.');
+    // Edited to say the description again, it follows it again.
+    s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer(s).id, prop: 'tagline', value: 'Repairs and restoration since 1962.' });
+    s = run(s, { type: 'site.update', description: 'Restoration since 1962.' });
+    expect(tagline(s)).toBe('Restoration since 1962.');
+  });
+
+  it('keeps the tagline when the description is cleared, and a Blank site’s empty tagline stays empty', () => {
+    const s = business();
+    const cleared = run(s, { type: 'site.update', description: '' });
+    expect(tagline(cleared)).toBe(tagline(s));
+    const blank = createStarterState('blank', 'Harbour Bakery', false);
+    const described = run(blank, { type: 'site.update', description: 'Bread baked overnight.' });
+    expect(tagline(described)).toBe('');
+    expect(followNote(described, footer(described), 'tagline')).toBeUndefined();
+  });
+
+  it('refuses a description the following tagline can’t hold, changing nothing, and takes one it can', () => {
+    const s = business();
+    const def = s.components[footer(s).definitionId];
+    (def.properties.tagline as { maxLength?: number }).maxLength = 40;
+    const long = 'Furniture repair, restoration and re-upholstery in Marlow.';
+    expect(() => apply(s, { type: 'site.update', description: long })).toThrow(/footer’s tagline shows the site’s description/);
+    expect(s.site.description).not.toBe(long);
+    const next = run(s, { type: 'site.update', description: 'Furniture repair in Marlow.' });
+    expect(tagline(next)).toBe('Furniture repair in Marlow.');
+    // A tagline of its own is not held to the description.
+    const own = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer(s).id, prop: 'tagline', value: 'Repairs since 1962.' });
+    expect(run(own, { type: 'site.update', description: long }).site.description).toBe(long);
+  });
+
+  it('keeps the name’s and the tagline’s marks apart when one update changes both', () => {
+    let s = business();
+    // The header's own label and the footer's own tagline each come to match what the update sets.
+    s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: s.site.shell.header.rootIds[0], prop: 'siteName', value: 'Marlow Works' });
+    s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer(s).id, prop: 'tagline', value: 'Repairs since 1962.' });
+    s = run(s, { type: 'site.update', name: 'Marlow Works', description: 'Repairs since 1962.' });
+    expect([...((footer(s).keepsText as string[] | undefined) ?? [])].sort()).toEqual(['tagline']);
+    s = run(s, { type: 'site.update', name: 'Marlow Co', description: 'Restoration in Marlow.' });
+    expect(tagline(s)).toBe('Repairs since 1962.');
+    expect((s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode).props.siteName).toBe('Marlow Works');
+    expect(footer(s).props.siteName).toBe('Marlow Co');
+  });
+
+  it('matches the description word for word, line breaks and spacing aside', () => {
+    let s = business();
+    s = run(s, { type: 'site.update', description: 'Calm rooms,\nmade well.' });
+    expect(tagline(s)).toBe('Calm rooms,\nmade well.');
+    s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer(s).id, prop: 'tagline', value: 'Calm rooms, made  well.' });
+    s = run(s, { type: 'site.update', description: 'Calm rooms, made to last.' });
+    expect(tagline(s)).toBe('Calm rooms, made to last.');
+  });
+});
+
+describe('what the AI’s preview check counts as reaching the shared parts', () => {
+  it('counts a collection added to the menus, and a description the footer’s tagline shows', () => {
+    const s = createStarterState('business', 'Riverside Studio', false);
+    expect(visibleReach([{ type: 'collection.create', collectionId: 'posts', addToNavigation: true }], s).shared).toBe(true);
+    expect(visibleReach([{ type: 'collection.create', collectionId: 'posts' }], s).shared).toBe(false);
+    expect(visibleReach([{ type: 'site.update', description: 'Furniture repair in Marlow.' }], s).shared).toBe(true);
+    // The same description, or one the footer doesn't show, is search only.
+    expect(visibleReach([{ type: 'site.update', description: s.site.description }], s).shared).toBe(false);
+    const own = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer(s).id, prop: 'tagline', value: 'Repairs since 1962.' });
+    expect(visibleReach([{ type: 'site.update', description: 'Furniture repair in Marlow.' }], own).shared).toBe(false);
+  });
+});
+
+describe('what the blog offers say about its menu links', () => {
+  it('names the menus that took the link, and an offered one that didn’t', async () => {
+    const { blogMenuLabel, blogMenuOffer, blogMenuSaid } = await import('../../src/renderer/src/lib/page-navigation');
+    const both = { header: true, footer: true };
+    expect(blogMenuOffer(createStarterState('business', 'Riverside Studio', false))).toEqual(both);
+    expect(blogMenuLabel(both)).toBe('Add a Blog link to the header menu and footer links');
+    expect(blogMenuLabel({ header: false, footer: true })).toBe('Add a Blog link to the footer links');
+    expect(blogMenuSaid({}, both)).toBe('');
+    expect(blogMenuSaid({ addedToNavigation: true, addedToFooter: true }, both)).toBe('Added the Blog link to the header menu and footer links.');
+    expect(blogMenuSaid({ addedToNavigation: true }, both)).toBe('Added the Blog link to the header menu.');
+    expect(blogMenuSaid({ addedToNavigation: false, addedToFooter: true }, both)).toBe('Added the Blog link to the footer links. It could not join the header menu, which is full or shows links from somewhere else.');
+    expect(blogMenuSaid({ addedToNavigation: true, addedToFooter: false }, both)).toBe('Added the Blog link to the header menu. It could not join the footer links, which are full or show links from somewhere else.');
+    // A menu the site has none of is not said to have refused it.
+    expect(blogMenuSaid({ addedToNavigation: false, addedToFooter: true }, { header: false, footer: true })).toBe('Added the Blog link to the footer links.');
+    expect(blogMenuSaid({ addedToNavigation: false, addedToFooter: false }, both)).toBe('Its Blog link could not join the header menu or the footer links, which are full or show links from somewhere else: link one to the Posts index in the header’s menu.');
+    expect(blogMenuSaid({ addedToNavigation: false }, { header: true, footer: false })).toBe('Its Blog link could not join the header menu, which is full or shows links from somewhere else: link one to the Posts index in the header’s menu.');
+    // Offered the footer alone, a refusal points there, not at a header the site doesn't have.
+    expect(blogMenuSaid({ addedToNavigation: false, addedToFooter: false }, { header: false, footer: true })).toBe('Its Blog link could not join the footer links, which are full or show links from somewhere else: link one to the Posts index in the footer’s links.');
+  });
+});

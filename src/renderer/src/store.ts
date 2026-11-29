@@ -13,11 +13,11 @@ import { panelAfterSeo, rememberPanelBeforeSeo } from './lib/workspace';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
-import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages } from './lib/chatDrafts';
+import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages, type ChatTextFiles } from './lib/chatDrafts';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, sendTyped, setDraft, trackApply, type ApplyOutcome } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
-import { checkHeld, fieldKey, placeOf, readFields, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
+import { checkHeld, fieldKey, placeOf, readFields, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
 import type { RevealedItem } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -448,6 +448,8 @@ export interface State {
   chatDrafts: ChatDrafts;
   /** Library images attached to those unsent messages, by asset ID (see lib/chatDrafts). */
   chatImages: ChatImages;
+  /** Text files attached to those unsent messages as source copy (#1925), kept whole (see lib/chatDrafts). */
+  chatTextFiles: ChatTextFiles;
   /** The answer being typed to the waiting question (by its run and question), so leaving the project can keep it. */
   chatAnswer: { key: string; text: string };
   /**
@@ -637,6 +639,7 @@ const live = create<State>((set) => ({
   runCapturing: false,
   chatDrafts: {},
   chatImages: {},
+  chatTextFiles: {},
   chatAnswer: { key: '', text: '' },
   chatRequest: null,
   chatContextEnabled: { page: true, scope: 'selection' },
@@ -1176,8 +1179,8 @@ export function attachToChat(opening: string, assetId: string) {
 /** Save drafts and the open conversation to the project they belong to, as they change. */
 export function persistChatState(s: State, prev: State) {
   const out = chatStatePatch(
-    { key: prev.snapshot?.workspaceKey ?? null, drafts: prev.chatDrafts, images: prev.chatImages, conversationId: prev.conversation?.id ?? null, grants: prev.chatSiteGrants },
-    { key: s.snapshot?.workspaceKey ?? null, drafts: s.chatDrafts, images: s.chatImages, conversationId: s.conversation?.id ?? null, grants: s.chatSiteGrants }
+    { key: prev.snapshot?.workspaceKey ?? null, drafts: prev.chatDrafts, images: prev.chatImages, files: prev.chatTextFiles, conversationId: prev.conversation?.id ?? null, grants: prev.chatSiteGrants },
+    { key: s.snapshot?.workspaceKey ?? null, drafts: s.chatDrafts, images: s.chatImages, files: s.chatTextFiles, conversationId: s.conversation?.id ?? null, grants: s.chatSiteGrants }
   );
   if (out) void api.project.saveLocalState(out.patch, out.key);
 }
@@ -1528,7 +1531,7 @@ async function writeTyped(
       const rowNameSave = rowName ? ownSaves.get(fieldOf(base.workspaceKey, [rowName])) : undefined;
       const ownRowName =
         rowName && rowNameSave && rowNameSave.revision > base.revision && rowNameSave.revision <= snap.revision &&
-        rowNameSave.text === typedText(rowName);
+        savedRowName(rowNameSave.text, rowName, snap.state);
       // Typed over text the page showed before it caught up: written only while the field holds just that text.
       const words = (t: string) => t.replace(/\s+/g, ' ').trim();
       const now = operations.length === 1 ? shownField(operations[0], current[0]) : null;

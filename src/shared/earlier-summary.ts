@@ -68,10 +68,18 @@ function attachedNames(raw: unknown): string[] {
   return Array.isArray(raw) ? raw.filter((i) => !!i && typeof i.name === 'string' && i.name.trim()).map((i) => brief(i.name, 60)) : [];
 }
 
+/**
+ * The text files a request attached (#1925), by name and ID: read_attached_file still reads one from a summarised
+ * exchange, by that ID.
+ */
+function attachedFiles(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((f) => !!f && typeof f.id === 'string' && typeof f.name === 'string' && f.name.trim()).map((f) => `text file "${brief(f.name, 60)}" (fileId: ${brief(f.id, 40)})`) : [];
+}
+
 /** The author's part of an exchange. */
 function askedOf(m: ChatMessage): string {
   const said = brief(m.text, ASKED_CHARS);
-  const names = attachedNames(m.images);
+  const names = [...attachedNames(m.images), ...attachedFiles(m.context?.textFiles)];
   return names.length ? `${said}${said ? ' ' : ''}(attached ${names.join(', ')})` : said;
 }
 

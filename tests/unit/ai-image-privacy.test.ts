@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 
 const WORDING = 'Image files and screenshots are not uploaded. Library images are referred to by ID, with text such as name, alt text and description.';
+/** What is sent of a text file attached as source copy (#1925): its text, with the message. */
+const TEXT_FILES = 'Text files you attach are sent with your message, like its text.';
 
 const store = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
 vi.mock('../../src/renderer/src/store', async (original) => ({
@@ -41,6 +43,7 @@ describe('AI image privacy notice', () => {
     const html = renderToStaticMarkup(createElement(SettingsModal));
     expect(html).toContain('id="settings-provider-note"');
     expect(html).toContain(WORDING);
+    expect(html).toContain(`${TEXT_FILES} ${WORDING}`);
   });
 
   it('says the same in Chat', () => {
@@ -48,6 +51,6 @@ describe('AI image privacy notice', () => {
     const snapshot = { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } };
     store.state = { snapshot, pageId: state.site.homePageId, selection: null, settings: settings('openai', 'http://127.0.0.1:9/v1', false), providers: [], conversation: null, chatDrafts: {}, chatImages: {}, chatMode: 'edit', runStatus: 'idle', activeRunId: null, viewport: 1280, chatContextEnabled: { page: true, selection: true, scope: null } };
     const html = renderToStaticMarkup(createElement(Chat));
-    expect(html).toContain(`Page text and structure go to the provider you choose. ${WORDING}`);
+    expect(html).toContain(`Page text and structure go to the provider you choose. ${TEXT_FILES} ${WORDING}`);
   });
 });

@@ -2285,9 +2285,27 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/ai-images.mjs', kind: 'e2e', step: 'choosing the other photo from its preview answers with that exact photo' },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'with the image attached from the composer’s picker' },
       { test: 'tests/unit/chat-drafts.test.ts', kind: 'unit', step: 'attaches an image once per message, up to four, and takes one out again' },
-      { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'offers the picker when Assets holds only documents' }
+      { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'offers the attach button whatever Assets holds' }
     ],
     gaps: [{ missing: 'Browse in Assets… in the composer’s image menu is never chosen by a test', owner: 'assistant' }]
+  },
+  {
+    id: 'assistant.text-files',
+    area: 'assistant',
+    intent: 'Give the assistant my own copy from a Markdown, text, CSV, TSV or JSON file to build pages from',
+    start: 'terms.md and a pricing CSV on this computer',
+    routes: ['item:Chat:Text files…'],
+    outcome: 'Each file joins the unsent message as a removable chip and stays with it as it moves, is sent and is tried again; binary, invalid, oversized and extra files are refused by name; the model gets each file whole or its start, reads the rest with read_attached_file, and nothing goes into Assets or an export',
+    scenario: 'Business starter · fake model adapter',
+    proof: [
+      { test: 'tests/unit/chat-text-files.test.ts', kind: 'unit', step: 'a chosen file read by main' },
+      { test: 'tests/unit/chat-text-files.test.ts', kind: 'unit', step: 'attaching text files to the composer' },
+      { test: 'tests/unit/chat-text-files.test.ts', kind: 'unit', step: 'text files with the unsent message' },
+      { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'shows an attached text file by name, kind and size' },
+      { test: 'tests/unit/agent-attached-files.test.ts', kind: 'unit', step: 'gives the model a short file whole and a long one in part' },
+      { test: 'tests/unit/agent-attached-files.test.ts', kind: 'unit', step: 'refuses a request whose files are malformed' }
+    ],
+    gaps: [{ missing: 'No e2e script answers the Text files… chooser or drops a text file on the composer', owner: 'assistant' }]
   },
   {
     id: 'assistant.conversations',

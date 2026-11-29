@@ -345,6 +345,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
               return `Removed ${count(n, 'column')} from the ${label}`;
             case 'moveRow':
               return `Reordered the rows of the ${label}`;
+            case 'alignColumn':
+              return `Aligned ${count(n, 'column')} of the ${label}`;
             default:
               return `Reordered the columns of the ${label}`;
           }

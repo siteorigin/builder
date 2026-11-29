@@ -16,6 +16,7 @@
 import type { Collection, ComponentDefinition, EntryDoc, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState, ResponsiveStyles, TableValue } from '@shared/types';
 import { isBinding, isEntryBinding, slotChildren } from '@shared/types';
 import { richTextToPlain, toRichText } from '@shared/richtext';
+import { cellWords } from '@shared/table-cells';
 import { codePartsHidden, entryArticle, evaluate, hiddenInDesignEverywhere, renderedContent, shippedCode, walkRendered, type RenderedContent } from './checks';
 import { showsBody } from './entry-template';
 import { collectionKind, siteEntries } from '@shared/collections';
@@ -101,8 +102,9 @@ export function pageText(state: ProjectState, page: PageDoc): string {
   const shown = shownWords(state, page, hidden);
   const content: Array<{ layer: string; line: string }> = [];
   for (const c of renderedContent(state, page)) {
-    // Where a link goes is not something the visitor reads, and what custom code shows of a setting is unknown.
-    if (c.kind !== 'text' || c.custom || hidden.has(c.nodeId)) continue;
+    // Where a link goes is not something the visitor reads, and what custom code shows of a setting is unknown. A
+    // table's words come from shownWords, which leaves out a table a design hides.
+    if (c.kind !== 'text' || c.custom || hidden.has(c.nodeId) || tableWord(c)) continue;
     const line = oneLine(textOf(c.value, c.rich));
     if (line) content.push({ layer: c.nodeId, line });
   }
@@ -139,6 +141,9 @@ export function pageText(state: ProjectState, page: PageDoc): string {
   return [...out].join('\n');
 }
 
+/** A table's column name or cell, which search reads with the table (shownWords), never as a field of its own. */
+const tableWord = (c: RenderedContent) => !!c.inTable;
+
 /** A field's words as plain text: rich text as its words, a number as written. */
 function textOf(value: unknown, rich: boolean | undefined): string {
   if (typeof value === 'string' || typeof value === 'number') return rich && typeof value === 'string' ? plain(value) : String(value);
@@ -151,7 +156,7 @@ function treeText(state: ProjectState, tree: NodeTree, skip?: (c: RenderedConten
   const hidden = hiddenLayers(tree);
   for (const c of renderedContent(state, tree)) {
     // Where a link goes is not something the visitor reads, and what custom code shows of a setting is unknown.
-    if (c.kind !== 'text' || c.custom || hidden.has(c.nodeId) || skip?.(c)) continue;
+    if (c.kind !== 'text' || c.custom || hidden.has(c.nodeId) || tableWord(c) || skip?.(c)) continue;
     const line = oneLine(textOf(c.value, c.rich));
     if (line) lines.push(line);
   }
@@ -216,7 +221,8 @@ function tableWords(value: unknown): unknown[] {
   const columns = Array.isArray(table?.columns) ? table.columns.filter((c) => c && typeof c === 'object' && typeof c.id === 'string') : [];
   const rows = (Array.isArray(table?.rows) ? table.rows : []).filter((r) => r && typeof r === 'object' && r.cells && typeof r.cells === 'object');
   const out: unknown[] = columns.map((c) => c.label);
-  for (const r of rows) for (const c of columns) out.push(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : '');
+  // A cell's words, as visitors read them: never its marks or where its links go.
+  for (const r of rows) for (const c of columns) out.push(cellWords(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []));
   return out;
 }
 
@@ -285,7 +291,7 @@ function readsEntry(template: NodeTree | undefined, c: RenderedContent): string 
   const node = template?.nodes && Object.hasOwn(template.nodes, c.nodeId) ? (template.nodes[c.nodeId] as unknown as Record<string, unknown>) : undefined;
   if (!node || !c.source) return undefined;
   const props = node.props as Record<string, unknown> | undefined;
-  const binding = c.source.kind === 'node' ? node[c.source.field] : !c.source.itemId && props && Object.hasOwn(props, c.source.prop) ? props[c.source.prop] : undefined;
+  const binding = c.source.kind === 'node' ? node[c.source.field] : !('itemId' in c.source && c.source.itemId) && props && Object.hasOwn(props, c.source.prop) ? props[c.source.prop] : undefined;
   return isEntryBinding(binding) ? binding.$entry : undefined;
 }
 

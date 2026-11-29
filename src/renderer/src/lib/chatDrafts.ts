@@ -1,6 +1,8 @@
-import type { ChatImageRef, LocalWorkspaceState } from '@shared/api';
+import type { ChatImageRef, ChatTextFile, LocalWorkspaceState } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { documentFormat, documentTypeLabel } from '@shared/document-files';
+import { filesBytes, MAX_TEXT_FILES, readTextFile, textFileName, textFileRoom, textFileRoomNote } from '@shared/chat-text-files';
+import { newId } from '@shared/ids';
 import { plural } from './storage';
 
 /**
@@ -69,13 +71,14 @@ export function moveDraft(drafts: ChatDrafts, from: string, to: string): ChatDra
  * Drafts written in a new conversation that was left before anything was sent. Such a conversation is never saved,
  * so these are listed with the earlier conversations, where the draft can be picked up again.
  */
-export function unsentDrafts(drafts: ChatDrafts, savedIds: string[], openId: string | null | undefined, images: ChatImages = {}): Array<{ id: string; text: string; images?: number }> {
+export function unsentDrafts(drafts: ChatDrafts, savedIds: string[], openId: string | null | undefined, images: ChatImages = {}, files: ChatTextFiles = {}): Array<{ id: string; text: string; images?: number }> {
   const saved = new Set(savedIds);
-  // A message with only images attached so far is a draft too.
-  const ids = [...new Set([...Object.keys(drafts), ...Object.keys(images)])];
+  // A message with only images or text files attached so far is a draft too; `images` counts every attachment.
+  const ids = [...new Set([...Object.keys(drafts), ...Object.keys(images), ...Object.keys(files)])];
+  const attached = (id: string) => imagesFor(images, id).length + textFilesFor(files, id).length;
   return ids
-    .filter((id) => id !== openId && !saved.has(id) && (draftFor(drafts, id).trim() || imagesFor(images, id).length))
-    .map((id) => ({ id, text: draftFor(drafts, id), ...(imagesFor(images, id).length ? { images: imagesFor(images, id).length } : {}) }));
+    .filter((id) => id !== openId && !saved.has(id) && (draftFor(drafts, id).trim() || attached(id)))
+    .map((id) => ({ id, text: draftFor(drafts, id), ...(attached(id) ? { images: attached(id) } : {}) }));
 }
 
 /** Drafts read from a workspace file: only non-empty text keyed by a conversation ID survives. */
@@ -104,10 +107,10 @@ export function cleanGrants(raw: unknown): Record<string, true> {
  */
 export type RestorePlan = { kind: 'active' } | { kind: 'open'; id: string } | { kind: 'fresh'; from: string };
 
-export function restorePlan(remembered: string | undefined, activeId: string, savedIds: string[], drafts: ChatDrafts, images: ChatImages = {}): RestorePlan {
+export function restorePlan(remembered: string | undefined, activeId: string, savedIds: string[], drafts: ChatDrafts, images: ChatImages = {}, files: ChatTextFiles = {}): RestorePlan {
   if (!remembered || remembered === activeId) return { kind: 'active' };
   if (savedIds.includes(remembered)) return { kind: 'open', id: remembered };
-  if (draftFor(drafts, remembered) || imagesFor(images, remembered).length) return { kind: 'fresh', from: remembered };
+  if (draftFor(drafts, remembered) || imagesFor(images, remembered).length || textFilesFor(files, remembered).length) return { kind: 'fresh', from: remembered };
   return { kind: 'active' };
 }
 
@@ -117,6 +120,8 @@ export interface ChatPersistState {
   drafts: ChatDrafts;
   /** The images attached to those drafts. */
   images?: ChatImages;
+  /** The text files attached to those drafts (#1925). */
+  files?: ChatTextFiles;
   conversationId: string | null;
   /** The conversations allowed to change the whole site (#1412). */
   grants?: Record<string, true>;
@@ -131,6 +136,7 @@ export function chatStatePatch(prev: ChatPersistState, next: ChatPersistState): 
   const patch: LocalWorkspaceState = {};
   if (next.drafts !== prev.drafts) patch.chatDrafts = next.drafts;
   if (next.images && next.images !== prev.images) patch.chatImages = next.images;
+  if (next.files && next.files !== prev.files) patch.chatTextFiles = next.files;
   if (next.conversationId && next.conversationId !== prev.conversationId) patch.chatConversation = next.conversationId;
   if (next.grants && next.grants !== prev.grants) patch.chatSiteGrants = next.grants;
   return Object.keys(patch).length ? { key: next.key, patch } : null;
@@ -273,4 +279,79 @@ export function cleanImages(raw: unknown): ChatImages {
 export function afterSendMessage(drafts: ChatDrafts, images: ChatImages, conversationId: string, text: string, ids: string[]): { drafts: ChatDrafts; images: ChatImages } {
   const sent = new Set(ids);
   return { drafts: afterSend(drafts, conversationId, text), images: withImages(images, conversationId, imagesFor(images, conversationId).filter((id) => !sent.has(id))) };
+}
+
+/**
+ * Text files attached to unsent messages as source copy (#1925), one list per conversation like the drafts they go
+ * with, each kept whole (its name and text), in the order attached: nothing else holds them.
+ */
+export type ChatTextFiles = Record<string, ChatTextFile[]>;
+
+const NO_FILES: ChatTextFile[] = Object.freeze([]) as unknown as ChatTextFile[];
+
+/** The text files attached to a conversation's unsent message: none when it has none. */
+export function textFilesFor(files: ChatTextFiles | undefined, conversationId: string | null | undefined): ChatTextFile[] {
+  return (files && conversationId && Object.hasOwn(files, conversationId) && files[conversationId]) || NO_FILES;
+}
+
+const sameFiles = (a: readonly ChatTextFile[], b: readonly ChatTextFile[]) => a.length === b.length && a.every((f, i) => f.id === b[i].id);
+
+/** The text files with one conversation's list replaced. An empty list removes its entry; no change returns the same object. */
+export function withTextFiles(files: ChatTextFiles, conversationId: string, list: readonly ChatTextFile[]): ChatTextFiles {
+  if (sameFiles(textFilesFor(files, conversationId), list)) return files;
+  const next = { ...files };
+  if (list.length) next[conversationId] = [...list];
+  else delete next[conversationId];
+  return next;
+}
+
+/** How much text every unsent message holds in its files, in bytes. */
+export const draftTextBytes = (files: ChatTextFiles): number => Object.values(files).reduce((n, list) => n + filesBytes(list), 0);
+
+/**
+ * Attach text files, as read, to a conversation's unsent message, in the order given: each once, while the message
+ * and the project's unsent messages have room. Says which were added, and why each other one was not.
+ */
+export function attachTextFiles(files: ChatTextFiles, conversationId: string, read: ReadonlyArray<{ name: string; text: string }>): { files: ChatTextFiles; added: ChatTextFile[]; notes: string[] } {
+  const held = [...textFilesFor(files, conversationId)];
+  const elsewhere = draftTextBytes(files) - filesBytes(held);
+  const added: ChatTextFile[] = [];
+  const notes: string[] = [];
+  for (const r of read) {
+    const f = { name: textFileName(r.name), text: r.text };
+    const why = textFileRoom(held, f, elsewhere + filesBytes(held));
+    if (why) {
+      notes.push(textFileRoomNote(f.name, why));
+      continue;
+    }
+    const file = { id: newId('tf'), name: f.name, text: f.text };
+    held.push(file);
+    added.push(file);
+  }
+  return { files: added.length ? withTextFiles(files, conversationId, held) : files, added, notes };
+}
+
+/** The text files with one conversation's list moved to another, as its draft moves (see moveDraft). */
+export function moveTextFiles(files: ChatTextFiles, from: string, to: string): ChatTextFiles {
+  if (from === to || !textFilesFor(files, from).length) return files;
+  return withTextFiles(withTextFiles(files, to, textFilesFor(files, from)), from, []);
+}
+
+/** Clear a sent message's text files from its conversation: those it carried went with it; any attached since stay. */
+export function afterSendTextFiles(files: ChatTextFiles, conversationId: string, sentIds: readonly string[]): ChatTextFiles {
+  const sent = new Set(sentIds);
+  return withTextFiles(files, conversationId, textFilesFor(files, conversationId).filter((f) => !sent.has(f.id)));
+}
+
+/** Text files read from a workspace file: whole, readable ones with distinct IDs, at most a message's worth, keyed by a conversation ID. */
+export function cleanTextFiles(raw: unknown): ChatTextFiles {
+  const out: ChatTextFiles = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [id, list] of Object.entries(raw)) {
+    if (!/^c_[a-z0-9]+$/.test(id) || !Array.isArray(list)) continue;
+    const clean: ChatTextFile[] = [];
+    for (const f of list.map(readTextFile)) if (f && !clean.some((x) => x.id === f.id) && clean.length < MAX_TEXT_FILES) clean.push(f);
+    if (clean.length) out[id] = clean;
+  }
+  return out;
 }

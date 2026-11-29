@@ -179,13 +179,32 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     expect(await importing()).toEqual(['review-1', 'w', false, 'skip']);
   });
 
-  it('is not offered when the header has no menu', async () => {
+  it('offers the footer links alone when the header has no menu (#1882)', async () => {
     const bare = structuredClone(site);
     bare.site.shell.header = { rootIds: [], nodes: {} } as typeof bare.site.shell.header;
-    await mount(bare, preview(true));
+    await mount(bare, preview(true), { ok: true, imported: 1, addedToNavigation: false, addedToFooter: true });
+    const footerOnly = page.getByRole('checkbox', { name: 'Add a Blog link to the footer links', exact: true });
+    expect(await footerOnly.isChecked()).toBe(true);
+    expect(await importing()).toEqual(['review-1', 'w', true, 'skip']);
+    await expect.poll(toasts).toEqual(['Imported 1 post. Added the Blog link to the footer links.']);
+  });
+
+  it('is not offered when neither the header nor the footer has a menu', async () => {
+    const bare = structuredClone(site);
+    bare.site.shell.header = { rootIds: [], nodes: {} } as typeof bare.site.shell.header;
+    const neither = structuredClone(bare);
+    neither.site.shell.footer = { rootIds: [], nodes: {} } as typeof neither.site.shell.footer;
+    await mount(neither, preview(true));
     await page.getByTestId('post-import-confirm').waitFor();
-    expect(await box().count()).toBe(0);
+    expect(await page.getByRole('checkbox', { name: /Add a Blog link/ }).count()).toBe(0);
     expect(await importing()).toEqual(['review-1', 'w', false, 'skip']);
+  });
+
+  it('says where the link went when the header menu and the footer links both take it, and when only one does', async () => {
+    await mount(site, preview(true), { ok: true, imported: 1, addedToNavigation: false, addedToFooter: true });
+    expect(await page.getByRole('checkbox', { name: 'Add a Blog link to the header menu and footer links', exact: true }).isChecked()).toBe(true);
+    await importing();
+    await expect.poll(toasts).toEqual(['Imported 1 post. Added the Blog link to the footer links. It could not join the header menu, which is full or shows links from somewhere else.']);
   });
 
   it('says how many old addresses wait for their draft to be published (#1501)', async () => {

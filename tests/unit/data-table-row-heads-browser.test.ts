@@ -33,9 +33,11 @@ interface Fixture {
   tone: string;
   /** Without a heading the section has no intro, so nothing but the table gives it a width in a horizontal stack. */
   heading?: string;
+  /** The first station's first train is a link, a stop Tab reaches inside the region (#1901). */
+  link?: boolean;
 }
 
-function exportedSite({ rowHeaders, tone, heading }: Fixture) {
+function exportedSite({ rowHeaders, tone, heading, link }: Fixture) {
   const s = createStarterState('business', 'Timetable Studio', false);
   const home = s.pages[s.site.homePageId];
   const columns = HEADERS.map((label, c) => ({ id: `col_${c}`, label }));
@@ -43,6 +45,7 @@ function exportedSite({ rowHeaders, tone, heading }: Fixture) {
     id: `row_${r}`,
     cells: Object.fromEntries(columns.map((col, c) => [col.id, c === 0 ? station : c === 6 ? ASSIST(r) : c === 7 ? LAST(r) : `0${r + 6}:${c}5`]))
   }));
+  if (link) rows[0].cells.col_1 = [{ text: 'Book 06:15', link: { type: 'url', target: 'https://example.com/book' } }] as never;
   const node: InstanceNode = makeInstance(s.components[installComponent(s, 'data.table')], {
     table: { columns, rows },
     caption: 'Weekday departures',
@@ -184,6 +187,7 @@ describe.each(ENGINES)('a wide Data table with row headings, scrolled to its las
     for (const tone of ['default', 'inverse']) bodies.set(`on-${tone}`, await pageHtml({ rowHeaders: true, tone }));
     bodies.set('on-bare', await pageHtml({ rowHeaders: true, tone: 'default', heading: '' }));
     bodies.set('off-default', await pageHtml({ rowHeaders: false, tone: 'default' }));
+    bodies.set('on-link', await pageHtml({ rowHeaders: true, tone: 'default', link: true }));
     browser = await engine.launch({ headless: true, timeout: 30_000 });
   }, 120_000);
 
@@ -254,6 +258,37 @@ describe.each(ENGINES)('a wide Data table with row headings, scrolled to its las
           return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
         })()`);
         expect(lines).toBe(1);
+      } finally {
+        await page.close();
+      }
+    },
+    60_000
+  );
+
+  // Headless WebKit moves focus past links with Tab only when the system says so, so the keyboard is Chromium's.
+  it.runIf(installed && name === 'chromium')(
+    'scrolls a link Tab reaches in a cell clear of the pinned headings, never leaving it under them (#1901)',
+    async () => {
+      const page = await open('on-link', 390);
+      try {
+        // Scrolled so the link sits just inside the region, beneath the headings: still in the region's box, so only
+        // the region's own room for its headings makes the browser bring it out from under them.
+        await page.evaluate(`(() => {
+          const el = ${REGION};
+          el.style.scrollBehavior = 'auto';
+          const a = el.querySelector('a');
+          el.scrollLeft += a.getBoundingClientRect().left - el.getBoundingClientRect().left - 4;
+        })()`);
+        expect(await page.evaluate(`${REGION}.querySelector('a').getBoundingClientRect().left < ${REGION}.querySelector('tbody th').getBoundingClientRect().right`)).toBe(true);
+        await page.focus('[class*="so-table__scroll"]');
+        await page.keyboard.press('Tab');
+        const r = (await page.evaluate(`(() => {
+          const a = document.activeElement;
+          const head = ${REGION}.querySelector('tbody th');
+          return { tag: a.tagName, text: a.textContent, start: a.getBoundingClientRect().left, edge: head.getBoundingClientRect().right };
+        })()`)) as { tag: string; text: string; start: number; edge: number };
+        expect([r.tag, r.text]).toEqual(['A', 'Book 06:15']);
+        expect(r.start).toBeGreaterThanOrEqual(r.edge - 1);
       } finally {
         await page.close();
       }
