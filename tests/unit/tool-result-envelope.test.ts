@@ -5,6 +5,7 @@
  * refusals (a second change in one step, a tool not offered, a write in a question, a stopped run) are held to it too.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,6 +32,8 @@ import { applyFailure, MAX_RESULT_CHARS, stamp, toolError, type ToolResult } fro
 import { applyContextBudget } from '@agent/budget';
 import { ProjectSession } from '../../src/main/project/session';
 import type { SourceToolHost } from '@agent/source-tools';
+import type { EndpointToolHost } from '@agent/endpoint-tools';
+import type { EndpointFile } from '@shared/endpoints';
 import { sourceConversionKey, sourceFingerprint } from '@shared/sources';
 
 /**
@@ -301,8 +304,23 @@ const CASES = {
   list_review_editions: { where: 'site', request: 'Which client review editions do I have?', ok: () => ({}), fail: () => 'all of them', code: 'INVALID_ARGUMENT' },
   capture_review_edition: { where: 'site', request: 'Capture a client review edition of Home', ok: () => ({ routes: ['/'] }), fail: () => ({ routes: ['/nowhere/'] }), code: 'INVALID_ARGUMENT' },
   save_component_to_library: { where: 'site', request: 'Save the Split hero to my component library', ok: (_s, _r, ids) => ({ definitionId: ids.design }), fail: () => ({ definitionId: 'def_gone' }), code: 'INVALID_ARGUMENT' },
-  insert_saved_component: { where: 'site', request: 'Insert the saved hero from my library on the home page', ok: (s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: s.site.homePageId }), fail: (_s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: 'page_gone' }), code: 'INVALID_ARGUMENT' }
+  insert_saved_component: { where: 'site', request: 'Insert the saved hero from my library on the home page', ok: (s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: s.site.homePageId }), fail: (_s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: 'page_gone' }), code: 'INVALID_ARGUMENT' },
+  // The site's own API endpoints (#1974), as a project with one answers them.
+  list_endpoints: { where: 'site', ok: () => ({}), fail: () => ({ file: SEARCH_ENDPOINT }), code: 'INVALID_ARGUMENT' },
+  read_endpoint: { where: 'site', ok: () => ({ file: SEARCH_ENDPOINT }), fail: () => ({ file: 'src/routes/api/nothing/+server.ts' }), code: 'INVALID_ARGUMENT' },
+  create_endpoint: { where: 'site', ok: () => ({ route: '/api/quote', language: 'ts' }), fail: () => ({ route: '/api/Not A Route', language: 'ts' }), code: 'INVALID_ARGUMENT' },
+  update_endpoint: {
+    where: 'site',
+    ok: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE), edits: [{ find: '"[]"', replace: '"[1]"' }] }),
+    fail: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE), text: 'export const GET = () => new Response("late");' }),
+    code: 'STALE_REVISION'
+  },
+  declare_endpoint_variables: { where: 'site', ok: () => ({ names: ['SEARCH_KEY'] }), fail: () => ({ names: ['PUBLIC_KEY'] }), code: 'INVALID_ARGUMENT' },
+  test_endpoint: { where: 'site', ok: () => ({ method: 'GET', path: '/api/search?q=chairs' }), fail: () => ({ method: 'GET', path: '/api/nothing' }), code: 'VALIDATION_FAILED' }
 } satisfies Record<ToolName, Case>;
+
+/** Endpoint tools change project files, never a document: the revision stays as it was. */
+const FILE_WRITES = new Set<ToolName>(['create_endpoint', 'update_endpoint', 'declare_endpoint_variables']);
 
 /** A measured case, as the component preview reports one with nothing wrong. */
 const measured = (step: ComponentPreviewStep): ComponentPreviewResult => ({ state: 'ready', width: step.width, definitionId: 'x', bounds: null, text: '', report: { viewportWidth: step.width, issues: [], runtimeErrors: [], checks: { contrast: { checked: 3, failed: 0, unverified: 0 } }, gaps: [] } } as ComponentPreviewResult);
@@ -318,6 +336,12 @@ async function sessionFor() {
   dirs.push(dir);
   const { state, note, design } = project();
   return { session: await ProjectSession.create(dir, state), ids: { note, design } };
+}
+
+const SEARCH_ENDPOINT = 'src/routes/api/search/+server.ts';
+const SEARCH_CODE = 'export const GET = () => new Response("[]");\n';
+function hashOf(text: string) {
+  return createHash('sha256').update(text).digest('hex');
 }
 
 /**
@@ -389,6 +413,7 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     briefWrite: () => ({ actions: BRIEF_ACTIONS }),
     taskWrite: () => ({ actions: TASK_ACTIONS }),
     sources: sourcesOf(session),
+    endpoints: endpointsOf(),
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [], images: { total: 0, loaded: 0, failed: 0, unverified: 0 } }),
     inspectComponent: async (steps) => steps.map(measured),
@@ -465,7 +490,7 @@ describe('one result envelope for every tool (#744)', () => {
     // it read, with what it found beside it.
     const writes = MUTATING_TOOLS.has(name as never);
     expect(!!ok.mutated, `${name} changes the project`).toBe(writes);
-    expect(session.revision).toBe(writes ? before + 1 : before);
+    expect(session.revision).toBe(writes && !FILE_WRITES.has(name) ? before + 1 : before);
     expect(ok.content.revision).toBe(session.revision);
     if (!writes) expect(Object.keys(ok.content).length, `${name} says what it found`).toBeGreaterThan(2);
     const at = session.revision;
@@ -516,6 +541,7 @@ describe('one result envelope for every tool (#744)', () => {
     expectEnvelope(okBody, true, `${name} ok`);
     // A change's receipt may be its revision alone; a read, check or question says what it found.
     if (!MUTATING_TOOLS.has(name as never)) expect(Object.keys(okBody).length, `${name} says what it found`).toBeGreaterThan(2);
+    else if (FILE_WRITES.has(name)) expect(okBody.revision, `${name} leaves the revision as it was`).toBe(session.revision);
     else expect(okBody.revision, `${name} reports the revision it made`).toBeGreaterThan(0);
     expect(ok.isError).toBeFalsy();
     const badBody = JSON.parse(bad.content);
@@ -571,6 +597,7 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
     codeEnabled: async () => true,
     onBusyChange: () => undefined,
     sources: (_signal, runId) => sourcesOf(session, runId),
+    endpoints: () => endpointsOf(),
     controlPreview: previewAnswer,
     reviewEditions: async () => [],
     captureReviewEdition: async () => ({ ok: false, message: 'Review pages cannot be captured here.' }),
