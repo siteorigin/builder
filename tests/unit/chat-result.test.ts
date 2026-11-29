@@ -49,7 +49,49 @@ describe('AI result card', () => {
 
     expect(canOpen({ label: 'x', owner: header, nodeId: nav })).toBe(true);
     expect(canOpen({ label: 'x', owner: header })).toBe(false);
-    expect(canOpen({ label: 'x', owner: { kind: 'component', id: 'c' }, definitionId: 'c', nodeId: 'n' })).toBe(false);
+    expect(canOpen({ label: 'x' })).toBe(false);
+  });
+
+  it('opens collection layouts, project components, entries and collections, and says when one is gone (#1963)', () => {
+    const LAYOUT = { kind: 'template' as const, id: 'journal' };
+    const INDEX = { kind: 'archive' as const, id: 'journal' };
+    let state = applyOperations(createStarterState('business', 'Test', false), [
+      { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
+      { type: 'collection.update', collectionId: 'journal', archiveTemplate: 'start' },
+      { type: 'entry.create', collectionId: 'journal', entryId: 'en_first', title: 'First note' },
+      { type: 'node.insert', newNodeId: 'n_intro', owner: INDEX, parentId: null, componentId: 'cta.banner' },
+      { type: 'node.insert', newNodeId: 'n_note', owner: LAYOUT, parentId: null, primitive: 'paragraph', text: 'Written by the studio' }
+    ]).state;
+    const home = state.site.pageOrder[0];
+    const made = applyOperations(state, [{ type: 'component.create', name: 'Promo', primitive: 'section' } as never]);
+    state = made.state;
+    const promo = (made.results[0] as { definitionId: string }).definitionId;
+    const promoRoot = (state.components[promo] as { tree: { rootIds: string[] } }).tree.rootIds[0];
+    const theme = Object.values(state.components).find((d) => d.owner !== 'project')!.id;
+
+    // Every shape the report links is a link on the card.
+    for (const c of [{ owner: INDEX, collectionId: 'journal', nodeId: 'n_intro' }, { owner: LAYOUT, collectionId: 'journal' }, { owner: { kind: 'component' as const, id: promo }, definitionId: promo }, { collectionId: 'journal', entryId: 'en_first' }, { collectionId: 'journal' }])
+      expect(canOpen({ label: 'x', ...c })).toBe(true);
+
+    expect(changeTarget(state, home, { label: 'x', owner: INDEX, collectionId: 'journal', nodeId: 'n_intro' })).toEqual({ owner: INDEX, selection: { owner: INDEX, instancePath: [], nodeId: 'n_intro' } });
+    expect(changeTarget(state, home, { label: 'x', owner: LAYOUT, collectionId: 'journal', nodeId: 'n_note' })).toEqual({ owner: LAYOUT, selection: { owner: LAYOUT, instancePath: [], nodeId: 'n_note' } });
+    expect(changeTarget(state, home, { label: 'x', owner: LAYOUT, collectionId: 'journal', nodeId: 'gone' })).toEqual({ owner: LAYOUT, selection: null, note: 'That element is no longer in the “Journal” entry layout. Showing it instead.' });
+    const component = { kind: 'component' as const, id: promo };
+    expect(changeTarget(state, home, { label: 'x', owner: component, definitionId: promo, nodeId: promoRoot })).toEqual({ owner: component, selection: { owner: component, instancePath: [], nodeId: promoRoot } });
+    expect(changeTarget(state, home, { label: 'x', owner: component, definitionId: promo })).toEqual({ owner: component, selection: null });
+    expect(changeTarget(state, home, { label: 'x', collectionId: 'journal', entryId: 'en_first' })).toEqual({ entry: { collectionId: 'journal', entryId: 'en_first' } });
+    expect(changeTarget(state, home, { label: 'x', collectionId: 'journal' })).toEqual({ collectionId: 'journal' });
+
+    // A component that comes with the theme is not edited in Component Studio, and one gone is said.
+    expect(changeTarget(state, home, { label: 'x', owner: { kind: 'component', id: theme }, definitionId: theme })).toEqual({ error: 'That component can no longer be opened in Component Studio.' });
+    expect(changeTarget(state, home, { label: 'x', owner: { kind: 'component', id: 'gone' }, definitionId: 'gone' })).toEqual({ error: 'That component can no longer be opened in Component Studio.' });
+    expect(changeTarget(state, home, { label: 'x', collectionId: 'journal', entryId: 'en_gone' })).toEqual({ error: 'That entry is no longer in the site.' });
+    expect(changeTarget(state, home, { label: 'x', collectionId: 'gone' })).toEqual({ error: 'That collection is no longer in the site.' });
+    // An index layout whose index is turned off has nowhere to show, though its tree and element are still there.
+    const noIndex = applyOperations(state, [{ type: 'collection.update', collectionId: 'journal', pages: { detail: true, archive: false } }]).state;
+    expect(changeTarget(noIndex, home, { label: 'x', owner: INDEX, collectionId: 'journal', nodeId: 'n_intro' })).toEqual({ error: 'The “Journal” index layout is no longer in the site.' });
+    const removed = applyOperations(state, [{ type: 'collection.remove', collectionId: 'journal' } as never]).state;
+    expect(changeTarget(removed, home, { label: 'x', owner: LAYOUT, collectionId: 'journal' })).toEqual({ error: 'That collection is no longer in the site.' });
   });
 
   it('shows a raw operation name stored by an older version as technical detail, not as the change', () => {

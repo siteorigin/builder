@@ -1767,6 +1767,20 @@ function chatOpeningName(o: EditorOpening): string {
 }
 
 /**
+ * A collection's entries, listed in Content, as an AI result card's change to the collection opens them (#1963). The
+ * list shows the open entry's collection while one is open (lib/posts listedCollection), so that entry is saved and let
+ * go first, as choosing another collection in Content does; it stays when it could not be saved. `still` says whether
+ * the click is still the one to follow once that save is done.
+ */
+export async function openCollectionList(collectionId: string, still: () => boolean) {
+  const saved = !getState().post || (await saveOpenPost());
+  if (!still()) return;
+  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so its collection stays open. See the note beside it.', 'error');
+  if (!Object.hasOwn(getState().snapshot?.state.collections ?? {}, collectionId)) return toast('That collection is no longer in the site.', 'info');
+  setState({ leftTab: 'posts', contentCollection: collectionId, post: null, postView: 'write', postReveal: null });
+}
+
+/**
  * An entry Chat opens in Content's writer: as the Content panel opens one, everything the entry open now holds is
  * saved first (its fields as well as its text, #675), and it stays when something could not be. Asked for again once
  * that save is done, the request may have moved on, or a dialog been opened meanwhile.

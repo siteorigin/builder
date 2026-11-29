@@ -17,7 +17,8 @@ import { chatSuggestions } from '../lib/chatSuggestions';
 import { AI_IMAGE_PRIVACY } from '../lib/ai-privacy';
 import { auditOnce } from '../lib/seo-health';
 import { headroomWarning, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
-import { openPost, selectPage } from '../lib/actions';
+import { openCollectionList, openComponentStudio, openFromChat, openLayout, openPost, selectPage, showArchiveLayout } from '../lib/actions';
+import { openEditorDestination } from '../lib/open-destination';
 import { listedCollection, postShown, postWorkspace } from '../lib/posts';
 import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '../lib/content';
 import { activeWorkspace, changeWithoutDocument } from '../lib/workspace';
@@ -2500,15 +2501,33 @@ function openLocation(l: FieldLocation) {
   });
 }
 
-/** Show a change: its page, then the element if it is still there. */
+/** The latest change opened from a result card: one that waits for the open entry to save gives way to a newer click. */
+let changeOpening = 0;
+
+/**
+ * Show a change: its page, a collection's layout on the canvas or a component in Component Studio (each at the
+ * element when it is still there), an entry in the post writer, or a collection's entries in Content.
+ */
 function openChange(c: ChatChange) {
-  const st = getState().snapshot?.state;
-  if (!st) return;
-  const target = changeTarget(st, getState().pageId, c);
+  const snap = getState().snapshot;
+  if (!snap) return;
+  const target = changeTarget(snap.state, getState().pageId, c);
   if (!target) return;
   if ('error' in target) return toast(target.error, 'info');
-  // The element changed, or the page itself when the change was to the page or the element has gone.
-  selectPage(target.pageId, target.selection);
+  const seq = ++changeOpening;
+  const still = () => seq === changeOpening && getState().snapshot?.workspaceKey === snap.workspaceKey;
+  if ('entry' in target) return openFromChat({ kind: 'entry', ...target.entry }, still);
+  if ('collectionId' in target) return void openCollectionList(target.collectionId, still);
+  if ('owner' in target) {
+    // An element is selected where it is, as a Project health finding opens one; else the layout or component itself.
+    if (target.selection) openEditorDestination({ kind: 'element', owner: target.owner, nodeId: target.selection.nodeId });
+    else if (target.owner.kind === 'template') openLayout(target.owner.id);
+    else if (target.owner.kind === 'archive') showArchiveLayout(target.owner.id);
+    else openComponentStudio(target.owner.id);
+  } else {
+    // The element changed, or the page itself when the change was to the page or the element has gone.
+    selectPage(target.pageId, target.selection);
+  }
   if (target.note) toast(target.note, 'info');
 }
 
