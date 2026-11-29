@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 
 /** A stand-in for Electron's utility process (the preview's worker) that starts at once and exits when asked to stop. */
 class FakeWorker extends EventEmitter {
@@ -68,7 +69,7 @@ const links = (s: ProjectState) => (headerMenu(s)!.node.props.links ?? headerMen
 const titles = (s: ProjectState) => Object.values(s.collections.posts.entries).map((e) => e.title);
 
 /** A new Business site, open, with a review of one post that shows a picture: its picture is added before the blog is. */
-async function reviewed({ picture = true, fullMenu = false } = {}) {
+async function reviewed({ picture = true, fullMenu = false, into = null as string | null, prepare = (s: ProjectState) => s } = {}) {
   env.userData = tmp('so-import-userdata-');
   const dir = tmp('so-import-site-');
   let site = createStarterState('business', 'Riverside Bakery', false);
@@ -78,7 +79,7 @@ async function reviewed({ picture = true, fullMenu = false } = {}) {
     const value = Array.from({ length: menu.schema.maxTopLevel! }, (_, i) => ({ label: `Link ${i + 1}`, link: { type: 'page' as const, target: site.site.homePageId } }));
     site = applyOperations(site, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menu.node.id, prop: 'links', value }]).state;
   }
-  await (await ProjectSession.create(dir, site)).close();
+  await (await ProjectSession.create(dir, prepare(site))).close();
   const posts = tmp('so-import-posts-');
   mkdirSync(join(posts, 'images'));
   writeFileSync(join(posts, 'images', 'oven.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
@@ -90,9 +91,9 @@ async function reviewed({ picture = true, fullMenu = false } = {}) {
   c.windowClosed();
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   const opening = c.snapshot()!.workspaceKey;
-  const review = await c.reviewPostImport('markdown', opening, posts);
+  const review = await c.reviewPostImport('markdown', opening, into, posts);
   if (!review.ok) throw new Error(review.message);
-  return { c, commit: (addToNavigation: boolean) => c.commitPostImport(review.preview.id, opening, addToNavigation) };
+  return { c, review, commit: (addToNavigation: boolean) => c.commitPostImport(review.preview.id, opening, addToNavigation) };
 }
 
 describe('the header link of a blog an import makes (#1509)', () => {
@@ -130,5 +131,44 @@ describe('the header link of a blog an import makes (#1509)', () => {
     expect(await commit(true)).toMatchObject({ ok: true, imported: 1, addedToNavigation: false });
     expect(titles(c.snapshot()!.state)).toEqual(['Bread']);
     expect(links(c.snapshot()!.state)).toEqual(before);
+  });
+});
+
+describe('importing posts into a collection of articles other than Posts (#1917)', () => {
+  const notices = (s: ProjectState) => applyOperations(s, [{ type: 'collection.create', collectionId: 'notices', name: 'Notices', kind: 'editorial', hasBody: true, pages: { detail: true, archive: true }, route: '/notices/' }]).state;
+
+  it('reviews and imports into that collection, with no Blog link, and opens the first post there', async () => {
+    const { c, review, commit } = await reviewed({ into: 'notices', prepare: notices });
+    expect(review.ok && review.preview.collection).toEqual({ id: 'notices', name: 'Notices', route: '/notices/', create: false });
+    const before = links(c.snapshot()!.state);
+    // A link was asked for, but the import makes no collection: none is added, and none is said.
+    const r = await commit(true);
+    expect(r).toMatchObject({ ok: true, imported: 1 });
+    expect(r).not.toHaveProperty('addedToNavigation');
+    const after = c.snapshot()!.state;
+    expect(after.collections.posts).toBeUndefined();
+    expect(Object.values(after.collections.notices.entries).map((e) => [e.title, e.slug])).toEqual([['Bread', 'bread']]);
+    expect(Object.hasOwn(after.collections.notices.entries, r.firstEntryId!)).toBe(true);
+    expect(links(after)).toEqual(before);
+    expect((await c.session!.undo()).ok).toBe(true);
+    expect(c.snapshot()!.state.collections.notices.entries).toEqual({});
+  });
+
+  it('says why before a chooser opens, for a collection posts can’t go into', async () => {
+    const { c } = await reviewed({ into: 'notices', prepare: notices });
+    const opening = c.snapshot()!.workspaceKey;
+    // No path: a chooser would open, unless the collection is refused first.
+    expect(await c.reviewPostImport('markdown', opening, 'gone')).toEqual({ ok: false, message: 'That collection is no longer in the project. Choose Import posts from the collection to import into.' });
+    // Each collection posts can't go into, refused with no chooser (the stand-in dialog has none to open).
+    const settings = c.snapshot()!.state.collections.notices.settings;
+    const refused = async (change: object) => {
+      expect((await c.session!.apply({ operations: [{ type: 'collection.update', collectionId: 'notices', ...change } as EditOperation] }, { label: 'Change', source: 'user' })).ok).toBe(true);
+      const r = await c.reviewPostImport('markdown', opening, 'notices');
+      expect((await c.session!.undo()).ok).toBe(true);
+      return r;
+    };
+    expect(await refused({ kind: 'structured' })).toMatchObject({ ok: false, message: expect.stringContaining('holds records rather than articles') });
+    expect(await refused({ pages: { detail: false, archive: false } })).toMatchObject({ ok: false, message: expect.stringContaining('has no entry pages') });
+    expect(c.snapshot()!.state.collections.notices.settings).toEqual(settings);
   });
 });

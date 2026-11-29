@@ -956,11 +956,21 @@ function registerIpc() {
     if (typeof id !== 'string' || typeof digest !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision)) return { ok: false, message: 'That place can’t take a component.' };
     return controller.insertSavedComponent(id, digest, at, opening, revision as number);
   });
-  handle('project:reviewPostImport', (kind: unknown, opening: unknown) => controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? '')));
+  handle('project:reviewPostImport', (kind: unknown, opening: unknown, collectionId: unknown) =>
+    // Null makes Posts when the project has none; anything else names a collection, which must be there.
+    controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? ''), collectionId === null ? null : String(collectionId ?? ''))
+  );
   handle('project:commitPostImport', (id: unknown, opening: unknown, addToNavigation: unknown, existing: unknown) =>
     controller.commitPostImport(String(id ?? ''), String(opening ?? ''), addToNavigation === true, existing === 'update' ? 'update' : 'skip')
   );
   handle('project:cancelPostImport', (id: unknown) => controller.cancelPostImport(String(id ?? '')));
+  // Records from a spreadsheet or JSON file, and a collection out to a spreadsheet (#1917): the editor plans and commits the import.
+  handle('project:readRecordFile', (opening: unknown, collectionId: unknown) =>
+    typeof opening === 'string' && typeof collectionId === 'string' ? controller.readRecordFile(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
+  );
+  handle('project:exportCollectionCsv', (opening: unknown, collectionId: unknown) =>
+    typeof opening === 'string' && typeof collectionId === 'string' ? controller.exportCollectionCsv(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
+  );
   handle('project:fontFile', (assetId: unknown, opening: unknown) => (typeof assetId === 'string' && typeof opening === 'string' ? controller.fontFile(assetId, opening) : null));
   // External sources (#678): tested, saved and synced by the main process, with secrets that never reach the editor.
   const sourceDraft = (d: unknown): SourceSettingsDraft | null => (d && typeof d === 'object' && !Array.isArray(d) && typeof (d as SourceSettingsDraft).sourceId === 'string' && typeof (d as SourceSettingsDraft).name === 'string' ? (d as SourceSettingsDraft) : null);

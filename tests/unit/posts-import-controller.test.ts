@@ -70,7 +70,7 @@ async function open() {
 }
 
 const review = async (c: InstanceType<typeof Controller>, file: string): Promise<PostImportPreview> => {
-  const r = await c.reviewPostImport('wordpress', c.snapshot()!.workspaceKey, file);
+  const r = await c.reviewPostImport('wordpress', c.snapshot()!.workspaceKey, null, file);
   if (!r.ok) throw new Error(r.message ?? 'no review');
   return r.preview;
 };

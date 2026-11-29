@@ -85,6 +85,8 @@ const api: BuilderApi = {
     reviewPostImport: invoke('project:reviewPostImport'),
     commitPostImport: invoke('project:commitPostImport'),
     cancelPostImport: invoke('project:cancelPostImport'),
+    readRecordFile: invoke('project:readRecordFile'),
+    exportCollectionCsv: invoke('project:exportCollectionCsv'),
     fontFile: invoke('project:fontFile'),
     testSource: invoke('project:testSource'),
     saveSource: invoke('project:saveSource'),
