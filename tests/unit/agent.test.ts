@@ -2810,7 +2810,7 @@ describe('library images in the chat (#12)', () => {
   const third = photo('a_third001', 'hero-9a0b1c2d');
   const fourth = photo('a_fourth01', 'hero-3e4f5a6b');
   const fifth = photo('a_fifth001', 'hero-7c8d9e0f');
-  const font = { id: 'a_brandfont', name: 'Brand Sans', file: 'static/assets/brand-sans-1a2b.woff2', mime: 'font/woff2', bytes: 1000, hash: 'f', kind: 'font' as const, createdAt: '2026-01-01T00:00:00Z', font: { family: 'Brand Sans', weight: '400', style: 'normal' as const } };
+  const font = { id: 'a_brandfont', name: 'Display 400', file: 'static/assets/brand-sans-1a2b.woff2', mime: 'font/woff2', bytes: 1000, hash: 'f', kind: 'font' as const, createdAt: '2026-01-01T00:00:00Z', font: { family: 'Brand Sans', weight: '400', style: 'normal' as const } };
   /** The font goes in first, so a search lists it before the images. */
   const withLibrary = async (env: Awaited<ReturnType<typeof setup>>) => {
     const r = await env.session.apply({ operations: [font, first, second, third, fourth, fifth].map((asset) => ({ type: 'asset.add' as const, asset })) }, { label: 'Import', source: 'user' });
@@ -3050,13 +3050,15 @@ describe('library images in the chat (#12)', () => {
   });
 
   it('lists the uploaded fonts beside the images when the assistant searches the library, before the limit (#2021)', async () => {
-    const env = await setup([() => [call('s1', 'search_assets', { limit: 2 })], () => [call('s2', 'search_assets', { query: 'brand sans' })], () => finish('Found them.')]);
+    const env = await setup([() => [call('s1', 'search_assets', { limit: 2 })], () => [call('s2', 'search_assets', { query: 'brand sans' })], () => [call('s3', 'search_assets', { limit: 50 })], () => finish('Found them.')]);
     await withLibrary(env);
     await env.run('What do I have?');
     const listed = toolResult(env.adapter.requests[1], 's1');
-    expect(listed.assets.map((a: { assetId: string }) => a.assetId)).toEqual([font.id, first.id]);
-    expect(listed.assets[0]).toEqual({ kind: 'font', assetId: font.id, name: 'Brand Sans', family: 'Brand Sans', weight: '400', style: 'normal', uses: 0 });
-    expect(listed.note).toContain('family name');
+    // Images first: a library of many faces never crowds them out of the limit.
+    expect(listed.assets.map((a: { assetId: string }) => a.assetId)).toEqual([first.id, second.id]);
+    const fonts = toolResult(env.adapter.requests[3], 's3');
+    expect(fonts.assets.find((a: { kind: string }) => a.kind === 'font')).toEqual({ kind: 'font', assetId: font.id, name: 'Display 400', family: 'Brand Sans', weight: '400', style: 'normal', uses: 0 });
+    expect(fonts.note).toContain('family name');
     // A font is found by its family, and by nothing an image carries.
     expect(toolResult(env.adapter.requests[2], 's2').assets.map((a: { assetId: string }) => a.assetId)).toEqual([font.id]);
   });
@@ -3075,10 +3077,10 @@ describe('library images in the chat (#12)', () => {
     await env.run('Which files can I link to?');
     const all = toolResult(env.adapter.requests[1], 's1');
     expect(all.assets).toEqual([
-      { kind: 'font', assetId: font.id, name: 'Brand Sans', family: 'Brand Sans', weight: '400', style: 'normal', uses: 0 },
       { kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF', uses: 0 },
       { kind: 'image', assetId: first.id, name: 'hero', width: 1536, height: 1024, description: 'Reading nook by the window', altSuggestion: 'An armchair by a sunny window', uses: 0 },
-      { kind: 'document', assetId: prices.id, name: 'Prices', format: 'Excel spreadsheet', uses: 0 }
+      { kind: 'document', assetId: prices.id, name: 'Prices', format: 'Excel spreadsheet', uses: 0 },
+      { kind: 'font', assetId: font.id, name: 'Display 400', family: 'Brand Sans', weight: '400', style: 'normal', uses: 0 }
     ]);
     expect(all.note).toContain('{ type: "document", target: assetId }');
     // The name of the file it was added from finds it, and so does what kind of document it is.

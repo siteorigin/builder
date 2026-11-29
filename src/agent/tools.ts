@@ -276,7 +276,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   search_components:
     "Search the theme catalog, project components and the author's personal library (components they saved to reuse in every project) by keywords. Returns componentIds or definitionIds you can insert with node.insert; a saved component (savedComponent: true) has a savedId and digest instead, and goes in with insert_saved_component, which brings it into this project.",
   read_component: `${CONTRACT_READ} structure adds how its design is built.`,
-  search_assets: 'List images and downloadable documents by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
+  search_assets: 'List images, downloadable documents and font files by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
   apply_operations:
     'Apply a batch of typed edit operations atomically. Every operation is validated; on error nothing in the batch is applied and you get the exact problem. Operations refer to pages by ID: to fill a page you create, use the pageId this call returns in your next step. Call it at most once per step (one response of yours); the request carries on in your next step without the user replying.',
   read_source: "Read a component's Svelte source, with the properties of one that can be patched. Generated managed sources are read-only; a theme's code is patched on a project copy (component.fork); project code components can be patched.",
@@ -348,7 +348,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
   read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component.",
-  search_assets: 'Images and documents (link one as document:<assetId>) by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
+  search_assets: 'Images, documents (link one as document:<assetId>) and fonts by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
   read_source: "A component's Svelte source. Only project code components can be patched: a theme's code on a project copy (component.fork).",
   apply_source_patch: 'Change a project code component (never generated files, config or dependencies) and its properties, with the revision and hash from read_source.',
   inspect_layout: 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots. refs (findings\' refs): just those elements, each\'s box in report.targets.',
@@ -1836,6 +1836,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         .map((x): AssetSummary => ({ ...assetSummary(x), uses: usage[x.id] ?? 0 }))
         .filter((x) => !a.unusedOnly || x.uses === 0)
         .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' ? x.format : x.kind === 'font' ? x.family : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q));
+      // Font files go after the images and documents, so a library of many faces never crowds them out of a search.
+      matched.sort((x, y) => Number(x.kind === 'font') - Number(y.kind === 'font'));
       const list = matched.slice(0, a.limit ?? 20);
       const beyond = matched.length - list.length;
       const { assets, omitted } = fitAssets(list);
