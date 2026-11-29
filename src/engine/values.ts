@@ -68,6 +68,16 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
   const l = v as Partial<LinkValue>;
   const type = l.type ?? 'none';
   const target = String(l.target ?? '').trim();
+  // A page or web link whose target is really an internal address (`pg_x#team`, `/about/#team`, `/#team`, `#team`) is
+  // read as the string shorthand is, so the section lands in `anchor` and the link stays on this site.
+  const internal =
+    type === 'page' ? target.includes('#') || (target.startsWith('/') && !Object.hasOwn(state.pages, target))
+    : type === 'url' ? (target.startsWith('/') && !target.startsWith('//')) || target.startsWith('#')
+    : false;
+  if (internal) {
+    const r = normalizeLink(target, state, label, scope);
+    return l.newTab && r.type !== 'document' ? { ...r, newTab: true } : r;
+  }
   switch (type) {
     case 'none':
       return { type: 'none', target: '' };

@@ -35,6 +35,21 @@ describe('page links written as text', () => {
     expect(normalizeLink('#team', s, 'Link')).toEqual({ type: 'anchor', target: 'team' });
   });
 
+  it('reads internal addresses in page and url link objects as the shorthand does', () => {
+    const s = fresh();
+    const about = aboutOf(s);
+    const team = { type: 'page', target: about.id, anchor: 'team' };
+    for (const o of [{ type: 'page', target: `${about.id}#team` }, { type: 'page', target: '/about/#team' }, { type: 'url', target: '/about/#team' }]) {
+      expect(normalizeLink(o, s, 'Link'), JSON.stringify(o)).toEqual(team);
+    }
+    expect(normalizeLink({ type: 'page', target: '/about/' }, s, 'Link')).toEqual({ type: 'page', target: about.id });
+    expect(normalizeLink({ type: 'url', target: '/#classes' }, s, 'Link')).toEqual({ type: 'page', target: s.site.homePageId, anchor: 'classes' });
+    expect(normalizeLink({ type: 'url', target: '#classes' }, s, 'Link')).toEqual({ type: 'anchor', target: 'classes' });
+    expect(normalizeLink({ type: 'page', target: '/about/#team', newTab: true }, s, 'Link')).toEqual({ ...team, newTab: true });
+    expect(() => normalizeLink({ type: 'page', target: `${about.id}#9x` }, s, 'Link')).toThrow('is not a valid anchor');
+    expect(() => normalizeLink({ type: 'url', target: '//evil.com' }, s, 'Link')).toThrow('full http(s) URLs');
+  });
+
   it('refuses an anchor that is empty or not a valid id, and a page that does not exist', () => {
     const s = fresh();
     expect(aboutOf(s).route).toBe('/about/');
