@@ -26,8 +26,10 @@
  * Focus is one 2px --focus outline, 2px out, on every control, text fields included; rows inside a clipping
  * container (menus, lists) draw it 2px in. Inverse surfaces (toasts) redefine --focus to a blue that holds 3:1
  * on their fill, so the outline stays blue everywhere.
- * Cards (Welcome actions, recent projects, Insert tiles, Export choices) are identified by their content and
- * take a soft hairline and a lift; form controls take the 3:1 --border-control edge.
+ * Cards (Welcome actions, the newest recent project, Insert tiles, Export choices) are identified by their content
+ * and take a soft hairline and a lift; form controls take the 3:1 --border-control edge. The items of a list are
+ * rows, not cards: no edge and no lift, --r-sm, and a --hover fill under the pointer, so a long list reads as its
+ * names rather than a stack of boxes.
  *
  * No partial borders on rounded shapes. A rounded element has a complete border or ring, or none: never a
  * single-edge bar (left, right, top or bottom) or edge shadow, which bends into a crescent at the corners.

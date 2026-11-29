@@ -66,6 +66,9 @@
   .welcome-foot p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-3); }
 
   .welcome-main { --pane-x: 40px; --measure: 880px; padding: 56px var(--pane-x) 40px; overflow: auto; }
+  /* In light, a pane of projects is the rail's own panel, so the window reads as one surface split by the rail's edge
+     rather than a pale rail beside a grey well. The rows then sit on a surface every text token holds 4.5:1 on. */
+  :where(:root:not([data-appearance='dark'])) .welcome-main:has(.recents) { background: var(--panel); }
   @media (max-width: 1200px) { .welcome-main { --pane-x: 32px; } }
   /* With projects the heading and filter hold still and only the results scroll, so the filter is always in reach. */
   .welcome-main:has(.recent-scroll) { display: flex; flex-direction: column; padding-bottom: 0; overflow: hidden; }
@@ -80,8 +83,11 @@
   .welcome-main.sparse.one { --measure: 640px; }
   .welcome-main.sparse .recents { padding-top: clamp(0px, calc(12vh - 56px), 72px); }
   .welcome-main.sparse .recent-scroll { flex: 0 1 auto; }
-  .recent-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; scrollbar-color: var(--border-control) transparent; margin: 14px calc(-1 * var(--pane-x)) 0; padding: 8px var(--pane-x) 16px; scroll-padding: 8px 0 16px; }
+  .recent-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; scrollbar-color: var(--border-control) transparent; margin: 14px calc(-1 * var(--pane-x)) 0; border-top: 1px solid transparent; padding: 7px var(--pane-x) 16px; scroll-padding: 8px 0 16px; }
   .recent-scroll .recent-column > :first-child { margin-top: 0; }
+  /* Once the list has scrolled, a straight hairline under the heading says the rows run on beneath it: a border, so
+     the rows scrolling under it never paint over it. */
+  .recent-scroll[data-scrolled] { border-top-color: var(--border); }
   .welcome-main h2 { margin: 0 0 4px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
   .welcome-head .recent-column { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
   /* Reserves the same gutter as the results below, so the column is centred on the same line in both; the 4px pad
@@ -94,37 +100,43 @@
   .recent-filter .input::-webkit-search-cancel-button { display: none; }
   /* The house focus: one 2px outline, 2px out, no halo, the edge unchanged. */
   .recent-filter .input:is(:focus, :focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; border-color: var(--border-control); box-shadow: none; }
-  .recent-filter .input:disabled { opacity: 1; background: var(--panel-2); border-color: var(--border-strong); color: var(--text-3); }
+  /* Waiting is drawn by the shared unavailable face (primitives.css), not faded. */
+  .recent-filter .input:disabled { opacity: 1; }
   .recent-filter .clear { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); color: var(--text-3); }
   .recent-filter .clear svg { width: 14px; height: 14px; }
   .recent-filter .clear:disabled { opacity: 1; visibility: hidden; }
   .recent-none { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 14px 14px 18px; border-radius: var(--r-md); background: var(--raised); color: var(--text-2); box-shadow: var(--card-ring); }
   .recent-none p { min-width: 0; margin: 0; overflow-wrap: anywhere; }
   .recent-none .btn { flex: none; }
-  .recent-none .btn:disabled { opacity: 1; background: var(--panel-2); border-color: var(--border-strong); color: var(--text-3); box-shadow: none; }
+  .recent-none .btn:disabled { opacity: 1; }
   .recent-none q { color: var(--text); font-weight: 600; }
 
   /* The newest project leads on its own, then pinned projects, then the rest, each under a quiet title once there
      are pins (#259). */
   .recent-continue + .recent-group { margin-top: 18px; }
   .recent-continue + .recent-group:has(> .recent-group-title), .recent-group + .recent-group { margin-top: 24px; }
-  .recent-group-title { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  /* Group titles stand on the rows' icon edge, which is the newest card's too, so the column has one plumb line inside
+     the heading's. */
+  .recent-group-title { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; padding-left: 16px; font-size: 12px; font-weight: 600; color: var(--text-2); }
   .recent-group-title svg { width: 13px; height: 13px; color: var(--text-3); }
-  .recent-grid { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .recent-grid { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
   .recent-item { position: relative; display: flex; }
 
-  /* A row: the site's icon, its name over its folder (and its brief, when it has one), then its date in a column of
-     its own; Pin and Remove sit side by side at the end, outside the card's button. */
-  .recent-card { --tools: 76px; position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; width: 100%; min-height: 60px; border-radius: var(--r-md); border: 0; background: var(--raised); overflow: hidden; text-align: left; padding: 10px calc(var(--tools) + 10px) 10px 12px; box-shadow: var(--card-ring); transition: box-shadow 160ms, transform 160ms, background 120ms; }
-  /* A project under the pointer lifts as one, card and buttons together, whether the pointer is on the card or on
-     its Pin or Remove. */
-  .recent-item { transition: transform 160ms; }
-  @media (prefers-reduced-motion: no-preference) { .recent-item:has(.recent-card:hover:not(:disabled), .recent-tools .icon-btn:hover:not(:disabled)) { transform: translateY(-1px); } }
-  .recent-item:has(.recent-card:hover:not(:disabled), .recent-tools .icon-btn:hover:not(:disabled)) .recent-card { box-shadow: var(--card-ring-hover); }
+  /* A row of the list, not a card: the site's icon, its name over its folder (and its brief, when it has one), then
+     its date in a column of its own; Pin and Remove sit side by side at the end, outside the card's button. Rows sit
+     straight on the pane with no edge of their own, so twenty of them read as names, not a stack of boxes; the one
+     card on the pane is the newest project's (tokens.css). */
+  .recent-card { --tools: 76px; position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; width: 100%; min-height: 54px; border-radius: var(--r-sm); border: 0; background: transparent; overflow: hidden; text-align: left; padding: 9px calc(var(--tools) + 12px) 9px 16px; transition: box-shadow 160ms, transform 160ms, background 120ms; }
+  /* A row under the pointer takes the hover fill, whether the pointer is on the row or on its Pin or Remove, and so
+     does a row whose Pin or Remove has keyboard focus, so the button is seen to belong to its project across the row. */
+  .recent-item:not(.latest, .enter-target):has(.recent-card:hover:not(:disabled), .recent-tools .icon-btn:is(:hover, :focus-visible):not(:disabled)) .recent-card { background: var(--hover); }
   /* On the card itself the name is underlined too, so it says it opens something even with motion reduced. A missing
      project's card finds its folder instead, so it underlines that. */
   .recent-item:not(.missing) .recent-card:hover:not(:disabled) .recent-meta strong { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
-  .recent-card:focus-visible { outline-offset: 2px; }
+  /* Rows sit 2px apart in a scrolling list, so their outline is drawn 2px in (tokens.css); the newest project's card
+     keeps it 2px out, as every card does. */
+  .recent-card:focus-visible { outline-offset: -2px; }
+  .recent-item.latest .recent-card:focus-visible { outline-offset: 2px; }
   .recent-thumb { position: relative; width: 36px; height: 36px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-sm); background: var(--active); color: var(--text-2); font-size: 13px; font-weight: 650; letter-spacing: 0; }
   /* The site's own icon, in its own colours, with a hairline inside its edge so a white or a near-black icon keeps
      its shape on either appearance. */
@@ -135,12 +147,8 @@
   .recent-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .recent-meta strong { font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .recent-meta .desc { font-size: 12px; line-height: 1.4; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .recent-meta .recent-line { display: flex; align-items: baseline; min-width: 0; }
-  .recent-meta .where { display: flex; flex: 0 1 auto; align-items: center; gap: 5px; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--text-3); }
-  .recent-meta .where svg { width: 12px; height: 12px; flex: none; color: var(--text-3); }
+  .recent-meta .where { display: flex; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--text-3); }
   /* A missing project's whole path, up to two lines, breaking after any folder: it is what the user has to go and find. */
-  .recent-meta .where:has(.path-full) { align-items: flex-start; }
-  .recent-meta .where:has(.path-full) svg { margin-top: 2px; }
   .recent-meta .path-full { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
   .recent-meta .path-full .seg { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
   /* The rows' dates: one column, right-aligned against the buttons, figures of one width. */
@@ -149,65 +157,68 @@
   .recent-meta .recent-status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding-top: 1px; font-size: 12px; }
   .recent-meta .recent-status .label { display: inline-flex; align-items: center; gap: 4px; color: var(--amber); font-weight: 500; }
   .recent-status svg { width: 12px; height: 12px; flex: none; }
-  .recent-meta .recent-status .find { color: var(--accent-text); font-weight: 600; text-underline-offset: 2px; }
-  .recent-card:is(:hover, :focus-visible):not(:disabled) .find { text-decoration: underline; }
+  /* The row's own action, in ink and underlined, so the warning keeps the one colour on the line and the accent stays
+     for focus and the primary action. Under the pointer or focus the underline firms up. */
+  .recent-meta .recent-status .find { color: var(--text); font-weight: 500; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
+  .recent-card:is(:hover, :focus-visible):not(:disabled) .find { text-decoration-color: currentColor; }
   /* Always visible (quiet), so pinning or removing a project never depends on hovering; side by side, Remove last,
      each 28px with room between, since the card around them is also a target. */
   .recent-tools { position: absolute; top: 50%; right: 12px; display: flex; gap: 4px; transform: translateY(-50%); }
   .recent-tools .icon-btn { width: 28px; height: 28px; }
   /* Enabled only: while a project opens they take the shared unavailable ink (primitives.css), pinned or not. */
-  .recent-tools .icon-btn:not(:disabled) { color: var(--text-3); }
-  .recent-tools .icon-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+  @media (forced-colors: none) { .recent-tools .icon-btn:not(:disabled) { color: var(--text-3); } }
   .recent-tools .icon-btn svg { width: 14px; height: 14px; }
   /* Pinned, the pin is filled in the accent, which tells the pinned group's cards apart at a glance (#259). */
-  .recent-item .pin[aria-pressed='true']:not(:disabled) { color: var(--accent-text); }
-  /* Pinned stays pinned under the pointer: the accent face deepens rather than turning grey. */
-  .recent-tools .pin[aria-pressed='true']:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent-text); }
+  /* Its button keeps the plain face of its neighbours: the filled pin is the state, under a Pinned title already, so
+     the shared pressed face (a raised, ringed key) would only box it. Pinned stays pinned under the pointer: the accent
+     face deepens rather than turning grey. With forced colours the shared pressed face (system selected colours) stays. */
+  @media (forced-colors: none) {
+    .recent-item .pin[aria-pressed='true']:not(:disabled) { color: var(--accent-text); }
+    .recent-tools .pin[aria-pressed='true']:not(:disabled) { background: transparent; box-shadow: none; }
+    .recent-tools .pin[aria-pressed='true']:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent-text); }
+  }
   .recent-item .pin[aria-pressed='true'] svg { fill: currentColor; }
 
   /* A missing project's tile is hollow: the folder it stood for is not there. The amber is in the words beside it. */
   .recent-item.missing .recent-thumb { background: transparent; box-shadow: inset 0 0 0 1px var(--border-control); color: var(--text-3); }
+  /* Its name steps back a shade too, so the row reads as not available before the warning is read. */
+  .recent-item.missing .recent-meta strong { color: var(--text-2); }
 
-  /* The project to come back to: first, larger, its icon and name at a size of their own, and the action said out
-     loud at the card's end, just before its Pin and Remove. Its edge is the plain card ring: blue stays for focus. */
-  .recent-item.latest .recent-card { grid-template-columns: 56px minmax(0, 1fr) auto; column-gap: 16px; min-height: 96px; padding: 16px calc(var(--tools) + 8px) 16px 16px; box-shadow: 0 0 0 1px var(--border-strong), 0 6px 18px -10px rgb(28 39 66 / 0.22), var(--shadow-sm); }
-  .recent-item.latest:has(.recent-card:hover:not(:disabled), .recent-tools .icon-btn:hover:not(:disabled)) .recent-card { box-shadow: 0 0 0 1px var(--border-control), var(--shadow-md); }
-  :where(:root[data-appearance='dark']) {
-    .recent-item.latest .recent-card { box-shadow: 0 0 0 1px var(--border-strong), 0 8px 20px -10px rgb(0 0 0 / 0.6); }
-    .recent-item.latest:has(.recent-card:hover:not(:disabled), .recent-tools .icon-btn:hover:not(:disabled)) .recent-card { box-shadow: 0 0 0 1px var(--border-control), var(--shadow-md); }
-  }
+  /* The project to come back to: the one card on the pane, first and larger, its icon and name at a size of their
+     own. Its edge is the shared card ring the rail's cards wear, and under the pointer it lifts as they do, card and
+     buttons together; blue stays for focus. */
+  .recent-item.latest .recent-card { grid-template-columns: 56px minmax(0, 1fr) auto; column-gap: 16px; min-height: 96px; border-radius: var(--r-md); background: var(--raised); padding: 16px calc(var(--tools) + 12px) 16px 16px; box-shadow: var(--card-ring); }
+  .recent-item.latest { transition: transform 160ms; }
+  @media (prefers-reduced-motion: no-preference) { .recent-item.latest:has(.recent-card:hover:not(:disabled), .recent-tools .icon-btn:hover:not(:disabled)) { transform: translateY(-1px); } }
+  .recent-item.latest:has(.recent-card:hover:not(:disabled), .recent-tools .icon-btn:hover:not(:disabled)) .recent-card { box-shadow: var(--card-ring-hover); }
   .recent-item.latest .recent-thumb { width: 56px; height: 56px; font-size: 18px; border-radius: var(--r-md); }
   .recent-item.latest .recent-meta { gap: 3px; }
   .recent-item.latest .recent-meta strong { font-size: 19px; line-height: 1.25; letter-spacing: -0.015em; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .recent-item.latest .recent-meta .desc { font-size: 13px; }
-  /* Its folder and when it was last opened share one line when they fit, so the card stays as tall as its icon; when
-     they do not, the time moves under the folder rather than the folder being cut. */
-  .recent-item.latest .recent-meta .recent-line { flex-wrap: wrap; column-gap: 14px; }
-  .recent-item.latest .recent-meta .recent-line .where { max-width: 100%; }
-  .recent-item.latest .recent-meta .when { flex: none; font-size: 12px; line-height: 1.4; color: var(--text-3); white-space: nowrap; }
+  .recent-item.latest .recent-meta .when { font-size: 12px; line-height: 1.4; color: var(--text-3); white-space: nowrap; }
   .recent-item.latest .recent-meta .when.busy { color: var(--accent-text); }
-  .recent-go { display: inline-flex; align-items: center; gap: 5px; padding: 7px 10px 7px 13px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent-text); font-size: 13px; font-weight: 600; white-space: nowrap; transition: background 120ms; }
-  .recent-go svg { width: 14px; height: 14px; transition: transform 160ms; }
-  .recent-card:hover:not(:disabled) .recent-go { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-  @media (prefers-reduced-motion: no-preference) { .recent-card:hover:not(:disabled) .recent-go svg { transform: translateX(2px); } }
-  /* A missing newest project's Find folder… underlines like a missing row's does. */
-  .recent-item.latest.missing .recent-card:is(:hover, :focus-visible):not(:disabled) .recent-go { text-decoration: underline; text-underline-offset: 2px; }
+  /* The card's arrow, in the column where the rows' dates end, shown only under the pointer or the keyboard: at rest
+     the card ends in its Pin and Remove alone, and the arrow never reads as a third button beside them. */
+  .recent-go { display: grid; place-items: center; width: 28px; height: 28px; color: var(--text-2); opacity: 0; transition: opacity 120ms; }
+  .recent-card:is(:hover, :focus-visible):not(:disabled) .recent-go { opacity: 1; }
+  .recent-go svg { width: 18px; height: 18px; transition: transform 160ms; }
+  @media (prefers-reduced-motion: no-preference) { .recent-card:is(:hover, :focus-visible):not(:disabled) .recent-go svg { transform: translateX(2px); } }
 
-  /* While one project opens, the rest wait: drawn flat and quieter, never faded, so every word stays readable. */
-  .recent-card:disabled:not([aria-busy='true']) { background: var(--panel-2); box-shadow: 0 0 0 1px var(--border); }
+  /* While one project opens, the rest wait: quieter, never faded, so every word stays readable. The newest project's
+     card goes flat, the shared unavailable face; rows have no face to give up. */
+  .recent-item.latest .recent-card:disabled:not([aria-busy='true']) { background: var(--disabled-fill); box-shadow: 0 0 0 1px var(--border-strong); }
   .recent-card:disabled:not([aria-busy='true']) :is(strong, .desc, .where, .find, .label) { color: var(--text-3); }
   .recent-card:disabled:not([aria-busy='true']) .recent-go { visibility: hidden; }
   .recent-card:disabled:not([aria-busy='true']) .find { font-weight: 500; }
   .recent-item.missing .recent-card:disabled:not([aria-busy='true']) .recent-thumb { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .recent-item.latest .recent-card:disabled:not([aria-busy='true']) { box-shadow: 0 0 0 1px var(--border); }
   .recent-item:not(.has-icon, .missing) .recent-card:disabled:not([aria-busy='true']) .recent-thumb { color: var(--text-3); background: var(--hover); }
-  /* A waiting site's icon keeps its shape but gives up its colour, like the words beside it. */
-  .recent-item.has-icon .recent-card:disabled:not([aria-busy='true']) .recent-thumb img { filter: grayscale(1) contrast(0.85); }
-  /* The one card on its way: raised, ringed in the accent, its tile carrying the spinner. Wins over every other card look. */
-  .recent-grid .recent-item .recent-card[aria-busy='true'] { box-shadow: 0 0 0 1px var(--accent), 0 8px 20px -12px rgb(28 39 66 / 0.3); }
+  /* The one project on its way: a row takes the selected row's accent wash and ring; the newest card stays raised with
+     the ring and a lift. Its tile carries the spinner. Wins over every other look. */
+  .recent-grid .recent-item .recent-card[aria-busy='true'] { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+  .recent-grid .recent-item.latest .recent-card[aria-busy='true'] { background: var(--raised); box-shadow: 0 0 0 1px var(--accent), 0 8px 20px -12px rgb(28 39 66 / 0.3); }
   .recent-grid .recent-item .recent-card[aria-busy='true'] .recent-thumb { background: var(--accent-soft); box-shadow: none; }
   /* The result Enter in the filter opens, while the filter has focus: ringed in the accent and marked with the key. */
-  .recent-item.enter-target .recent-card { box-shadow: 0 0 0 1px var(--accent), var(--shadow-sm); }
+  .recent-item.enter-target .recent-card { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
   .recent-card > .when .recent-enter { margin-right: 8px; padding: 0 5px; line-height: 16px; font-size: 11px; color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: transparent; }
   @media (prefers-reduced-motion: reduce) { .recent-item, .recent-card, .recent-go svg { transition: none; } }
 
