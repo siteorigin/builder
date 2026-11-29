@@ -29,7 +29,6 @@ import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContex
 import { summaryNow, turnState } from '@shared/turns';
 import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { isLocatedDestination } from '@engine/locate';
-import { openEditorDestination } from '../lib/open-destination';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
 import { requestRoutingReview } from '../lib/formRoutingReview';
