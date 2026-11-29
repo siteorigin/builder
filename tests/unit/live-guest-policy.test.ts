@@ -124,7 +124,10 @@ describe('the response a guest is sent in place of one holding the host’s sock
     const sent = answer(true, 'application/ecmascript', [`const wsToken = "${token}"; // é\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(token).toString('base64')}`]);
     expect(text(sent)).not.toContain(token);
     expect(text(sent)).not.toContain('sourceMappingURL');
-    expect(text(sent).split('\n', 1)[0]).toMatch(/^const WebSocket = class \{.*\breadyState = 1;/);
+    expect(text(sent).split('\n', 1)[0]).toMatch(/^const WebSocket = class \{.*\bOPEN = 1;.*\breadyState = 1;/);
+    // A parameter naming JSON leaves a script a script.
+    expect(text(answer(true, 'text/javascript; profile=json', [`"${token}"`]))).toMatch(/^const WebSocket = class/);
+    expect(text(answer(true, 'application/manifest+json', [`"${token}"`]))).toBe('""');
     expect(text(sent)).toContain('const wsToken = ""; // é');
     expect(sent.headers.etag).toBeUndefined();
   });

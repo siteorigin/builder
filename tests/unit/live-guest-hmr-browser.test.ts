@@ -73,7 +73,7 @@ describe('the Vite client a live session guest is sent', () => {
       expect(guest.body, path).not.toContain(token);
       expect(guest.body, path).not.toContain('sourceMappingURL=');
       // A socket of its own that says it is open, so the client waits on nothing.
-      expect(guest.body.split('\n', 1)[0], path).toMatch(/^const WebSocket = class \{.*\breadyState = 1;/);
+      expect(guest.body.split('\n', 1)[0], path).toMatch(/^const WebSocket = class \{.*\bOPEN = 1;.*\breadyState = 1;/);
       // Never the editor's validator, which names the editor's body.
       expect(guest.etag, path).toBeUndefined();
       // And the editor's client is untouched by a guest's having been sent its own.
