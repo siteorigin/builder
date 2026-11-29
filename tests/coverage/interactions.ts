@@ -337,6 +337,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'Leave without it discards the invalid draft' },
       { test: 'tests/e2e/site-details.mjs', kind: 'e2e', step: 'leaving the project with a refused draft asks first' },
       { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'leaving with a refused description asks, names it' },
+      // Unsaved API endpoint source: closing the project or turning off Developer mode asks first, Keep editing keeps it (#1770).
+      { test: 'tests/e2e/endpoint-drafts.mjs', kind: 'e2e' },
       { test: 'tests/unit/leave-gate.test.ts', kind: 'unit' }
     ]
   },
@@ -1848,6 +1850,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/empty-layout.mjs', kind: 'e2e', step: 'Preview shows the Grid as visitors get it' },
       { test: 'tests/e2e/snapshot.mjs', kind: 'driver', step: 'visitor mode is told apart from a preview still loading' },
       { test: 'tests/e2e/view-index.mjs', kind: 'e2e', step: 'Back to editing shows Home again, not the index under its name' },
+      // A project under a folder whose name holds a percent sign still previews hydrated and follows its links.
+      { test: 'tests/e2e/percent-project-path.mjs', kind: 'e2e', step: 'create and preview a project under' },
       { test: 'tests/unit/preview-stage.test.ts', kind: 'unit' }
     ],
     gaps: [{ missing: 'Switch to preview from the command menu is never chosen by a test', owner: 'preview' }]
