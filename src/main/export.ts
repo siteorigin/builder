@@ -111,15 +111,17 @@ const EXCLUDE_TOP = new Set(['node_modules', '.siteorigin', '.svelte-kit', 'buil
 
 
 /**
- * Copy the project's source from `src` to `dest`. The project brief (#518) is private to the project and is left out
- * unless `keepBrief` says the copy is the project itself (Duplicate project), so no export ever carries it. External
+ * Copy the project's source from `src` to `dest`. The project brief (#518) and to-do list (#1927) are private to the
+ * project and are left out unless `keepPrivate` says the copy is the project itself (Duplicate project), so no export
+ * ever carries them. External
  * sources' settings (#676) are never copied: a copy that keeps them writes the project's own (writeExportedSources).
  */
-export async function copyProjectSource(src: string, dest: string, opts: { keepBrief?: boolean } = {}) {
+export async function copyProjectSource(src: string, dest: string, opts: { keepPrivate?: boolean } = {}) {
   // An entry's own type says whether it is a link, which is never copied, so nothing is looked at twice.
   await copyTree(src, dest, (p, e) => {
     if (e.isSymbolicLink() || !sourcePathKept(src, p)) return false;
-    if (!opts.keepBrief && isProjectBrief(src, p)) return false;
+    // A folder is never the brief or the list, whatever its name.
+    if (!opts.keepPrivate && !e.isDirectory() && isPrivateProjectFile(src, p)) return false;
     // Sources' settings are written from the project's own (writeExportedSources), never copied as the folder has them.
     return !isSourcesFolder(src, p);
   });
@@ -200,6 +202,25 @@ const BRIEF_COPY_RE = /^siteorigin\/(?:[.#]?brief\.json(?:[~#]|\.[^/]+)?)$/i;
 /** Is `p` the project brief of the project in `root`, or a copy of it an editor left beside it? */
 export function isProjectBrief(root: string, p: string): boolean {
   return BRIEF_COPY_RE.test(relative(root, p).split(sep).join('/'));
+}
+
+/**
+ * The project's to-do list (#1927), or a copy an editor or a file manager left beside it, however it named it
+ * (`tasks.json~`, `.tasks.json.swp`, `#tasks.json#`, `tasks (1).json`, `tasks - Copy.json`, `Copy of tasks.json`): a
+ * JSON file at the top of `siteorigin/` named for tasks, as the starter's .gitignore leaves out. The documents of the
+ * site there are named otherwise, and a folder is never one. Without case: on a case-insensitive disk, another
+ * spelling is the same file.
+ */
+const TASKS_COPY_RE = /^siteorigin\/[^/]*tasks[^/]*\.json[^/]*$/i;
+
+/** Is `p` the to-do list of the project in `root`, or a copy of it left beside it? */
+export function isProjectTasks(root: string, p: string): boolean {
+  return TASKS_COPY_RE.test(relative(root, p).split(sep).join('/'));
+}
+
+/** Is `p` one of the files private to the project in `root`, which no export carries: its brief or to-do list, or a copy of either? */
+export function isPrivateProjectFile(root: string, p: string): boolean {
+  return isProjectBrief(root, p) || isProjectTasks(root, p);
 }
 
 /** Is `p` the external sources' folder of the project in `root`, or inside it? Without case, as the disk may be. */
@@ -437,7 +458,7 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
       // website's build runs their converters.
       if (!authoring && rel.toLowerCase() === 'siteorigin' && e.name.toLowerCase() !== 'sources') continue;
       if (e.isDirectory()) await walk(child);
-      else if (e.isFile() && searched(e.name) && !media.has(child) && !documents.has(child) && child !== 'siteorigin/assets.json' && !isProjectBrief(copy, join(copy, child))) await look(child);
+      else if (e.isFile() && searched(e.name) && !media.has(child) && !documents.has(child) && child !== 'siteorigin/assets.json' && !isPrivateProjectFile(copy, join(copy, child))) await look(child);
     }
   };
   await walk('').catch(() => (unreadable = true));

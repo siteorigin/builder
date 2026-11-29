@@ -400,6 +400,20 @@ export const INTERACTIONS: Interaction[] = [
     proof: [{ test: 'tests/unit/project-brief.test.ts', kind: 'unit', step: 'saves each edit, survives reopening, and undoes and redoes back to no brief at all' }],
     gaps: [{ missing: 'No e2e script opens the Project tab or writes a brief', owner: 'projects' }]
   },
+  {
+    id: 'projects.tasks',
+    area: 'projects',
+    intent: 'Keep a private to-do list of follow-up work on the site, each task linked to where it is done',
+    start: 'A project open',
+    routes: ['command:tasks', 'command:add-task', 'panel:Project › To-do list', 'item:ProjectTasks:Move up', 'item:ProjectTasks:Move down', 'item:ProjectTasks:Add a note', 'item:ProjectTasks:Remove task', 'item:ProjectTasks:<data>', 'item:ProjectTasks:Remove link'],
+    outcome: 'Enter adds a task and keeps the field ready; ticking, moving, clearing and editing each make one History step of the canonical to-do list, which saved versions carry and exports leave out',
+    scenario: 'unit fixtures · browser harness',
+    proof: [
+      { test: 'tests/unit/project-tasks.test.ts', kind: 'unit', step: 'saves each change as a History step of its own, survives reopening, and undoes back to no list at all' },
+      { test: 'tests/unit/project-tasks-browser.test.ts', kind: 'unit', step: 'adds a task with Enter and stays in the field for the next, ignoring an empty one' }
+    ],
+    gaps: [{ missing: 'No e2e script opens the Project tab or adds a task in the built app', owner: 'projects' }]
+  },
   // ---- pages ----
   {
     id: 'pages.add',

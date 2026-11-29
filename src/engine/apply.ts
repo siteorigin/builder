@@ -14,6 +14,7 @@ import type {
   OwnerRef,
   PageDoc,
   ProjectState,
+  ProjectTask,
   PropSchema,
   ResponsiveStyles,
   StyleScope,
@@ -85,6 +86,7 @@ import { followText, joinedLines } from '@shared/contact-links';
 import { carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
 import { BUSINESS_DETAILS, carryBusinessDetails, detailTexts, fillBusinessDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
 import { briefFilled, briefText } from '@shared/brief';
+import { MAX_TASKS, projectTasks } from '@shared/tasks';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
 import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, requireValue, storedAlt } from './values';
 import { editTable } from './table';
@@ -362,6 +364,13 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return redirectRemove(state, op.from, ctx.entryAddressesAtStart);
     case 'brief.update':
       return briefUpdate(state, op);
+    case 'task.add':
+    case 'task.update':
+    case 'task.setDone':
+    case 'task.move':
+    case 'task.remove':
+    case 'task.clearCompleted':
+      return taskOp(state, op);
     case 'component.create':
       return componentCreate(state, op);
     case 'component.upsert':
@@ -3479,6 +3488,74 @@ function briefUpdate(state: ProjectState, op: Op<'brief.update'>): OpResult {
   const notes = op.notes ?? briefText(state.brief, 'notes');
   if (!briefFilled(description) && !briefFilled(notes)) delete state.brief;
   else state.brief = { schemaVersion: state.brief?.schemaVersion ?? SCHEMA_VERSION, description, notes };
+  return {};
+}
+
+/**
+ * The project's private to-do list (#1927). Each operation names its task by ID; the list keeps the author's order, done
+ * and to-do together, and is no document at all once it holds no task, as for a project that never had one.
+ */
+function taskOp(state: ProjectState, op: Op<'task.add' | 'task.update' | 'task.setDone' | 'task.move' | 'task.remove' | 'task.clearCompleted'>): OpResult {
+  const items = [...projectTasks(state)];
+  const at = (id: string): number => {
+    const i = items.findIndex((t) => t.id === id);
+    if (i < 0) fail(`There is no task ${id} in the project's to-do list.`);
+    return i;
+  };
+  switch (op.type) {
+    case 'task.add': {
+      if (items.some((t) => t.id === op.taskId)) fail(`The to-do list already has a task ${op.taskId}.`);
+      if (items.length >= MAX_TASKS) fail(`The to-do list holds at most ${MAX_TASKS} tasks. Remove or clear some first.`);
+      const task: ProjectTask = { id: op.taskId, title: op.title, done: false };
+      if (op.note) task.note = op.note;
+      if (op.target) task.target = op.target;
+      items.splice(op.beforeId === undefined ? items.length : at(op.beforeId), 0, task);
+      break;
+    }
+    case 'task.update': {
+      if (op.title === undefined && op.note === undefined && op.target === undefined) fail('task.update needs a title, note or link to change.');
+      const i = at(op.taskId);
+      const task = { ...items[i] };
+      if (op.title !== undefined) task.title = op.title;
+      if (op.note === null || op.note === '') delete task.note;
+      else if (op.note !== undefined) task.note = op.note;
+      if (op.target === null) delete task.target;
+      else if (op.target !== undefined) task.target = op.target;
+      items[i] = task;
+      break;
+    }
+    case 'task.setDone': {
+      const i = at(op.taskId);
+      if (items[i].done === op.done) return {};
+      items[i] = { ...items[i], done: op.done };
+      break;
+    }
+    case 'task.move': {
+      // Within its group (to do, or completed), in the places that group holds in the list: the other group's tasks
+      // keep theirs, so moving a task down and back up leaves the list as it was.
+      if (op.anchorId === op.taskId) fail('A task cannot move beside itself.');
+      const done = items[at(op.taskId)].done;
+      if (items[at(op.anchorId)].done !== done) fail('A task moves among the tasks to do, or among the completed ones, not from one to the other.');
+      const slots = items.flatMap((t, i) => (t.done === done ? [i] : []));
+      const group = slots.map((i) => items[i]);
+      const [task] = group.splice(group.findIndex((t) => t.id === op.taskId), 1);
+      const anchor = group.findIndex((t) => t.id === op.anchorId);
+      group.splice(op.side === 'before' ? anchor : anchor + 1, 0, task);
+      slots.forEach((slot, k) => (items[slot] = group[k]));
+      break;
+    }
+    case 'task.remove':
+      items.splice(at(op.taskId), 1);
+      break;
+    case 'task.clearCompleted': {
+      const left = items.filter((t) => !t.done);
+      if (left.length === items.length) return {};
+      items.splice(0, items.length, ...left);
+      break;
+    }
+  }
+  if (items.length) state.tasks = { schemaVersion: state.tasks?.schemaVersion ?? SCHEMA_VERSION, items };
+  else delete state.tasks;
   return {};
 }
 

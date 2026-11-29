@@ -6001,16 +6001,16 @@ export function generateProject(state: ProjectState, opts: GenerateOptions = {},
 }
 
 /**
- * The state the website is made from: the project brief (#518) is the author's own, and nothing that makes the
- * website is ever handed it. One object for each state (states never change), so every run over a state, and
+ * The state the website is made from: the project brief (#518) and to-do list (#1927) are the author's own, and
+ * nothing that makes the website is ever handed them. One object for each state (states never change), so every run over a state, and
  * whatever asks a cache what a run worked out for it, sees the same one.
  */
 const withoutBriefs = new WeakMap<ProjectState, ProjectState>();
 function websiteState(state: ProjectState): ProjectState {
-  if (!state.brief) return state;
+  if (!state.brief && !state.tasks) return state;
   let site = withoutBriefs.get(state);
   if (!site) {
-    const { brief: _brief, ...rest } = state;
+    const { brief: _brief, tasks: _tasks, ...rest } = state;
     withoutBriefs.set(state, (site = rest));
   }
   return site;

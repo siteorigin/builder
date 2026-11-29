@@ -14,6 +14,7 @@ import { checkCrawlerPath, checkCrawlerToken, CRAWLER_LIMITS, CRAWLER_PRESETS, F
 import { MAX_BROWSE_KEYS } from './collection-browse';
 import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
 import { FATHOM_ID_MAX } from './integrations';
+import { TASK_ID, TASK_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
 
 /**
  * The single, versioned operation union used by manual editing and by the AI agent.
@@ -868,6 +869,29 @@ export const OPERATION_SCHEMAS = {
     description: limited(TEXT_LIMITS.projectDescription).optional(),
     notes: limited(TEXT_LIMITS.projectNotes).optional()
   }),
+  // Editor only: the project's private to-do list (#1927), which never reaches the website or the AI. Tasks are named
+  // by their IDs, which the editor makes when it adds one.
+  'task.add': z
+    .object({
+      type: z.literal('task.add'),
+      taskId: TASK_ID,
+      title: TASK_TITLE,
+      note: TASK_NOTE.optional(),
+      target: TASK_TARGET.optional(),
+      beforeId: TASK_ID.optional().describe('The task the new one goes before; the end of the list without one.')
+    }),
+  'task.update': z
+    .object({
+      type: z.literal('task.update'),
+      taskId: TASK_ID,
+      title: TASK_TITLE.optional(),
+      note: TASK_NOTE.nullable().optional().describe('null or "" takes the note away.'),
+      target: TASK_TARGET.nullable().optional().describe('null takes the link away.')
+    }),
+  'task.setDone': z.object({ type: z.literal('task.setDone'), taskId: TASK_ID, done: z.boolean() }),
+  'task.move': z.object({ type: z.literal('task.move'), taskId: TASK_ID, anchorId: TASK_ID, side: z.enum(['before', 'after']) }),
+  'task.remove': z.object({ type: z.literal('task.remove'), taskId: TASK_ID }),
+  'task.clearCompleted': z.object({ type: z.literal('task.clearCompleted') }),
 
   'component.create': z
     .object({

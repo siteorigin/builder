@@ -538,6 +538,14 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'brief.update':
         // Never what it says: the brief is the author's own.
         return plain(op, 'Changed the project brief');
+      case 'task.add':
+      case 'task.update':
+      case 'task.setDone':
+      case 'task.move':
+      case 'task.remove':
+      case 'task.clearCompleted':
+        // Never reached (a run can't change the to-do list), and never what a task says.
+        return plain(op, 'Changed the project’s to-do list');
       case 'source.upsert':
         return plain(op, `Changed the external source ${quoted(op.name)}`);
       case 'source.remove':

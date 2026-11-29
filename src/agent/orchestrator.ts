@@ -1850,11 +1850,11 @@ export class Orchestrator {
     /** History as the request starts: whether each earlier turn's change is in the site it reads. */
     const steps = session.historyInfo();
     /** The project the run reads: as asked about for a question, as it is now for an edit. */
-    // A collaborator's request reads the project as guests are given it in this respect: without the author's brief
-    // and external sources (shared/live/snapshot.ts). Its changes are still checked against the project as it is.
+    // A collaborator's request reads the project as guests are given it in this respect: without the author's brief,
+    // to-do list and external sources (shared/live/snapshot.ts). Its changes are still checked against the project as it is.
     let guestRead: { from: ProjectState; view: ProjectState } | null = null;
     const guestView = (state: ProjectState): ProjectState => {
-      if (guestRead?.from !== state) guestRead = { from: state, view: { ...state, brief: undefined, sources: undefined } };
+      if (guestRead?.from !== state) guestRead = { from: state, view: { ...state, brief: undefined, tasks: undefined, sources: undefined } };
       return guestRead.view;
     };
     // A collaborator's question reads the site as it was asked about, as guests are given it (#1806).
