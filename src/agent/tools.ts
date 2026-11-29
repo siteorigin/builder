@@ -192,7 +192,26 @@ export const TOOL_ARGS = {
     viewport: z.enum(['desktop', 'tablet', 'phone']).optional().describe('A width preset: desktop 1280px, tablet 834px, phone 390px.'),
     width: z.number().int().min(VIEWPORT_WIDTHS.min).max(VIEWPORT_WIDTHS.max).optional().describe('Or a width in CSS px.'),
     scheme: z.enum(['light', 'dark', 'system']).optional().describe("Preview colors: the site's light or dark palette, or this computer's setting."),
-    mode: z.enum(['edit', 'preview']).optional().describe('edit: click to select and change; preview: use the site as a visitor would.')
+    mode: z.enum(['edit', 'preview']).optional().describe('edit: click to select and change; preview: use the site as a visitor would.'),
+    studio: z
+      .object({
+        sample: z.enum(['defaults', 'long', 'empty']).optional().describe('The sample content: defaults (Starting content), long (Long copy) or empty (Empty fields).'),
+        variants: z
+          .array(z.object({ axis: z.string(), option: z.string() }).strict())
+          .min(1)
+          .max(20)
+          .optional()
+          .describe('The option to show on each variant axis named, by their IDs.'),
+        states: z
+          .array(z.object({ name: z.string(), value: z.union([z.boolean(), z.string(), z.number().int().min(0), z.null()]) }).strict())
+          .min(1)
+          .max(20)
+          .optional()
+          .describe("The value to preview each UI state at: true or false, an option's value, or an item's position from 0; null for where visitors start.")
+      })
+      .strict()
+      .optional()
+      .describe("Component Studio's preview bar, while it is open: what the component is shown with. Never changes the design.")
   }),
   step_history: z.object({
     direction: z.enum(['undo', 'redo']),
@@ -256,7 +275,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'Change a collection\'s own layout, which every one of its pages shows: its entry pages (owner kind "template") or its index at the collection\'s address, with the index\'s later pages and category pages (kind "archive"). Read it first with read_layout. action "start" begins the index\'s own layout in place of the ready-made cards (a collection loop of linked titles and excerpts) and returns its sections with their IDs; "edit" applies operations to the layout atomically, each naming no owner, and node.insert without parentId adds a section. In the entry layout an element shows the entry its page is for with node.setBinding { "$entry": field }; inside a collection loop, { "$item": field } shows each row\'s entry. connect_collection_list connects a list or a loop in it. Call it at most once per step.',
   update_theme_component: UPDATE_THEME_COMPONENT_DESCRIPTION,
   set_preview:
-    "Change the editor's own preview controls, as the toolbar does: the canvas width (viewport preset or width), the preview colors (scheme; dark needs a site with a dark palette) and Edit or Preview mode (mode). Name only the settings the user asks for. It changes nothing on the site and records nothing in History. Returns what the controls now show (now) and any setting the editor could not change, with why (refused). It is not a measurement: inspect_layout checks a page at a width.",
+    "Change the editor's own preview controls, as the toolbar does: the canvas width (viewport preset or width), the preview colors (scheme; dark needs a site with a dark palette) and Edit or Preview mode (mode), and while Component Studio is open, its preview bar (studio): the sample content, the option shown on each variant axis and the value each UI state is previewed at. Name only the settings the user asks for. It changes nothing on the site and records nothing in History. Returns what the controls now show (now) and any setting the editor could not change, with why (refused). It is not a measurement: inspect_layout checks a page at a width.",
   step_history:
     "Undo or redo the author's recent changes in the editor's History, exactly as the toolbar's Undo and Redo do: undo takes back the latest change (the author's own or an AI request's), redo puts back the latest undone one; steps takes several at once. <editor_context> history says which change each would step now: when the user names a different change, do not call it, and say which change Undo would take back. Call it only when the user asks to undo, redo, revert or put back a change, and before changing anything else: it is the request's one change, and nothing more can be changed after it. Returns the step's label. To take back an older change with later ones left in place, do not use it: make that change again with the editing tools.",
   ...SELECTION_DESCRIPTIONS,
@@ -304,7 +323,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   read_layout: 'The layout this request may change, as it is now, or one node of it.',
   edit_collection_layout: 'Change a collection\'s entry layout (template) or index layout (archive), read first with read_layout. "start" begins the index\'s own layout in place of the ready-made cards; "edit" applies operations, each with no owner. { "$entry": field } binds the entry layout to its entry; { "$item": field } a loop\'s row. Once per step.',
   update_theme_component: UPDATE_THEME_COMPONENT_BRIEF,
-  set_preview: "The editor's preview controls: canvas width (viewport or width), preview colors (scheme) and Edit or Preview (mode). Changes nothing on the site.",
+  set_preview: "The editor's preview controls: canvas width (viewport or width), preview colors (scheme), Edit or Preview (mode), and Component Studio's sample, variants and UI states (studio). Changes nothing on the site.",
   step_history: "The toolbar's Undo or Redo, when the user asks to undo or redo: the request's only change.",
   ...SELECTION_BRIEFS,
   ...DEFINITION_BRIEFS
@@ -314,8 +333,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
 const describe = (name: ToolName) => ({ description: DESCRIPTIONS[name], ...(BRIEFS[name] !== undefined ? { brief: BRIEFS[name] } : {}) });
 
 /** Operations the assistant never sends: images and component packages are added only by the verified importer,
- *  a theme update one component at a time through update_theme_component, pastes come from the editor's own Copy, and a component's properties are reordered
- *  in Edit everywhere, where its placement role is chosen too. A collection is shaped with define_collection, its entries written with upsert_collection_entry and shown with connect_collection_list: a run reaches collections only through them. */
+ *  a theme update one component at a time through update_theme_component, and pastes come from the editor's own Copy. A collection is shaped with define_collection, its entries written with upsert_collection_entry and shown with connect_collection_list: a run reaches collections only through them. */
 const NEVER_OFFERED = new Set<OperationType>([
   // A whole design in one call reaches the assistant through a tool of its own, never as a raw operation.
   'component.upsert',
@@ -326,8 +344,6 @@ const NEVER_OFFERED = new Set<OperationType>([
   'component.import',
   'theme.refresh',
   'node.paste',
-  'component.orderProperties',
-  'component.setInsertAs',
   'collection.create',
   'collection.update',
   'collection.remove',
@@ -406,7 +422,11 @@ const DEFINITION_OPERATIONS = new Set<OperationType>([
   'component.containerToSlot',
   'component.setState',
   'component.removeState',
-  'node.setStateAction'
+  'node.setStateAction',
+  // The order placements list its properties in, and where Insert puts a new placement (#1980): the design and its
+  // bindings stay as they are.
+  'component.orderProperties',
+  'component.setInsertAs'
 ]);
 
 /**
@@ -736,7 +756,7 @@ function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
  * has no room left for them).
  */
 export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean }): RunTools {
-  const all = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask }), opts.editor, !!opts.ask);
+  const all = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
   // The export's measurements are the author's: never a collaborator's to read. A small window keeps its room for the
   // edit itself unless the request is about speed (as Project health's Improve with AI is).
   const dropped = opts.delegated || (all.focused && all.mode !== 'ask' && !opts.performanceRequest);
@@ -759,14 +779,17 @@ export interface EditorTools {
 
 /** Whether a request asks to see the preview another way: at a device's width or a number of pixels, in light or dark colors, or in Edit or Preview. */
 export const asksForPreview = (text: string): boolean =>
-  /\b(?:phones?|mobiles?|smartphones?|iphones?|android|tablets?|ipads?|desktops?|laptops?|viewport|widths?|\d{3,4}\s?px|pixels?|dark|light|colou?r scheme|night mode|preview|edit mode|screen sizes?|small screens?|wide screens?)\b/i.test(text);
+  /\b(?:phones?|mobiles?|smartphones?|iphones?|android|tablets?|ipads?|desktops?|laptops?|viewport|widths?|\d{3,4}\s?px|pixels?|dark|light|colou?r scheme|night mode|preview|edit mode|screen sizes?|small screens?|wide screens?|samples?|long (?:copy|text)|empty (?:optional )?fields|starting content|ui states?)\b/i.test(text);
 /** Whether a request asks to undo or redo a change. */
 export const asksForHistory = (text: string): boolean =>
   /\b(?:undo|undid|redo|redid|revert|roll\s?back|put (?:it |that |this )?back|take (?:it |that |this )?back|(?:go|step) back (?:a |one )?(?:step|change)|last (?:change|edit)s?|previous (?:change|edit|version))\b/i.test(text);
 
 /** The run's tools with the editor's controls after them, whatever task chose the rest. */
-function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: boolean): RunTools {
-  const wanted = (k: 'preview' | 'history') => !!editor?.[k] && (!run.focused || !!editor.asked?.[k]);
+function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: boolean, aboutDesign = false): RunTools {
+  // A small model on a component's own design, a question about it included, keeps the preview: Component Studio's bar
+  // shows it another way ("show the second tab", "the muted variant") in words no keyword list covers (#1980).
+  const design = aboutDesign || run.mode === 'definition' || run.mode === 'source';
+  const wanted = (k: 'preview' | 'history') => !!editor?.[k] && (!run.focused || !!editor.asked?.[k] || (k === 'preview' && design));
   const extra = [...(wanted('preview') ? [plainTool('set_preview')] : []), ...(wanted('history') && !ask ? [plainTool('step_history')] : [])];
   return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;
 }
@@ -1311,12 +1334,21 @@ function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state
 /** set_preview: what the editor shows after, and what it could not change. A call that changes nothing it asked fails. */
 async function runSetPreview(a: z.infer<(typeof TOOL_ARGS)['set_preview']>, host: ToolHost): Promise<ToolOutcome> {
   if (!host.controlPreview) return toolError('SCOPE_MISMATCH', "The editor's preview controls cannot be changed from this request. The author can change them in the toolbar.", { recoverable: false });
-  if (a.viewport === undefined && a.width === undefined && a.scheme === undefined && a.mode === undefined) return toolError('INVALID_ARGUMENT', 'Name at least one of viewport, width, scheme or mode.');
+  const studio = a.studio && (a.studio.sample !== undefined || a.studio.variants || a.studio.states) ? a.studio : undefined;
+  if (a.viewport === undefined && a.width === undefined && a.scheme === undefined && a.mode === undefined && !studio) return toolError('INVALID_ARGUMENT', 'Name at least one of viewport, width, scheme, mode or studio.');
   if (a.viewport !== undefined && a.width !== undefined) return toolError('INVALID_ARGUMENT', 'Give viewport or width, not both.');
-  const r = await host.controlPreview({ ...(a.viewport ? { viewport: a.viewport } : {}), ...(a.width !== undefined ? { width: a.width } : {}), ...(a.scheme ? { scheme: a.scheme } : {}), ...(a.mode ? { mode: a.mode } : {}) });
+  // A request about a component changes only that component's studio, never another the author has opened since.
+  const about = host.definitionTarget?.()?.definitionId;
+  const r = await host.controlPreview({
+    ...(a.viewport ? { viewport: a.viewport } : {}),
+    ...(a.width !== undefined ? { width: a.width } : {}),
+    ...(a.scheme ? { scheme: a.scheme } : {}),
+    ...(a.mode ? { mode: a.mode } : {}),
+    ...(studio ? { studio: { ...(about ? { definitionId: about } : {}), ...studio } } : {})
+  });
   if ('error' in r) return toolError('CONFLICT', `The preview controls could not be changed: ${r.error}`, { recoverable: false });
   if (!r.now || typeof r.now.width !== 'number' || !Array.isArray(r.changed) || !Array.isArray(r.refused) || !r.refused.every((x) => typeof x?.reason === 'string')) return toolError('CONFLICT', 'The preview controls could not be changed: the editor gave no answer.', { recoverable: false });
-  const asked = (['viewport', 'width', 'scheme', 'mode'] as const).filter((k) => a[k] !== undefined);
+  const asked = [...(['viewport', 'width', 'scheme', 'mode'] as const).filter((k) => a[k] !== undefined), ...(studio ? ['studio'] : [])];
   // Every setting asked for refused: nothing the user wanted happened, which the reply must say.
   if (r.refused.length && r.refused.length >= asked.length) return toolError('CONFLICT', r.refused.map((x) => x.reason).join(' '), { recoverable: false, details: { now: r.now } });
   return { ok: true, content: { revision: host.revision(), now: r.now, changed: r.changed, ...(r.refused.length ? { refused: r.refused } : {}) } };
@@ -1969,6 +2001,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
     case 'bind_definition_field':
     case 'manage_component_prop':
     case 'manage_component_state':
+    case 'set_component_placement':
     case 'style_definition_element':
     case 'add_definition_variant':
     case 'insert_definition_node':

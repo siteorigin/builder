@@ -87,6 +87,12 @@ function previewLabel(args: Args): string {
   const scheme = own({ light: 'light colors', dark: 'dark colors', system: "this computer's colors" }, args.scheme);
   if (scheme) parts.push(scheme);
   if (args.mode === 'edit' || args.mode === 'preview') parts.push(args.mode === 'edit' ? 'Edit' : 'Preview');
+  // Component Studio's bar (#1980), in its own words.
+  const studio = args.studio && typeof args.studio === 'object' && !Array.isArray(args.studio) ? (args.studio as Args) : null;
+  const sample = own({ defaults: 'Starting content', long: 'Long copy', empty: 'Empty fields' }, studio?.sample);
+  if (sample) parts.push(sample);
+  if (Array.isArray(studio?.variants) && studio.variants.length) parts.push(studio.variants.length === 1 ? 'another variant' : 'other variants');
+  if (Array.isArray(studio?.states) && studio.states.length) parts.push(studio.states.length === 1 ? 'another UI state' : 'other UI states');
   return parts.length ? `Switching the preview to ${parts.join(', ')}` : 'Changing the preview';
 }
 
@@ -255,8 +261,10 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
       const prop = propLabel(ctx, change.prop);
       return prop ? `Setting the default "${prop}" in ${theDesign(ctx)}` : `Setting a default in ${theDesign(ctx)}`;
     }
+    if (change.action === 'order') return `Reordering the properties of ${theDesign(ctx)}`;
     return `Removing ${quoted(propLabel(ctx, change.prop), 'a property')} from ${theDesign(ctx)}`;
   },
+  set_component_placement: (a, ctx) => (a.insertAs === 'section' ? `Setting ${theDesign(ctx)} to insert as a section` : a.insertAs === 'element' ? `Setting ${theDesign(ctx)} to insert as an element` : `Letting the editor choose where ${theDesign(ctx)} inserts`),
   style_definition_element: (a, ctx) => {
     const def = designOf(ctx);
     const part = text(own(def?.parts, a.partId)?.label, 60) || undefined;

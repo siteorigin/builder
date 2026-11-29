@@ -89,6 +89,9 @@ describe('activity labels', () => {
     expect(label('open_in_editor', { view: 'constructor' }, { state })).toBe('Opening the editor view');
     expect(label('inspect_layout', { viewport: '__proto__' }, { state })).toBe('Checking the page at desktop width');
     expect(label('set_preview', { viewport: 'constructor', scheme: 'toString' }, { state })).toBe('Changing the preview');
+    // Component Studio's bar, in its own words (#1980).
+    expect(label('set_preview', { studio: { sample: 'long', variants: [{ axis: 'tone', option: 'muted' }], states: [{ name: 'a', value: true }, { name: 'b', value: 1 }] } }, { state })).toBe('Switching the preview to Long copy, another variant, other UI states');
+    expect(label('set_preview', { studio: { sample: 'toString' } }, { state })).toBe('Changing the preview');
   });
 
   it('names pages by title whether the call gives an ID, a route or a title', () => {
@@ -166,6 +169,10 @@ describe('activity labels', () => {
     expect(label('insert_definition_node', { parentId: 'n_root', primitive: 'button' }, ctx)).toBe('Adding a button to "Card"');
     expect(label('manage_component_prop', { change: { action: 'remove', prop: 'price' } }, ctx)).toBe('Removing "Price" from the Price card component');
     expect(label('manage_component_prop', { change: { action: 'remove', prop: 'gone' } }, ctx)).toBe('Removing a property from the Price card component');
+    // Reordering and the placement role (#1980).
+    expect(label('manage_component_prop', { change: { action: 'order', order: ['price'] } }, ctx)).toBe('Reordering the properties of the Price card component');
+    expect(label('set_component_placement', { insertAs: 'element' }, ctx)).toBe('Setting the Price card component to insert as an element');
+    expect(label('set_component_placement', { insertAs: null }, ctx)).toBe('Letting the editor choose where the Price card component inserts');
     expect(label('style_definition_element', { partId: 'title', scope: 'base', styles: [] }, ctx)).toBe('Styling "Plan name" in the Price card component');
     expect(label('manage_component_state', { change: { action: 'on_click', nodeId: 'n_root', op: 'toggle' } }, ctx)).toBe('Setting what "Card" does when clicked');
     // Without the run's design, the same calls name nothing by ID.

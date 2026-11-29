@@ -1,13 +1,27 @@
 /**
  * The editor's preview controls as the assistant sets them (#1405): the canvas's width, the palette it previews and
- * Edit or Preview, changed in the editor window as the toolbar changes them. Nothing here is the site's: no revision,
- * no History step.
+ * Edit or Preview, changed in the editor window as the toolbar changes them, and while Component Studio is open, what
+ * its preview bar shows (#1980). Nothing here is the site's: no revision, no History step.
  */
 
 /** The toolbar's width presets, by name. */
 export type PreviewPreset = 'desktop' | 'tablet' | 'phone';
 export type PreviewSchemeChoice = 'system' | 'light' | 'dark';
 export type PreviewModeChoice = 'edit' | 'preview';
+/** Component Studio's sample content: its starting content, long copy, or empty fields. */
+export type PreviewStudioSample = 'defaults' | 'long' | 'empty';
+export type PreviewStudioStateValue = boolean | string | number;
+
+/** What Component Studio's preview bar shows, as a call asks for it: each part it names, the rest left as they are. */
+export interface PreviewStudioSettings {
+  /** The component the request is about: the bar of another component's studio is never changed. */
+  definitionId?: string;
+  sample?: PreviewStudioSample;
+  /** The option to show on each variant axis named. */
+  variants?: Array<{ axis: string; option: string }>;
+  /** The value to preview each UI state at (a boolean, an option's value, or an item's position from 0); null: where visitors start. */
+  states?: Array<{ name: string; value: PreviewStudioStateValue | null }>;
+}
 
 /** What a call asks for: each setting it names, the others left as they are. */
 export interface PreviewControlSettings {
@@ -16,6 +30,7 @@ export interface PreviewControlSettings {
   width?: number;
   scheme?: PreviewSchemeChoice;
   mode?: PreviewModeChoice;
+  studio?: PreviewStudioSettings;
 }
 
 /** What the main process asks the editor window to do. */
@@ -27,7 +42,7 @@ export interface PreviewControlRequest extends PreviewControlSettings {
 
 /** One setting the editor could not change, and why, in words the author reads too. */
 export interface PreviewControlRefusal {
-  setting: 'viewport' | 'width' | 'scheme' | 'mode';
+  setting: 'viewport' | 'width' | 'scheme' | 'mode' | 'studio';
   reason: string;
 }
 
@@ -35,7 +50,15 @@ export interface PreviewControlRefusal {
 export type PreviewControlResult =
   | {
       /** The controls as they now stand. */
-      now: { width: number; preset: PreviewPreset | null; scheme: PreviewSchemeChoice; mode: PreviewModeChoice; darkPalette: boolean };
+      now: {
+        width: number;
+        preset: PreviewPreset | null;
+        scheme: PreviewSchemeChoice;
+        mode: PreviewModeChoice;
+        darkPalette: boolean;
+        /** Component Studio's bar, while it is open: the content shown (a sample, or a placement's own), each axis's option and each UI state's value. */
+        studio?: { component: string; content: PreviewStudioSample | 'placement'; variants: Record<string, string>; states: Record<string, PreviewStudioStateValue> };
+      };
       /** The settings this request changed (one already as asked is not listed). */
       changed: Array<PreviewControlRefusal['setting']>;
       refused: PreviewControlRefusal[];
