@@ -582,7 +582,7 @@ export const SO_APPEAR_ATTR = /(?<![\w-])data-appear\s*=\s*\{\s*so_appear\s*\}/;
  * Code that gives `so_appear` a value of its own (a default, or one it hands on) other than `undefined`: its own
  * entrance, which `none` (passed to code as nothing) could not turn off, so its placements take none.
  */
-const SO_APPEAR_OWN = /\bso_appear\s*=(?!\s*undefined\s*[,}])/;
+const SO_APPEAR_OWN = /\bso_appear\s*=(?!=)(?!\s*\{?\s*undefined\s*[,}])/;
 
 /** Whether code takes its placement's entrance: it places `data-appear={so_appear}` and gives `so_appear` nothing of its own. */
 export function codeTakesEntrance(source: string | undefined): boolean {

@@ -273,6 +273,12 @@ describe('entrances in the generated site', () => {
       const placed = home(t).rootIds.at(-1)!;
       expect(() => apply(t, [appear(owner(t), placed, 'lift')])).toThrow(/code components whose markup places data-appear=\{so_appear\}/);
     }
+    // Code that only reads or blanks the entrance shows none of its own: the site still has none.
+    const d = applyOperations(s, [{ type: 'component.duplicate', definitionId: grid.definitionId, name: 'Reading grid' }]);
+    const def = d.state.components[d.results[0].definitionId as string];
+    def.source = def.source!.replace(' data-appear={so_appear}', " data-appear={so_appear} data-lifted={so_appear === 'lift'}");
+    const t = apply(d.state, [{ type: 'node.insert', owner: owner(d.state), definitionId: def.id }]);
+    expect(usesAppear(t)).toBe(false);
   });
 
   it('passes a design’s root entrance on to the theme section at its root, unless its placement turns it off', () => {
