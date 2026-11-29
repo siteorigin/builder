@@ -15,6 +15,7 @@ import type { CodePropsTaken } from '@shared/api';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
 import { CODE_TEXT_ATTR, CODE_TEXT_HOOK, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { codeTakesBlocks, effectiveTokens, propKey, slotIdent } from '@generator/index';
+import { SO_STAGGER_ATTR, codeTakesEntrance } from '@engine/tree';
 import { getTheme } from '@catalogue/index';
 import { axesOf } from '@shared/variants';
 import { richTextToParagraphs, toRichText } from '@shared/richtext';
@@ -677,7 +678,7 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   // Text markers are held to the properties the contract names, or else to the ones the manifest declares (the
   // Source editor's check gives them there alone): whether a field is a list's or an object's says how it is marked.
   if (opts.contract) for (const p of contractProblems(ast, { ...opts.contract, properties: opts.contract.properties ?? opts.manifest?.properties })) add(p.severity, p.message, p.node);
-  if (opts.manifest) for (const p of manifestProblems(ast, opts.manifest, strict)) add(p.severity, p.message, p.node);
+  if (opts.manifest) for (const p of manifestProblems(ast, source, opts.manifest, strict)) add(p.severity, p.message, p.node);
   if (opts.tokens) for (const p of unknownTokenProblems(source, opts.tokens, strict ? 'error' : 'warning')) add(p.severity, p.message, { type: 'Text', start: p.offset });
   return { problems, sinks };
 }
@@ -880,6 +881,17 @@ export async function codeAxisPropProblems(source: string, variantAxes: Componen
  */
 const EDITOR_PROPS = new Set(['class', 'children', 'so_o', 'so_oi', 'so_id', 'so_webmcp', 'so_pages', 'so_eager', CODE_TEXT_HOOK]);
 
+/**
+ * Whether a placement passes the code `name` besides its declared properties: one of the editor's own props, a slot,
+ * an axis, or its entrance and place in a staggered list, which only code placing them as attributes is given
+ * (`data-appear={so_appear}`, `data-appear-stagger={so_stagger}`; see entranceCapable).
+ */
+function editorProp(name: string, source: string, axisProps: ReadonlySet<string>): boolean {
+  if (EDITOR_PROPS.has(name) || name.startsWith('slot_') || axisProps.has(name)) return true;
+  if (name === 'so_appear') return codeTakesEntrance(source);
+  return name === 'so_stagger' && codeTakesEntrance(source) && SO_STAGGER_ATTR.test(source);
+}
+
 /** Each prop the script destructures from $props() by name, with the default written for it, if any. */
 function propsTaken(ast: Node): Map<string, { node: Node; right?: Node }> {
   const out = new Map<string, { node: Node; right?: Node }>();
@@ -1008,7 +1020,7 @@ const short = (v: unknown) => {
  * axes' are never properties. When the code hands the props object or the rest on (to an element's attributes, a
  * helper), a declared property may be read there, which the check cannot follow, so it only warns.
  */
-function manifestProblems(ast: Node, manifest: CodeManifest, strict: boolean): Array<{ severity: CodeProblem['severity']; message: string; node?: Node }> {
+function manifestProblems(ast: Node, source: string, manifest: CodeManifest, strict: boolean): Array<{ severity: CodeProblem['severity']; message: string; node?: Node }> {
   const out: Array<{ severity: CodeProblem['severity']; message: string; node?: Node }> = [];
   const severity: CodeProblem['severity'] = strict ? 'error' : 'warning';
   const properties = isRecord(manifest.properties) ? (manifest.properties as ComponentDefinition['properties']) : {};
@@ -1017,7 +1029,7 @@ function manifestProblems(ast: Node, manifest: CodeManifest, strict: boolean): A
   const taken = propsTaken(ast);
   const whole = wholePropsReads(ast);
   const axisProps = new Set(axesOf(manifest).flatMap(([, a]) => (typeof a.prop === 'string' ? [a.prop] : [])));
-  const editors = (name: string) => EDITOR_PROPS.has(name) || name.startsWith('slot_') || axisProps.has(name);
+  const editors = (name: string) => editorProp(name, source, axisProps);
   // A design's file takes each property by the key the design's file was given it under.
   const keyOf = (name: string) => (manifest.designFile ? propKey({ kind: 'managed', properties } as ComponentDefinition, name) : name);
   for (const name of Object.keys(properties)) {
@@ -1069,7 +1081,7 @@ export async function codePropsTaken(source: string, manifest: Pick<CodeManifest
     return null;
   }
   const axisProps = new Set(axesOf(manifest).flatMap(([, a]) => (typeof a.prop === 'string' ? [a.prop] : [])));
-  const editors = (name: string) => EDITOR_PROPS.has(name) || name.startsWith('slot_') || axisProps.has(name);
+  const editors = (name: string) => editorProp(name, source, axisProps);
   const whole = wholePropsReads(ast);
   const props: CodePropsTaken['props'] = [];
   const seen = new Set<string>();
@@ -1099,7 +1111,7 @@ export async function codeManifestProblems(source: string, manifest: CodeManifes
   } catch {
     return null;
   }
-  return manifestProblems(ast, manifest, strict).map((p) => ({ severity: p.severity, message: p.message, ...(typeof p.node?.start === 'number' ? { line: source.slice(0, p.node.start).split('\n').length } : {}) }));
+  return manifestProblems(ast, source, manifest, strict).map((p) => ({ severity: p.severity, message: p.message, ...(typeof p.node?.start === 'number' ? { line: source.slice(0, p.node.start).split('\n').length } : {}) }));
 }
 
 /**

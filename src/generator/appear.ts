@@ -196,9 +196,11 @@ export function observeAppear() {
 
 /**
  * What a code component's source carries when it may show an entrance, however its author writes it: a preset on its
- * markup, or an entrance it passes to a design inside (any but a written-in `none`).
+ * markup, or an entrance it passes to a design inside (any but a written-in `none`, or `undefined`, the default its
+ * props give it). Placing its placement's own entrance as it is (`data-appear={so_appear}`, as every theme section
+ * does) shows one only when a placement chooses one, which the placements themselves say.
  */
-const CODE_ENTRANCE = /\bdata-appear\s*=|\bso_appear\s*=(?!\s*\{?\s*["'`]none["'`])/;
+const CODE_ENTRANCE = /\bdata-appear\s*=(?!\s*\{\s*so_appear\s*\})|\bso_appear\s*=(?!\s*\{?\s*["'`]none["'`]|\s*undefined\s*[,}])/;
 
 /**
  * Whether a visitor of the generated site can meet an entrance: one of its pages (drafts included while editing; a

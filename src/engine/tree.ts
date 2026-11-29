@@ -572,9 +572,35 @@ export function anchorCapable(state: ProjectState, def: ComponentDefinition | un
   return root?.kind !== 'instance' || anchorCapable(state, state.components[root.definitionId], depth + 1);
 }
 
-/** A managed definition places a placement's entrance on its root, unless that root is a code component. */
+/**
+ * Code that places the entrance its placement gives it (`so_appear`) as an element's `data-appear`, as every theme
+ * section does on its root.
+ */
+export const SO_APPEAR_ATTR = /(?<![\w-])data-appear\s*=\s*\{\s*so_appear\s*\}/;
+
+/**
+ * Code that gives `so_appear` a value of its own (a default, or one it hands on) other than `undefined`: its own
+ * entrance, which `none` (passed to code as nothing) could not turn off, so its placements take none.
+ */
+const SO_APPEAR_OWN = /\bso_appear\s*=(?!\s*undefined\s*[,}])/;
+
+/** Whether code takes its placement's entrance: it places `data-appear={so_appear}` and gives `so_appear` nothing of its own. */
+export function codeTakesEntrance(source: string | undefined): boolean {
+  return SO_APPEAR_ATTR.test(source ?? '') && !SO_APPEAR_OWN.test(source ?? '');
+}
+
+/** Code that places its place in a staggered list (`so_stagger`) as an element's `data-appear-stagger`, as theme sections do. */
+export const SO_STAGGER_ATTR = /(?<![\w-])data-appear-stagger\s*=\s*\{\s*so_stagger\s*\}/;
+
+/**
+ * Whether a placement's entrance reaches the page: a managed definition places it on its root (through a root that
+ * places another definition, which must take it in turn), and code places it where its markup puts
+ * `data-appear={so_appear}`, while it gives `so_appear` no value of its own.
+ */
 export function entranceCapable(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): boolean {
-  if (!def || def.kind !== 'managed' || !def.tree || depth > 10) return false;
+  if (!def || depth > 10) return false;
+  if (def.kind === 'code') return codeTakesEntrance(def.source);
+  if (def.kind !== 'managed' || !def.tree) return false;
   const root = def.tree.nodes[def.tree.rootIds[0]];
   return root?.kind !== 'instance' || entranceCapable(state, state.components[root.definitionId], depth + 1);
 }

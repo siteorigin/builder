@@ -125,11 +125,11 @@ describe.skipIf(!browserInstalled)('the Anchor ID of a placed section (#1353)', 
     return page.locator('#dock-panel-inspect label').allInnerTexts();
   };
 
-  it('offers it on the theme’s Section and Split hero, and no entrance', async () => {
+  it('offers it on the theme’s Section and Split hero, with their entrance (#1790)', async () => {
     for (const id of [section, hero]) {
       const labels = await advanced(s, id);
       expect(labels).toContain('Anchor ID');
-      expect(labels).not.toContain('Entrance');
+      expect(labels).toContain('Entrance');
     }
   });
 

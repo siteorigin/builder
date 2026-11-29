@@ -130,7 +130,7 @@ import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, t
 import { HYDRATED_PAGE_JS, STATIC_HTML_DATA, STATIC_PAGE_JS, staticPageIds, staticPageModule } from './static-pages';
 import { generateWebManifest, siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIconLinks, themeColorMeta } from './site-icons';
 import { WEB_MANIFEST } from '@shared/site-icons';
-import { childLists, elementKind, isEmptyLayout } from '@engine/tree';
+import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout } from '@engine/tree';
 // checks imports this module too: only its functions are used here, at generation time, never while loading.
 import { codeImageProp, eagerCodeImage, evaluate, firstSectionImages, notFoundSectionRoutes } from './checks';
 import { webMcpOn } from '@shared/webmcp';
@@ -3766,6 +3766,22 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     else {
       if (own) attrs.push(`so_appear=${attrJs(own)}`);
       if (ctx.staggered?.has(node.id)) attrs.push(`so_stagger={${ctx.items[ctx.items.length - 1]}.id}`);
+    }
+  } else if (code && (ctx.standalone || appearPlumbing(ctx.state)) && entranceCapable(ctx.state, def)) {
+    // Code that places data-appear={so_appear} takes a preset only: it has no entrance of its own for `none` to turn
+    // off, so `none` (the placement's, or a design's placement's for the code at its root) passes nothing. Its place
+    // in a staggered list goes only to code that places that too (data-appear-stagger={so_stagger}).
+    const own = isAppearPreset(node.appear) ? node.appear : undefined;
+    const staggers = SO_STAGGER_ATTR.test(def.source ?? '');
+    if (isDefRoot(ctx, node) && ctx.standalone) {
+      const chosen = ctx.standalone.appear ?? node.appear;
+      if (isAppearPreset(chosen)) attrs.push(`so_appear=${attrJs(chosen)}`);
+    } else if (isDefRoot(ctx, node)) {
+      attrs.push(`so_appear={so_appear === 'none' ? undefined : so_appear${own ? ` ?? ${js(own)}` : ''}}`);
+      if (staggers) attrs.push('so_stagger={so_stagger}');
+    } else {
+      if (own) attrs.push(`so_appear=${attrJs(own)}`);
+      if (staggers && ctx.staggered?.has(node.id)) attrs.push(`so_stagger={${ctx.items[ctx.items.length - 1]}.id}`);
     }
   }
   // A design with a computed list somewhere inside gets the page's rows: worked out here for a page (or, in the

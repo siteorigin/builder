@@ -165,9 +165,9 @@ describe('where Create component… is offered (#173)', () => {
     const made = r.state.components[r.results[0].definitionId as string];
     expect(made.kind).toBe('managed');
     expect(r.state.components[(made.tree!.nodes[made.tree!.rootIds[0]] as InstanceNode).definitionId].kind).toBe('code');
-    // The new component's root is the theme's Section, so its placements take an anchor through it, and no entrance.
+    // The new component's root is the theme's Section, so its placements take an anchor and an entrance through it.
     expect(anchorCapable(r.state, made)).toBe(true);
-    expect(entranceCapable(r.state, made)).toBe(false);
+    expect(entranceCapable(r.state, made)).toBe(true);
     const placed = r.results[0].nodeId as string;
     expect(applyOperations(r.state, [{ type: 'node.setContent', owner: page, nodeId: placed, field: 'anchor', value: 'intro' }]).state.pages[page.id].nodes[placed].anchor).toBe('intro');
   });

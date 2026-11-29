@@ -116,10 +116,20 @@ describe('checking a code component against its manifest', () => {
     expect(await messages(file.replace('prop_class, ', ''), manifest)).toEqual([
       'error: The “Class name” property arrives in prop_class, which the code never takes from $props(): take it (let { prop_class } = $props()), or remove the property, as what placements set there will not show.'
     ]);
-    // Ordinary code is never given the entrance a design's file takes.
+    // Ordinary code is never given the entrance a design's file takes, nor its place in a staggered list.
     expect(await messages(`<script>\n\tlet { so_appear } = $props();\n</script>\n<p>{so_appear}</p>\n`, props({}))).toEqual([
       "error: The code takes so_appear from $props(), which is not one of the component's properties: declare it, or stop reading it, as no placement can set it."
     ]);
+    expect(await messages(`<script>\n\tlet { so_stagger } = $props();\n</script>\n<p data-appear-stagger={so_stagger}></p>\n`, props({}))).toEqual([
+      "error: The code takes so_stagger from $props(), which is not one of the component's properties: declare it, or stop reading it, as no placement can set it."
+    ]);
+    // Its place in a list only with its entrance, and its entrance only while it gives so_appear nothing of its own.
+    expect(await messages(`<script>\n\tlet { so_appear, so_stagger } = $props();\n</script>\n<p data-appear-stagger={so_stagger}>{so_appear}</p>\n`, props({}))).toHaveLength(2);
+    expect(await messages(`<script>\n\tlet { so_appear = 'fade' } = $props();\n</script>\n<p data-appear={so_appear}></p>\n`, props({}))).toEqual([
+      "error: The code takes so_appear from $props(), which is not one of the component's properties: declare it, or stop reading it, as no placement can set it."
+    ]);
+    // Code that places them on its markup, as the theme's sections do, is given both (#1790).
+    expect(await messages(`<script>\n\tlet { so_appear = undefined, so_stagger = undefined } = $props();\n</script>\n<section data-appear={so_appear} data-appear-stagger={so_stagger}></section>\n`, props({}))).toEqual([]);
   });
 
   it('runs in the full check with the manifest given, at the policy’s severity', async () => {
