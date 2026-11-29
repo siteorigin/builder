@@ -1950,6 +1950,15 @@ export function sectionLinkWarnings(state: ProjectState): string[] {
 }
 
 /** Warnings for contact forms that send to Netlify under one form name, one per name. */
+/**
+ * Whether a built page has a form sent through Netlify Forms: Netlify finds a site's forms by this attribute in the
+ * HTML it is deployed with, and only receives their messages there, never from the export's own preview (#1875).
+ */
+export function netlifyFormMarkup(html: string): boolean {
+  // Attribute by attribute, so a quoted value with a ">" in it (a form named "Sales > Enterprise") stays in the tag.
+  return /<form(?:\s+(?!data-netlify\b)[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*\s+data-netlify\s*=\s*(?:"true"|'true'|true(?=[\s/>]))/i.test(html);
+}
+
 export function formNameWarnings(state: ProjectState): string[] {
   return netlifyFormClashes(state).map((clash) => formNameClashMessage(state, clash));
 }

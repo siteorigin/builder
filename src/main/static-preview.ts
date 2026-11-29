@@ -33,6 +33,14 @@ export class StaticPreviews {
         res.writeHead(410, PAGE_HEADERS);
         return res.end(MOVED);
       }
+      // A static host serves its files and nothing else. A form sent here (a Netlify form posts to its own page) is
+      // refused, as such a host refuses it, rather than answered with the page: a 200 is what the form takes for its
+      // message delivered, and nothing here delivers it (#1875).
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        req.resume();
+        res.writeHead(405, { ...PAGE_HEADERS, allow: 'GET, HEAD' });
+        return res.end(NOT_SENT);
+      }
       try {
         const url = new URL(req.url ?? '/', 'http://x');
         const pathname = decodeURIComponent(url.pathname);
@@ -123,6 +131,17 @@ const MOVED = statusPage({
   text: 'This exported website is no longer in the folder it was saved to.',
   next: 'Open a current preview from the Export dialog in SiteOrigin Builder.',
   icon: 'unlink',
+  tone: 'amber',
+  brand: BRAND
+});
+
+/** The answer to a form sent to the preview, for anyone who opens it (the form itself shows its own failure). */
+const NOT_SENT = statusPage({
+  title: 'Form not sent',
+  heading: 'Forms cannot be sent from this preview',
+  text: 'The export preview only shows the website’s files, so nothing sent from a form here is delivered anywhere, and Netlify Forms only receive messages on a site published on Netlify.',
+  next: 'Publish the website, then send the form from the published site to confirm its messages arrive.',
+  icon: 'alert',
   tone: 'amber',
   brand: BRAND
 });

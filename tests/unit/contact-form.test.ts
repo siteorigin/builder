@@ -21,6 +21,7 @@ import { validateState } from '@engine/validate';
 import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { ProjectSession } from '../../src/main/project/session';
+import { netlifyFormMarkup } from '../../src/main/export';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://site.test';
@@ -675,6 +676,17 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       serverForm = (await import(/* @vite-ignore */ join(dir, 'components', 'form.js'))).default;
     });
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    it('is told apart in the built page when it sends through Netlify Forms, which the export preview cannot deliver (#1875)', () => {
+      const fields = authoredFields({ provider: 'netlify', formName: 'contact' });
+      expect(netlifyFormMarkup(render(serverForm, { props: { provider: 'netlify', formName: 'contact', fields } }).body)).toBe(true);
+      expect(netlifyFormMarkup(render(serverForm, { props: { provider: 'endpoint', endpoint: ENDPOINT, fields } }).body)).toBe(false);
+      // A form name the server writes before the attribute, with a ">" in it, is still inside the form's tag.
+      expect(netlifyFormMarkup(render(serverForm, { props: { provider: 'netlify', formName: 'Sales > Enterprise', fields } }).body)).toBe(true);
+      // Markup written another way: single quotes, an attribute without a value, and the word only as some other value.
+      expect(netlifyFormMarkup(`<form novalidate class='a > b' data-netlify='true'>`)).toBe(true);
+      expect(netlifyFormMarkup(`<form title="data-netlify=true" data-netlify="false"><p data-netlify="true">`)).toBe(false);
+    });
 
     /**
      * The fields of a form authored in the editor and exported: the stock fields, then a required question whose
