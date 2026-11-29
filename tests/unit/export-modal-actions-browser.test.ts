@@ -11,7 +11,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
-import { publicationPlan } from '@generator/checks';
+import { publicationIds, publicationPlan } from '@generator/checks';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://export-modal.test';
@@ -41,7 +41,9 @@ const ENTRY = [
   'window.__setRuntime = (runtime) => flushSync(() => useStore.setState({ runtime }));',
   // An edit still being saved, held until the test lets it land: an export waits for it (#1891).
   `import { registerFlush } from ${renderer('lib/pending')};`,
-  'window.__holdEdits = () => { let release; const held = new Promise((r) => (release = r)); const gone = registerFlush(() => held); return () => (release(), gone()); };'
+  'window.__holdEdits = () => { let release; const held = new Promise((r) => (release = r)); const gone = registerFlush(() => held); return () => (release(), gone()); };',
+  // The project changed meanwhile (by a collaborator, say), for a test to send.
+  'window.__setProject = (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } })));'
 
 ].join('\n');
 
@@ -490,7 +492,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
 
   it('says in the receipt that edits saved during the build are missing, and exports the updated website from it (#1892)', async () => {
     const earlier = { kind: 'site', format: 'folder', path: '/exports/test-studio-site-0', exportedAt: '2026-01-01T00:00:00.000Z', revision: 2, notes: [], laterEdits: true };
-    await open(1100, 700, { quiet: true, bridge: LATER_BRIDGE, recent: [earlier] });
+    const start = createStarterState('blank', 'Test Studio', false);
+    const published = applyOperations(start, [{ type: 'page.create', pageId: 'pg_later', title: 'Later page', route: '/later/' }]).state;
+    expect(publicationIds(publicationPlan(published))).toContain('pg_later');
+    await open(1100, 700, { quiet: true, bridge: LATER_BRIDGE, recent: [earlier], state: start });
     // Recent exports keeps saying it of an export made earlier.
     expect(await page.locator('.export-history-head').first().innerText()).toMatch(/revision 2 · later edits missing/);
     await page.locator('.export-card:not(.secondary)').click();
@@ -502,8 +507,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // A folder picker cancelled keeps the receipt, with focus back on its button.
     const again = page.getByRole('button', { name: 'Export updated website' });
     await again.click();
-    await page.waitForFunction(`document.activeElement?.textContent?.includes('Export updated website')`);
+    await page.waitForFunction(`document.activeElement?.tagName === 'BUTTON' && document.activeElement.closest('[data-testid="export-later-edits"]') !== null`);
     expect(await later.count()).toBe(1);
+    // A collaborator publishes a new page meanwhile, which the receipt does not show: the retry exports the pages the
+    // author was shown, and the main process stops on the difference rather than publishing it unseen.
+    await page.evaluate(`window.__setProject(${JSON.stringify(published).replace(/</g, '\\u003c')})`);
     // Exported again, the new receipt has nothing missing.
     await again.click();
     await page.locator('.export-clean').waitFor();
@@ -512,6 +520,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const calls = await page.evaluate<unknown[][]>('window.__calls');
     expect(calls).toHaveLength(3);
     expect(calls.map((c) => c[0])).toEqual(['folder', 'folder', 'folder']);
+    expect(calls[0][1]).toEqual(publicationIds(publicationPlan(start)));
+    expect(calls[0][1]).not.toContain('pg_later');
     expect(calls[1][1]).toEqual(calls[0][1]);
     expect(calls[2][1]).toEqual(calls[0][1]);
   });

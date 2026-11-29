@@ -62,6 +62,7 @@ const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { laterWebsiteEdits } = await import('../../src/main/later-edits');
+const { applyOperations } = await import('@engine/apply');
 
 const dirs: string[] = [];
 const controllers: Array<InstanceType<typeof Controller>> = [];
@@ -129,6 +130,8 @@ describe('a website export’s receipt (#1892)', () => {
     const again = await c.exportStatic('folder');
     expect(again.ok, again.message).toBe(true);
     expect(again.laterEdits).toBeUndefined();
+    const updated = readdirSync(out).find((name) => name !== delivered)!;
+    expect(readFileSync(join(out, updated, 'index.html'), 'utf8')).toContain(changed);
     expect(c.snapshot()!.recentExports[0].laterEdits).toBeUndefined();
   });
 
@@ -200,6 +203,35 @@ describe('laterWebsiteEdits', () => {
     expect(laterWebsiteEdits(s, { ...s, pages: { ...s.pages, [home.id]: { ...home, title: 'Welcome' } } })).toBe(true);
     expect(laterWebsiteEdits(s, withAsset(s, 'a_shop', { file: 'static/assets/shop-2.jpg', hash: 'h3' }))).toBe(true);
     expect(laterWebsiteEdits(s, withAsset(s, 'a_shop', { alt: 'The shop front' }))).toBe(true);
+  });
+
+  it('sees a font added to the library, which the website’s styles offer whether or not anything uses it', () => {
+    const s = base();
+    const font = { id: 'a_serif', name: 'Serif Bold', file: 'static/assets/serif-bold.woff2', mime: 'font/woff2', bytes: 3, hash: 'h4', kind: 'font', createdAt: '2026-01-01T00:00:00.000Z', font: { family: 'Serif', weight: '700', style: 'normal' } };
+    expect(laterWebsiteEdits(s, withAsset(s, 'a_serif', font))).toBe(true);
+    expect(laterWebsiteEdits(withAsset(s, 'a_serif', font), s)).toBe(true);
+  });
+
+  it('ignores the same content with its keys in another order', () => {
+    const s = base();
+    const home = s.pages[s.site.homePageId];
+    const reordered = Object.fromEntries(Object.entries(s.site).reverse()) as ProjectState['site'];
+    const pages = Object.fromEntries(Object.entries(s.pages).reverse());
+    expect(laterWebsiteEdits(s, { ...s, site: reordered, pages: { ...pages, [home.id]: Object.fromEntries(Object.entries(home).reverse()) as typeof home } })).toBe(false);
+  });
+
+  it('ignores a first draft made beside an old address the author kept, which still leads where it did', () => {
+    const start = base();
+    const about = Object.values(start.pages).find((p) => p.id !== start.site.homePageId)!;
+    const s = { ...start, site: { ...start.site, redirects: [{ from: '/old-about/', pageId: about.id, custom: true as const }] } };
+    const { state: drafted } = applyOperations(s, [
+      { type: 'page.create', pageId: 'pg_soon0001', title: 'Coming soon' },
+      { type: 'page.update', pageId: 'pg_soon0001', draft: true }
+    ]);
+    expect(laterWebsiteEdits(s, drafted)).toBe(false);
+    // The old address sent somewhere else is an edit visitors get.
+    const home = s.site.homePageId;
+    expect(laterWebsiteEdits(s, { ...drafted, site: { ...drafted.site, redirects: [{ from: '/old-about/', pageId: home, custom: true }] } })).toBe(true);
   });
 
   it('ignores a draft page edited, and sees one published', () => {

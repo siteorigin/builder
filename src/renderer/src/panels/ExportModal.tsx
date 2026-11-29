@@ -676,11 +676,14 @@ export function ExportModal() {
   const settle = useRef<ExportKind | 'result' | 'setup' | 'contacts' | 'later' | null>(null);
   // A receipt's Export updated website (#1892): where focus goes back to when its folder picker is cancelled.
   const laterButton = useRef<HTMLButtonElement>(null);
+  // The pages and entries the last website export was started on, as the dialog showed them: the receipt's retry exports
+  // those, so a page published meanwhile (which the receipt does not show) stops it rather than going out unseen.
+  const shownPublication = useRef<string[] | undefined>(undefined);
   useEffect(() => {
     if (busy || !settle.current) return;
     // From a result's sample contact details: their review, open, at its first choice.
     const contacts = settle.current === 'contacts' ? rootRef.current?.querySelector<HTMLElement>('.export-samples-list .btn:not(:disabled)') : null;
-    const target = settle.current === 'result' ? resultRef.current : settle.current === 'contacts' ? (contacts ?? firstControl()) : settle.current === 'setup' ? firstControl() : settle.current === 'later' ? (laterButton.current ?? resultRef.current) : buttons.current[settle.current];
+    const target = settle.current === 'result' ? resultRef.current : settle.current === 'contacts' ? (contacts ?? firstControl()) : settle.current === 'setup' ? firstControl() : settle.current === 'later' ? (laterButton.current && !laterButton.current.disabled ? laterButton.current : resultRef.current) : buttons.current[settle.current];
     settle.current = null;
     target?.focus();
   }, [busy, result]);
@@ -706,7 +709,9 @@ export function ExportModal() {
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           job.asked = true;
           // The website is built only if it still publishes the pages and entries counted here.
-          return await api.project.exportStatic(format, plan ? publicationIds(plan) : undefined, job.id);
+          const listed = from === 'later' ? shownPublication.current : plan ? publicationIds(plan) : undefined;
+          shownPublication.current = listed;
+          return await api.project.exportStatic(format, listed, job.id);
         }
       );
       // Called off while a change that could not be saved held it: said as called off, with what was not saved.
