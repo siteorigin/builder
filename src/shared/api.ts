@@ -457,6 +457,8 @@ export interface ProjectSnapshot {
   workspaceKey: string;
   /** What this opening of the project exported, newest first. */
   recentExports: RecentExport[];
+  /** How each external source's last syncs in the editor went (#1859), by source ID: kept on this computer, never in the project. */
+  sourceSyncStatus?: Record<string, SourceSyncStatus>;
   /** What the last website export measured of each page's first visit (#1488), and whether the project changed since. */
   performance?: PerformanceStatus | null;
   /** Named versions of the site saved in this project. */
@@ -1557,6 +1559,15 @@ export interface SourceDroppedLinks {
 export type SourceSampleResult =
   | { ok: true; raw: unknown[]; records: unknown[]; total: number; created: number; updated: number; unchanged: number; unpublished: number; removed: number; kept: number; droppedLinks?: SourceDroppedLinks }
   | { ok: false; message: string; code?: string };
+
+/**
+ * How a source's syncs in the editor last went (#1859): when one last brought its records in, and the failure of any
+ * sync since, which a later one that succeeds clears. Times are ISO 8601; `code` is one of SOURCE_SYNC_FAILURES.
+ */
+export interface SourceSyncStatus {
+  lastSuccessAt?: string;
+  lastFailure?: { at: string; code: string };
+}
 
 /** What a sync of a source changed, or why it changed nothing. */
 export type SourceSyncResult =
