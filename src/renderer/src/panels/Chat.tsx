@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { answeredImage, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
@@ -2980,8 +2980,18 @@ function Reply({ m, recipient, latest = false, canCompose = false, children }: {
   );
 }
 
-/** The generated files being saved now, by opening, conversation and file (see GeneratedFileRow). */
+/** The generated files being saved now, by opening, conversation and file, and the rows showing them (see GeneratedFileRow). */
 const savingFiles = new Set<string>();
+const savingRows = new Set<() => void>();
+const watchSaving = (row: () => void) => {
+  savingRows.add(row);
+  return () => void savingRows.delete(row);
+};
+const markSaving = (key: string, on: boolean) => {
+  if (on) savingFiles.add(key);
+  else savingFiles.delete(key);
+  for (const row of savingRows) row();
+};
 
 /** The files a turn made for the author to save (#1926), each with its name, format, size and Save…. */
 function GeneratedFiles({ files }: { files: ChatGeneratedFile[] }) {
@@ -3003,12 +3013,10 @@ function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
   const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
   const key = `${opening}\n${conversationId}\n${file.id}`;
   // Held across the row going and coming back (another thread opened meanwhile): one save of a file at a time.
-  const [saving, setSaving] = useState(() => savingFiles.has(key));
-  useEffect(() => setSaving(savingFiles.has(key)), [key]);
+  const saving = useSyncExternalStore(watchSaving, () => savingFiles.has(key));
   const save = async () => {
     if (savingFiles.has(key) || !conversationId || !opening) return;
-    savingFiles.add(key);
-    setSaving(true);
+    markSaving(key, true);
     try {
       const r = await api.ai.saveGeneratedFile(conversationId, file.id, opening);
       // Another project opened meanwhile: what came of it is not this one's to say.
@@ -3018,8 +3026,7 @@ function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
     } catch (e) {
       if (getState().snapshot?.workspaceKey === opening) toast(`“${file.name}” was not saved: ${(e as Error).message}`, 'error');
     } finally {
-      savingFiles.delete(key);
-      setSaving(false);
+      markSaving(key, false);
     }
   };
   const format = downloadFormatLabel(file.format);

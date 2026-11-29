@@ -50,6 +50,10 @@ export function downloadFileName(raw: unknown, format: DownloadFormat): string {
   stem = stem.replace(/\.[a-z][a-z0-9]{0,7}$/i, '');
   // Never hidden, and never ending in what Windows drops.
   stem = stem.replace(/^[.\s]+|[.\s]+$/g, '');
+  // Windows keeps a device's name whatever follows its first dot ("CON.sales"): escaped before the name is cut to
+  // length, so the cut name is the one read back.
+  const first = stem.split('.')[0];
+  if (RESERVED.test(first.trim())) stem = `${first.trim()}-file${stem.slice(first.length)}`;
   let short = '';
   let bytes = 0;
   for (const ch of stem) {
@@ -60,9 +64,6 @@ export function downloadFileName(raw: unknown, format: DownloadFormat): string {
   }
   stem = short.replace(/[.\s]+$/g, '');
   if (!stem) stem = 'download';
-  // Windows keeps a device's name whatever follows its first dot ("CON.sales").
-  const first = stem.split('.')[0];
-  if (RESERVED.test(first.trim())) stem = `${first.trim()}-file${stem.slice(first.length)}`;
   return `${stem}.${format}`;
 }
 

@@ -6,7 +6,7 @@
  * files"), never filing something away ("file it under Events").
  */
 const ASKS_FOR_FILE =
-  /\b(?:download(?:able|s|ed|ing)?|export(?:s|ed|ing)?|csv|tsv|json|markdown|md|txt|plain[\s-]?text|spreadsheets?|excel|(?:a|an|the|one|this|that|these|those|as|into|in|to|text|separate|single|downloadable)\s+files?|attach(?:es|ed|ing|ments?)?|save\s+(?:it|this|that|them|these)\s+(?:as|to|in))\b/iu;
+  /\b(?:download(?:able|s|ed|ing)?|export(?:s|ed|ing)?|csv|tsv|json|markdown|md|txt|plain[\s-]?text|spreadsheets?|excel|(?:a|an|the|one|this|that|these|those|as|into|in|to|its|own|text|separate|single|downloadable)\s+files?|attach(?:es|ed|ing|ments?)?|save\s+(?:it|this|that|them|these)\s+(?:as|to|in))\b/iu;
 
 export function asksForDownload(text: unknown): boolean {
   return typeof text === 'string' && ASKS_FOR_FILE.test(text);

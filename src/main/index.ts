@@ -3,7 +3,7 @@ import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions } from 'ele
 import { join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, release } from 'node:os';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
@@ -1262,11 +1262,22 @@ function registerIpc() {
       stillOpen: () => controller.openingKey === key && controller.session === session,
       write: async (path, data, fresh) => {
         const open = () => controller.openingKey === key && controller.session === session;
-        if (!fresh) return (await atomicWrite(path, data, { beforeReplace: async () => open() })) ? 'written' : 'closed';
+        if (!fresh) return (await atomicWrite(path, data, { beforeReplace: async () => open(), retryCheck: async () => open() })) ? 'written' : 'closed';
+        if (!open()) return 'closed';
+        let handle: Awaited<ReturnType<typeof fsOpen>>;
         try {
-          await writeFile(path, data, { flag: 'wx' });
+          handle = await fsOpen(path, 'wx');
         } catch (e) {
           if ((e as NodeJS.ErrnoException).code === 'EEXIST') return 'exists';
+          throw e;
+        }
+        // The file created here is this save's: one it could not finish is taken back, never left half written.
+        try {
+          await handle.writeFile(data);
+          await handle.close();
+        } catch (e) {
+          await handle.close().catch(() => undefined);
+          await rm(path, { force: true }).catch(() => undefined);
           throw e;
         }
         return 'written';

@@ -3,7 +3,7 @@
  * they are kept and when they go, and Save… through the desktop chooser an automated run answers.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext, ChatGeneratedFile, ChatMessage } from '@shared/api';
@@ -106,7 +106,7 @@ describe('a generated file’s name, content and record', () => {
   });
 
   it('reads back every name it makes as the same name', () => {
-    for (const raw of ['Cafe?\u0301 menu', 'CON.sales.csv', '文'.repeat(100), '../a.b.html', 'Q3.2026', 'x'.repeat(300), ' .hidden. ', 'aux']) {
+    for (const raw of [`CON.${'x'.repeat(96)}`, 'Cafe?\u0301 menu', 'CON.sales.csv', '文'.repeat(100), '../a.b.html', 'Q3.2026', 'x'.repeat(300), ' .hidden. ', 'aux']) {
       const name = downloadFileName(raw, 'csv');
       expect(readGeneratedFile({ id: 'gf_a1', name, format: 'csv', bytes: 3 }), `${raw} → ${name}`).not.toBeNull();
     }
@@ -219,6 +219,27 @@ describe('a file made by a run (#1926)', () => {
     renameSync(files, away);
     symlinkSync(away, files);
     expect(await env.orch.generatedFile(first.conversationId, first.result.files![0].id)).toBeNull();
+    // Nor through a link further up: the whole chat folder moved into the site, and linked back.
+    const chat = env.chatDir;
+    const moved = join(env.dir, 'static', 'chat-linked');
+    renameSync(chat, moved);
+    symlinkSync(moved, chat);
+    expect(existsSync(join(chat, second.conversationId, 'files', `${second.result.files![0].id}.csv`))).toBe(true);
+    expect(await env.orch.generatedFile(second.conversationId, second.result.files![0].id)).toBeNull();
+  });
+
+  it('writes no file through a link to the site', async () => {
+    const env = await setup([() => [call('d1', 'create_download', { filename: 'secret', format: 'txt', content: 'PRIVATE' })], () => finish('Made it.')]);
+    // The chat folder is a link into the site's static files before the run saves anything.
+    const inside = join(env.dir, 'static', 'chat-linked');
+    mkdirSync(inside, { recursive: true });
+    mkdirSync(join(env.dir, '.siteorigin', 'sessions'), { recursive: true });
+    symlinkSync(inside, env.chatDir);
+    const { result } = await env.run('Save it as a text file', { mode: 'ask' });
+    expect(result.files).toBeUndefined();
+    expect(result.checks?.some((c) => c.status === 'issue' && /could not be kept/.test(c.text))).toBe(true);
+    const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+    expect(walk(inside).some((p) => readFileSync(p, 'utf8') === 'PRIVATE')).toBe(false);
   });
 
   it('the same name asked for twice keeps the newer file; a fifth, or broken JSON, is refused', async () => {

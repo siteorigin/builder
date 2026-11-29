@@ -3,7 +3,7 @@ import { installedFonts } from '@catalogue/fonts';
 import { projectFontFamilies } from '@shared/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatChange, type ChatCheck, type ChatContext, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
@@ -997,17 +997,19 @@ function batchChecks(state: ProjectState, ops: EditOperation[], steps: Array<str
 }
 
 /**
- * Whether conversation `id`'s generated files folder, under the chat folder `dir`, is the conversation's own (#1926):
- * plain folders all the way down, never a link that leads into the site's files or anywhere else.
+ * Whether conversation `id`'s generated files folder is the conversation's own (#1926): reached from the project's
+ * private folder (`local`, its `.siteorigin`) through plain folders only, never through a link anywhere from that
+ * folder down that would lead into the site's files or elsewhere.
  */
-async function privateFolder(dir: string, id: string): Promise<boolean> {
-  let at = dir;
-  for (const part of generatedFilesDir(id)) {
-    at = join(at, part);
-    const st = await fs.lstat(at).catch(() => null);
-    if (!st || st.isSymbolicLink() || !st.isDirectory()) return false;
+async function privateFolder(local: string, id: string): Promise<boolean> {
+  const parts = ['sessions', 'chat', ...generatedFilesDir(id)];
+  try {
+    const root = await fs.realpath(local);
+    if (root !== join(await fs.realpath(dirname(local)), basename(local))) return false;
+    return (await fs.realpath(join(local, ...parts))) === join(root, ...parts);
+  } catch {
+    return false;
   }
-  return true;
 }
 
 export class Orchestrator {
@@ -1256,7 +1258,8 @@ export class Orchestrator {
       const file = storedGeneratedFiles(m.result?.files).find((f) => f.id === fileId);
       if (!file) continue;
       // Read only from the conversation's own folders, never through a link to somewhere else.
-      if (!(await privateFolder(dir, read.conversation.id))) return null;
+      const session = this.deps.session();
+      if (!session || !(await privateFolder(session.local(), read.conversation.id))) return null;
       return { file, source: join(dir, ...generatedFilesDir(read.conversation.id), generatedFileStoredName(file)) };
     }
     return null;
@@ -1982,7 +1985,7 @@ export class Orchestrator {
           if (!still()) return false;
           await fs.mkdir(target, { recursive: true });
           // Only into the conversation's own folders: never through a link to somewhere else, the site's own files say.
-          if (!(await privateFolder(dir, conv.id))) throw new Error('its folder in the project’s chat history is not a plain folder.');
+          if (!(await privateFolder(owner.local(), conv.id))) throw new Error('its folder in the project’s chat history is not a plain folder.');
           // Only the files this run created are taken back when one can't be written.
           const created: string[] = [];
           try {
