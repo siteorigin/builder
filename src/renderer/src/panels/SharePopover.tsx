@@ -23,6 +23,7 @@ import {
   guestExpiryChoices,
   guestTimeLeft,
   hasRoom,
+  hostAiProblem,
   livePill,
   liveRun,
   OFFERED_ROLES,
@@ -881,8 +882,15 @@ function GuestWhere({ guest, joined }: { guest: AdmittedGuest; joined: boolean }
  * Whether a collaborator may ask this computer's AI to edit (#769): off when it is let in, until the host turns it on,
  * with how many requests it may make. Its requests run here, with the host's provider and quota, which the row says.
  */
-function GuestAi({ run, live, guest, disabled, go }: { run: LiveRun; live: LiveRoomState; guest: AdmittedGuest; disabled: boolean; go: (key: string, fn: () => Promise<unknown>) => Promise<unknown> }) {
+export function GuestAi({ run, live, guest, disabled, go }: { run: LiveRun; live: LiveRoomState; guest: AdmittedGuest; disabled: boolean; go: (key: string, fn: () => Promise<unknown>) => Promise<unknown> }) {
   const grant = live.ai[guest.guestId] ?? { allowed: false, turnLimit: null, turnsUsed: 0 };
+  const providers = useStore((s) => s.providers);
+  const settings = useStore((s) => s.settings);
+  // With no AI ready here, a collaborator's every request would fail (#1805): it can't be turned on, and the row says
+  // why. Turned on already, it can still be turned off and its limit changed.
+  const problem = hostAiProblem(providers, settings);
+  const blocked = !!problem && !grant.allowed;
+  const openSettings = () => setState({ shareOpen: false, modal: { kind: 'settings', tab: 'ai' } });
   const set = (allowed: boolean, turnLimit: number | null) => void go('ai', () => liveCommand(run, (r) => api.live.setAi(r, guest.guestId, { allowed, turnLimit })));
   const limits: Array<number | null> = [null, ...LIVE_AI_TURN_LIMITS];
   if (grant.turnLimit !== null && !limits.includes(grant.turnLimit)) limits.push(grant.turnLimit);
@@ -890,11 +898,19 @@ function GuestAi({ run, live, guest, disabled, go }: { run: LiveRun; live: LiveR
     <div className="live-ai">
       <SwitchRow
         checked={grant.allowed}
-        disabled={disabled}
+        disabled={disabled || blocked}
         onChange={(on) => set(on, grant.turnLimit)}
         label="Allow AI editing"
         hint="Their AI requests run on this computer, using your AI provider and its quota."
       />
+      {problem && (
+        <p className="share-note live-ai-problem" role="status">
+          {problem}{' '}
+          <button type="button" className="link-btn" onClick={openSettings}>
+            Open AI settings
+          </button>
+        </p>
+      )}
       {/* The limit can be chosen before AI is turned on, so a guest never has more requests than the host meant. */}
       <span className="live-controls">
         <select className="select sm" aria-label={`AI requests for ${guest.displayName}`} value={grant.turnLimit === null ? 'none' : String(grant.turnLimit)} disabled={disabled} onChange={(e) => set(grant.allowed, e.target.value === 'none' ? null : Number(e.target.value))}>

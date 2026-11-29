@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AiEvent, ChatMessage, LiveHostState, LiveJoinRequest, LivePresence, LiveRun } from '../../src/shared/api';
 import type { RunDelegation } from '../../src/agent/orchestrator';
-import type { LiveAiContext } from '../../src/shared/live/ai';
+import { LIVE_AI_SETUP_PROBLEM, type LiveAiContext } from '../../src/shared/live/ai';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { newNonce, newRoomId, verifyHostChallenge } from '../../src/shared/live/crypto';
 import type { GuestRole } from '../../src/shared/live/limits';
@@ -1501,6 +1501,45 @@ describe('the host’s AI for collaborators (#769)', () => {
     expect(h.manager.setAi(run, 'g1', { allowed: true, turnLimit: 0 })).toEqual({ ok: true });
     expect(ai.sends[1].start('run-2')).not.toBeNull();
     expect(h.manager.state).toMatchObject({ ai: { g1: { turnsUsed: 0 } } });
+  });
+
+  it('gives a request back to the guest when the host’s AI setup stopped it, and only then (#1805)', async () => {
+    const failed = { status: 'failed' as const, summary: 'Add your OpenAI API key in Settings to use the assistant.', changes: [], validation: [], canUndo: false, repair: 'key' as const };
+    const { h, socket, ai, sent } = await running({ turnLimit: 3 });
+    // A first request that went through is spent for good.
+    h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Done.', { result: { status: 'completed', summary: 'Done.', changes: [], validation: [], canUndo: true } }) }));
+    aiCall(socket, 's2', 'ai.send', ['Make it red', PAGE_REQUEST]);
+    expect((await until(() => ai.sends[1], 'the second request')).start('run-2')).toBeNull();
+    expect(await answerTo(socket, 's2')).toMatchObject({ ok: true });
+    expect(h.manager.state).toMatchObject({ ai: { g1: { turnsUsed: 2 } } });
+    h.manager.aiEvent(event('run-2', { kind: 'message', message: reply('run-2', '') }));
+    h.manager.aiEvent(event('run-2', { kind: 'message', message: reply('run-2', '', { result: failed }) }));
+    // The guest is told it failed on the host's setup, and that the request it spent is its own again.
+    expect(aiEvents(socket, 'ai:turn').at(-1)!.payload).toMatchObject({ kind: 'turn', turn: { runId: 'run-2', result: { status: 'failed', summary: LIVE_AI_SETUP_PROBLEM, setupFailure: true } } });
+    expect(aiEvents(socket, 'ai:access').at(-1)!.payload).toEqual({ allowed: true, turnsLeft: 2 });
+    expect(h.manager.state).toMatchObject({ ai: { g1: { turnsUsed: 1 } } });
+    // Heard again, the same ending gives nothing more back, and the run is never stopped once it has ended.
+    h.manager.aiEvent(event('run-2', { kind: 'message', message: reply('run-2', '', { result: failed }) }));
+    expect(h.manager.state).toMatchObject({ ai: { g1: { turnsUsed: 1 } } });
+    expect(ai.stops).toEqual([]);
+    expect(sent.delegation.grantId).toBeTruthy();
+    // One that changed something is still spent, whatever stopped it.
+    const changed = await running({ turnLimit: 3 });
+    changed.h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { result: { ...failed, changes: [{ label: 'Heading' }] } }) }));
+    expect(changed.h.manager.state).toMatchObject({ ai: { g1: { turnsUsed: 1 } } });
+    expect(aiEvents(changed.socket, 'ai:turn').at(-1)!.payload).not.toMatchObject({ turn: { result: { setupFailure: true } } });
+    // A request that failed for any other reason is still spent.
+    const other = await running({ turnLimit: 3 });
+    other.h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { result: { status: 'failed', summary: 'The AI request failed: overloaded', changes: [], validation: [], canUndo: false } }) }));
+    expect(other.h.manager.state).toMatchObject({ ai: { g1: { turnsUsed: 1 } } });
+    // One the host took AI away from as it failed on the setup is given back too, and the guest told it is still off.
+    const revoked = await running({ turnLimit: 3 });
+    expect(revoked.h.manager.setAi(revoked.run, 'g1', { allowed: false, turnLimit: 3 })).toEqual({ ok: true });
+    // No provider chosen at all is the host's setup too.
+    revoked.h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { result: { ...failed, summary: 'Choose an AI provider in Settings to use the assistant.', repair: 'settings' } }) }));
+    expect(revoked.h.manager.state).toMatchObject({ ai: { g1: { allowed: false, turnsUsed: 0 } } });
+    expect(aiEvents(revoked.socket, 'ai:access').at(-1)!.payload).toEqual({ allowed: false, turnsLeft: null });
+    expect(aiEvents(revoked.socket, 'ai:turn').at(-1)!.payload).toMatchObject({ turn: { runId: 'run-1', result: { setupFailure: true } } });
   });
 
   it('holds a guest to its limit on requests, and to one on its way at a time', async () => {

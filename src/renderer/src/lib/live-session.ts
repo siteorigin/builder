@@ -1,4 +1,4 @@
-import type { LiveHostState, LiveRun } from '@shared/api';
+import type { AppSettings, LiveHostState, LiveRun, ProviderStatus } from '@shared/api';
 import { sessionDeadline, type SessionDuration } from '@shared/live/expiry';
 import { GUEST_ROLES, MAX_ID_LENGTH, MAX_SELECTION_DEPTH, MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH, type GuestRole } from '@shared/live/limits';
 import type { ElementRef } from '@shared/types';
@@ -240,3 +240,16 @@ export function previewPathOf(route: string): string | null {
 
 /** Whether to send a presence: only a change from what was last sent, for the same session. */
 export const presenceKey = (run: LiveRun, presence: Presence) => `${run.workspaceKey}\n${run.runId}\n${JSON.stringify(presence)}`;
+
+/**
+ * Why this computer's AI can't take a collaborator's requests now, as the Share menu says it beside Allow AI editing
+ * (#1805), or null while it can, or while Settings and the providers are still loading. As Chat does, it counts no
+ * provider chosen, the chosen one without a key (or a server address), and a local server that failed its last check.
+ */
+export function hostAiProblem(providers: readonly ProviderStatus[], settings: Pick<AppSettings, 'ai'> | null): string | null {
+  if (!settings || providers.length === 0) return null;
+  const provider = providers.find((p) => p.id === settings.ai.provider);
+  if (!provider?.configured) return 'Connect an AI provider in Settings to let collaborators use AI.';
+  if (provider.id === 'local' && provider.check && !provider.check.ok) return 'Your local AI server didn’t respond the last time it was checked. Check it in Settings to let collaborators use AI.';
+  return null;
+}

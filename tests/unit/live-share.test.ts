@@ -1,12 +1,12 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { LiveHostState, LiveJoinRequest, LiveRun, LiveStartResult, ProjectSnapshot } from '@shared/api';
+import type { LiveHostState, LiveJoinRequest, LiveRun, LiveStartResult, ProjectSnapshot, ProviderStatus } from '@shared/api';
 import type { Presence } from '@shared/live/messages';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { entryRoute } from '@shared/collections';
-import { OFFERED_ROLES, ROLE_LABELS, ROLES_HINT } from '../../src/renderer/src/lib/live-session';
+import { hostAiProblem, OFFERED_ROLES, ROLE_LABELS, ROLES_HINT } from '../../src/renderer/src/lib/live-session';
 
 /**
  * The editor's side of hosting a live session (#764): following the main process's session for the opening it belongs
@@ -17,6 +17,8 @@ import { OFFERED_ROLES, ROLE_LABELS, ROLES_HINT } from '../../src/renderer/src/l
 interface StoreModule {
   getState(): { live: LiveHostState; liveNotice: { id: number; text: string }; toasts: Array<{ text: string; kind: string }>; snapshot: ProjectSnapshot | null; shareOpen: boolean };
   setState(patch: Record<string, unknown>): void;
+  StoreViewContext: import('react').Context<unknown>;
+  useStore: { subscribe: (listener: () => void) => () => void };
 }
 interface LiveHostModule {
   followLive(): Array<() => void>;
@@ -33,6 +35,7 @@ interface JoinModule {
 const STORE_PATH = '../../src/renderer/src/store';
 const LIVE_PATH = '../../src/renderer/src/lib/live-host';
 const JOIN_PATH = '../../src/renderer/src/components/JoinRequests';
+const SHARE_PATH = '../../src/renderer/src/panels/SharePopover';
 
 type Handler = (payload: unknown) => void;
 const handlers = new Map<string, Set<Handler>>();
@@ -537,5 +540,58 @@ describe('the others on the canvas (#768)', () => {
     expect(covered.marks).toEqual([]);
     expect(covered.away).toEqual([expect.objectContaining({ who: 'Ann', pageId: homeId })]);
     store.setState({ livePresence: null, leftTab: 'pages' });
+  });
+});
+
+describe('the host’s AI for a collaborator (#1805)', () => {
+  const openai = (configured: boolean): ProviderStatus => ({ id: 'openai', label: 'OpenAI', configured, source: configured ? 'stored' : null, storage: 'local-file', models: [] });
+  const local = (ok: boolean, stage?: string) => ({ id: 'local', label: 'Local', configured: true, source: null, storage: 'local-file', models: [], check: { ok, at: 1, ...(stage ? { stage } : {}) } }) as never;
+  const chosen = (provider: string | null) => ({ ai: { provider } }) as never;
+
+  it('says why this computer’s AI can’t take a collaborator’s requests, as Chat would', () => {
+    // Still loading: nothing is said yet.
+    expect(hostAiProblem([], chosen('openai'))).toBeNull();
+    expect(hostAiProblem([openai(true)], null)).toBeNull();
+    expect(hostAiProblem([openai(true)], chosen('openai'))).toBeNull();
+    expect(hostAiProblem([openai(false)], chosen('openai'))).toContain('Connect an AI provider');
+    expect(hostAiProblem([openai(true)], chosen(null))).toContain('Connect an AI provider');
+    // A local server that failed its last check, however it failed (its model list, or a request's first word).
+    expect(hostAiProblem([openai(true), local(false)], chosen('local'))).toContain('local AI server');
+    expect(hostAiProblem([openai(true), local(false, 'chat')], chosen('local'))).toContain('local AI server');
+    expect(hostAiProblem([local(true)], chosen('local'))).toBeNull();
+  });
+
+  it('can’t be turned on while no AI provider is set up here, and points to Settings; one already on can still be turned off', async () => {
+    const { GuestAi } = (await import(/* @vite-ignore */ SHARE_PATH)) as { GuestAi: (props: Record<string, unknown>) => unknown };
+    const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
+    const guest = { guestId: 'g1', displayName: 'Ann', status: 'admitted', role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true };
+    const render = (allowed: boolean) =>
+      renderToStaticMarkup(
+        createElement(store.StoreViewContext.Provider, { value: view }, createElement(GuestAi as never, { run: { workspaceKey: '/sites/acme#1', runId: 'run-1' }, live: { ...active(), ai: { g1: { allowed, turnLimit: 3, turnsUsed: 0 } } }, guest, disabled: false, go: async () => undefined }))
+      );
+    const switchOf = (html: string) => html.match(/<[a-z]+[^>]*role="switch"[^>]*>/)![0];
+    store.setState({ providers: [openai(false)], settings: chosen('openai') });
+    const off = render(false);
+    expect(switchOf(off)).toContain('disabled=""');
+    expect(off).toContain('Connect an AI provider in Settings');
+    expect(off).toContain('>Open AI settings</button>');
+    // The limit can still be chosen.
+    expect(off).toMatch(/<select[^>]*aria-label="AI requests for Ann"(?![^>]*disabled)/);
+    // Already on (the key was taken away since): it says so, and can be turned off.
+    const on = render(true);
+    expect(switchOf(on)).not.toContain('disabled=""');
+    expect(on).toContain('Connect an AI provider in Settings');
+    // A local server that failed its last check can't take it either.
+    store.setState({ providers: [local(false)], settings: chosen('local') });
+    const local_ = render(false);
+    expect(switchOf(local_)).toContain('disabled=""');
+    expect(local_).toContain('local AI server');
+    store.setState({ settings: chosen('openai') });
+    // Set up: nothing to say, and it can be turned on.
+    store.setState({ providers: [openai(true)] });
+    const ready = render(false);
+    expect(switchOf(ready)).not.toContain('disabled=""');
+    expect(ready).not.toContain('Open AI settings');
+    store.setState({ providers: [], settings: null });
   });
 });

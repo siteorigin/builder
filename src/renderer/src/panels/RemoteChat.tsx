@@ -3,13 +3,16 @@ import { Lock, Send, Sparkles, Square } from 'lucide-react';
 import { LIVE_AI_TEXT_MAX, LIVE_AI_TERMINAL, NO_AI_ACCESS, type LiveAiContext, type LiveAiTurn } from '@shared/live/ai';
 import { api, getState, toast, useStore } from '../store';
 import { sharedSelection } from '../lib/live-session';
-import { admittedRemote, isRemoteShell } from '../lib/remote-session';
+import { admittedRemote, isRemoteShell, sentDraftOutcome } from '../lib/remote-session';
 import { refLabel } from '../lib/model';
 import { isImeComposing } from '../lib/ime';
 import { pastedImageFiles } from '../lib/chatDrafts';
 import { registerUnsent } from '../lib/pending';
 import { refKey } from '@shared/types';
 import './RemoteChat.css';
+
+/** What a request being written is about, fixed when the guest chooses or starts writing. */
+type Pin = { scope: 'page' | 'selection'; pageId: string | null; selection: string | null };
 
 /**
  * The AI panel in the remote shell (#769): a collaborator's own requests to the host's AI. Off until the host allows
@@ -37,11 +40,30 @@ export function RemoteChat() {
    * What the request being written is about, fixed when the guest chooses or starts writing: the kind, and the page
    * and selection it was then. Until then, the selection when there is one, else the page. A fresh draft starts again.
    */
-  const [pinned, setPinned] = useState<{ scope: 'page' | 'selection'; pageId: string | null; selection: string | null } | null>(null);
+  const [pinned, setPinned] = useState<Pin | null>(null);
+  const pinnedNow = useRef(pinned);
+  pinnedNow.current = pinned;
+  /**
+   * The request last sent, its words and what it was about, until its turn ends: one the host's AI setup stopped is
+   * offered back to send again, into an empty box only, never over words written since (#1805).
+   */
+  const sentDraft = useRef<{ joinId: string; runId: string; text: string; pinned: Pin } | null>(null);
   const logRef = useRef<HTMLOListElement>(null);
   const mine = ai && remote && ai.joinId === remote.joinId ? ai : null;
   const turns = mine?.turns ?? [];
   const last = turns[turns.length - 1];
+  const sentTurns = mine?.turns;
+  useEffect(() => {
+    const held = sentDraft.current;
+    if (!held || !sentTurns || mine?.joinId !== held.joinId) return;
+    const outcome = sentDraftOutcome(sentTurns.find((t) => t.runId === held.runId));
+    if (outcome === 'wait') return;
+    sentDraft.current = null;
+    if (outcome === 'restore' && !unsentText.current.text.trim()) {
+      setText(held.text);
+      setPinned(held.pinned);
+    }
+  }, [sentTurns, mine?.joinId]);
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
@@ -82,8 +104,19 @@ export function RemoteChat() {
     try {
       const sent = await api.remote.aiSend(remote.joinId, request, context);
       if (sent.ok) {
-        setText('');
-        setPinned(null);
+        // Its turn may have ended before the answer came: one the host's AI setup stopped keeps its words in the box.
+        const now = getState().remoteAi;
+        const early = now?.joinId === remote.joinId ? now.turns.find((t) => t.runId === sent.runId) : undefined;
+        const outcome = sentDraftOutcome(early);
+        if (outcome !== 'restore') {
+          sentDraft.current = outcome === 'wait' ? { joinId: remote.joinId, runId: sent.runId, text, pinned: pinned ?? { scope: target, pageId, selection: target === 'selection' ? selectionKey : null } } : null;
+          // Words written, or a choice of what they are about made, while it was on its way are not the request sent:
+          // they stay in the box.
+          if (unsentText.current.text === text && pinnedNow.current === pinned) {
+            setText('');
+            setPinned(null);
+          }
+        }
       }
       else toast(sent.message, 'error');
     } catch (e) {
