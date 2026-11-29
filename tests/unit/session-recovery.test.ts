@@ -770,6 +770,20 @@ describe('comparing conflict versions and saved copies (#82)', () => {
     expect((await reopen(dir)).savedCopies).toEqual([]);
   });
 
+  it('refuses to settle a file that is not in conflict, and a second choice once the first has settled it (#1856)', async () => {
+    const { s } = await generatedConflict();
+    for (const path of ['__proto__', 'constructor', SITE])
+      for (const choice of ['keep', 'restore'] as const) expect(await s.resolveConflict(path, choice)).toEqual({ ok: false, message: 'That file is no longer in conflict.' });
+    expect(s.conflicts).toEqual([expect.objectContaining({ path: HOME })]);
+    // Two clicks queued on the same conflict: the first settles it, the second is told so, and one copy is kept.
+    const [first, second] = await Promise.all([s.resolveConflict(HOME, 'restore'), s.resolveConflict(HOME, 'restore')]);
+    expect(first).toEqual({ ok: true });
+    expect(second).toEqual({ ok: false, message: 'That file is no longer in conflict.' });
+    expect(await s.resolveConflict(HOME, 'keep')).toEqual({ ok: false, message: 'That file is no longer in conflict.' });
+    expect(s.conflicts).toEqual([]);
+    expect(s.savedCopies).toHaveLength(1);
+  });
+
   it('lists the copy a canonical conflict keeps, whichever version the author chooses', async () => {
     const restored = await runWithExternalEdit();
     await restored.s.abortRun();
