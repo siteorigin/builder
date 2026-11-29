@@ -1,19 +1,19 @@
 /**
- * A WordPress export (Tools → Export, a WXR .xml file) read into posts. Only posts are imported: pages, menu items,
- * revisions and other kinds are counted and named in the report. Pictures are looked for in a copy of the site's
+ * A WordPress export (Tools → Export, a WXR .xml file) read into posts, and into pages when they are asked for (#1847):
+ * menu items, revisions and other kinds are counted and named in the report. Pictures are looked for in a copy of the site's
  * uploads folder beside the export (`uploads/` or `wp-content/uploads/`), never fetched from the old site.
  */
 import { promises as fs } from 'node:fs';
 import { basename, dirname } from 'node:path';
-import type { LinkValue } from '@shared/types';
+import type { LinkValue, RichText } from '@shared/types';
 import { isArticleDate } from '@shared/articles';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { decodeEntities, emptyReport, htmlToPlain, htmlToRichText, type Footnote, type HtmlImage } from './html';
 import { MediaTable } from './media';
 import { readContained } from './files';
-import { MAX_EXPORT_BYTES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, type KnownPosts, type ParsedSource, type SourcePost, type SourceTerm } from './source';
-import { entryLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
+import { MAX_EXPORT_BYTES, MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm } from './source';
+import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { wordpressSeo } from './wordpress-seo';
 
 /** The calendar day a WordPress date (`2019-03-01 10:00:00`) or an RSS date (`Fri, 01 Mar 2019 10:00:00 +0000`) names. */
@@ -108,11 +108,19 @@ async function exportText(realRoot: string, file: string, label: string): Promis
   return bytes.toString('utf8');
 }
 
+/** A post or page of the export a link can go to: its key, and its own old address in full when it has a path. */
+interface LinkTarget {
+  kind: 'post' | 'page';
+  key: string;
+  url?: string;
+}
+
 /**
- * The posts of WordPress export `file`. With `emit`, posts are handed to it in batches as they are read
- * (POSTS_PER_BATCH at a time, in order), and the source returned holds only those read after the last batch.
+ * The posts of WordPress export `file`, and with `withPages` its ordinary pages (#1847). With `emit`, posts are handed
+ * to it in batches as they are read (POSTS_PER_BATCH at a time, in order), and the source returned holds only those
+ * read after the last batch; pages are few, and come in the source returned.
  */
-export async function readWordPress(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts): Promise<ParsedSource> {
+export async function readWordPress(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts, withPages = false): Promise<ParsedSource> {
   const root = dirname(file);
   const realRoot = await fs.realpath(root);
   const label = basename(file);
@@ -150,6 +158,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   const skipped = new Map<string, string[]>();
   const UNNAMED = new Set(['revision', 'nav_menu_item']);
   const items: XmlElement[] = [];
+  const pageItems: XmlElement[] = [];
   for (const item of childElements(channel, 'item')) {
     const type = childText(item, 'wp:post_type').trim();
     if (type === 'attachment') {
@@ -165,6 +174,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       }
     }
     else if (type === 'post') items.push(item);
+    else if (type === 'page' && withPages) pageItems.push(item);
     else {
       const kind = type || 'other';
       const titles = skipped.get(kind) ?? [];
@@ -196,11 +206,25 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   const home = siteKey ? new URL(siteKey).pathname.replace(/\/+$/, '') : '';
   const inSite = (url: URL) => url.protocol !== 'relative:' && `${url.pathname.replace(/\/+$/, '')}/`.startsWith(`${home}/`);
   // A post by its ID is linked at the site's own root (`/?p=12`, `/index.php?p=12`), never under another installation's.
-  const atHome = (url: URL) => [`${home}/`, `${home}/index.php`].includes(url.pathname);
-  // Every post's old addresses first, so a post's text can link to one read after it.
-  const byPath = new Map<string, string>();
-  const byId = new Map<string, string>();
-  const accepted: Array<{ item: XmlElement; key: string; status: { draft: boolean; reason?: string } }> = [];
+  const atHome = (url: URL) => [`${home}/`, `${home}/index.php`, ...(home ? [home] : [])].includes(url.pathname);
+  // Every post's and page's old addresses first, so a text can link to one read after it.
+  const byPath = new Map<string, LinkTarget>();
+  const byId = new Map<string, LinkTarget>();
+  const keys = new Set<string>();
+  /** The item's own old address in full, when it is a path of the site (no query): what a page's link to a post keeps. */
+  const ownUrl = (item: XmlElement): { url?: URL; full?: string } => {
+    // No link is no address: read against the site's own, it would be taken for the Home page's.
+    const link = childText(item, 'link').trim();
+    if (!link) return {};
+    try {
+      const url = new URL(link, siteOrigin ? `${siteOrigin}/` : undefined);
+      return { url, ...(!url.search && /^https?:$/.test(url.protocol) ? { full: `${url.origin}${url.pathname}` } : {}) };
+    } catch {
+      return {};
+    }
+  };
+  type Accepted = { item: XmlElement; key: string; status: { draft: boolean; reason?: string } };
+  const accepted: Accepted[] = [];
   const unpublished: string[] = [];
   let over = 0;
   for (const item of items) {
@@ -215,17 +239,41 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     }
     const id = childText(item, 'wp:post_id').trim();
     const key = `wp:${id || accepted.length + 1}`;
-    if (accepted.some((a) => a.key === key)) continue;
+    if (keys.has(key)) continue;
+    keys.add(key);
     accepted.push({ item, key, status });
-    if (id) byId.set(id, key);
-    const link = childText(item, 'link').trim();
-    try {
-      const url = new URL(link, siteOrigin ? `${siteOrigin}/` : undefined);
-      if (!url.search) byPath.set(sitePath(url.pathname).toLowerCase(), key);
-    } catch {
-      // No address to link by.
-    }
+    const { url, full } = ownUrl(item);
+    const target: LinkTarget = { kind: 'post', key, ...(full ? { url: full } : {}) };
+    if (id) byId.set(id, target);
+    if (url && !url.search) byPath.set(sitePath(url.pathname).toLowerCase(), target);
   }
+  // Then the pages, which never take a post's ID or address: one the export gives a post and a page alike is the post's.
+  const acceptedPages: Accepted[] = [];
+  const unpublishedPages: string[] = [];
+  let overPages = 0;
+  for (const item of pageItems) {
+    const status = statusDraft(childText(item, 'wp:status').trim(), childText(item, 'wp:post_password').trim());
+    if (!status) {
+      unpublishedPages.push(childText(item, 'title').trim());
+      continue;
+    }
+    if (acceptedPages.length >= MAX_IMPORT_PAGES) {
+      overPages++;
+      continue;
+    }
+    const id = childText(item, 'wp:post_id').trim();
+    const key = `wp:${id || `page-${acceptedPages.length + 1}`}`;
+    if (keys.has(key)) continue;
+    keys.add(key);
+    acceptedPages.push({ item, key, status });
+    const { url, full } = ownUrl(item);
+    const target: LinkTarget = { kind: 'page', key, ...(full ? { url: full } : {}) };
+    if (id && !byId.has(id)) byId.set(id, target);
+    // The front page's address is the site's own: a link there goes to the project's Home, never to the imported page.
+    const path = url && !url.search ? sitePath(url.pathname) : null;
+    if (path && path !== sitePath(`${home}/`) && !byPath.has(path.toLowerCase())) byPath.set(path.toLowerCase(), target);
+  }
+  pageItems.length = 0;
 
   // From here each post's part of the export is let go of once the post is read: the tree keeps none of them.
   channel.children = [];
@@ -235,10 +283,14 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     posts.push(post);
     if (emit && posts.length >= POSTS_PER_BATCH) emit(posts.splice(0, posts.length));
   };
-  while (accepted.length) {
-    const { item, key, status } = accepted.shift()!;
+  /**
+   * An item's text as the project keeps it, with what reading it left out or changed, or why it could not be read. A
+   * page's text links to a post by the post's old address (a page's text holds no links to entries), which the import
+   * keeps working for it.
+   */
+  const readText = (item: XmlElement, asPage: boolean): { body: RichText; notes: string[] } | { failed: string } => {
     const report = emptyReport();
-    // A relative address is read from the post's own address, as a browser on the old site read it.
+    // A relative address is read from the item's own address, as a browser on the old site read it.
     const ownLink = childText(item, 'link').trim();
     let base = siteOrigin ? `${siteOrigin}/` : 'relative://site/';
     try {
@@ -268,20 +320,27 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       const onSite = url.protocol === 'relative:' || (!!siteOrigin && url.origin === siteOrigin);
       // What the post said about another site (a sponsored link) stays with it; a link to this site says nothing.
       if (!onSite) return /^https?:$/.test(url.protocol) ? linkFromTarget(url.href, pages, newTab, rel) : null;
-      // A post by its ID when the link names one: never the post at the path it happens to be read from.
+      // A post or page by its ID when the link names one: never the one at the path it happens to be read from.
       const selector = url.searchParams.has('p') ? 'p' : 'page_id';
       const p = url.searchParams.get(selector);
       // An address WordPress read by its query (`/?p=88`, `/?cat=8`) named something other than what is at its path.
       const selected = WORDPRESS_SELECTORS.some((k) => !!url.searchParams.get(k)?.trim());
-      const post = p !== null ? byId.get(p) : selected ? undefined : byPath.get(sitePath(url.pathname).toLowerCase());
+      const found = p !== null ? byId.get(p) : selected ? undefined : byPath.get(sitePath(url.pathname).toLowerCase());
       const section = url.hash.length > 1 ? url.hash : '';
       // The ID has done its work once the post is found; the rest of the query goes on to its new address.
       const query = p === null ? url.search : `?${url.search.slice(1).split('&').filter((pair) => !new URLSearchParams(`&${pair}`).has(selector)).join('&')}`;
-      if (post) return postLink(post, t, query, section, newTab, links);
+      const rest = query.length > 1 ? query : '';
+      if (found?.kind === 'page') return importedPageLink(found.key, t, rest, section, newTab, links);
+      if (found && !asPage) return postLink(found.key, t, query, section, newTab, links);
+      // A page's link to a post goes to the post's own old address, kept working for it, whatever the link named it by.
+      if (found?.url) return linkFromTarget(`${found.url}${rest}${section}`, pages, newTab, rel);
       // A post this export leaves out that the project already has: its entry, its query going with it as a post's does.
       const route = websitePath(url.pathname);
-      const earlier = !inSite(url) ? undefined : p !== null ? (atHome(url) && earlierIds && Object.hasOwn(earlierIds, p) ? earlierIds[p] : undefined) : selected || route === null ? undefined : earlierPath(route.toLowerCase());
+      const earlier = asPage || !inSite(url) ? undefined : p !== null ? (atHome(url) && earlierIds && Object.hasOwn(earlierIds, p) ? earlierIds[p] : undefined) : selected || route === null ? undefined : earlierPath(route.toLowerCase());
       if (earlier) return entryLink(earlier, t, query, section, newTab, links);
+      // A page an earlier import of this site brought, still in the project, by its ID: wherever it is now.
+      const earlierPage = p !== null && siteKey && inSite(url) && atHome(url) ? importedPageId(siteKey, p) : undefined;
+      if (earlierPage && Object.hasOwn(pages, earlierPage)) return pageLink(pages[earlierPage].route, t, rest, section, pages, newTab, links);
       // A page of the project at the same address, its section kept; never for an address WordPress read by its query.
       const page = selected || route === null ? null : pageLink(route, t, url.search, section, pages, newTab, links);
       if (page) return page;
@@ -295,16 +354,27 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const blocks = content.includes('<!-- wp:');
     // A web address alone on a line of a classic post is one WordPress shows embedded.
     const prose = blocks ? content : content.replace(/^[ \t]*(https?:\/\/[^\s<>"]+)[ \t]*$/gm, (_m, url: string) => (report.embedLinks++, `<p><a href="${url}">${url}</a></p>`));
-    const oldPath = oldPathOf(childText(item, 'link').trim(), siteOrigin);
-    const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled post';
-    const search = wordpressSeo(item, title, siteName, ownLink, siteOrigin);
-    let body;
+    let body: RichText;
     try {
       const postId = childText(item, 'wp:post_id').trim();
       const gallery = { picture: (id: string) => attachments.get(id) ?? null, attached: (post: string | null) => attachedIds.get(post ?? postId) ?? [] };
       body = htmlToRichText(prose, { image: (img) => media.key(img.src), link, autop: !blocks, shortcodes: true, gallery, wordpress: { footnotes: footnotesOf(item) } }, report);
     } catch (e) {
-      const failed = failedPost(item, key, (e as Error).message, oldPath);
+      return { failed: (e as Error).message };
+    }
+    report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
+    return { body, notes: [...reportNotes(report), ...links.list()] };
+  };
+
+  while (accepted.length) {
+    const { item, key, status } = accepted.shift()!;
+    const ownLink = childText(item, 'link').trim();
+    const oldPath = oldPathOf(ownLink, siteOrigin);
+    const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled post';
+    const search = wordpressSeo(item, title, siteName, ownLink, siteOrigin);
+    const read = readText(item, false);
+    if ('failed' in read) {
+      const failed = failedPost(item, key, read.failed, oldPath);
       add({ ...failed, ...(search.seo ? { seo: search.seo } : {}), notes: [...failed.notes, ...search.notes] });
       continue;
     }
@@ -313,8 +383,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const thumbUrl = thumbId ? attachments.get(thumbId)?.src : undefined;
     const login = childText(item, 'dc:creator').trim();
     const date = wordpressDay(childText(item, 'wp:post_date'), childText(item, 'wp:post_date_gmt'), childText(item, 'pubDate'));
-    report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
-    const notes = [...reportNotes(report), ...links.list(), ...search.notes];
+    const notes = [...read.notes, ...search.notes];
     if (thumbId && !thumbUrl) notes.push('Its featured picture was left out: the export does not include it. Export All content to bring pictures’ details along.');
     add({
       key,
@@ -332,11 +401,37 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       })(),
       categories: terms(item, 'category'),
       tags: terms(item, 'post_tag'),
-      body,
+      body: read.body,
       ...(thumbUrl ? { featured: media.key(thumbUrl) } : thumbId ? { featuredLost: true } : {}),
       ...(oldPath ? { oldPath } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
       notes
+    });
+  }
+  // The pages, after every post has gone: a page needs no date, and is never batched.
+  const sourcePages: SourcePage[] = [];
+  while (acceptedPages.length) {
+    const { item, key, status } = acceptedPages.shift()!;
+    const ownLink = childText(item, 'link').trim();
+    const oldPath = oldPathOf(ownLink, siteOrigin);
+    const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled page';
+    const search = wordpressSeo(item, title, siteName, ownLink, siteOrigin);
+    const read = readText(item, true);
+    const failed = 'failed' in read;
+    sourcePages.push({
+      key,
+      ...postIdOf(item),
+      ...(failed ? { unread: true as const } : {}),
+      from: title,
+      title,
+      slug: decodeSlug(childText(item, 'wp:post_name').trim().slice(0, 400)),
+      // Text that could not be read is never published empty: the author checks the page first.
+      draft: status.draft || failed,
+      ...(status.reason ? { draftReason: status.reason } : failed ? { draftReason: 'its text could not be read' } : {}),
+      body: failed ? [] : read.body,
+      ...(oldPath ? { oldPath } : {}),
+      ...(search.seo ? { seo: search.seo } : {}),
+      notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes]
     });
   }
   await media.resolve();
@@ -345,11 +440,15 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   for (const [type, titles] of skipped) {
     const [one, many] = KINDS[type] ?? ['other item', 'other items'];
     const n = titles.length;
-    out.push(`${n} ${n === 1 ? one : many}${namesOf(titles)}: only posts are imported.`);
+    // Pages come in only with posts going into Posts: an import into another collection brings posts alone.
+    const why = type === 'page' ? 'pages come in only when posts are imported into Posts' : withPages ? 'only posts and pages are imported' : 'only posts are imported';
+    out.push(`${n} ${n === 1 ? one : many}${namesOf(titles)}: ${why}.`);
   }
   if (unpublished.length) out.push(`${unpublished.length} ${unpublished.length === 1 ? 'post' : 'posts'}${namesOf(unpublished)} in the trash or never started.`);
+  if (unpublishedPages.length) out.push(`${unpublishedPages.length} ${unpublishedPages.length === 1 ? 'page' : 'pages'}${namesOf(unpublishedPages)} in the trash or never started.`);
   if (over) out.push(`${over} more ${over === 1 ? 'post' : 'posts'}: an import brings at most ${MAX_IMPORT_POSTS}.`);
-  return { kind: 'wordpress', label, root, realRoot, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), posts, media: media.items, skipped: out };
+  if (overPages) out.push(`${overPages} more ${overPages === 1 ? 'page' : 'pages'}: an import brings at most ${MAX_IMPORT_PAGES}.`);
+  return { kind: 'wordpress', label, root, realRoot, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), media: media.items, skipped: out };
 }
 
 /** The post's ID on its site, when the export gives a real one. */

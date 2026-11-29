@@ -76,7 +76,7 @@ import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from './p
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from './project/draft-assets';
 import { atomicWrite, readIfExists, safeJoin, sha, stageWrites, syncStaged, toJson } from './project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
-import { collectionRouteOwner, deliveredEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionRouteOwner, deliveredEntries } from '@shared/collections';
 import { fontCoverage } from './project/media';
 import { isValidFontAsset } from '@shared/fonts';
 import { LibraryImageReader } from './project/library-image';
@@ -4726,9 +4726,12 @@ export class Controller {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    // A collection posts can't go into says so before a chooser opens.
+    // A collection posts can't go into says so before a chooser opens. An import into Posts brings a WordPress export's
+    // pages too (#1847), which need nothing of Posts: one of pages alone still comes in, and the review says why the
+    // posts of any other can't.
     const target = postImportTargetProblem(s.state, collectionId);
-    if (target) return { ok: false, message: target };
+    const pagesMayCome = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID) && Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
+    if (target && !pagesMayCome) return { ok: false, message: target };
     this.setPostImport(null);
     const generation = ++this.postReviews;
     let file = path;
@@ -4737,7 +4740,7 @@ export class Controller {
       const into = collectionId !== null && Object.hasOwn(s.state.collections, collectionId) ? ` into ${s.state.collections[collectionId].settings.name}` : '';
       const r =
         kind === 'wordpress'
-          ? await dialog.showOpenDialog(this.getWindow()!, { title: `Import posts${into} from WordPress`, buttonLabel: 'Read', properties: ['openFile'], filters: [{ name: 'WordPress export', extensions: ['xml'] }] })
+          ? await dialog.showOpenDialog(this.getWindow()!, { title: collectionId === null || collectionId === POSTS_COLLECTION_ID ? 'Import posts and pages from WordPress' : `Import posts${into} from WordPress`, buttonLabel: 'Read', properties: ['openFile'], filters: [{ name: 'WordPress export', extensions: ['xml'] }] })
           : await dialog.showOpenDialog(this.getWindow()!, { title: `Import a folder of Markdown posts${into}`, buttonLabel: 'Read', properties: ['openDirectory'] });
       if (r.canceled || !r.filePaths[0]) return { ok: false };
       file = r.filePaths[0];
@@ -4751,8 +4754,10 @@ export class Controller {
       let source: ParsedSource;
       const read = perf.span('posts.read', { kind });
       try {
-        // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519).
-        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined);
+        // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519). An import
+        // into Posts brings a WordPress export's pages too (#1847); one into another collection brings its posts alone.
+        const withPages = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID);
+        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined, withPages);
       } catch (e) {
         return { ok: false, message: (e as Error).message };
       } finally {
@@ -4857,8 +4862,9 @@ export class Controller {
     } catch {
       return { ok: false, message: 'The review could not be read back, so nothing was imported. Choose Import posts again.' };
     }
-    // Every post was already in the project, and they are skipped: there is nothing to do, still for the review it was.
-    if (!plan.posts.length) return !open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0 };
+    // Every post and page was already in the project, and they are skipped: there is nothing to do, still for the review it was.
+    const newPages = plan.pages.filter((p) => !p.existing).length;
+    if (!plan.posts.length && !newPages) return !open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0, importedPages: 0 };
     // The pictures are written before their records exist, so the session holds off sweeping meanwhile.
     return this.serialImport(() =>
       s.withImport(async (): Promise<PostImportResult> => {
@@ -4913,9 +4919,10 @@ export class Controller {
         if (this.aiBusy()) return busy;
         const updated = plan.posts.filter((p) => p.existing).length;
         const n = plan.posts.length - updated;
-        const imports = n === 1 ? 'Import a post' : `Import ${n} posts`;
-        // As the review's button says it: "Import 3 posts and update 2", "Update a post".
-        const label = !updated ? imports : !n ? (updated === 1 ? 'Update a post' : `Update ${updated} posts`) : `${imports} and update ${updated}`;
+        // As the review's button says it: "Import 3 posts and update 2", "Update a post", "Import 2 posts and 3 pages".
+        const brings = [n ? (n === 1 ? 'a post' : `${n} posts`) : '', newPages ? (newPages === 1 ? 'a page' : `${newPages} pages`) : ''].filter(Boolean).join(' and ');
+        const updates = updated === 1 ? 'a post' : `${updated} posts`;
+        const label = !updated ? `Import ${brings}` : !brings ? `Update ${updates}` : newPages ? `Import ${brings}, and update ${updates}` : `Import ${brings} and update ${updated}`;
         const operations = planOperations(plan, assetIds, added, { addToNavigation });
         const r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
         if (!r.ok) {
@@ -4927,7 +4934,7 @@ export class Controller {
         const joined = made?.addedToNavigation;
         const footer = made?.addedToFooter;
         const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
-        return { ok: true, imported: n, updated, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
+        return { ok: true, imported: n, updated, importedPages: newPages, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
       })
     );
   }

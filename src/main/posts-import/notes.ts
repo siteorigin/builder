@@ -2,7 +2,7 @@
 import type { LinkValue } from '@shared/types';
 import { linkQuery, linkFromTarget, MAX_LINK_QUERY, type RichPages } from '@shared/richtext';
 import { MAX_POST_GALLERY_PICTURES, type HtmlReport } from './html';
-import { POST_LINK_PREFIX } from './source';
+import { PAGE_LINK_PREFIX, POST_LINK_PREFIX } from './source';
 
 const count = (n: number, one: string, many: string) => (n === 1 ? `${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${one}` : `${n} ${many}`);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -93,6 +93,16 @@ export function entryLink(target: string, href: string, query: string, section: 
   }
   if (section) notes.add(href, `opens its post at the top: an imported post has no section “${shownHref(section)}” to go to.`);
   return { type: 'entry', target, ...(kept ? { query: kept } : {}), ...(newTab ? { newTab: true } : {}) };
+}
+
+/**
+ * A link to the imported page `page` (#1847): a page's link keeps no query, and its sections are not known until the
+ * page is made, so a link to one opens it at the top. What it can't carry is named.
+ */
+export function importedPageLink(page: string, href: string, query: string, section: string, newTab: boolean, notes: LinkNotes): LinkValue {
+  if (query) notes.add(href, `goes to its page without “${shownHref(query)}”: only a link to an imported post keeps a query.`);
+  if (section) notes.add(href, `opens its page at the top: an imported page has no section “${shownHref(section)}” to go to.`);
+  return { type: 'page', target: `${PAGE_LINK_PREFIX}${page}`, ...(newTab ? { newTab: true } : {}) };
 }
 
 /**
