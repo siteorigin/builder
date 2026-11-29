@@ -1869,6 +1869,11 @@ for (const t of ['pointerdown', 'mousedown', 'touchstart']) {
 }
 document.addEventListener('keydown', (e) => {
   if (editing) return;
+  // Cmd+K and Ctrl+K open the editor's command menu in Preview as in Edit, so the page's own use of them away from a
+  // field (the header's search link) never acts on the same press. Text being edited, and a field the page's own code
+  // handles them in, keep them (Cmd+K adds a link there).
+  const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLElement && e.target.isContentEditable);
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K') && !field) e.stopPropagation();
   if (mode !== 'edit') return;
   // A component's tabs choose their panel from the keyboard in Preview only. In Edit a click on one selects it, and the
   // arrows, Home and End would otherwise change what the canvas shows behind the author's back.

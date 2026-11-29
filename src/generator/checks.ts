@@ -998,7 +998,7 @@ function treePlaces(state: ProjectState, tree: NodeTree | undefined, picks: (def
  * component `test` picks. Each definition is judged once (`memo`), and a definition that leads back to itself leads
  * nowhere new.
  */
-function codeReaches(state: ProjectState, def: ComponentDefinition, test: (def: ComponentDefinition) => boolean, memo: Map<string, boolean>): boolean {
+export function codeReaches(state: ProjectState, def: ComponentDefinition, test: (def: ComponentDefinition) => boolean, memo: Map<string, boolean>): boolean {
   const known = memo.get(def.id);
   if (known !== undefined) return known;
   memo.set(def.id, false);
