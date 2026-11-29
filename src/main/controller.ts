@@ -68,7 +68,7 @@ import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from './p
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from './project/draft-assets';
 import { atomicWrite, readIfExists, safeJoin, sha, stageWrites, syncStaged, toJson } from './project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
-import { collectionRouteOwner } from '@shared/collections';
+import { collectionRouteOwner, deliveredEntries } from '@shared/collections';
 import { fontCoverage } from './project/media';
 import { isValidFontAsset } from '@shared/fonts';
 import { LibraryImageReader } from './project/library-image';
@@ -5728,7 +5728,7 @@ export class Controller {
       const live = publishedState(snap.state);
       // The project handed over knows the addresses this export publishes, as this one does once it records them: added
       // to the record the copied folder holds, which is the project's as it is on disk.
-      const record = withPublished(await copiedRecord(folder, snap.state.published), live);
+      const record = withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live));
       if (record) await fs.writeFile(join(folder, PUBLISHED_FILE), toJson(record));
       // The forms the published site shows that visitors cannot send, each leading to its settings.
       notes.push(...websiteFormNotes(snap.state));

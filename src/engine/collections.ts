@@ -22,6 +22,7 @@ import {
   isEntryPath,
   isSyncedCollection,
   isTermId,
+  keptPublishedAddresses,
   pagesPrefix,
   routeOwners,
   underArchiveFolder,
@@ -210,7 +211,8 @@ export function entryAddressesInUse(state: ProjectState): Map<string, EntryAddre
       const route = e?.draft === false && typeof e.slug === 'string' ? entryRoute(c, e) : undefined;
       if (route !== undefined) out.set(route.toLowerCase(), { entryId: e.id, old: false });
     }
-  for (const r of keptAddresses(state)) if (typeof r?.from === 'string' && typeof r.entryId === 'string') out.set(r.from.toLowerCase(), { entryId: r.entryId, old: true });
+  // With the addresses an export delivered for an entry that has left them since, which the site keeps working (#1888).
+  for (const r of [...keptAddresses(state), ...keptPublishedAddresses(state)]) if (typeof r?.from === 'string' && typeof r.entryId === 'string') out.set(r.from.toLowerCase(), { entryId: r.entryId, old: true });
   return out;
 }
 
@@ -228,7 +230,9 @@ function claimOwnAddresses(state: ProjectState, routes: ReadonlyMap<string, stri
  * an address cannot be, or one anything else holds now.
  */
 function keepsAddress(entryId: string, from: string, published: boolean, atStart: ReadonlyMap<string, EntryAddress> | undefined, holder: ReturnType<typeof routeIndex>): boolean {
-  if (from === '/' || validateRoute(from) || holder(from)) return false;
+  // An address an export delivered for the entry is kept working for it already once it leaves (#1888): kept here too,
+  // it stays when the author sends it elsewhere or the record changes.
+  if (from === '/' || validateRoute(from) || holder(from, { entryIds: new Set([entryId]) })) return false;
   return atStart ? atStart.get(from.toLowerCase())?.entryId === entryId : published;
 }
 
@@ -1102,8 +1106,10 @@ export function entryCreate(state: ProjectState, op: Op<'entry.create'>, sync?: 
   // Added, with its address, before anything else, so its own text can link to it.
   c.entries[id] = entry;
   if (op.slug !== undefined) {
-    entry.slug = explicitSlug(op.slug);
-    refuseSlugTaken(state, c, entry.slug, id);
+    // Checked before the entry takes it: holding it, the entry would hide an old address kept working there (#1888).
+    const slug = explicitSlug(op.slug);
+    refuseSlugTaken(state, c, slug, id);
+    entry.slug = slug;
   } else entry.slug = autoSlug(state, c, title, id);
   // An old address kept for this ID (a document edited by hand) is the entry's own again.
   const route = entryRoute(c, entry);
@@ -1184,6 +1190,11 @@ export function entryRemove(state: ProjectState, op: Op<'entry.remove'>, atStart
   const start = current !== undefined ? atStart?.get(current.toLowerCase()) : undefined;
   const reclaimed = start?.entryId === entry.id && start.old;
   const handed = keptAddresses(state).filter((r) => r?.entryId === entry.id && typeof r.from === 'string').map((r) => r.from);
+  // And those an export delivered for it that it has left since (#1888), which go on to the replacement as these do.
+  const delivered = keptPublishedAddresses(state)
+    .filter((r) => r.entryId === entry.id)
+    .map((r) => r.from);
+  handed.push(...delivered);
   if (replacement && (uses.length || handed.length || reclaimed) && !canReplaceEntry(c, replacement, refs.length > 0))
     fail(`“${replacement.entry.title}” has no page of its own, so links and old addresses can’t send visitors to it. Choose a page, or an entry with a page of its own.`);
   for (const { link } of uses) {
@@ -1206,6 +1217,7 @@ export function entryRemove(state: ProjectState, op: Op<'entry.remove'>, atStart
   const kept = keptAddresses(state);
   if (handed.length || (reclaimed && heir)) {
     const rest = kept.flatMap((r): SiteRedirect[] => (r?.entryId !== entry.id ? [r] : heir ? [{ from: r.from, ...(r.custom ? { custom: true as const } : {}), ...heir }] : []));
+    if (heir) for (const from of delivered) rest.push({ from, ...heir });
     if (reclaimed && heir) {
       rest.push({ from: current!, ...heir });
       handed.push(current!);

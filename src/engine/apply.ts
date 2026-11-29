@@ -56,7 +56,7 @@ import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRoute
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 import { collectionIndexRoutes } from '@shared/archives';
 import { loopText, redirectSourceProblem, redirectTargetProblem, resolveRedirects } from '@shared/redirects';
-import { publishedPageAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
+import { type AddressOwner, publishedOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { planPageAddress } from '@shared/page-address';
 import { finishSourceSync, sourceRemove, sourceUpsert, type SourceSyncGrant } from './sources';
 import { POSTS_PRESET_NAME, archivesAtStartOf, collectionCreate, isArchiveAddressOf, collectionRemove, collectionUpdate, entryAddressesInUse, entryCreate, entryRemove, entryReorder, entryUpdate, refuseSyncedHolders, syncedEntryChange, type ArchivesAtStart, type EntryAddress } from './collections';
@@ -976,9 +976,13 @@ function keptPublishedAt(state: ProjectState, route: string): SiteRedirect | und
   return keptPublishedAddresses(state).find((r) => r.from === key);
 }
 
-/** Stop keeping `address` working for the page an export delivered it for, should the page leave it (or have left it). */
-function dropAddress(state: ProjectState, address: string, pageId = publishedPageAt(state, address)) {
-  const dropped = withDroppedAddress(state, address, pageId && Object.hasOwn(state.pages, pageId) ? pageId : undefined);
+/**
+ * Stop keeping `address` working for the page, or the entry's own page, an export delivered it for, should it leave it
+ * (or have left it).
+ */
+function dropAddress(state: ProjectState, address: string, owner: AddressOwner | undefined = publishedOwnerAt(state, address)) {
+  const live = owner && ('pageId' in owner ? Object.hasOwn(state.pages, owner.pageId) : !!findEntry(state, owner.entryId));
+  const dropped = withDroppedAddress(state, address, live ? owner : undefined);
   if (dropped) state.site.droppedAddresses = dropped;
 }
 
@@ -1128,7 +1132,9 @@ function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>): OpResul
   const archiveOf = was.archiveOf !== undefined && target.to !== undefined && (target.to === was.to || ownFolder) ? { archiveOf: was.archiveOf } : {};
   state.site.redirects![i] = { from: was.from, ...(was.custom ? { custom: true } : {}), ...target, ...archiveOf } as SiteRedirect;
   // Sent somewhere else, it never goes back to the page an export delivered it for, should this redirect go later.
-  if (target.pageId === undefined || target.pageId !== publishedPageAt(state, was.from)) dropAddress(state, was.from);
+  const recorded = publishedOwnerAt(state, was.from);
+  const same = recorded && ('pageId' in recorded ? target.pageId === recorded.pageId : target.entryId === recorded.entryId);
+  if (!same) dropAddress(state, was.from);
   refuseRedirectLoop(state, was.from);
   return { from: was.from, ...target };
 }
@@ -1140,7 +1146,7 @@ function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>): OpResul
 function redirectRemove(state: ProjectState, input: string): OpResult {
   const kept = namedKeptAddress(state, input);
   if (kept) {
-    dropAddress(state, kept.from, kept.pageId);
+    dropAddress(state, kept.from, kept.pageId !== undefined ? { pageId: kept.pageId } : kept.entryId !== undefined ? { entryId: kept.entryId } : undefined);
     return { from: kept.from };
   }
   const i = namedRedirect(state, input);
@@ -1612,7 +1618,7 @@ function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult {
     const next = op.replacementPageId ?? state.site.pageOrder.find((id) => id !== page.id && state.pages[id]?.draft !== true);
     if (!next) fail('Every other page is a draft. Publish one before removing the Home page, or leave a new blank Home page.');
     if (state.pages[next].draft === true) fail(`"${state.pages[next].title}" is a draft and cannot become the Home page. Publish it first, or choose a published page.`);
-    dropAddress(state, state.pages[next].route, next);
+    dropAddress(state, state.pages[next].route, { pageId: next });
     state.pages[next].route = '/';
     state.site.homePageId = next;
   }
@@ -1675,7 +1681,7 @@ function pageSetHome(state: ProjectState, pageId: string, keepOldAddress: boolea
   const keep = keepOldAddress && (!atStart || atStart.has(vacated.toLowerCase())) && !validateRoute(vacated) && wasPublishedFor(state, vacated, pageId);
   if (keep) state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), { from: vacated, pageId }];
   // Told not to keep it, it stays gone, however the page leaves Home later.
-  else if (!keepOldAddress) dropAddress(state, vacated, pageId);
+  else if (!keepOldAddress) dropAddress(state, vacated, { pageId });
   if (old) {
     // Home was published whatever its document said: it stays published at its new address.
     delete old.draft;
