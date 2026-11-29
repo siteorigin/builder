@@ -779,6 +779,7 @@ describe('comparing conflict versions and saved copies (#82)', () => {
     const [first, second] = await Promise.all([s.resolveConflict(HOME, 'restore'), s.resolveConflict(HOME, 'restore')]);
     expect(first).toEqual({ ok: true });
     expect(second).toEqual({ ok: false, message: 'That file is no longer in conflict.' });
+    expect(await s.resolveConflict(HOME, 'keep')).toEqual({ ok: false, message: 'That file is no longer in conflict.' });
     expect(s.conflicts).toEqual([]);
     expect(s.savedCopies).toHaveLength(1);
   });

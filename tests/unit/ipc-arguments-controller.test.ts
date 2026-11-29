@@ -65,10 +65,16 @@ describe('new project requests (#1856)', () => {
     c.send = (channel: string) => void sent.push(channel);
     const parentDir = temp('parent');
     const good = { name: 'Harbour Lights', parentDir, starter: 'blank', sampleImages: false };
-    for (const opts of [null, undefined, 'Harbour', 7, {}, { ...good, name: null }, { ...good, parentDir: 123 }, { ...good, starter: 'nope' }, { ...good, starter: '__proto__' }, { ...good, sampleImages: 'yes' }, { ...good, themeId: 5 }, { ...good, attempt: {} }])
+    for (const opts of [null, undefined, 'Harbour', 7, {}, { ...good, name: null }, { ...good, parentDir: 123 }, { ...good, starter: 'nope' }, { ...good, starter: '__proto__' }, { ...good, sampleImages: 'yes' }, { ...good, sampleImages: null }, { ...good, themeId: 5 }, { ...good, attempt: {} }])
       expect(await c.create(opts as never)).toEqual({ ok: false, message: 'The project could not be created: no name, folder or starter was given.' });
     expect(sent).toEqual([]);
     expect(readdirSync(parentDir)).toEqual([]);
+    // Without sample images is without them: the request is made as the e2e scripts send it.
+    const made = vi.spyOn(c as unknown as { createProject(o: unknown): Promise<unknown> }, 'createProject').mockResolvedValue({ ok: true });
+    const { sampleImages: _none, ...noSamples } = good;
+    expect(await c.create(noSamples as never)).toEqual({ ok: true });
+    expect(await c.create(good as never)).toEqual({ ok: true });
+    expect(made.mock.calls.map(([o]) => o)).toEqual([noSamples, good]);
   });
 });
 
@@ -78,6 +84,8 @@ describe('Reveal in Finder (#1856)', () => {
     for (const p of [123, null, {}, ['x']]) expect(() => c.revealInFinder(p)).not.toThrow();
     c.revealInFinder();
     await vi.waitFor(() => expect(env.revealed).toEqual([dir]));
+    c.revealInFinder(join(dir, 'siteorigin', 'site.json'));
+    await vi.waitFor(() => expect(env.revealed).toEqual([dir, join(dir, 'siteorigin', 'site.json')]));
   });
 });
 
@@ -89,12 +97,23 @@ describe('edits (#1856)', () => {
       expect(await bare.saveWhileAsking(batch as never, null as never)).toMatchObject({ ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT' } });
     }
     const { c, session } = await opened();
+    expect((await c.apply(rename('First') as never)).ok).toBe(true);
     const revision = session.revision;
+    expect(revision).toBeGreaterThan(0);
     for (const batch of [null, { operations: { 0: 'x' } }]) {
       expect(await c.apply(batch as never, null as never)).toMatchObject({ ok: false, revision, error: { code: 'INVALID_ARGUMENT' } });
       expect(await c.saveWhileAsking(batch as never, null as never)).toMatchObject({ ok: false, revision, error: { code: 'INVALID_ARGUMENT' } });
     }
     expect(session.revision).toBe(revision);
+    expect(session.state.site.name).toBe('First');
+  });
+
+  it('refuses operations that cannot be written as JSON instead of throwing', async () => {
+    const { c, session } = await opened();
+    const cycle: Record<string, unknown> = { type: 'site.update', name: 'Loop' };
+    cycle.self = cycle;
+    for (const op of [cycle, { type: 'site.update', name: 'Big', extra: 1n }])
+      expect(await c.apply({ operations: [op] } as never)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     expect(session.state.site.name).toBe('Argument Checks');
   });
 
@@ -115,10 +134,12 @@ describe('edits (#1856)', () => {
     expect(session.state.site.name).toBe('Here');
   });
 
-  it('refuses a held save sent with no options object without admitting it', async () => {
+  it('refuses a held save sent with no options object, or a non-text opening, without admitting it', async () => {
     const { c, session } = await opened();
-    const r = await c.saveWhileAsking(rename('Held') as never, null as never);
-    expect(r).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    const admit = vi.spyOn(c as unknown as { admitSave(runId: string): unknown }, 'admitSave');
+    expect(await c.saveWhileAsking(rename('Held') as never, null as never)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(await c.saveWhileAsking(rename('Held') as never, { runId: 'run', base: [], opening: null } as never)).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+    expect(admit).not.toHaveBeenCalled();
     expect(session.state.site.name).toBe('Argument Checks');
     expect(existsSync(session.dir)).toBe(true);
   });

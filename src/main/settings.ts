@@ -163,24 +163,53 @@ export function saveSettings(): Promise<void> {
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * A change to Settings as the editor window sent it, in the shape updateSettings reads: anything that is not an object
- * where one belongs (the change itself, its `ai`, `shortcuts`, `ai.models`, `ai.local` or the local server's
- * `modelsByServer`) is left out, so a malformed change sets nothing it cannot and never throws.
+ * A change to Settings as the editor window sent it, in the shape updateSettings reads (#1856). Only the settings this
+ * app has are kept, each only when it is a value of its own kind: anything else (a name it does not know, an object
+ * where text belongs, a number where an object does) is left out, keeping the value saved before, so a malformed change
+ * never throws, never reaches the file, and never stops work it does not really change (`allowRemote` must be a
+ * boolean to withdraw permission). The relay address, the context size, the shortcut and the editor are passed on as
+ * sent: updateSettings checks each of those itself.
  */
 export function settingsPatch(raw: unknown): SettingsPatch {
   if (!isRecord(raw)) return {};
-  const { ai, shortcuts, ...rest } = raw;
-  const patch: Record<string, unknown> = { ...rest };
-  if (isRecord(shortcuts)) patch.shortcuts = shortcuts;
-  if (isRecord(ai)) {
-    const { models, local, ...aiRest } = ai;
-    const next: Record<string, unknown> = { ...aiRest };
-    if (isRecord(models)) next.models = models;
-    if (isRecord(local)) {
-      const { modelsByServer, ...localRest } = local;
-      next.local = isRecord(modelsByServer) ? { ...localRest, modelsByServer } : localRest;
+  const patch: Record<string, unknown> = {};
+  const take = (from: Record<string, unknown>, to: Record<string, unknown>, key: string, ok: (v: unknown) => boolean) => {
+    if (Object.hasOwn(from, key) && ok(from[key])) to[key] = from[key];
+  };
+  const bool = (v: unknown) => typeof v === 'boolean';
+  const text = (v: unknown) => typeof v === 'string';
+  const any = () => true;
+  take(raw, patch, 'appearance', (v) => v === 'system' || v === 'light' || v === 'dark');
+  take(raw, patch, 'developerMode', bool);
+  take(raw, patch, 'gitSnapshots', bool);
+  take(raw, patch, 'liveRelayUrl', any);
+  take(raw, patch, 'externalEditor', any);
+  if (isRecord(raw.shortcuts)) {
+    const shortcuts: Record<string, unknown> = {};
+    take(raw.shortcuts, shortcuts, 'askAi', any);
+    patch.shortcuts = shortcuts;
+  }
+  if (isRecord(raw.ai)) {
+    const ai: Record<string, unknown> = {};
+    take(raw.ai, ai, 'provider', (v) => v === null || isProviderId(v));
+    take(raw.ai, ai, 'sendOnEnter', bool);
+    take(raw.ai, ai, 'setupAcknowledged', bool);
+    if (isRecord(raw.ai.models)) {
+      const models: Record<string, unknown> = {};
+      for (const provider of PROVIDERS) take(raw.ai.models, models, provider, text);
+      ai.models = models;
     }
-    patch.ai = next;
+    if (isRecord(raw.ai.local)) {
+      const from = raw.ai.local;
+      const local: Record<string, unknown> = {};
+      take(from, local, 'baseURL', text);
+      take(from, local, 'allowRemote', bool);
+      take(from, local, 'toolMode', (v) => v === 'auto' || v === 'native' || v === 'constrained-json');
+      take(from, local, 'contextWindow', any);
+      if (isRecord(from.modelsByServer)) local.modelsByServer = Object.fromEntries(Object.entries(from.modelsByServer).filter(([, id]) => typeof id === 'string'));
+      ai.local = local;
+    }
+    patch.ai = ai;
   }
   return patch as SettingsPatch;
 }

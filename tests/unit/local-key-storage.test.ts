@@ -55,7 +55,7 @@ describe('keys sent by the editor window (#1856)', () => {
   });
 
   it('saves a key without its surrounding space, and removes the saved one when the key is blank', async () => {
-    await setKey('anthropic', `  ${ANTHROPIC}\n`);
+    await setKey('anthropic', `\t ${ANTHROPIC}\n`);
     expect((await getKey('anthropic'))?.key).toBe(ANTHROPIC);
     await setKey('anthropic', '   ');
     expect(await getKey('anthropic')).toBeNull();
@@ -71,5 +71,14 @@ describe('keys sent by the editor window (#1856)', () => {
     expect(await keyValues()).toEqual(expect.arrayContaining([ANTHROPIC, 'stray-secret-value', 'x']));
     await setKey('openai', OPENAI);
     expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ anthropic: ANTHROPIC, openai: OPENAI });
+  });
+
+  it('reads a key file that holds no object as holding no keys, and saves over it', async () => {
+    for (const text of ['null', '[]', '"key"', '7']) {
+      writeFileSync(file(), text);
+      expect(await getKey('openai')).toBeNull();
+      await setKey('openai', OPENAI);
+      expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ openai: OPENAI });
+    }
   });
 });

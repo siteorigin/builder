@@ -589,33 +589,36 @@ const editorScript = (js: string) => /siteorigin-bridge|data-so-ctx/.test(js) ||
  */
 const COPIES_FILL_MS = 5000;
 
-/** What a publication says when the versions repository refused it: the repository's own words, which name no secret. */
-/** New project options as the editor window sent them, each of the right kind. */
+/** New project options as the editor window sent them, each of the right kind (without sample images, none are added). */
 function createOptions(opts: unknown): opts is CreateProjectOptions {
   if (!opts || typeof opts !== 'object') return false;
   const o = opts as Record<string, unknown>;
   const optionalText = (v: unknown) => v === undefined || typeof v === 'string';
-  return typeof o.name === 'string' && typeof o.parentDir === 'string' && STARTERS.some((s) => s.id === o.starter) && typeof o.sampleImages === 'boolean' && optionalText(o.themeId) && optionalText(o.attempt);
+  return typeof o.name === 'string' && typeof o.parentDir === 'string' && STARTERS.some((s) => s.id === o.starter) && (o.sampleImages === undefined || typeof o.sampleImages === 'boolean') && optionalText(o.themeId) && optionalText(o.attempt);
 }
 
 /** An edit batch as the editor window sent it: anything without a list of operations is refused before it is read. */
 const editBatch = (batch: unknown): batch is EditBatch => !!batch && typeof batch === 'object' && Array.isArray((batch as { operations?: unknown }).operations);
 const badBatch = (session: ProjectSession | null): ApplyResult => ({ ok: false, revision: session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false } });
+/** An edit made in an opening the request does not name as text: never applied to the open project. */
+const otherOpening = (session: ProjectSession | null): ApplyResult => ({ ok: false, revision: session?.revision ?? 0, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } });
 
 /**
- * An edit's options as the editor window sent them: a label or coalescing key that is not text is dropped. The opening
- * is kept whatever it is, so one that names no opening (not text) is refused as another project's, never dropped
- * and taken as the open one.
+ * An edit's options as the editor window sent them: a label or coalescing key that is not text is dropped. An opening
+ * that is not text names no opening, so the options are refused (null) rather than the opening dropped and the edit
+ * taken as the open project's, or matched against no opening while one closes.
  */
-function editOptions(opts: unknown): { label?: string; coalesceKey?: string; opening?: string } {
+function editOptions(opts: unknown): { label?: string; coalesceKey?: string; opening?: string } | null {
   const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
+  if (o.opening !== undefined && typeof o.opening !== 'string') return null;
   const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
-  return { label: text(o.label), coalesceKey: text(o.coalesceKey), ...(o.opening !== undefined ? { opening: o.opening as string } : {}) };
+  return { label: text(o.label), coalesceKey: text(o.coalesceKey), opening: o.opening };
 }
 
 /** The label a batch carries, when it is text. */
-const batchLabel = (batch: EditBatch): string | undefined => (typeof batch.label === 'string' && batch.label ? batch.label : undefined);
+const batchLabel = (batch: EditBatch): string | undefined => (typeof batch.label === 'string' ? batch.label : undefined);
 
+/** What a publication says when the versions repository refused it: the repository's own words, which name no secret. */
 function publicationFailed(e: unknown): { ok: false; message: string; warnings: string[] } {
   if (e instanceof GitError && e.code === 'conflict') return { ok: false, message: 'Another publication was prepared while this one was. Prepare the publication again.', warnings: [] };
   return { ok: false, message: e instanceof GitError ? e.message : 'The versions repository could not be used, so the publication was not prepared.', warnings: [] };
@@ -3818,9 +3821,10 @@ export class Controller {
 
   apply(batch: EditBatch, opts: { label?: string; coalesceKey?: string; opening?: string } = {}): Promise<ApplyResult> {
     if (!editBatch(batch)) return Promise.resolve(badBatch(this.session));
-    opts = editOptions(opts);
+    const checked = editOptions(opts);
+    if (!checked) return Promise.resolve(otherOpening(this.session));
     // An edit's whole time in the main process, from the editor's request to its answer (src/shared/perf.ts).
-    return timed('controller.apply', () => this.applyNow(batch, opts), (r) => ({ operations: Array.isArray(batch?.operations) ? batch.operations.length : 0, ok: r?.ok ?? false, revision: r?.revision ?? null }))();
+    return timed('controller.apply', () => this.applyNow(batch, checked), (r) => ({ operations: Array.isArray(batch?.operations) ? batch.operations.length : 0, ok: r?.ok ?? false, revision: r?.revision ?? null }))();
   }
 
   private async applyNow(batch: EditBatch, opts: { label?: string; coalesceKey?: string; opening?: string }): Promise<ApplyResult> {
@@ -3848,7 +3852,9 @@ export class Controller {
    */
   async saveWhileAsking(batch: EditBatch, opts: { runId?: unknown; base?: unknown; label?: string; opening?: string } = {}): Promise<ApplyResult> {
     if (!editBatch(batch)) return badBatch(this.session);
-    opts = { ...editOptions(opts), runId: (opts as { runId?: unknown } | null)?.runId, base: (opts as { base?: unknown } | null)?.base };
+    const checked = editOptions(opts);
+    if (!checked) return otherOpening(this.session);
+    opts = { ...checked, runId: (opts as { runId?: unknown } | null)?.runId, base: (opts as { base?: unknown } | null)?.base };
     const session = this.session;
     if (!session) return { ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT', message: 'No project is open.', recoverable: false } };
     const closed: ApplyResult = { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false } };
