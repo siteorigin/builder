@@ -141,7 +141,7 @@ describe('what the editor says about the site’s name', () => {
     expect(siteNameNote(s)).toBeUndefined();
   });
 
-  it('says beside each brand field whether it follows the site’s name, and nothing beside other fields', () => {
+  it('says beside each brand field whether it follows the site’s name, and nothing beside other fields but the tagline', () => {
     const s = createStarterState('business', 'Morning Press', false);
     shell(s, 'footer').props.copyright = 'Words by the team.';
     expect(followNote(s, shell(s, 'header'), 'siteName')).toEqual({ follows: true, text: expect.stringContaining('Follows the site name') });
@@ -154,7 +154,9 @@ describe('what the editor says about the site’s name', () => {
     expect(followNote(s, shell(s, 'footer'), 'copyright')).toEqual({ follows: true, text: expect.stringContaining('{year} shows the year the site is built in') });
     shell(s, 'header').props.siteName = 'MP';
     expect(followNote(s, shell(s, 'header'), 'siteName')).toEqual({ follows: false, text: expect.stringContaining('Its own name') });
-    expect(followNote(s, shell(s, 'footer'), 'tagline')).toBeUndefined();
+    // The tagline follows the site's description, not its name (#1882).
+    expect(followNote(s, shell(s, 'footer'), 'tagline')).toEqual({ follows: true, text: expect.stringContaining('site’s description') });
+    expect(followNote(s, shell(s, 'footer'), 'linksHeading')).toBeUndefined();
     const home = s.pages[s.site.homePageId];
     expect(followNote(s, home.nodes[home.rootIds[0]] as InstanceNode, 'siteName')).toBeUndefined();
   });

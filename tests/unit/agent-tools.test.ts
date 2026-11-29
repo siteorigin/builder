@@ -857,6 +857,72 @@ describe('update_site_brand', () => {
     expect(await compileProject(s)).toEqual([]);
   });
 
+  it('keeps a tagline asked for in the same call as a new description the tagline followed (#1882)', async () => {
+    const start = createStarterState('business', 'Test Studio', false);
+    const was = start.site.description;
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Fast, honest repairs across the harbour.', tagline: was })], () => finish()]);
+    await run('New description, same tagline');
+    expect(session.state.site.description).toBe('Fast, honest repairs across the harbour.');
+    expect(shellProps(session.state, 'footer').tagline).toBe(was);
+  });
+
+  it('keeps the mark on a tagline of the author’s own that a new description comes to match (#1882)', async () => {
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Baked here.', tagline: 'Baked here.' })], () => finish()], {}, 'business', (s) => {
+      (s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode).props.tagline = 'Baked here.';
+    });
+    await run('Use the tagline as the description');
+    expect(session.state.site.description).toBe('Baked here.');
+    const after = applyOperations(session.state, [{ type: 'site.update', description: 'Bread and pastries.' }]).state;
+    expect(shellProps(after, 'footer').tagline).toBe('Baked here.');
+  });
+
+  it('takes a description too long for the tagline when a tagline of its own comes with it (#1882)', async () => {
+    const long = 'Fast, honest plumbing repairs across the whole harbour, day and night.';
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: long, tagline: 'Fast, honest repairs.' })], () => finish()], {}, 'business', (s) => {
+      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+      (s.components[footer.definitionId].properties.tagline as { maxLength?: number }).maxLength = 40;
+    });
+    await run('New description and tagline');
+    expect(session.state.site.description).toBe(long);
+    expect(shellProps(session.state, 'footer').tagline).toBe('Fast, honest repairs.');
+  });
+
+  it('sets the tagline asked for in every footer, a required one too, when a long description comes with it (#1882)', async () => {
+    const long = 'Fast, honest plumbing repairs across the whole harbour, day and night.';
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: long, tagline: 'Fast, honest repairs.' })], () => finish()], {}, 'business', (s) => {
+      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+      Object.assign(s.components[footer.definitionId].properties.tagline, { maxLength: 40, required: true });
+      // A second placement of the footer, its tagline following the description too.
+      const second = { ...structuredClone(footer), id: 'n_footer_two' };
+      s.site.shell.footer.nodes[second.id] = second;
+      s.site.shell.footer.rootIds.push(second.id);
+    });
+    await run('New description and tagline');
+    expect(session.state.site.description).toBe(long);
+    const footers = session.state.site.shell.footer.rootIds.map((id) => (session.state.site.shell.footer.nodes[id] as InstanceNode).props.tagline);
+    expect(footers).toEqual(['Fast, honest repairs.', 'Fast, honest repairs.']);
+  });
+
+  it('keeps the mark on a tagline the footer shows from its design when the description comes to match it (#1882)', async () => {
+    let shown = '';
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Thoughtful design for homes and small workplaces.', tagline: 'Thoughtful design for homes and small workplaces.' })], () => finish()], {}, 'business', (s) => {
+      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+      delete footer.props.tagline;
+      shown = String(s.components[footer.definitionId].properties.tagline.default);
+    });
+    expect(shown).toBe('Thoughtful design for homes and small workplaces.');
+    await run('Use the footer’s words as the description');
+    expect(session.state.site.description).toBe(shown);
+    const after = applyOperations(session.state, [{ type: 'site.update', description: 'Bread and pastries.' }]).state;
+    expect((after.site.shell.footer.nodes[after.site.shell.footer.rootIds[0]] as InstanceNode).props.tagline ?? shown).toBe(shown);
+  });
+
+  it('carries a new description into the footer’s tagline that showed the old one (#1882)', async () => {
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Fast, honest repairs across the harbour.' })], () => finish()]);
+    await run('New description');
+    expect(shellProps(session.state, 'footer').tagline).toBe('Fast, honest repairs across the harbour.');
+  });
+
   it('refuses a font that is not installed, naming the field, and changes nothing', async () => {
     const { session, adapter, run } = await setup([() => [call('f1', 'update_site_brand', { siteName: 'Nope', headingFont: 'Comic Sans', brandColor: 'blue' })], () => finish()]);
     await run('Rebrand');

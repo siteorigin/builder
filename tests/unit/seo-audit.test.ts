@@ -249,10 +249,10 @@ describe('baseline rules', () => {
 
   it('does not count a link a page has to itself, or a header only that page shows', () => {
     const { state, services } = auditSite();
-    // A site of pages alone, where only Services shows the header with its link to Services.
+    // A site of pages alone, where only Services shows the header and footer with their links to Services.
     const s = copy(state);
     s.collections = {};
-    for (const id of s.site.pageOrder) s.pages[id].showHeader = id === services;
+    for (const id of s.site.pageOrder) s.pages[id].showHeader = s.pages[id].showFooter = id === services;
     expect(only(s, 'SEO_PAGE_UNLINKED').map((f) => f.owner?.id)).toEqual([services]);
     s.pages[s.site.homePageId].showHeader = true;
     expect(only(s, 'SEO_PAGE_UNLINKED')).toEqual([]);

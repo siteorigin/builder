@@ -8,6 +8,7 @@ import { allTrees, placementCounts, shellMenu } from '@engine/tree';
 import { BUSINESS_DETAILS, changedDetailOwners } from '@engine/business-details';
 import { patchIdentity } from '@shared/site-identity';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
+import { TAGLINE_PROP, followsSiteDescription, taglinePlacements } from '@shared/site-name';
 import { named } from './completeness';
 import type { Viewport } from './report';
 
@@ -157,7 +158,7 @@ const LOOK: Record<OperationType, Look> = {
   'asset.remove': 'none',
   'asset.replace': 'shared',
   'asset.relink': 'none',
-  'collection.create': 'none',
+  'collection.create': 'fields',
   'collection.update': 'lists',
   'collection.remove': 'lists',
   'collection.createTerm': 'lists',
@@ -334,7 +335,12 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
       }
     }
     if (turned || set(op).some((k) => SITE_SHOWN.has(k))) reach.shared = true;
+    // A new description shows in the footer while its tagline follows the old one (#1882).
+    if (op.description !== undefined && op.description !== before.site.description && taglinePlacements(before).some((p) => followsSiteDescription(before, p.node, TAGLINE_PROP))) reach.shared = true;
     if (set(op).some((k) => NOT_FOUND.has(k))) reach.unreachable.add('not-found');
+  } else if (op.type === 'collection.create') {
+    // A collection made with links to its index shows in the shared menus; one made without them shows nowhere yet.
+    if (op.addToNavigation) reach.shared = true;
   } else if (op.type === 'asset.update') {
     // A font's files change how its text is drawn everywhere; a name or description shows in the editor only.
     if (op.font !== undefined) reach.shared = true;

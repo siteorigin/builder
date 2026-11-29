@@ -104,10 +104,10 @@ describe('audit_seo', () => {
 
   it('says which pages, shared parts and entries link to one page, and counts a header only that page shows as none', async () => {
     const { state, services } = auditSite();
-    // A site of pages alone, where only Services shows the header with its link to Services.
+    // A site of pages alone, where only Services shows the header and footer with their links to Services.
     const s = copy(state);
     s.collections = {};
-    for (const id of s.site.pageOrder) s.pages[id].showHeader = id === services;
+    for (const id of s.site.pageOrder) s.pages[id].showHeader = s.pages[id].showFooter = id === services;
     const alone = await audit(s, { pageId: '/services/' }, 8);
     expect(alone.content.links).toMatchObject({ pageId: services, incoming: 0, orphan: true, from: [] });
     expect(alone.content.findings.map((f: { code: string }) => f.code)).toEqual(['SEO_PAGE_UNLINKED']);
