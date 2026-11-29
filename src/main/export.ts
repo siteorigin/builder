@@ -98,7 +98,7 @@ import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
 import { isPageModule, ownRouteFiles } from './project/page-module';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
-import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportLayoutTarget, type ExportNote, type MissingAssetFiles } from '@shared/api';
+import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportCheckedPage, type ExportLayoutTarget, type ExportNote, type MissingAssetFiles } from '@shared/api';
 import { headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { decodeEntities } from './posts-import/html';
 import { siteMount } from '@shared/crawler-policy';
@@ -2383,8 +2383,8 @@ const COMPONENTS_LISTED = 6;
 export function brokenPagesStop(live: ProjectState, broken: Array<{ page: ReviewPage; check: Extract<PageCheck, { status: 'error-page' }> }>): { message: string; warnings: string[]; details: string; layout?: ExportLayoutTarget } {
   const [{ page, check }] = broken;
   const message = `${namedPage(page)} shows “${check.heading}” in place of its content once it opens in a browser, so visitors would see an error page. Fix it, then export again.`;
-  const cause = check.cause?.split('\n').find((l) => l.trim())?.trim();
-  const warnings = [cause ? `The browser reported: ${cause.length > 300 ? `${cause.slice(0, 300)}…` : cause}` : 'The browser was not told what went wrong.'];
+  const cause = browserCause(check);
+  const warnings = [cause ? `The browser reported: ${cause}` : 'The browser was not told what went wrong.'];
   const code = routeCodeComponents(live, page.route);
   const named = code.slice(0, COMPONENTS_LISTED).map((c) => `the “${c.name}” component (${c.file})`);
   const more = code.length - named.length;
@@ -2411,14 +2411,26 @@ export function brokenPagesStop(live: ProjectState, broken: Array<{ page: Review
   return { message, warnings, details, ...(layout ? { layout } : {}) };
 }
 
-/** A warning for the pages the export could not open in a browser to check (brokenPagesStop), or null when it checked them all. */
-export function uncheckedPagesWarning(unchecked: Array<{ page: ReviewPage; detail: string }>): string | null {
-  if (!unchecked.length) return null;
-  const [first] = unchecked;
-  const why = first.detail.trim().replace(/\.$/, '');
-  const reason = why.charAt(0).toLowerCase() + why.slice(1);
-  if (unchecked.length === 1) return `${namedPage(first.page)} could not be opened in a browser to check that it still shows its content once it starts: ${reason}.`;
-  return `${unchecked.length} pages could not be opened in a browser to check that they still show their content once they start, such as ${namedPage(first.page)}: ${reason}.`;
+/**
+ * A page the browser check left to do, for the export's result (#1890): its reason in lower case with no closing full
+ * stop, as the result lists it after the page ("The page did not finish starting in time." → "the page did not finish
+ * starting in time").
+ */
+export function checkedPage(page: ReviewPage, detail: string): ExportCheckedPage {
+  const why = detail.trim().replace(/\.$/, '');
+  return { route: page.route, title: page.title, detail: why.charAt(0).toLowerCase() + why.slice(1) };
+}
+
+/** What a page that shows the site's error page in a browser is listed with: what it shows, and what the browser said. */
+export function errorPageDetail(check: Extract<PageCheck, { status: 'error-page' }>): string {
+  const cause = browserCause(check);
+  return `it shows “${check.heading}” in place of its content${cause ? `. The browser reported: ${cause}` : ''}`;
+}
+
+/** The first line of what the browser said went wrong on a page, at most 300 characters of it: never a whole stack. */
+function browserCause(check: Extract<PageCheck, { status: 'error-page' }>): string | undefined {
+  const cause = check.cause?.split('\n').find((l) => l.trim())?.trim();
+  return cause && cause.length > 300 ? `${cause.slice(0, 300)}…` : cause;
 }
 
 /** Markup and code only the editor's preview may carry. */

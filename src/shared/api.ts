@@ -692,6 +692,39 @@ export interface ExportNote {
   destination?: EditorDestination;
 }
 
+/** A page of a delivered website, at its address on the website (under the base path) and with its title, and why. */
+export interface ExportCheckedPage {
+  route: string;
+  title: string;
+  /** Why it was not checked, or what it showed: lower case, with no closing full stop ("the export ran out of time to open it"). */
+  detail: string;
+}
+
+/**
+ * What the browser check of a delivered website left to do (#1890): the pages it could not open, which nobody has
+ * yet seen start in a browser, and those a later check found showing the site's error page. Kept with the export it
+ * describes, under an id of its own, so checking the pages again updates that delivery and no other.
+ */
+export interface ExportBrowserCheck {
+  id: string;
+  /** How many pages the website has to check, all told. */
+  total: number;
+  /** The site's public address path ('' or "/studio"): where the pages are once it is served. */
+  basePath: string;
+  /** Built as a Node.js server, which only starting it serves. */
+  nodeServer?: boolean;
+  unchecked: ExportCheckedPage[];
+  failed: ExportCheckedPage[];
+  /**
+   * Where in `unchecked` the next check begins: just after the pages the last one had time to begin, so pages that
+   * keep running out of time never keep the rest from being checked.
+   */
+  next?: number;
+}
+
+/** Checking a delivered website's unchecked pages again: what is left to check now, or why it could not be done. */
+export type RecheckExportResult = { ok: true; check: ExportBrowserCheck; passed: number } | { ok: false; message: string };
+
 /** A production build's failure when nothing in its output names where it was: no page, address or component (#1395). */
 export const BUILD_FAILED_UNPLACED = 'The production build failed.';
 /** What a website export the author called off says (#1891): it delivered nothing, and touched nothing delivered before. */
@@ -737,6 +770,8 @@ export interface ExportResult {
    * author or a collaborator. The export delivers the snapshot `revision` stands for; exporting again includes the edit.
    */
   laterEdits?: true;
+  /** A delivered website some of whose pages the browser check could not open: never one of the warnings. */
+  browserCheck?: ExportBrowserCheck;
 }
 
 /** A collection layout an export failure leads to (ExportResult.layout): an entry's layout on that entry, or the index layout. */
@@ -770,6 +805,8 @@ export interface RecentExport {
   netlifyForms?: boolean;
   /** Website content edited while it was built is missing from it (#1892, ExportResult.laterEdits). */
   laterEdits?: true;
+  /** What the browser check left to do on this website, as ExportResult's, updated as its pages are checked again. */
+  browserCheck?: ExportBrowserCheck;
 }
 
 // ---------------------------------------------------------------------------
@@ -1869,6 +1906,8 @@ export interface BuilderApi {
      * ends `cancelled`, having delivered and recorded nothing. Any other export, or one already saving, goes on.
      */
     stopExport(id: string): Promise<void>;
+    /** Open a delivered website folder's unchecked pages in a browser again, from its preview (RecentExport.browserCheck). */
+    recheckExportPages(id: string): Promise<RecheckExportResult>;
     /** The project's review editions (#1133), newest first. */
     reviewEditions(): Promise<ReviewEditionManifest[]>;
     /**

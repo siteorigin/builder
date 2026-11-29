@@ -8,7 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
@@ -39,7 +39,7 @@ import { reviewSheet, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
-import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, heldDraftAssetsNote, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, uncheckedPagesWarning, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, heldDraftAssetsNote, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
@@ -146,6 +146,8 @@ const EXPORTED_SOURCE = 'Exported source project';
 /** How long a website export spends opening its built pages in a browser (openBuiltPages), at most, and how many at once. */
 const PAGE_CHECKS_MS = 30_000;
 const PAGE_CHECKS_AT_ONCE = 3;
+/** How long checking a delivered website's pages again waits for its preview to say whether its folder is still there. */
+const PREVIEW_PROBE_MS = 5_000;
 /**
  * The share of the page checks' time in which pages are also measured (#1488), given on top of it: pages checked after
  * it are checked unmeasured, and the checks keep all their own time, so measuring never takes the time a check of a
@@ -6017,6 +6019,8 @@ export class Controller {
   private pageChecks = new Set<AbortController>();
   /** How long a website export spends opening its pages, at most (tests shorten it). */
   pageChecksMs = PAGE_CHECKS_MS;
+  /** The delivered website whose pages are being checked again (recheckExportPages), and how to call that off. */
+  private recheck: { id: string; job: AbortController } | null = null;
   /** The review edition being captured, called off when its project closes, and the ID it was asked with (#1413). */
   private reviewCapture: AbortController | null = null;
   private reviewCaptureId = '';
@@ -6913,13 +6917,16 @@ export class Controller {
     // is built), when SvelteKit puts the site's error page in place of all of it: each page is opened as a visitor's
     // browser opens it, before anything is delivered (#1534). A review build is pictured, and shows it there.
     // What a first visit to each page downloads is measured as it is opened (#1488), and read before the website moves.
+    // Pages it could not open are not a note about the website: the result says the check is incomplete apart from what
+    // was delivered, and lists every one of them, to check again or by hand (#1890).
     let measured: PerformanceReport | null = null;
+    let browserCheck: ExportBrowserCheck | undefined;
     if (!opts.review) {
       const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job))();
       // Called off while its pages were being opened: what was opened says nothing, and nothing goes on to be saved.
       if ((off = calledOff())) return off;
       if (opened.stop) return { ok: false, ...opened.stop };
-      if (opened.unchecked) warn(opened.unchecked);
+      if (opened.unchecked?.length) browserCheck = { id: randomUUID(), total: reviewPages(live).length, basePath: basePath(state), ...(node ? { nodeServer: true } : {}), unchecked: opened.unchecked, failed: [] };
       if (opened.checks) measured = await this.measuredPerformance(out, live, revision, opened.checks);
     }
     job?.stage({ phase: 'package' });
@@ -6956,13 +6963,13 @@ export class Controller {
     if (format === 'zip' || node) {
       // A Node.js server is started where it is published: the export has no preview of its own to open.
       const later = this.laterEdits(s, state);
-      this.recordExport(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...later });
-      return { ok: true, path: dest, message: `Exported ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`, warnings: warnings(), notes, revision, hosting, ...later };
+      this.recordExport(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(browserCheck ? { browserCheck } : {}), ...later });
+      return { ok: true, path: dest, message: `Exported ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`, warnings: warnings(), notes, revision, hosting, ...(browserCheck ? { browserCheck } : {}), ...later };
     }
     // The export is done either way; a preview that cannot start only loses the preview button.
     // Netlify Forms only receive on the published site: the preview's row says its forms can't be sent from it (#1875).
-    const { previewUrl, later } = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}) }, basePath(state), state);
-    return { ok: true, path: dest, message: `Exported ${exported}.`, warnings: warnings(), notes, revision, previewUrl, hosting, ...later };
+    const { previewUrl, later } = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}), ...(browserCheck ? { browserCheck } : {}) }, basePath(state), state);
+    return { ok: true, path: dest, message: `Exported ${exported}.`, warnings: warnings(), notes, revision, previewUrl, hosting, ...(browserCheck ? { browserCheck } : {}), ...later };
   }
 
   /**
@@ -6978,11 +6985,11 @@ export class Controller {
   /**
    * Open each page of the website built in `out` in a browser (pageCheck), a few at a time and for pageChecksMs at
    * most, served as the exported website's preview serves it: a stop naming the first that shows the site's error
-   * page once started, or a warning for those that could not be opened. Once a page has failed, or the time is up,
-   * the checks under way are called off and no more are begun. Nothing when there is no browser to open them in, or
-   * the project closes meanwhile (the export then stops as it is put in place).
+   * page once started, or every page that could not be opened, each with why (#1890). Once a page has failed, or the
+   * time is up, the checks under way are called off and no more are begun. Nothing when there is no browser to open
+   * them in, or the project closes meanwhile (the export then stops as it is put in place).
    */
-  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false, parent?: SiteExportJob): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: string; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
+  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false, parent?: SiteExportJob): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: ExportCheckedPage[]; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
     const check = this.pageCheck;
     const pages = reviewPages(live);
     if (!check || !pages.length || this.session !== s || parent?.signal.aborted) return {};
@@ -6996,8 +7003,6 @@ export class Controller {
     const rest = new AbortController();
     const endRest = () => rest.abort();
     job.signal.addEventListener('abort', endRest, { once: true });
-    let timeUp = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let served: ServedBuild | undefined;
     try {
       try {
@@ -7006,26 +7011,61 @@ export class Controller {
         if (gone()) return {};
         // A Node.js server that cannot start would not start where it is published either: the export stops on it.
         if (node) return { stop: { message: 'The website’s Node.js server could not be started to check its pages.', warnings: [e instanceof Error ? e.message : String(e)], details: '' } };
-        return { unchecked: uncheckedPagesWarning(pages.map((page) => ({ page, detail: 'the built website could not be served to open it' }))) ?? undefined };
+        return { unchecked: pages.map((page) => checkedPage(page, 'the built website could not be served to open it')) };
       }
       if (gone()) return {};
-      const at = served.url;
       // How many have been opened so far, said as each finishes; one left unopened (out of time, or another failed) is not.
       let done = 0;
       parent?.stage({ phase: 'browser', done, total: pages.length });
-      const measuring = this.pageChecksMs * MEASURE_SHARE;
-      timer = setTimeout(() => {
-        timeUp = true;
-        rest.abort();
-      }, this.pageChecksMs + measuring);
-      const measureUntil = Date.now() + measuring;
-      let failed = false;
-      const outOfTime = (page: ReviewPage) => ({ page, check: { status: 'unchecked' as const, detail: 'the export ran out of time to open it' } });
-      const checks = await inBatches(
+      const checks = await this.checkPagesAt(pages, served.url, check, rest, gone, {
+        measuring: this.pageChecksMs * MEASURE_SHARE,
+        stopOnError: true,
+        outOfTime: 'the export ran out of time to open it',
+        onDone: () => parent?.stage({ phase: 'browser', done: ++done, total: pages.length })
+      });
+      if (gone()) return {};
+      const broken = checks.flatMap((c) => (c?.check.status === 'error-page' ? [{ page: c.page, check: c.check }] : []));
+      if (broken.length) return { stop: brokenPagesStop(live, broken) };
+      const unchecked = checks.flatMap((c) => (c?.check.status === 'unchecked' ? [checkedPage(c.page, c.check.detail)] : []));
+      return { unchecked, checks: checks.filter((c) => c !== null) };
+    } finally {
+      job.signal.removeEventListener('abort', endRest);
+      parent?.signal.removeEventListener('abort', endJob);
+      rest.abort();
+      this.pageChecks.delete(job);
+      await served?.stop();
+    }
+  }
+
+  /**
+   * Open `pages` of the website served at `at` in a browser, PAGE_CHECKS_AT_ONCE at a time, for pageChecksMs at most
+   * (and `measuring` more, in which pages are also measured, #1488). Once the time is up the checks under way are
+   * called off, and they and the pages not yet begun are left unchecked, said `outOfTime`. With `stopOnError`, a page
+   * that shows the site's error page calls off the rest, which are then left out (null); so is every page once `gone`.
+   */
+  private async checkPagesAt(
+    pages: ReviewPage[],
+    at: string,
+    check: NonNullable<Controller['pageCheck']>,
+    rest: AbortController,
+    gone: () => boolean,
+    opts: { measuring: number; stopOnError: boolean; outOfTime: string; onBegin?: (page: ReviewPage) => void; onDone?: (page: ReviewPage) => void }
+  ): Promise<Array<{ page: ReviewPage; check: PageCheck } | null>> {
+    let timeUp = false;
+    let failed = false;
+    const timer = setTimeout(() => {
+      timeUp = true;
+      rest.abort();
+    }, this.pageChecksMs + opts.measuring);
+    const measureUntil = opts.measuring ? Date.now() + opts.measuring : undefined;
+    const outOfTime = (page: ReviewPage) => ({ page, check: { status: 'unchecked' as const, detail: opts.outOfTime } });
+    try {
+      return await inBatches(
         pages,
         async (page): Promise<{ page: ReviewPage; check: PageCheck } | null> => {
           if (failed || gone()) return null;
           if (timeUp) return outOfTime(page);
+          opts.onBegin?.(page);
           // A check that does not end when called off is not waited for.
           let onEnd: (() => void) | undefined;
           const ended = new Promise<PageCheck>((resolve) => {
@@ -7037,29 +7077,100 @@ export class Controller {
             ended
           ]).finally(() => rest.signal.removeEventListener('abort', onEnd!));
           if (r.status === 'error-page') {
-            failed = true;
-            rest.abort();
+            if (opts.stopOnError) {
+              failed = true;
+              rest.abort();
+            }
             return { page, check: r };
           }
           // Called off: the export stops for another page or its project, or ran out of time for this one.
           if (rest.signal.aborted) return failed || gone() ? null : outOfTime(page);
-          parent?.stage({ phase: 'browser', done: ++done, total: pages.length });
+          opts.onDone?.(page);
           return { page, check: r };
         },
         PAGE_CHECKS_AT_ONCE
       );
-      if (gone()) return {};
-      const broken = checks.flatMap((c) => (c?.check.status === 'error-page' ? [{ page: c.page, check: c.check }] : []));
-      if (broken.length) return { stop: brokenPagesStop(live, broken) };
-      const unchecked = checks.flatMap((c) => (c?.check.status === 'unchecked' ? [{ page: c.page, detail: c.check.detail }] : []));
-      return { unchecked: uncheckedPagesWarning(unchecked) ?? undefined, checks: checks.filter((c) => c !== null) };
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Open the pages a delivered website folder's browser check left unchecked again (#1890), from the preview that
+   * serves that very folder, and keep what is left with its export, which stays where it is in the list. A page that
+   * shows the site's error page now is listed as failed; the website is delivered already, so the others are still
+   * checked. One check at a time; replacing the export, or closing its project, calls it off.
+   */
+  async recheckExportPages(id: string): Promise<RecheckExportResult> {
+    const s = this.session;
+    const check = this.pageCheck;
+    const listed = () => this.recentExports.find((e) => e.browserCheck?.id === id);
+    const record = listed();
+    if (!s || !record?.browserCheck) return { ok: false, message: 'That export is no longer listed. Export the website again to check its pages.' };
+    if (!record.previewUrl) return { ok: false, message: 'Only a website exported as a folder, while its preview runs, can be checked from here.' };
+    if (!check) return { ok: false, message: 'Pages can’t be opened in a browser right now.' };
+    if (this.recheck) return { ok: false, message: 'Pages are already being checked. Try again once that check finishes.' };
+    const before = record.browserCheck;
+    if (!before.unchecked.length) return { ok: true, check: before, passed: 0 };
+    const job = new AbortController();
+    this.recheck = { id, job };
+    this.pageChecks.add(job);
+    const gone = () => job.signal.aborted || this.session !== s || !listed();
+    const rest = new AbortController();
+    const endRest = () => rest.abort();
+    job.signal.addEventListener('abort', endRest, { once: true });
+    try {
+      // A folder moved or deleted since is no longer this export: its preview answers that it is gone, and is put away,
+      // so the pages are left to check by hand rather than opened, every one, to find the same.
+      const at = record.previewUrl;
+      // Only the preview's own answer that its folder is gone (410) retires it; asked for a few seconds at most.
+      const status = await fetch(at, { method: 'HEAD', signal: AbortSignal.any([job.signal, AbortSignal.timeout(PREVIEW_PROBE_MS)]) }).then((r) => r.status, () => 0);
+      if (gone()) return { ok: false, message: 'The export was replaced, or its project closed, before its pages were checked.' };
+      if (!status) return { ok: false, message: 'The export’s preview isn’t answering, so its pages can’t be opened from it. Try again in a moment.' };
+      if (status === 410) {
+        this.previews.stop(at);
+        this.recentExports = this.recentExports.map((e) => (e.browserCheck?.id === id ? { ...e, previewUrl: undefined } : e));
+        this.broadcast();
+        return { ok: false, message: 'The exported folder was moved or deleted, so its preview can’t open these pages. Check them by hand where the folder is now.' };
+      }
+      // Begun where the last check stopped, and round to the start, so pages that keep running out of time never keep the rest from their turn.
+      const start = (before.next ?? 0) % before.unchecked.length;
+      const order = [...before.unchecked.slice(start), ...before.unchecked.slice(0, start)];
+      const begun = new Set<string>();
+      const checks = await this.checkPagesAt(
+        order.map(({ route, title }) => ({ route, title })),
+        at,
+        check,
+        rest,
+        gone,
+        { measuring: 0, stopOnError: false, outOfTime: 'the check ran out of time to open it', onBegin: (p) => begun.add(p.route) }
+      );
+      const now = listed();
+      if (gone() || !now?.browserCheck) return { ok: false, message: 'The export was replaced, or its project closed, before its pages were checked.' };
+      const outcome = new Map(order.map((p, i) => [p.route, checks[i]]));
+      const unchecked: ExportCheckedPage[] = [];
+      const failed = [...now.browserCheck.failed];
+      let passed = 0;
+      // Listed in the website's order, as before.
+      for (const p of before.unchecked) {
+        const c = outcome.get(p.route);
+        if (!c) unchecked.push(p);
+        else if (c.check.status === 'working') passed++;
+        else if (c.check.status === 'error-page') failed.push(checkedPage(c.page, errorPageDetail(c.check)));
+        else unchecked.push(checkedPage(c.page, c.check.detail));
+      }
+      // The next check begins at the first page this one had no time to begin.
+      const notBegun = order.find((p) => !begun.has(p.route) && unchecked.some((u) => u.route === p.route));
+      const next = notBegun ? unchecked.findIndex((u) => u.route === notBegun.route) : 0;
+      const browserCheck: ExportBrowserCheck = { ...now.browserCheck, unchecked, failed, next };
+      this.recentExports = this.recentExports.map((e) => (e === now ? { ...e, browserCheck } : e));
+      this.broadcast();
+      return { ok: true, check: browserCheck, passed };
+    } finally {
       job.signal.removeEventListener('abort', endRest);
-      parent?.signal.removeEventListener('abort', endJob);
       rest.abort();
       this.pageChecks.delete(job);
-      await served?.stop();
+      if (this.recheck?.job === job) this.recheck = null;
     }
   }
 
@@ -7166,7 +7277,12 @@ export class Controller {
       if (record.previewUrl) this.previews.stop(record.previewUrl);
       return false;
     }
-    for (const old of this.recentExports) if (old.path === record.path && old.previewUrl) this.previews.stop(old.previewUrl);
+    for (const old of this.recentExports) {
+      if (old.path !== record.path) continue;
+      if (old.previewUrl) this.previews.stop(old.previewUrl);
+      // Its pages are no longer the ones there to check.
+      if (old.browserCheck && this.recheck?.id === old.browserCheck.id) this.recheck.job.abort();
+    }
     this.recentExports = [record, ...this.recentExports.filter((old) => old.path !== record.path)];
     this.broadcast();
     return true;
