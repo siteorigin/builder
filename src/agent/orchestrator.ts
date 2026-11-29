@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
-import type { CollectionWriteGrant } from '@shared/collection-grant';
+import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceWriteGrant } from '@shared/sources';
@@ -777,7 +777,7 @@ function layoutGuidance(run: RunTools): string {
   const entry = run.tools.some((t) => JSON.stringify(t.parameters).includes('"$entry"'));
   return `\n- This request changes only the collection layout in currentLayout: every operation names its owner (currentLayout.owner), and read_layout reads it again after a change.${
     entry ? ' An element shows the entry its page is for with node.setBinding { "$entry": field }: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", or "field.<name>" for a custom field (currentLayout.collection.fields); a rich text shows a reference field\'s entries as links to their pages with "field.<name>.links", and the entry\'s categories or tags as links to their archive pages with "categories.links" or "tags.links".' : ''
-  } Inside a collection loop, an element shows its row's entry with { "$item": field }. ${run.tools.some((t) => t.name === 'connect_collection_list') ? 'connect_collection_list fills a placed section\'s list from a collection ("$current" is this one), or changes which entries a loop repeats. ' : ''}Nothing here reaches a page, the shared header or footer, a component's design or the collection's entries: when the request needs those, change what you can and say what else the author would change, and where.`;
+  } Inside a collection loop, an element shows its row's entry with { "$item": field }. ${run.tools.some((t) => t.name === 'connect_collection_list') ? 'connect_collection_list fills a placed section\'s list from a collection ("$current" is this one), or changes which entries a loop repeats. ' : ''}Nothing here reaches a page, the shared header or footer, a component's design or the collection's fields and entries: when the request needs those (a new field to show, say), ask first with request_clarification (widenScope: true), and once the author allows it the run's tools change the rest.`;
 }
 
 /**
@@ -2023,6 +2023,16 @@ export class Orchestrator {
     /** What the selected part of a code component shows, read as the request started: the tools and the context say it too. */
     const partTexts = authority.kind === 'selection' ? authority.part?.texts : undefined;
     const startedOnPage = authority.kind === 'page';
+    /** The collection layout open on the canvas as the request was sent: what it is about, even once it may change more (#1961). */
+    const shownLayout: { owner: LayoutOwner; label: string } | null =
+      authority.kind === 'template'
+        ? { owner: authority.owner, label: authority.label }
+        : userMsg.context?.template && !userMsg.context.post && !userMsg.context.component
+          ? (() => {
+              const owner: LayoutOwner = { kind: userMsg.context.template.archive ? 'archive' : 'template', id: userMsg.context.template.collectionId };
+              return { owner, label: layoutLabel(session.state, owner) };
+            })()
+          : null;
     /** A request about a component's own design keeps the tools for it, even after the user widens it. */
     const definitionRun = authority.kind === 'component' || (authority.kind === 'selection' && authority.owner.kind === 'component');
     /** A new component asked for from the Create component dialog (or a "continue" of one), which the whole site may hold. */
@@ -2037,9 +2047,10 @@ export class Orchestrator {
     /** The author asks to go to a page (#1357): only then is the run offered open_page. A collaborator's request never moves the host's editor. */
     const pageAsked = !run.delegation && asksToOpenPage(userMsg.text, session.state);
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
-    // (#1407). Never a guest's, a question, a layout's run (which never widens), or the request a "Continue" carries on.
+    // (#1407). Never a guest's, a question, or the request a "Continue" carries on. A layout's run is offered it once the
+    // author lets it change more than the layout (withBriefTool).
     // An item the message names with `@` (#1999) is read as its kind alone: its name never asks for anything.
-    const briefAllowance = !ask && !run.delegation && authority.kind !== 'template' ? briefWriteIntent(maskMentions(userMsg.text), session.state) : null;
+    const briefAllowance = !ask && !run.delegation ? briefWriteIntent(maskMentions(userMsg.text), session.state) : null;
     /** The author asks to open an entry, a section or an editor view, or to save a version (#1406): the same, for those tools. */
     const openAsked = !run.delegation && asksToOpenInEditor(userMsg.text, session.state);
     const versionAsked = !run.delegation && asksToSaveVersion(maskMentions(userMsg.text));
@@ -2269,7 +2280,7 @@ export class Orchestrator {
     let fileChars = attachedFileChars(capabilities.contextWindowTokens);
     /** The room a layout run's first look at its layout has: shrunk, like a page's, when the request does not fit. */
     let layoutChars = glanceChars;
-    let glance = !ask && ctx && !ctx.seo && (authority.kind === 'page' || authority.kind === 'site') ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent) : null;
+    let glance = !ask && ctx && !ctx.seo && !ctx.post && !shownLayout && (authority.kind === 'page' || authority.kind === 'site') ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent) : null;
     /** Whether the context says what slots placements have: the first thing to go when the request does not fit. */
     let slotDetails = true;
     /**
@@ -2301,9 +2312,9 @@ export class Orchestrator {
           // A post open in the Posts workspace is what the request is about, not the page under the writer.
           ...(ctx?.post
             ? { currentPost: { collectionId: ctx.post.collectionId, entryId: ctx.post.entryId, title: liveEntry(readState(), ctx.post.collectionId, ctx.post.entryId)?.title ?? ctx.post.title } }
-            : authority.kind === 'template'
+            : shownLayout
               ? // A collection layout open on the canvas: what the request changes, with the collection whose entries it shows.
-                { currentLayout: layoutGlance(readState(), authority.owner, authority.label, layoutChars, indent) }
+                { currentLayout: layoutGlance(readState(), shownLayout.owner, shownLayout.label, layoutChars, indent) }
               : ctx?.seo
                 ? // The SEO view's Overview or an archive (#1962): no page is in front, so none is named as the one in view.
                   { seoView: seoViewGlance(readState(), ctx.seo) }
@@ -2333,7 +2344,7 @@ export class Orchestrator {
               : authority.kind === 'entry'
                 ? `only ${authority.label} (${authority.collectionId}/${authority.entryId}): its words and details, filed under categories the collection already has. A new post, a new category or any page needs the user's approval via request_clarification with widenScope`
               : authority.kind === 'template'
-                ? `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}): its sections and elements, for every entry it shows. Never a page, the shared header or footer, a component's design or the collection's entries`
+                ? `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}): its sections and elements, for every entry it shows. A page, the shared header or footer, a component's design, the collection's fields or its entries need the user's approval via request_clarification with widenScope`
               : authority.kind === 'component'
                 ? `only the ${authority.label} component's own design (owner component:${authority.definitionId}): its nodes and its properties, defaults, parts, variants and slots, unless the user approves more via request_clarification with widenScope`
                 : authority.part
@@ -2479,9 +2490,8 @@ export class Orchestrator {
         if (signal.aborted) return resolve(STOPPED_ANSWER);
         activeMs += Date.now() - lastResume;
         // A question can never be granted more: nothing in it may change.
-        // Nor a layout's run: what it may change is the layout open on the canvas.
-        const widen = !ask && !!widenScope && authority.kind !== 'site' && authority.kind !== 'template';
-        const limit = authority.kind === 'component' ? 'the component' : authority.kind === 'page' || authority.kind === 'entry' ? authority.label : 'the selection';
+        const widen = !ask && !!widenScope && authority.kind !== 'site';
+        const limit = authority.kind === 'component' ? 'the component' : authority.kind === 'page' || authority.kind === 'entry' || authority.kind === 'template' ? authority.label : 'the selection';
         const [yes, no] = widenChoices(authority);
         const id = newId('q');
         run.pendingQuestion = {
@@ -2712,11 +2722,10 @@ export class Orchestrator {
                 : authority.kind === 'entry'
                   ? `This request was sent with ${authority.label} open, so changes are limited to its words and details, filed under categories it already has.`
                   : authority.kind === 'template'
-                    ? `This request was sent with ${authority.label} open, so changes are limited to it: its sections and elements, never a page, the header or footer, or the collection's entries.`
+                    ? `This request was sent with ${authority.label} open, so changes are limited to it: its sections and elements, not a page, the header or footer, or the collection's fields and entries.`
                     : `This request was sent with ${limit} selected, so changes are limited to it.`;
           const author = `This would change more than ${authority.kind === 'selection' ? 'the selection' : authorityLabel(authority)}, so nothing was changed.`;
-          // Recoverable: the user can let the run change more. A layout's run never widens: it says what it could not do.
-          if (authority.kind === 'template') return refused('SCOPE_MISMATCH', `${denied} ${why} Nothing in this batch was applied. Tell the user what else would need changing.`, true, author);
+          // Recoverable: the user can let the run change more.
           return refused('SCOPE_MISMATCH', `${denied} ${why} Nothing in this batch was applied. Ask the user with ${widen} before changing more.`, true, author);
         };
         if (asked && 'code' in asked) {
@@ -3156,7 +3165,7 @@ export class Orchestrator {
         }
         // So is a layout's: fewer of its sections, then only its owner, read_layout away.
         for (const share of [2, 4, 0]) {
-          if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || authority.kind !== 'template') break;
+          if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || !shownLayout) break;
           layoutChars = share ? Math.floor(glanceChars / share) : 0;
           requestItem.text = requestMessage();
           budget = fit();
