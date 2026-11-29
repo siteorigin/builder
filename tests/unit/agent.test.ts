@@ -4078,6 +4078,14 @@ describe('requests that create pages over several steps (#88)', () => {
     expect(pageAt(session.state, '/staff-picks/')!.rootIds).toHaveLength(1);
   });
 
+  it('owes a page that a refused change asked for in a JSON string, and names it in the step (#2045)', async () => {
+    const operations = JSON.stringify([{ type: 'page.create', title: 'Reader requests', route: 'reader-requests' }, { type: 'page.delete', pageId: 'pg_none' }]);
+    const { run, events } = await setup([() => [call('r', 'apply_operations', { expectedRevision: 0, operations })], () => finish('Done.'), () => finish('Done.')]);
+    const first = await run('Add a Reader requests page');
+    expect(first.result).toMatchObject({ unfinished: [{ title: 'Reader requests', route: '/reader-requests/' }] });
+    expect(JSON.stringify(events)).toContain('Adding Reader requests page');
+  });
+
   it('never calls a request Completed while a page it skipped is missing, and finishes it, link and checks included, on Continue', async () => {
     const inspected: Array<[string, number]> = [];
     let skipped = {} as { error: { code: string; message: string } };

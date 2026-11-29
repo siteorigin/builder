@@ -1591,7 +1591,13 @@ export function decodedArguments(call: { name: string; arguments: string }): str
     return call.arguments;
   }
   const decoded = decodeToolArgs(call.name, parsed);
-  return decoded === parsed ? call.arguments : JSON.stringify(decoded);
+  if (decoded === parsed) return call.arguments;
+  try {
+    return JSON.stringify(decoded);
+  } catch {
+    // Nested too deeply to write out: the call is left for the tool to refuse, never ending the run here.
+    return call.arguments;
+  }
 }
 
 /**

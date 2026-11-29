@@ -34,6 +34,20 @@ describe('JSON-encoded array and object arguments', () => {
       expect(decodedArguments({ name: raw.includes('scope') ? 'apply_operations' : 'read_page', arguments: raw })).toBe(raw);
   });
 
+  it('reads a record and a one-of-several object, and keeps text beside them', () => {
+    const read = (name: string, args: unknown) => JSON.parse(decodedArguments({ name, arguments: JSON.stringify(args) }));
+    expect(read('apply_source_patch', { properties: '{"title":{}}', source: '{"a":1}' })).toEqual({ properties: { title: {} }, source: '{"a":1}' });
+    expect(read('bind_definition_field', { binding: '{"$prop":"title"}', eq: '{"a":1}' })).toEqual({ binding: { $prop: 'title' }, eq: '{"a":1}' });
+    // One level only: a list encoded twice is left for the schema to refuse.
+    const twice = JSON.stringify(JSON.stringify([1]));
+    expect(read('apply_operations', { operations: twice }).operations).toBe(twice);
+  });
+
+  it('never throws on text nested too deeply to write out again', () => {
+    const raw = JSON.stringify({ sections: '['.repeat(100_000) + ']'.repeat(100_000) });
+    expect(() => decodedArguments({ name: 'read_project', arguments: raw })).not.toThrow();
+  });
+
   it('applies operations and scope sent as JSON strings', async () => {
     const { state, applied, run } = recording();
     const pageId = state.site.homePageId;
