@@ -421,11 +421,16 @@ describe.skipIf(!browserInstalled)('generated category filters in a browser', ()
     try {
       const care = { pills: [['All', 'false'], ['Care', 'true'], ['Build', 'false']], shown: ['Garden care', 'Roof care'], status: '2 items showing' };
       // A fresh visit begins at All.
-      expect(await state(back.site)).toEqual([{ pills: [['All', 'true'], ['Care', 'false'], ['Build', 'false']], shown: ['Garden care', 'New build', 'Roof care'], status: '3 items showing' }]);
+      const all = [{ pills: [['All', 'true'], ['Care', 'false'], ['Build', 'false']], shown: ['Garden care', 'New build', 'Roof care'], status: '3 items showing' }];
+      expect(await state(back.site)).toEqual(all);
+      const atAll = await capture(left.site);
       await left.site.getByRole('button', { name: 'Care' }).click();
       await expect.poll(() => state(left.site)).toEqual([care]);
       await restore(back.site, await capture(left.site));
       await expect.poll(() => state(back.site)).toEqual([care]);
+      // An entry left at All comes back at All.
+      await restore(back.site, atAll);
+      await expect.poll(() => state(back.site)).toEqual(all);
       expect(left.problems).toEqual([]);
       expect(back.problems).toEqual([]);
     } finally {
