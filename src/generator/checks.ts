@@ -1060,7 +1060,10 @@ function placedValue(state: ProjectState, tree: NodeTree, placementId: string, f
     return item && (item[f.field] ?? schema.fields[f.field]?.default);
   }
   if (f.field === undefined) return own;
-  return schema.type === 'object' ? ((own as Record<string, unknown> | null | undefined)?.[f.field] ?? schema.fields[f.field]?.default) : undefined;
+  if (schema.type !== 'object') return undefined;
+  // A field the object has no value for shows the property's own default for it, or the field's (see effectiveProps).
+  const v = own as Record<string, unknown> | null | undefined;
+  return v?.[f.field] ?? (schema.default as Record<string, unknown> | undefined)?.[f.field] ?? schema.fields[f.field]?.default;
 }
 
 /**

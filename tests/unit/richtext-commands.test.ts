@@ -240,6 +240,13 @@ describe('Inspector subheading and quote commands', () => {
     expect(after(b, toggleBlock(b, 'h3'))).toBe('Intro\n\nPla|nning\n\nAfter');
   });
 
+  it('says which block every selected line is, and none for a mix', () => {
+    expect(blockState(at('#### O|ne'))).toBe('h4');
+    expect(blockState(at('> O|ne'))).toBe('blockquote');
+    expect(blockState(at('«### One\n\nTwo»'))).toBeNull();
+    expect(blockState(at('«### One\n\n> Two»'))).toBeNull();
+  });
+
   it('changes one kind of block into another, keeping marks and links', () => {
     const a = at('#### «A **bold** [link](/about/)»');
     expect(after(a, toggleBlock(a, 'h3'))).toBe('### «A **bold** [link](/about/)»');

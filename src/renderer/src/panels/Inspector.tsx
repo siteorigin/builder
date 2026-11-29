@@ -89,6 +89,7 @@ import { itemReachKey, reachByItem, showReach } from '../lib/item-reach';
 import { designGridRef, isGridChild } from '../lib/grid-child';
 import { TagField } from './TagField';
 import { ContactMismatch, FEED_QUERY_PICKS, FeedQueryField, FieldGroups, groupFields, ImageEditor, LinkEditor, openPageSettings, PropField, ScalarField, IconPicker, useRevealedItem, type FeedQueryPick, type ListFill, type ListItemNote, type ListOp } from './PropEditors';
+import { asCodeTakes } from '../lib/richtext';
 import { StyleControls } from './StyleControls';
 import { ConditionControls } from './ConditionControls';
 import { ClickActionSection, OverlaySection, UiStateSection, overlayOffered } from './InteractionControls';
@@ -1408,7 +1409,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                 <PropField
                   key={key}
                   name={key}
-                  schema={isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema}
+                  schema={asCodeTakes(def, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
                   label={label}
                   hint={service && key === service.prop ? formServiceHint(service, !!String(node.props[key] ?? '').trim()) : (videoHint(videoNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
@@ -1860,7 +1861,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   <div key={i} data-field={b.prop}>
                   <PropField
                     name={b.prop}
-                    schema={schema}
+                    schema={asCodeTakes(def, schema)}
                     value={inst.props[b.prop] ?? schema.default}
                     state={state}
                     hint={mixedReach ? `Same in every ${itemLabel}.` : everywhere ? undefined : siteNameHint(state, inst, b.prop, () => void applyOps([{ type: 'instance.setProp', owner: instOwner, nodeId: instNodeId, prop: b.prop!, value: state.site.name }], `Use the site name in ${subjectWords(state, refTo(instOwner, instNodeId))}`))}
@@ -1897,7 +1898,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   <div key={`${itemId}:${b.item}`} data-field={b.item} {...reveal.handlers}>
                     {/* The same place as this row's field in the section's own list, so text kept there is found here too. */}
                     <FieldHome part={`prop:${listProp}|item:${itemId}:${b.item}`} alive={rowAlive(instOwner, instNodeId, listProp, itemId, b.item!)}>
-                      <ScalarField schema={field} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
+                      <ScalarField schema={asCodeTakes(def, field)} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
                     </FieldHome>
                   </div>
                 );
@@ -2554,7 +2555,7 @@ function DefaultField({ state, def, prop, schema, onChange, label, content }: { 
   return (
     <div data-field={prop} data-content={content}>
       <FieldHome root={`default:${def.id}:${prop}`} alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}>
-        <ScalarField schema={schema} value={schema.default} state={state} label={label ?? schema.label} hint={`Each placement fills this in. ${reachText(defaultReach(state, def.id, prop))}`} onChange={onChange} everywhere />
+        <ScalarField schema={asCodeTakes(def, schema)} value={schema.default} state={state} label={label ?? schema.label} hint={`Each placement fills this in. ${reachText(defaultReach(state, def.id, prop))}`} onChange={onChange} everywhere />
       </FieldHome>
     </div>
   );
@@ -2730,7 +2731,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
               <PropField
                 key={key}
                 name={key}
-                schema={schema}
+                schema={asCodeTakes(placedDef, schema)}
                 label={label}
                 value={raw ?? schema.default}
                 onChange={(v, edit) => void claim(key, {}, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}`))}

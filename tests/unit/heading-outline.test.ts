@@ -750,13 +750,13 @@ describe('page outline rows and fixes', () => {
     const s = fresh();
     const about = pageAt(s, '/about/');
     withHeadings(s, about.id, [{ id: 'n_title', tag: 'h2', text: 'About' }]);
-    const node: TextNode = { id: 'n_rich', kind: 'text', tag: 'div', rich: true, text: [{ type: 'h4', spans: [{ text: 'Deep' }] }], styles: {} };
+    const node: TextNode = { id: 'n_rich', kind: 'text', tag: 'div', rich: true, text: [{ type: 'p', spans: [{ text: 'Before.' }] }, { type: 'h4', spans: [{ text: 'Deep' }] }], styles: {} };
     s.pages[about.id].nodes[node.id] = node;
     s.pages[about.id].rootIds.push(node.id);
     const row = pageOutline(s, about.id).rows.find((x) => x.heading.text === 'Deep')!;
     expect(row.fix).toBe(3);
     const fixed = applyOperations(s, headingLevelOps(row.heading, 3)!).state;
-    expect((fixed.pages[about.id].nodes.n_rich as TextNode).text).toEqual([{ type: 'h3', spans: [{ text: 'Deep' }] }]);
+    expect((fixed.pages[about.id].nodes.n_rich as TextNode).text).toEqual([{ type: 'p', spans: [{ text: 'Before.' }] }, { type: 'h3', spans: [{ text: 'Deep' }] }]);
   });
 
   it('changes a subheading in one list item’s text, in a list the placement shows from its design', () => {
@@ -781,6 +781,22 @@ describe('page outline rows and fixes', () => {
     expect(row.fix).toBe(3);
     const fixed = applyOperations(s, headingLevelOps(row.heading, 3)!).state;
     expect((fixed.pages[about.id].nodes[inst.id] as InstanceNode).props.items).toEqual([{ id: 'i_one', copy: [{ type: 'h3', spans: [{ text: 'Deep' }] }] }, items[1]]);
+  });
+
+  it('changes a subheading an object shows from its property’s default, where the placement sets another field', () => {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    withHeadings(s, about.id, [{ id: 'n_title', tag: 'h2', text: 'About' }]);
+    const def = projectDef(s, 'p_card', { card: { type: 'object', label: 'Card', fields: { title: { type: 'string', label: 'Title', default: '' }, body: { type: 'richtext', label: 'Body', default: [] } }, default: { title: 'One', body: [{ type: 'h4', spans: [{ text: 'Inherited' }] }] } } }, [
+      { id: 'body', kind: 'text', tag: 'div', rich: true, text: { $prop: 'card', field: 'body' } } as GraphNode
+    ]);
+    const inst = { ...makeInstance(def, {}), props: { card: { title: 'Mine' } } } as InstanceNode;
+    s.pages[about.id].nodes[inst.id] = inst;
+    s.pages[about.id].rootIds.push(inst.id);
+    const row = pageOutline(s, about.id).rows.find((x) => x.heading.text === 'Inherited')!;
+    expect(row.fix).toBe(3);
+    const fixed = applyOperations(s, headingLevelOps(row.heading, 3)!).state;
+    expect((fixed.pages[about.id].nodes[inst.id] as InstanceNode).props.card).toEqual({ title: 'Mine', body: [{ type: 'h3', spans: [{ text: 'Inherited' }] }] });
   });
 
   it('offers no one-click fix for text shown twice, or for a design’s own words', () => {
@@ -812,7 +828,7 @@ describe('page outline rows and fixes', () => {
     withHeadings(s, about.id, [{ id: 'n_a', tag: 'h1', text: 'About' }]);
     const r = placeOn(s, about.id, TEXT, { heading: '', body: [{ type: 'h4', spans: [{ text: 'Deep' }] }] });
     const skip = headingWarnings(r).find((d) => d.code === 'HEADING_LEVEL_SKIP' && d.message.includes('Deep'))!;
-    expect(skip.message).toContain('add a Heading 2 above it');
+    expect(skip.message).toContain('add a Heading 2 above it, then make it Heading 3.');
   });
 
   it('offers no fix where the level is fixed: rich text under a missing Heading 2, the contact form, an older design', () => {

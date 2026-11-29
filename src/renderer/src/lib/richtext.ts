@@ -6,11 +6,25 @@
  * RichDomNode), and this module turns it back into blocks. Marks are independent, so text can be bold and italic
  * at once, and an asterisk is just a character. Links are read back by destination, so a page link keeps its ID.
  */
-import type { GraphNode, RichBlock, RichListBlock, RichSpan, RichText } from '@shared/types';
+import type { ComponentDefinition, GraphNode, PropSchema, RichBlock, RichListBlock, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
 import { asParagraphList, isImageBlock, isListBlock, sameRichText, toRichText } from '@shared/richtext';
 import type { RichDomNode } from '@shared/richtext-tree';
 
 export { blocksFromDom, type ArticleRead, type RichDomImage, type RichDomNode } from '@shared/richtext-tree';
+
+const asParagraphs = (s: ScalarPropSchema): ScalarPropSchema => (s.type === 'richtext' && s.codeForm !== 'blocks' ? { ...s, codeForm: 'paragraphs' } : s);
+const eachAsParagraphs = (fields: Record<string, ScalarPropSchema>) => Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, asParagraphs(f)]));
+
+/**
+ * A property's schema as its editor reads it: a code component that doesn't take rich text as blocks is handed
+ * paragraphs, which show no subheading or quote, and the schema says so (`codeForm: 'paragraphs'`) in its fields too.
+ */
+export function asCodeTakes<T extends PropSchema>(def: Pick<ComponentDefinition, 'kind'>, schema: T): T {
+  if (def.kind !== 'code') return schema;
+  const s: PropSchema = schema;
+  if (s.type === 'list' || s.type === 'object') return { ...s, fields: eachAsParagraphs(s.fields) } as unknown as T;
+  return asParagraphs(s as ScalarPropSchema) as T;
+}
 
 const MAX_NODES = 5000;
 const MAX_DEPTH = 16;
