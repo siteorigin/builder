@@ -1,4 +1,4 @@
-import type { BuilderApi, ProjectSnapshot, RemoteState, RunStatus } from '@shared/api';
+import type { BuilderApi, EditorDestination, ProjectSnapshot, RemoteState, RunStatus } from '@shared/api';
 import type { GuestRole } from '@shared/live/limits';
 import type { ApplyResult, EditBatch } from '@shared/ops';
 import type { Presence } from '@shared/live/messages';
@@ -6,7 +6,8 @@ import type { LiveProjectSnapshot } from '@shared/live/snapshot';
 import type { LiveNoteResult, NoteDraft } from '@shared/live/notes';
 import type { LiveAiTurn } from '@shared/live/ai';
 import { LIVE_BATCH_LABEL_MAX } from '@shared/live/limits';
-import { refKey } from '@shared/types';
+import { refKey, type ProjectState } from '@shared/types';
+import { pageShowing } from '@shared/page-shell';
 import { api, confirmDialog, getState, keepUnsent, SAID_ELSEWHERE, setState, toast, transport, useStore, type State } from '../store';
 import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
@@ -106,11 +107,64 @@ export const COPY_EDITOR_RIGHT_TABS: ReadonlySet<string> = new Set(['inspect']);
 /** The right panel's views a guest holding `role` has. */
 export const remoteRightTabs = (role: GuestRole | null | undefined): ReadonlySet<string> => (role === 'collaborator' ? COLLABORATOR_RIGHT_TABS : role === 'copy-editor' ? COPY_EDITOR_RIGHT_TABS : REMOTE_RIGHT_TABS);
 /**
- * The dialogs a guest can open over the host's project: this computer's own Settings, and those whose edits a
- * collaborator may make. Every other dialog (export, code, history and versions, components, imports, health) is
- * the host's, and is never shown in the remote shell.
+ * The dialogs a guest can open over the host's project: this computer's own Settings, those whose edits a
+ * collaborator may make, the Command Menu, and Project health over the findings the host shares (#1797, #1853), each
+ * offering only what the guest's role reaches (guestCommand, guestReaches). Every other dialog (export, code, history
+ * and versions, components, imports) is the host's, and is never shown in the remote shell.
  */
-export const REMOTE_MODALS: ReadonlySet<string> = new Set(['settings', 'find', 'delete-page', 'set-home', 'swap-component', 'paste-style']);
+export const REMOTE_MODALS: ReadonlySet<string> = new Set(['settings', 'find', 'delete-page', 'set-home', 'swap-component', 'paste-style', 'cmdk', 'health']);
+/** The guest's role while the editor shows the host's project; null over this computer's own project. */
+export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | null => (isRemoteShell(s) && s.remote.phase === 'admitted' ? s.remote.role : null);
+/**
+ * The Command Menu's commands every guest has (#1853): going to a page, looking at it at another width or in Preview,
+ * the panels' toggles, Find and replace, this computer's Settings, Project health, and leaving. Undo, Redo, Copy and
+ * Paste are the host's project's own history and clipboard; exporting, versions, the brief, components and opening
+ * another project are the host's, or this computer's once the guest has left.
+ */
+const GUEST_COMMANDS: ReadonlySet<string> = new Set(['find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close']);
+/**
+ * Whether the Command Menu offers the command `id` to a guest holding `role`, which can edit the host's project now
+ * when `writable`: the sidebar's and the right panel's views it has, the AI view for a collaborator, and adding a page
+ * or inserting only while it can edit and has the Insert view.
+ */
+export function guestCommand(id: string, role: GuestRole, writable: boolean): boolean {
+  if (id.startsWith('page:')) return true;
+  if (id.startsWith('panel:')) return remoteLeftTabs(role).has(id.slice('panel:'.length));
+  if (id === 'styles' || id === 'redirects') return remoteRightTabs(role).has('styles');
+  if (id === 'ai') return remoteRightTabs(role).has('chat');
+  if (id === 'newpage' || id.startsWith('ins:')) return writable && remoteLeftTabs(role).has('insert');
+  return GUEST_COMMANDS.has(id);
+}
+/**
+ * Whether a guest reaches the shared header or footer, or a page's element, on one of the host's pages: the editor
+ * never opens a collection's layout or a component for a guest to edit (Editor), so a part only a post's page shows
+ * is out of reach.
+ */
+export function guestReachesOwner(state: ProjectState, owner: { kind: string; id: string }): boolean {
+  if (owner.kind === 'page') return Object.hasOwn(state.pages, owner.id);
+  return owner.kind === 'shell' && pageShowing(state, owner.id) !== undefined;
+}
+/**
+ * Whether a guest holding `role` reaches where Project health, an SEO finding or the Command Menu would take it to
+ * fix something (#1853): Site styles only with that view; a page's Search & sharing settings in the Inspector, which
+ * a copy editor's has not; never a post in the writer (Content is the host's); and a field or a form's setting on a
+ * page or the shared parts, which a copy editor is shown on the page instead (its Inspector is its own).
+ */
+export function guestReaches(dest: EditorDestination, role: GuestRole, state: ProjectState): boolean {
+  switch (dest.kind) {
+    case 'site':
+    case 'colors':
+      return remoteRightTabs(role).has('styles');
+    case 'pageSeo':
+      return role !== 'copy-editor' && Object.hasOwn(state.pages, dest.pageId);
+    case 'entry':
+      return false;
+    case 'element':
+      return guestReachesOwner(state, dest.owner);
+    default:
+      return role !== 'copy-editor' && guestReachesOwner(state, dest.owner);
+  }
+}
 /** The File menu's commands that open or act on a project of this computer's: a guest leaves the session first. */
 export const LOCAL_PROJECT_COMMANDS: ReadonlySet<string> = new Set(['new-project', 'open-project', 'open-project-folder', 'duplicate-project', 'export', 'join-live']);
 
