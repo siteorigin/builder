@@ -5248,19 +5248,32 @@ export class Controller {
     }
   }
 
-  readSource(definitionId: string) {
-    const s = this.session!;
-    const def = s.state.components[definitionId];
+  /** A component's source. The id comes from the renderer, so a stale or prototype-only name is refused. */
+  readSource(definitionId: unknown) {
+    const s = this.session;
+    if (!s) throw new Error('No project is open.');
+    const def = typeof definitionId === 'string' && Object.hasOwn(s.state.components, definitionId) ? s.state.components[definitionId] : undefined;
     if (!def) throw new Error('Unknown component.');
     if (def.kind === 'code') return { source: def.source ?? '', hash: sourceHash(def.source ?? ''), path: defFile(def), editable: def.owner === 'project' };
     const src = generateManagedComponent(s.state, def, {});
     return { source: src, hash: sourceHash(src), path: defFile(def), editable: false };
   }
 
-  generatedSource(kind: 'component' | 'page', id: string): string {
-    const s = this.session!;
-    if (kind === 'page') return generatePage(s.state, s.state.pages[id], {});
-    return this.readSource(id).source;
+  generatedSource(kind: unknown, id: unknown): string {
+    const s = this.session;
+    if (!s) throw new Error('No project is open.');
+    if (kind === 'component') return this.readSource(id).source;
+    const page = kind === 'page' && typeof id === 'string' && Object.hasOwn(s.state.pages, id) ? s.state.pages[id] : undefined;
+    if (!page) throw new Error('Unknown page.');
+    return generatePage(s.state, page, {});
+  }
+
+  /** Put a generated file back as SiteOrigin Builder makes it, discarding the edit made to it outside the app. */
+  async restoreGenerated(path: unknown): Promise<void> {
+    const s = this.session;
+    if (!s) throw new Error('No project is open.');
+    if (typeof path !== 'string') throw new Error('That file is no longer generated.');
+    return s.restoreGeneratedFile(path);
   }
 
   // -------------------------------------------------------------------------
