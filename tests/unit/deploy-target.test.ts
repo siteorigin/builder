@@ -67,6 +67,7 @@ describe('the deployment target', () => {
     expect(generateProject(moved).has(HOST_HEADERS_FILE)).toBe(true);
     expect(files.has(HOST_HEADERS_FILE)).toBe(false);
     // Nor GitHub Pages' .nojekyll (#1905): a server build is never published there.
+    expect(generateProject(starter()).get(NOJEKYLL_FILE)).toBe('');
     expect(generateProject(moved).get(NOJEKYLL_FILE)).toBe('');
     expect(files.has(NOJEKYLL_FILE)).toBe(false);
     expect([...files.keys()].some((f) => f.startsWith('src/routes/old'))).toBe(true);
@@ -208,7 +209,7 @@ describe('what a Node.js server goes out with', () => {
     expect(plain).toContain('### Not-found page');
     expect(plain).toContain('build the static website into build/');
     // #1905: the static README says to upload the hidden .nojekyll; a server is never published to GitHub Pages.
-    expect(plain).toContain('Upload the hidden `.nojekyll` file');
+    expect(plain).toContain('keep the hidden `.nojekyll` file (`static/.nojekyll`, `build/.nojekyll` after a build) at the top of the folder it publishes');
     expect(node).not.toContain('.nojekyll');
     expect(isGeneratedReadme(plain)).toBe(true);
   });
