@@ -1,7 +1,8 @@
 import './CommandMenu.css';
+import type { ReactElement } from 'react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, BookmarkPlus, FileImage, ListChecks, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
+import { ArrowRightLeft, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
 import { useDialogFocus, sendCommand, openSection } from '../components/ui';
 import { closeProject } from '../lib/leave';
 import { api, projectHistory, setState, setViewport, toast, useStore } from '../store';
@@ -156,6 +157,30 @@ function TrailText({ trail, query, className }: { trail: Trail; query: string; c
   );
 }
 
+/** Words for the left rail's views that their labels alone don't carry (#1858). */
+const PANEL_WORDS: Record<string, string> = {
+  posts: 'collections blog posts entries external sources articles',
+  assets: 'images fonts documents media storage files uploads',
+  insert: 'components elements blocks add',
+  seo: 'search engine meta titles descriptions',
+  layers: 'tree structure outline'
+};
+
+/** Site styles' site-level sections, each opened from the menu by its own name and the words people use for it (#1858). */
+const SITE_SECTIONS: { id: string; label: string; keywords: string; section: string; focus?: string; icon: ReactElement; dev?: true }[] = [
+  { id: 'site-languages', label: 'Languages', keywords: 'language multilingual translations rtl right to left direction locale site details', section: 'site-settings', focus: '.ss-lang input', icon: <Languages /> },
+  { id: 'site-integrations', label: 'Integrations', keywords: 'analytics plausible umami fathom tracking stats scripts', section: 'site-integrations', icon: <PlugZap /> },
+  { id: 'site-code', label: 'Custom code', keywords: 'head html custom css javascript snippet scripts embed', section: 'site-code', icon: <Code2 /> },
+  { id: 'site-search', label: 'Site search', keywords: 'searchsocket search box find visitors', section: 'site-search', icon: <SearchCode /> },
+  { id: 'site-agents', label: 'AI agents', keywords: 'llms.txt llms markdown mirrors webmcp bots ai crawlers', section: 'site-agents', icon: <Bot /> },
+  { id: 'site-crawlers', label: 'Crawlers', keywords: 'robots.txt robots search engines bots sitemap indexing', section: 'site-crawlers', icon: <Globe /> },
+  { id: 'site-deployment', label: 'Deployment', keywords: 'deploy node.js node server hosting static adapter build target', section: 'site-deployment', icon: <Server />, dev: true },
+  { id: 'site-endpoints', label: 'API endpoints', keywords: 'api endpoints routes server functions', section: 'site-endpoints', icon: <ShieldCheck />, dev: true },
+  { id: 'site-visitor-text', label: 'Visitor text', keywords: 'translations wording labels messages strings copy', section: 'site-visitor-text', icon: <MessageSquareText /> },
+  { id: 'site-not-found', label: 'Not-found page', keywords: '404 not found error page missing', section: 'site-not-found', icon: <FileQuestion /> },
+  { id: 'redirects', label: 'Redirects', keywords: 'redirect old addresses urls moved pages 301', section: 'site-redirects', focus: '.so-redirect-form input, #site-redirects-add', icon: <ArrowRightLeft /> }
+];
+
 export function CommandMenu() {
   const snap = useStore((s) => s.snapshot);
   const pageId = useStore((s) => s.pageId);
@@ -215,9 +240,9 @@ export function CommandMenu() {
       // Get started, once hidden, comes back from here (#951): only in a project that has the list.
       ...(getStartedHidden ? [{ id: 'getstarted', label: 'Show Get started', keywords: 'first steps checklist help onboarding start', action: 'Show the Get started list in Pages', group: 'View', icon: <ListChecks />, run: () => showGetStarted() }] : []),
       { id: 'styles', label: 'Site styles', keywords: 'colors colours fonts typography spacing theme', action: 'Open site styles', group: 'View', icon: <Palette />, run: () => openSiteStyles() },
-      // Redirects live in Site styles (#1809): its section opens at a redirect being written, else at Add redirect, which a
-      // site with none still has.
-      { id: 'redirects', label: 'Redirects', keywords: 'redirect old addresses urls moved pages 301', action: 'Open Redirects in Site styles', group: 'View', icon: <ArrowRightLeft />, run: () => (openSiteStyles(), requestAnimationFrame(() => openSection('site-redirects', { focus: '.so-redirect-form input, #site-redirects-add' }))) },
+      // Each of Site styles' site sections opens from here (#1858), the way Redirects does (#1809): its section opens at a
+      // redirect being written, else at Add redirect, which a site with none still has.
+      ...SITE_SECTIONS.filter((c) => !c.dev || (dev && !remote)).map((c) => ({ id: c.id, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site styles`, group: 'View', icon: c.icon, run: () => (openSiteStyles(), requestAnimationFrame(() => openSection(c.section, { focus: c.focus }))) })),
       { id: 'brief', label: 'Project brief', keywords: 'description notes client audience goals private', action: 'Open the Project tab', group: 'Project', icon: <NotebookPen />, run: () => setState({ rightTab: 'project', dockOpen: true }) },
       { id: 'find', kbd: '⇧⌘F', label: 'Find and replace…', keywords: 'search words site content', action: 'Open Find and replace', group: 'Edit', icon: <Replace />, run: () => setState({ modal: { kind: 'find' } }) },
       { id: 'copy', kbd: platformKeys('⌘C'), label: 'Copy the selected section or element', group: 'Edit', icon: <ClipboardCopy />, run: () => void copySelection() },
@@ -245,15 +270,16 @@ export function CommandMenu() {
             // Opened once the menu has closed, so the popover's focus lands in it and not on the dialog going away.
             { id: 'share', label: 'Share a live session…', keywords: 'invite link collaborate guests', action: 'Open Share', group: 'Project', icon: <Radio />, run: () => void requestAnimationFrame(() => setState({ shareOpen: true })) }
           ]),
-      { id: 'settings', label: 'Settings…', action: 'Open Settings', group: 'Project', icon: <Settings />, run: () => setState({ modal: { kind: 'settings' } }) },
+      { id: 'settings', label: 'Settings…', keywords: 'preferences shortcuts keybindings dark mode light mode appearance theme developer mode git snapshots external editor code editor', action: 'Open Settings', group: 'Project', icon: <Settings />, run: () => setState({ modal: { kind: 'settings' } }) },
       { id: 'history', label: 'History…', action: 'Open History', group: 'Project', icon: <History />, run: () => setState({ modal: { kind: 'history' } }) },
+      { id: 'settings-ai', label: 'AI provider settings…', keywords: 'api key openai anthropic local model provider assistant', action: 'Open Settings at AI', group: 'Project', icon: <Settings />, run: () => setState({ modal: { kind: 'settings', tab: 'ai' } }) },
       { id: 'save-version', label: 'Saved versions…', keywords: 'save a version of the site restore snapshots snapshot git rollback', action: 'Open Saved versions in History', group: 'Project', icon: <BookmarkPlus />, run: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
-      { id: 'health', label: 'Project health…', action: 'Open Project health', group: 'Project', icon: <Stethoscope />, run: () => setState({ modal: { kind: 'health' } }) },
+      { id: 'health', label: 'Project health…', keywords: 'warnings errors problems broken links contrast accessibility a11y alt text sample content seo check', action: 'Open Project health', group: 'Project', icon: <Stethoscope />, run: () => setState({ modal: { kind: 'health' } }) },
       // The project's own code, its checks and its tests (#1483), with Developer mode on, for a project on this computer.
-      ...(dev && !remote ? [{ id: 'code-workspace', label: 'Code workspace…', keywords: 'code files editor developer svelte javascript typescript helpers routes endpoints hooks tests vitest checks vscode cursor', action: 'Open the code workspace', group: 'Project', icon: <FileCode2 />, run: () => setState({ modal: { kind: 'code-workspace' } }) }] : []),
+      ...(dev && !remote ? [{ id: 'code-workspace', label: 'Code workspace…', keywords: 'code files editor developer svelte javascript typescript helpers routes endpoints hooks tests vitest checks vscode cursor packages npm dependencies', action: 'Open the code workspace', group: 'Project', icon: <FileCode2 />, run: () => setState({ modal: { kind: 'code-workspace' } }) }] : []),
       { id: 'outline', label: 'Show the page outline', keywords: 'headings', action: 'Show the outline', group: 'View', icon: <ListTree />, run: () => openOutline() },
       // The sidebar's views, as the rail opens them.
-      ...LEFT_TABS.map((t) => ({ id: `panel:${t.id}`, label: `Show the ${t.label} panel`, keywords: 'left sidebar panel view', group: 'View', icon: t.icon, run: () => setState({ leftTab: t.id }) })),
+      ...LEFT_TABS.map((t) => ({ id: `panel:${t.id}`, label: `Show the ${t.label} panel`, keywords: `left sidebar panel view ${PANEL_WORDS[t.id] ?? ''}`, group: 'View', icon: t.icon, run: () => setState({ leftTab: t.id }) })),
       // Found by what it will do now, so "hide the sidebar" never offers to show it.
       { id: 'sidebar', kbd: '⌘\\', label: leftTab ? 'Hide the sidebar' : 'Show the sidebar', keywords: leftTab ? 'hide close left sidebar panels' : 'show open left sidebar panels', group: 'View', icon: <PanelLeft />, run: toggleSidebar },
       { id: 'dock', kbd: '⇧⌘\\', label: dockOpen ? 'Hide the right panel' : 'Show the right panel', keywords: 'show hide right panel inspector', group: 'View', icon: <PanelRight />, run: () => setState({ dockOpen: !useStore.getState().dockOpen }) },
