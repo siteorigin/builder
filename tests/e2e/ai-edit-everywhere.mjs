@@ -84,7 +84,9 @@ try {
   await message().waitFor();
   await eventually(async () => assert.match(await chips().locator('.chip.def').innerText(), /\bSplit hero\b/));
   assert.doesNotMatch(await chips().innerText(), /Home|Whole site/, 'no page chip and no whole-site choice');
-  assert.equal(await win.locator('.chat .suggestions').count(), 0, 'no page starters while a component is edited');
+  // Its starters name the component, never the page behind it (#2059).
+  await eventually(async () => assert.match(await win.locator('.chat .suggestions').innerText(), /“Split hero”/, 'the component’s own starters'));
+  assert.doesNotMatch(await win.locator('.chat .suggestions').innerText(), /“Home”/, 'no page starters while a component is edited');
   const [chipColor, plum] = await chips()
     .locator('.chip.def')
     .evaluate((el) => {

@@ -184,6 +184,26 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
     expect((await work()).starters).toBeGreaterThan(before.starters);
   });
 
+  it('offer starters about what the SEO view shows, never about the page behind it (#2059)', async () => {
+    // The post chosen in the SEO view: its starters name the post, in Edit and in Ask.
+    const title = start.collections.posts.entries[POST].title;
+    const onPost = await so<string[]>('starters');
+    expect(onPost.length).toBeGreaterThanOrEqual(2);
+    expect(onPost.every((t) => t.includes(`“${title}”`))).toBe(true);
+    await so('set', { chatMode: 'ask' });
+    expect((await so<string[]>('starters')).every((t) => t.includes(`“${title}”`))).toBe(true);
+    // The Overview, with the Home page open behind it: search and AI readiness starters, and nothing about a page.
+    await so('set', { chatMode: 'edit', seoSubject: null });
+    const overview = await so<string[]>('starters');
+    expect(overview.length).toBeGreaterThanOrEqual(2);
+    expect(overview).toContain('Audit the site’s SEO and AI readiness and fix what you can');
+    expect(overview.join('\n')).not.toMatch(/“Home”|“Services”/);
+    await so('set', { chatMode: 'ask' });
+    const asked = await so<string[]>('starters');
+    expect(asked[0]).toBe('Which SEO findings should I fix first, and why?');
+    expect(asked.join('\n')).not.toMatch(/“Home”|“Services”/);
+  });
+
   it('leave the writer’s bar and toolbar as they were while hidden, and up to date at once when shown', async () => {
     const undo = '#writer [data-tool="undo"]@aria-disabled';
     expect(await so('read', undo)).toBe('true');
