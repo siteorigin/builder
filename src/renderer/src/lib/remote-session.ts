@@ -75,6 +75,32 @@ export function remoteRunStatus(s: Pick<State, 'remoteAi'>): RunStatus | null {
   const turn = ai.turns.find((t) => t.runId === ai.activeRunId);
   return turn?.result ? null : (turn?.status ?? 'preparing');
 }
+/** The host's AI as this collaborator may use it in the join shown (#769): null for any other guest or join. */
+function guestAi(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>): NonNullable<State['remoteAi']> | null {
+  const remote = admittedRemote(s);
+  if (!remote || remote.role !== 'collaborator' || !isRemoteShell(s)) return null;
+  return s.remoteAi?.joinId === remote.joinId && s.remoteAi.access.allowed ? s.remoteAi : null;
+}
+/**
+ * Whether Fix with AI, Optimize with AI and Improve with AI are offered (#1854). On this computer's own project, unless
+ * it is open read-only. In the remote shell, only to a collaborator the host has allowed AI editing, whose AI view takes
+ * the request: a viewer and a copy editor have no AI view at all.
+ */
+export function aiHandoffOffered(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>): boolean {
+  if (isRemoteShell(s)) return guestAi(s) !== null;
+  return !!s.snapshot && !s.snapshot.readOnly;
+}
+/**
+ * Why a request can't go to the host's AI from a handoff now, or null when it can: the collaborator's own request
+ * still running, or none left of the host's allowance. Only for a collaborator offered one (aiHandoffOffered).
+ */
+export function guestAiWaits(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>): string | null {
+  const ai = guestAi(s);
+  if (!ai) return null;
+  if (remoteRunStatus(s)) return 'Your request to the host’s AI is still running. Wait for it to finish, then try again.';
+  if (ai.access.turnsLeft === 0) return 'You have used all the AI requests the host allowed in this session.';
+  return null;
+}
 /** A copy editor (#1318) has the Inspector alone: the site's styles are the host's to change. */
 export const COPY_EDITOR_RIGHT_TABS: ReadonlySet<string> = new Set(['inspect']);
 /** The right panel's views a guest holding `role` has. */

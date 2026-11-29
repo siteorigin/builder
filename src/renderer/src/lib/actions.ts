@@ -12,7 +12,7 @@ import { pageShowing } from '@shared/page-shell';
 import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
-import { api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type State } from '../store';
+import { api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
 import { activeWorkspace, canvasCovered, panelAfterSeo } from './workspace';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument } from './seo-view';
@@ -42,6 +42,7 @@ import { heldContent, removalKey, type HeldContent } from './delete-content';
 import { dropRefusal, savingProblems } from './insert-drop';
 import { draftFor, imagesFor, withDraft } from './chatDrafts';
 import { previewHandoff, type SeoHandoff } from './seoHandoff';
+import { admittedRemote, aiHandoffOffered, guestAiWaits, isRemoteShell } from './remote-session';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableText, copyEditing, copyGrant } from './copy-only';
@@ -1344,6 +1345,8 @@ export async function openSeoChat(h: SeoHandoff): Promise<boolean> {
   const s = getState();
   const snap = s.snapshot;
   if (!snap || seoOpening) return false;
+  // A guest's requests go to the host's AI, from its own AI view (#1854): this computer's conversations are never used.
+  if (isRemoteShell(s)) return openRemoteSeoChat(h);
   // While the AI works (or waits on an answer) the chat is busy with that request; this one would sit unseen behind it.
   // The run's status says so: its ID stays on the last run once that has ended.
   if (s.runStatus) return (toast(aiRunning(s.runStatus, 'try again'), 'info'), false);
@@ -1584,8 +1587,40 @@ function panelShowingCanvas(s: State): State['leftTab'] {
 export function openSeoView(subject?: SeoSubject | null): boolean {
   const s = getState();
   if (!s.snapshot) return false;
+  // A guest's sidebar has no SEO view (remote-session's REMOTE_LEFT_TABS): the host's search settings are the host's.
+  if (isRemoteShell(s)) return false;
   if (subject && !seoDocument(s.snapshot.state, subject)) return (toast('That page or post is no longer in the project.', 'info'), false);
   setState({ modal: null, leftTab: 'seo', ...(subject ? { seoSubject: subject } : {}) });
+  return true;
+}
+
+/**
+ * openSeoChat in the remote shell (#1854): the request goes into a collaborator's own request to the host's AI, in its
+ * AI view, about the page an edit of one page names (opened first, as a local one is), or starting from the page shown.
+ * Nothing is sent. Refused, saying why, for a guest with no AI view or none the host allows, while its own request runs
+ * or none is left, and over a request already being written or on its way, which is never replaced.
+ */
+function openRemoteSeoChat(h: SeoHandoff): boolean {
+  const s = getState();
+  const remote = admittedRemote(s);
+  if (!remote || !aiHandoffOffered(s)) return (toast('The host hasn’t allowed you to use AI in this session.', 'info'), false);
+  const waits = guestAiWaits(s);
+  if (waits) return (toast(waits, 'info'), false);
+  const draft = s.remoteAiDraft?.joinId === remote.joinId ? s.remoteAiDraft : null;
+  if (draft?.sending || draft?.text.trim()) return (toast('Send or clear the request you are writing to the host’s AI first.', 'info'), false);
+  const st = s.snapshot!.state;
+  if (h.mode === 'edit' && h.scope === 'page') {
+    if (!Object.hasOwn(st.pages, h.pageId)) return (toast('That page is no longer on the site.', 'info'), false);
+    if (s.mode !== 'edit') setMode('edit');
+    selectPage(h.pageId, null);
+  }
+  const now = getState();
+  const pageId = now.pageId && Object.hasOwn(st.pages, now.pageId) ? now.pageId : null;
+  // Pinned to the page it is about, as RemoteChat pins a request once written: never about an element selected later,
+  // nor taken for another page the guest moves to. A question is never about the whole site.
+  const scope = h.mode === 'edit' && h.scope === 'site' ? 'site' : 'page';
+  const pinned: RemoteAiPin = { scope, pageId, selection: null, label: null, pageTitle: pageId ? st.pages[pageId].title : null, where: null, shell: false };
+  setState({ modal: null, rightTab: 'chat', dockOpen: true, remoteAiDraft: { joinId: remote.joinId, text: h.text, mode: h.mode, pinned } });
   return true;
 }
 
@@ -1624,6 +1659,7 @@ export type SeoSettingsPlace = { leave: () => void; refused: () => { name: strin
  * and the field says why, until it is corrected or Escape lets it go.
  */
 export function openSeoViewFrom(subject: SeoSubject, place: SeoSettingsPlace): boolean {
+  if (isRemoteShell(getState())) return false;
   place.leave();
   const held = subject.kind === 'entry' ? place.refused() : null;
   if (held) {
