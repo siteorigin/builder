@@ -10,7 +10,9 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 
 vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined, apply: () => new Promise(() => undefined) } }, platform: 'darwin', addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => true });
-vi.stubGlobal('document', { querySelector: () => null, getElementById: () => null, activeElement: null });
+/** A dialog still in the page (one on its way out after the store let it go), as the DOM would show it. */
+let mountedDialog: object | null = null;
+vi.stubGlobal('document', { querySelector: (q: string) => (q.includes('role="dialog"') ? mountedDialog : null), getElementById: () => null, activeElement: null });
 vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
 
 interface EditorState {
@@ -41,6 +43,7 @@ const lastToast = () => store.getState().toasts.at(-1)?.text;
 
 describe('places Chat opens in the editor (#1937)', () => {
   beforeEach(() => {
+    mountedDialog = null;
     const state = project();
     store.setState({ snapshot: { state, revision: 1, workspaceKey: 'w#1' } as unknown as ProjectSnapshot, pageId: state.site.homePageId, leftTab: 'pages', layersView: 'tree', modal: null, templateMode: null, definitionMode: null, post: null, toasts: [], settings: { developerMode: false }, remote: { phase: 'idle' } });
   });
@@ -94,6 +97,21 @@ describe('places Chat opens in the editor (#1937)', () => {
     await settle();
     expect(store.getState().templateMode).toBeNull();
     expect(lastToast()).toBe('That collection no longer has an index layout of its own.');
+  });
+
+  it("shows the outline of the page named, not the one on screen", () => {
+    const about = Object.values(store.getState().snapshot!.state.pages).find((p) => p.title === 'About')!.id;
+    openFromChat({ kind: 'outline', pageId: about }, () => true);
+    expect(store.getState()).toMatchObject({ pageId: about, leftTab: 'layers', layersView: 'outline' });
+  });
+
+  it('opens a layout in place of Project health it opened, while that dialog is still leaving the page', async () => {
+    openFromChat({ kind: 'view', view: 'project_health' }, () => true);
+    expect(store.getState().modal).toEqual({ kind: 'health' });
+    mountedDialog = {};
+    openFromChat({ kind: 'layout', collectionId: 'journal', archive: false }, () => true);
+    await settle();
+    expect(store.getState()).toMatchObject({ modal: null, templateMode: { collectionId: 'journal' } });
   });
 
   it('opens no layout once the request has moved on', async () => {

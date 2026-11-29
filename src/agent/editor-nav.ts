@@ -43,6 +43,8 @@ const VIEW_NAMES =
   /\b(?:site\s+styles?|styles\s+panel|theme\s+settings|seo(?:\s+(?:view|panel|mode))?|search\s+(?:&|and)\s+sharing|content\s+(?:panel|tab|list)|pages\s+(?:panel|list|tab)|layers?(?:\s+panel)?|(?:page\s+)?outline|headings?(?:\s+(?:tab|view|list|outline))?|find\s+(?:&|and)\s+replace|insert\s+(?:panel|tab|sidebar|list)|redirects(?:\s+(?:panel|section|list|settings))?|redirect\s+(?:panel|section|list|settings)|client\s+review(?:\s+pages?)?|code\s+workspace|component\s+studio|(?:entry|entries|post|posts|detail|archive|index|collection|item)\s+layouts?|assets?(?:\s+(?:panel|library))?|media\s+library|image\s+library|settings|preferences|project\s+health|health\s+check|history|versions?(?:\s+(?:list|panel|tab))?|saved\s+versions|project\s+brief|brief|export(?:\s+(?:dialog|panel|window))?|share(?:\s+(?:menu|popover|panel|button))?|live\s+session)\b/iu;
 /** "Show the headings on About": a page's outline asked for with the page it is of (#1937). */
 const SHOW_OUTLINE = /\b(?:show|display|list)\s+(?:me\s+)?(?:the\s+)?(?:page(?:'s|’s)?\s+)?(?:outline|headings)\s+(?:on|for|of)\b/iu;
+/** "Open Insert": the panel, named alone right after opening it. */
+const OPEN_INSERT = /\b(?:open|show)\s+(?:me\s+)?(?:the\s+)?insert\s*(?:$|[.,!?;:])/iu;
 /** Words for one of the project's own components, named with them ("open the Pricing table component"). */
 const COMPONENT_WORDS = /\bcomponents?\b/iu;
 /** "Export my website" and "share this site" are asking for those dialogs, without a word for opening one. */
@@ -95,7 +97,7 @@ const clausesOf = (text: string) =>
 
 /** Whether one clause of a request asks to open a view, a section, an entry by its ID, or Export or Share. */
 function clauseAsks(clause: string): boolean {
-  if (EXPORT_OR_SHARE.test(clause) || LEADING_NAV.test(clause) || SHOW_VIEW.test(clause) || SHOW_OUTLINE.test(clause)) return true;
+  if (EXPORT_OR_SHARE.test(clause) || LEADING_NAV.test(clause) || SHOW_VIEW.test(clause) || SHOW_OUTLINE.test(clause) || OPEN_INSERT.test(clause)) return true;
   const visitorEdit = EDIT_LEAD.test(clause) && VISITOR_BEHAVIOUR.test(clause);
   if (!visitorEdit && ((SECTION_VERBS.test(clause) && SECTION_WORDS.test(clause)) || /\b(?:scroll|jump)\s+(?:down\s+|up\s+|back\s+)?to\b/iu.test(clause))) return true;
   if (!GO_TO.test(clause)) return false;
@@ -199,11 +201,12 @@ export function findLayoutToOpen(state: ProjectState, ref: string, archive: bool
 export function findComponentToOpen(state: ProjectState, ref: string, code: boolean): Found<{ definitionId: string }> {
   const own = Object.values(state.components ?? {}).filter((d) => !!d && d.owner === 'project');
   const open = own.filter((d) => code || d.kind !== 'code');
-  const wanted = fold(ref)
-    .replace(/^the\s+/, '')
-    .replace(/\s+component$/, '');
+  // Its whole name first ("Pricing component" is a name too), then without "the" and a trailing "component".
+  const whole = fold(ref).replace(/^the\s+/, '');
+  const bare = whole.replace(/\s+component$/, '');
   const byId = own.find((d) => d.id === ref.trim());
-  const hits = byId ? [byId] : own.filter((d) => fold(d.name) === wanted);
+  const named = (n: string) => own.filter((d) => fold(d.name) === n);
+  const hits = byId ? [byId] : named(whole).length ? named(whole) : named(bare);
   const names = () => list(open, (d) => `"${d.name}" (${d.id})`) || 'none';
   if (!hits.length) return { ok: false, message: `No component of the project's own is called "${ref.trim()}". Those Component Studio opens are ${names()}. Nothing was opened.` };
   const allowed = hits.filter((d) => code || d.kind !== 'code');

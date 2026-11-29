@@ -1715,7 +1715,7 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
   if (opening.kind === 'find') return chatDialog({ kind: 'find', ...(opening.query ? { query: opening.query } : {}) });
   if (opening.kind === 'component') return void (openComponentStudio(opening.definitionId) || toast('That component can no longer be opened in Component Studio.', 'info'));
   if (opening.kind === 'layout') return void openLayoutFromChat(opening, still);
-  if (opening.kind === 'pageSettings') return void import('./open-destination').then((m) => m.openEditorDestination({ kind: 'pageSeo', pageId: opening.pageId, field: opening.section === 'seo' ? 'title' : 'pageTitle' }));
+  if (opening.kind === 'pageSettings') return void opensLater(still, (m) => m.openEditorDestination({ kind: 'pageSeo', pageId: opening.pageId, field: opening.section === 'seo' ? 'title' : 'pageTitle' }));
   switch (opening.view) {
     case 'site_styles':
       return openSiteStyles();
@@ -1749,12 +1749,21 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
       return setState({ shareOpen: true });
     case 'redirects':
       // Site styles' sections open through the Inspector's own event, kept out of this module (components/ui).
-      return void import('./open-destination').then((m) => m.openRedirects());
+      return void opensLater(still, (m) => m.openRedirects());
     case 'code_workspace':
       return chatDialog({ kind: 'code-workspace' });
   }
 }
 setEditorOpener(openFromChat);
+
+/**
+ * What Chat opens through open-destination (Site styles' sections, a page's Inspector), loaded once asked for so this
+ * module never loads the Inspector's components. The request, and the dialogs, are asked about again once it has.
+ */
+async function opensLater(still: () => boolean, open: (m: typeof import('./open-destination')) => void) {
+  const m = await import('./open-destination');
+  if (still() && !dialogInTheWay()) open(m);
+}
 
 /** Why what Chat asks to open cannot open on this computer now, or null when it can (see openFromChat). */
 function chatUnavailable(o: EditorOpening): string | null {
@@ -1773,8 +1782,9 @@ function chatUnavailable(o: EditorOpening): string | null {
  */
 async function openLayoutFromChat(o: Extract<EditorOpening, { kind: 'layout' }>, still: () => boolean) {
   const open = getState().post;
+  // Asked again only after the save: before it, a dialog Chat itself just closed may still be on its way out.
   const saved = !open || (await saveOpenPost());
-  if (!still() || dialogInTheWay()) return;
+  if (!still() || (open && dialogInTheWay())) return;
   if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open the layout. See the note beside it.', 'error');
   if (!o.archive) return openLayout(o.collectionId, open?.collectionId === o.collectionId ? open.entryId : undefined);
   if (!showArchiveLayout(o.collectionId)) toast('That collection no longer has an index layout of its own.', 'info');

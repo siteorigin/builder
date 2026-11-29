@@ -11,7 +11,8 @@ import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
 import { LIMITS } from '@agent/orchestrator';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
-import { asksToOpenInEditor, asksToSaveVersion, findSectionToOpen } from '@agent/editor-nav';
+import { asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
+import { openingInSite } from '@shared/editor-opening';
 import { findingsOf, inTurns, introducedProblems, MEASURE_AT_ONCE, requestedWidths } from '@agent/preview-check';
 import { authorityFor, canEditContracts, checkAuthority, OP_REACH, partReach, requestAuthority, requestedAuthority, widenChoices, type Authority } from '@agent/scope';
 import { OPERATION_SCHEMAS, type EditOperation, type OperationType } from '@shared/ops';
@@ -879,6 +880,41 @@ describe('opening entries, sections and editor views, and saving versions, from 
       expect(openings(events)).toEqual([]);
     });
 
+    it("finds a component by its whole name before the name without \"component\", and a code one with Developer mode on", () => {
+      const state = applyOperations(createStarterState('business', 'Test', false), [
+        { type: 'component.create', definitionId: 'proj.pricing-a1b2c', name: 'Pricing' },
+        { type: 'component.create', definitionId: 'proj.pricingc-a1b2c', name: 'Pricing component' },
+        { type: 'component.createCode', name: 'Greeting', source: '<p>Hi</p>\n', properties: {} }
+      ] as EditOperation[]).state;
+      expect(findComponentToOpen(state, 'Pricing component', false)).toEqual({ ok: true, value: { definitionId: 'proj.pricingc-a1b2c' } });
+      expect(findComponentToOpen(state, 'the pricing', false)).toEqual({ ok: true, value: { definitionId: 'proj.pricing-a1b2c' } });
+      const greeting = Object.values(state.components).find((d) => d.name === 'Greeting')!;
+      expect(findComponentToOpen(state, 'greeting component', true)).toEqual({ ok: true, value: { definitionId: greeting.id } });
+      expect(findComponentToOpen(state, 'greeting', false).ok).toBe(false);
+      // A built-in component has no Studio of its own here.
+      const builtIn = Object.values(state.components).find((d) => d.owner !== 'project')!;
+      expect(findComponentToOpen(state, builtIn.id, true).ok).toBe(false);
+    });
+
+    it('never opens a page, component or layout gone or turned off since it was found', () => {
+      const state = applyOperations(createStarterState('business', 'Test', false), [
+        { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
+        { type: 'collection.update', collectionId: 'journal', archiveTemplate: 'start' },
+        { type: 'component.create', definitionId: 'proj.pricing-a1b2c', name: 'Pricing' }
+      ] as EditOperation[]).state;
+      const about = Object.values(state.pages).find((p) => p.title === 'About')!.id;
+      const open = [{ kind: 'outline' }, { kind: 'outline', pageId: about }, { kind: 'pageSettings', pageId: about, section: 'seo' }, { kind: 'component', definitionId: 'proj.pricing-a1b2c' }, { kind: 'layout', collectionId: 'journal', archive: true }, { kind: 'layout', collectionId: 'journal', archive: false }, { kind: 'find' }] as const;
+      for (const o of open) expect(openingInSite(state, o), JSON.stringify(o)).toBe(true);
+      const gone = structuredClone(state);
+      delete gone.pages[about];
+      delete gone.components['proj.pricing-a1b2c'];
+      delete gone.collections.journal.settings.archiveTemplate;
+      expect(open.map((o) => openingInSite(gone, o))).toEqual([true, false, false, false, false, true, true]);
+      gone.collections.journal.settings.pages = { detail: false, archive: false };
+      expect(openingInSite(gone, { kind: 'layout', collectionId: 'journal', archive: false })).toBe(false);
+      expect(openingInSite(state, { kind: 'component', definitionId: Object.values(state.components).find((d) => d.owner !== 'project')!.id })).toBe(false);
+    });
+
     it("tells the model an index layout turned off while a question was answered was not opened", async () => {
       let session!: ProjectSession;
       const { session: s, run, adapter, events } = await setup([
@@ -956,7 +992,8 @@ describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
     'Open the blog post layout',
     'Open the Journal index layout',
     'Open Search & sharing for Pricing',
-    'Open Page settings for About'
+    'Open Page settings for About',
+    'Open Insert'
   ])('hears "%s" as opening one of the surfaces #1937 added', (text) => {
     expect(asksToOpenInEditor(text, state)).toBe(true);
   });
