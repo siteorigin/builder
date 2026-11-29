@@ -428,9 +428,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 {r.description}
               </span>
             )}
-            <span className="recent-line">
+            {/* The path alone, without a folder glyph: `~/` or a volume already says it is a folder, and the name, brief and
+                path then share one left edge. */}
             <span className="where">
-              <Folder aria-hidden="true" />
               {r.missing ? (
                 // A missing project shows its own folder over up to two lines: that is the one to look for.
                 <>
@@ -449,9 +449,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 </>
               )}
             </span>
-            {/* The newest project says when it was last opened beside its folder, missing or not: that is why it leads. */}
+            {/* The newest project says when it was last opened on a line of its own under its folder, missing or not: that is
+                why it leads, and a line of its own never moves with the length of the path. */}
             {isLatest && <span className={`when${busy && !r.missing ? ' busy' : ''}`}>{busy && !r.missing ? 'Opening…' : `Last opened ${when}`}</span>}
-            </span>
             {r.missing && (
               <span className="recent-status">
                 {busy ? (
@@ -461,7 +461,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                     <span className="label">
                       <CircleAlert aria-hidden="true" /> Folder not found
                     </span>
-                    {!isLatest && <span className="find">Find folder…</span>}
+                    {/* Beside the warning it answers, on the newest project's card as on every row. */}
+                    <span className="find">Find folder…</span>
                   </>
                 )}
               </span>
@@ -475,7 +476,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               ) : (
                 <>
                   {enterTarget && (
-                    <kbd className="kbd recent-enter" aria-hidden="true" title="Enter opens this project">
+                    <kbd className="kbd recent-enter" aria-hidden="true" title={r.missing ? "Enter finds this project's folder" : 'Enter opens this project'}>
                       ↵
                     </kbd>
                   )}
@@ -485,9 +486,12 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               )}
             </span>
           )}
-          {isLatest && !busy && (
-            // A missing project's action is finding it, said where Open would be.
-            <span className="recent-go">{r.missing ? 'Find folder…' : <>Open <ArrowRight aria-hidden="true" /></>}</span>
+          {/* The whole card opens the project; under the pointer or focus its end shows a quiet arrow that says so, never a
+              second button. A missing project's card finds its folder instead, which its Find folder… says beside the warning. */}
+          {isLatest && !busy && !r.missing && (
+            <span className="recent-go" aria-hidden="true">
+              <ArrowRight />
+            </span>
           )}
         </button>
         <span className="recent-tools">
@@ -496,7 +500,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             className="icon-btn pin"
             aria-label={twin ? `Pin ${r.name} (${where})` : `Pin ${r.name}`}
             aria-pressed={r.pinned === true}
-            title={r.pinned ? 'Unpin' : 'Pin to the top of this list'}
+            title={r.pinned ? 'Unpin project' : 'Pin project'}
             disabled={!!opening}
             onClick={() => void pinProject(r)}
           >
@@ -705,7 +709,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               </p>
             )}
             {/* Up and Down move between projects, as in a list; Up from the first goes back to the filter. */}
-            <div ref={results} className="recent-scroll scroll" onKeyDown={moveBetweenCards} onPointerMove={pointAt} onPointerLeave={() => intent.current?.pointer(null)} onFocus={focusOn} onBlur={focusOff}>
+            <div ref={results} className="recent-scroll scroll" onScroll={(e) => e.currentTarget.toggleAttribute('data-scrolled', e.currentTarget.scrollTop > 0)} onKeyDown={moveBetweenCards} onPointerMove={pointAt} onPointerLeave={() => intent.current?.pointer(null)} onFocus={focusOn} onBlur={focusOff}>
             <div className="recent-column">
             {shown.length === 0 ? (
               <div className="recent-none">

@@ -228,7 +228,7 @@ try {
   await ok('menu.invoke', { path: ['File', 'Close Project'] });
   await eventually(async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.screen, 'welcome'), 30000);
   // The Welcome screen's cards settle in as it appears: a click on one still moving is tried again once it stops.
-  await eventually(() => click('button', 'Last opened just now Open', { exact: false, region: 'Recent projects' }), 15000, 300);
+  await eventually(() => click('button', 'Last opened just now', { exact: false, region: 'Recent projects' }), 15000, 300);
   await eventually(async () => assert.equal((await ok('ui.snapshot', { scope: 'editor', maxNodes: 5 })).context.preview?.state, 'ready'), 60000);
   await click('tab', 'AI', { exact: false, region: 'Right panel views' });
   // The new conversation left open was never sent to, so the one continued most recently opens: the keeper.

@@ -155,6 +155,10 @@ await fresh(DENSE, LAPTOP);
 await win.locator('.recent-filter input').fill('marlow');
 await pause(200);
 await shot('dense-filter', LIST, LIGHT, 'marlow-dental-copy');
+await win.locator('.recent-filter input').fill('');
+await win.locator('.recent-scroll').evaluate((el) => el.scrollBy(0, 320));
+await pause(200);
+await shot('dense-scrolled', '.recent-scroll[data-scrolled]', LIGHT);
 await win.locator('.recent-filter input').fill('bakery');
 await pause(200);
 await shot('filter-none', '.recent-none', LIGHT, 'Clear filter');
@@ -185,10 +189,16 @@ await fresh(RECENTS, LAPTOP);
 await win.locator('.recent-card', { hasText: 'Tide & Timber' }).hover();
 await pause(250);
 await shot('hover-laptop', LIST, LIGHT, 'Tide & Timber');
+// The newest project's card under the pointer, where its arrow shows.
+await win.locator('.recent-item.latest .recent-card').hover();
+await pause(250);
+await shot('hover-latest', '.recent-item.latest .recent-go', LIGHT);
 
 // A project on its way: the editor's outline from the click, with the one sign that it is opening.
 await fresh(RECENTS, LAPTOP, 'hold');
 await win.locator('.recent-card', { hasText: 'Tide & Timber' }).click();
+// The sign comes up after a short delay of its own (useLoadingSign), later still on a busy machine.
+await win.waitForSelector('.editor-skeleton .sk-loading', { timeout: 10000 });
 await pause(200);
 await shot('opening-laptop', '.editor-skeleton .sk-loading', LIGHT, 'Opening');
 
