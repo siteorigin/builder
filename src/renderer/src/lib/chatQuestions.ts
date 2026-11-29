@@ -126,6 +126,7 @@ export function questionHint(q: Pick<ChatQuestion, 'choices' | 'widen' | 'images
   if (q.widen) return 'Choose an option, or type a reply below. A typed “yes” or “OK” allows it too.';
   const images = offeredImages(q).length;
   // Looking is said in its own verb, so it never sounds like answering: a picture opens larger, Choose answers.
-  if (images) return `Open a picture to see it larger. The Choose button under a picture answers with it. You can also ${q.choices.length ? 'pick an option or ' : ''}type your own answer below.`;
+  // Another picture can answer it too (#1968): one from Assets, or one dropped, pasted or added from the computer.
+  if (images) return `Open a picture to see it larger. The Choose button under a picture answers with it. You can also ${q.choices.length ? 'pick an option, ' : ''}type your own answer below, or answer with another image from the image button.`;
   return q.choices.length ? 'Choose an option, or type your own answer below.' : 'Type your answer below.';
 }

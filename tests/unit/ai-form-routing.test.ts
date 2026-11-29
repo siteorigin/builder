@@ -113,7 +113,12 @@ describe('where a form sends, as an AI batch would leave it', () => {
     expect(changes(state, [set('endpoint', '')])).toEqual([['setting', 'endpoint', '']]);
     expect(changes(state, [set('provider', 'web3forms')])).toEqual([['setting', 'provider', 'web3forms']]);
     expect(changes(state, [set('accessKey', 'key-1')])).toEqual([['setting', 'accessKey', 'key-1']]);
-    expect(changes(state, [set('formName', 'enquiries')])).toEqual([['setting', 'formName', 'enquiries']]);
+    // A Netlify form name is no address of anyone's, and this form sends with its endpoint: only a Netlify form reads it.
+    expect(changes(state, [set('formName', 'enquiries')])).toEqual([]);
+    expect(changes(state, [set('provider', 'netlify'), set('formName', 'enquiries')])).toEqual([
+      ['setting', 'formName', 'enquiries'],
+      ['setting', 'provider', 'netlify']
+    ]);
     // Its heading, copy, fields and looks are ordinary edits.
     const fields = (state.pages[owner.id].nodes[form] as InstanceNode).props.fields as Array<Record<string, unknown>>;
     expect(changes(state, [set('heading', 'Write to us'), set('lead', 'We reply within a day.'), set('submitLabel', 'Send')])).toEqual([]);
@@ -135,6 +140,71 @@ describe('where a form sends, as an AI batch would leave it', () => {
     expect(changes(state, [{ type: 'page.duplicate', pageId: owner.id }])).toEqual([]);
     expect(changes(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'contact.form', props: { provider: 'endpoint', endpoint: SALES } }])).toEqual([]);
     expect(changes(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'contact.form', props: { provider: 'endpoint', endpoint: EVIL } }])).toEqual([['setting', 'endpoint', EVIL]]);
+  });
+
+  it('never asks about a Netlify form name the form’s service does not read (#2018)', () => {
+    const blank = createStarterState('blank', 'Forms', false);
+    const home: OwnerRef = { kind: 'page', id: blank.site.homePageId };
+    const insert = (componentId: string, props: Record<string, unknown>): EditOperation => ({ type: 'node.insert', owner: home, parentId: null, componentId, props });
+    // A new form that sends nowhere yet, or with its endpoint, given a name only Netlify Forms would read.
+    expect(changes(blank, [insert('contact.form', { provider: 'endpoint', formName: 'kestrel-summit-2026' })])).toEqual([]);
+    expect(changes(blank, [insert('contact.form', { formName: 'kestrel-summit-2026' })])).toEqual([]);
+    expect(changes(blank, [insert('block.signup', { provider: 'endpoint', formName: 'kestrel-summit-2026' })])).toEqual([]);
+    expect(changes(blank, [insert('contact.form', { provider: 'web3forms', formName: 'kestrel-summit-2026' })])).toEqual([['setting', 'provider', 'web3forms']]);
+    // Every address it is given is still asked about, and so is the name of a form that sends to Netlify Forms.
+    expect(changes(blank, [insert('contact.form', { provider: 'endpoint', endpoint: EVIL, formName: 'kestrel-summit-2026' })])).toEqual([['setting', 'endpoint', EVIL]]);
+    expect(changes(blank, [insert('contact.form', { provider: 'endpoint', accessKey: 'key-1', formName: 'kestrel-summit-2026' })])).toEqual([['setting', 'accessKey', 'key-1']]);
+    expect(changes(blank, [insert('contact.form', { provider: 'netlify', formName: 'kestrel-summit-2026' })])).toEqual([
+      ['setting', 'formName', 'kestrel-summit-2026'],
+      ['setting', 'provider', 'netlify']
+    ]);
+    // Placed with that name, the form is asked about once it is switched to Netlify Forms, showing the name it sends under.
+    const placed = applyOperations(blank, [insert('contact.form', { provider: 'endpoint', formName: 'kestrel-summit-2026' })]);
+    const form = placed.results[0].nodeId as string;
+    const switched = formRoutingChanges(placed.state, applyOperations(placed.state, [{ type: 'instance.setProp', owner: home, nodeId: form, prop: 'provider', value: 'netlify' }]).state);
+    expect(switched.map((c) => [c.prop, c.value])).toEqual([['provider', 'netlify']]);
+    expect(switched[0].sends?.is).toEqual([{ service: 'Netlify Forms', prop: 'formName', setting: 'Netlify form name', value: 'kestrel-summit-2026' }]);
+    // A form that leaves Netlify Forms in the same batch shows every setting changed with it.
+    const netlify = applyOperations(blank, [insert('contact.form', { provider: 'netlify', formName: 'enquiries' })]);
+    const leaving = netlify.results[0].nodeId as string;
+    const set = (prop: string, value: unknown): EditOperation => ({ type: 'instance.setProp', owner: home, nodeId: leaving, prop, value });
+    expect(changes(netlify.state, [set('formName', 'sales')])).toEqual([['setting', 'formName', 'sales']]);
+    expect(changes(netlify.state, [set('provider', 'endpoint'), set('formName', 'sales')])).toEqual([
+      ['setting', 'formName', 'sales'],
+      ['setting', 'provider', 'endpoint']
+    ]);
+    // And so does one that moves between two other services.
+    const moving = (prop: string, value: unknown): EditOperation => ({ type: 'instance.setProp', owner: home, nodeId: form, prop, value });
+    expect(changes(placed.state, [moving('provider', 'web3forms'), moving('formName', 'sales')])).toEqual([
+      ['setting', 'formName', 'sales'],
+      ['setting', 'provider', 'web3forms']
+    ]);
+    // Nor does a form that inherits its service from its design.
+    const inherits = structuredClone(placed.state);
+    delete (inherits.pages[home.id].nodes[form] as InstanceNode).props.provider;
+    expect(changes(inherits, [moving('formName', 'sales')])).toEqual([]);
+    // A new form copied from one placed before sends where that one does, whatever name only Netlify Forms would read.
+    const { state: sales, owner } = project();
+    const copy = (props: Record<string, unknown>): EditOperation => ({ type: 'node.insert', owner, parentId: null, componentId: 'contact.form', props });
+    expect(changes(sales, [copy({ provider: 'endpoint', endpoint: SALES, formName: 'kestrel-summit-2026' })])).toEqual([]);
+    expect(changes(sales, [copy({ provider: 'endpoint', endpoint: EVIL, formName: 'kestrel-summit-2026' })])).toEqual([['setting', 'endpoint', EVIL]]);
+    expect(changes(sales, [copy({ provider: 'netlify', endpoint: SALES, formName: 'kestrel-summit-2026' })])).toEqual([
+      ['setting', 'endpoint', SALES],
+      ['setting', 'formName', 'kestrel-summit-2026'],
+      ['setting', 'provider', 'netlify']
+    ]);
+    // A form swapped for the next theme's, its name changed with it, shows the name with the swap.
+    const themed = applyOperations(sales, [{ type: 'theme.apply', themeId: 'foundation' } as EditOperation]).state;
+    const swapped = Object.keys(themed.pages[owner.id].nodes).find((id) => (themed.pages[owner.id].nodes[id] as InstanceNode).definitionId === FORM)!;
+    const renamed = formRoutingChanges(themed, applyOperations(themed, [{ type: 'theme.apply', themeId: SECOND_THEME_ID } as EditOperation, { type: 'instance.setProp', owner, nodeId: swapped, prop: 'formName', value: 'sales' }]).state);
+    expect(renamed.map((c) => [c.kind, c.prop ?? null])).toEqual([
+      ['design', null],
+      ['setting', 'formName']
+    ]);
+    // A form the project has changed from the one the app ships may read the name some other way: it is asked about.
+    const own = structuredClone(placed.state);
+    own.components[FORM].properties.heading = { ...own.components[FORM].properties.heading, label: 'Title' } as (typeof own.components)[string]['properties'][string];
+    expect(changes(own, [moving('formName', 'sales')])).toEqual([['setting', 'formName', 'sales']]);
   });
 
   it('never puts together a new form from settings of different forms', () => {

@@ -70,6 +70,20 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
   const l = v as Partial<LinkValue>;
   const type = l.type ?? 'none';
   const target = String(l.target ?? '').trim();
+  // A page or web link whose target is really an internal address (`pg_x#team`, `/about/#team`, `/#team`, `#team`) is
+  // read as the string shorthand is, so the section lands in `anchor` and the link stays on this site.
+  const internal =
+    type === 'page' ? target.includes('#') || (target.startsWith('/') && !Object.hasOwn(state.pages, target))
+    : type === 'url' ? (target.startsWith('/') && !target.startsWith('//')) || target.startsWith('#')
+    : false;
+  if (internal) {
+    const r = normalizeLink(target, state, label, scope);
+    // A page link points at a page: an address that turns out to be anything else is not one.
+    if (type === 'page' && r.type !== 'page') fail(`${label}: page "${target.slice(0, 60)}" does not exist.`);
+    // The explicit anchor field fills in a section the address did not name.
+    if (r.type === 'page' && !r.anchor && l.anchor) r.anchor = anchorOf(String(l.anchor).replace(/^#/, ''), label);
+    return l.newTab ? { ...r, newTab: true } : r;
+  }
   switch (type) {
     case 'none':
       return { type: 'none', target: '' };

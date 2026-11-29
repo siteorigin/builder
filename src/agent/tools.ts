@@ -1274,6 +1274,16 @@ export const imageRef = (a: AssetRecord): ChatImageRef => {
 /** What the AI hears when the user picks an offered image, live and when the conversation is replayed. */
 export const imageAnswer = (img: ChatImageRef) => `I chose the image "${img.name}" (assetId: ${img.assetId}).`;
 
+/**
+ * What the AI hears, live, when the user answers with an image of their own (#1968): what an offered one says, and what
+ * it needs to use it, since it may have been added just now, after the request read the library.
+ */
+export const ownImageAnswer = (a: AssetRecord) => {
+  const size = a.width && a.height ? ` It is ${a.width}×${a.height} pixels.` : '';
+  const alt = typeof a.altSuggestion === 'string' && a.altSuggestion.trim() ? ` Suggested alt text: "${a.altSuggestion.trim()}".` : '';
+  return `${imageAnswer(imageRef(a))} It is my own, not one you offered.${size}${alt}`;
+};
+
 /** A library image or document as it is listed for the AI among choices or attachments. */
 export const imageLabel = (img: ChatImageRef) => (img.kind === 'document' ? `document "${img.name}" (${img.format || 'Document'}, assetId: ${img.assetId})` : `image "${img.name}" (assetId: ${img.assetId})`);
 
@@ -2205,7 +2215,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (missing.length) return toolError('INVALID_ARGUMENT', `No library image has the assetId ${missing.map((id) => `"${id}"`).join(', ')}. Use the assetIds search_assets returns.`);
       const images = ids.map((id) => imageRef(libraryImage(state, id)!));
       const answer = await host.ask(a.question, a.choices ?? [], a.widenScope, images.length ? images : undefined);
-      return { ok: true, content: answered(answer, host) };
+      // The project as it is once answered: an edit or image the author saved while it waited moved it on (#1281, #1968).
+      return { ok: true, content: { revision: host.revision(), ...answered(answer, host) } };
     }
     case 'upsert_page_with_sections':
       return runUpsert(args as z.infer<typeof UPSERT_ARGS>, host, callId, (host.macros ??= newMacroMemory()));
