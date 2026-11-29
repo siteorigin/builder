@@ -8438,9 +8438,10 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
         return [call('p1', 'apply_source_patch', patch(fork, read, { source: `${sourceOf(session.state, fork)}\n<!-- tidied -->\n` }))];
       },
       () => finish('Done.')
-      // The run reads the whole header's source twice, with the theme's catalogue in every request: a window with room
-      // for both, so it is the code check that is tested here, not the context limit.
-    ], { prepare: headerWithOwnNames, capabilities: { contextWindowTokens: 120_000 } });
+      // The run reads the whole header's source twice, 400 lines each time, with the theme's catalogue and every
+      // operation the run is offered in each request: a window with room for all of it, so it is the code check that
+      // is tested here, not the context limit.
+    ], { prepare: headerWithOwnNames, capabilities: { contextWindowTokens: 130_000 } });
     session = env.session;
     const { result } = await env.run('Tidy the header code');
     expect(resultOf(env.adapter.requests[1])).toMatchObject({ ok: true, results: [{ definitionId: fork, moved: 1, of: 1 }] });

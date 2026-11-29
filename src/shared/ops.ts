@@ -9,6 +9,7 @@ import { CANONICAL_URL_MAX } from './seo';
 import { NOT_FOUND_LIMITS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, VISITOR_TEXT_MAX, visitorTextLimit } from './visitor-text';
 import { IDENTITY_LIMITS } from './site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from './site-search';
+import { NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX } from './not-found';
 import { PAGE_STRUCTURED_TYPES, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
 import { checkCrawlerPath, checkCrawlerToken, CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS } from './crawler-policy';
 import { MAX_BROWSE_KEYS } from './collection-browse';
@@ -762,6 +763,27 @@ export const OPERATION_SCHEMAS = {
     baseUrl: z.string().max(200).optional(),
     favicon: z.string().nullable().optional(),
     socialImage: z.string().nullable().optional(),
+    notFoundSearch: z.boolean().optional().describe('Not-found page: a search box opening the site\'s search page (one showing Site search). Default false.'),
+    notFoundLinks: z
+      .array(
+        z
+          .object({
+            label: z.string().max(NOT_FOUND_LINK_LABEL_MAX),
+            link: z.object({ type: z.enum(['page', 'collection']), target: z.string().max(200) }).strict()
+          })
+          .strict()
+      )
+      .max(NOT_FOUND_LINKS_MAX)
+      .optional()
+      .describe('Not-found page: links after Home to published pages or collection indexes. Replaces the list.'),
+    notFoundLinkText: z
+      .object({
+        link: z.object({ type: z.enum(['page', 'collection']), target: z.string().max(200) }).strict(),
+        label: z.string().max(NOT_FOUND_LINK_LABEL_MAX)
+      })
+      .strict()
+      .optional()
+      .describe('Relabel one of those links.'),
     llmsTxt: z.boolean().optional().describe('llms.txt, the index of listed pages for AI agents. Default true.'),
     llmsFull: z.boolean().optional().describe('llms-full.txt, every listed page in one file. Default false.'),
     markdownMirrors: z.boolean().optional().describe('A Markdown copy beside each listed page. Default false.'),

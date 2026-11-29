@@ -248,6 +248,30 @@ describe('held edit field check', () => {
   });
 });
 
+describe('held not-found link labels (issue #1934)', () => {
+  const relabel = (target: string, label: string): EditOperation => ({ type: 'site.update', notFoundLinkText: { link: { type: 'page', target }, label } });
+
+  it('reads and checks only the label of the link typed for, and says when that link is gone', () => {
+    const s = apply(fresh(), [{ type: 'page.create', pageId: 'pg_courses', title: 'Courses', route: '/courses/' }]);
+    const home = s.site.homePageId;
+    const base = apply(s, [{ type: 'site.update', notFoundLinks: [{ label: 'Courses', link: { type: 'page', target: 'pg_courses' } }, { label: 'Start', link: { type: 'page', target: home } }] }]);
+    const op = relabel('pg_courses', 'All courses');
+    expect(readFields(base, [op])).toEqual([{ found: true, value: { notFoundLinkText: 'Courses' } }]);
+    expect(typedText(op)).toBe('All courses');
+    expect(shownField(op, { notFoundLinkText: 'Courses' })).toBe('Courses');
+    // The other link changing, or the links moving, meanwhile is no conflict.
+    expect(check(base, apply(base, [relabel(home, 'Home again')]), [op])).toEqual({ kind: 'apply' });
+    expect(check(base, apply(base, [{ type: 'site.update', notFoundLinks: [...base.site.notFoundLinks!].reverse() }]), [op])).toEqual({ kind: 'apply' });
+    // The label itself changing is.
+    expect(check(base, apply(base, [relabel('pg_courses', 'Classes')]), [op]).kind).toBe('changed');
+    // So is the link going.
+    expect(readFields(apply(base, [{ type: 'site.update', notFoundLinks: [] }]), [op])).toEqual([{ found: false, what: 'link' }]);
+    // Each link's label is a field of its own.
+    expect(fieldKey([op])).not.toBe(fieldKey([relabel(home, 'x')]));
+    expect(fieldKey([op])).toBe(fieldKey([relabel('pg_courses', 'other')]));
+  });
+});
+
 describe('held visitor text (issue #71)', () => {
   const set = (language: string, text: Record<string, string>): EditOperation => ({ type: 'site.update', visitorText: { language, text } });
 

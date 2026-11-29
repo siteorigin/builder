@@ -14,6 +14,7 @@ import { toolOverrides } from '@shared/webmcp';
 import { normalizeRoute, readablePath } from '@shared/routes';
 import { itemStylesOf, placementItems, repeatedPartList } from '@shared/item-styles';
 import { ownVisitorTextFor } from '@shared/visitor-text';
+import { notFoundLinks } from '@shared/not-found';
 import { coordinatesText } from '@shared/site-identity';
 import { knownCrawler } from '@shared/crawler-policy';
 import { BRIEF_FIELDS, briefText } from '@shared/brief';
@@ -72,7 +73,7 @@ const PAGE_FIELDS: Record<string, string[]> = {
   // Turning an article back into a page clears all of it: any change to the article meanwhile is a conflict.
   article: ['article']
 };
-const SITE_FIELDS = ['name', 'language', 'direction', 'description', 'baseUrl', 'favicon', 'socialImage', 'llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary', 'webmcp', 'redirectHost', 'deployTarget', 'headerMenuOrder', 'headCode', 'globalCss'];
+const SITE_FIELDS = ['name', 'language', 'direction', 'description', 'baseUrl', 'favicon', 'socialImage', 'notFoundSearch', 'notFoundLinks', 'llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary', 'webmcp', 'redirectHost', 'deployTarget', 'headerMenuOrder', 'headCode', 'globalCss'];
 
 /** The author's wording for these pieces of visitor text in a language: the one piece's text, or each piece's. */
 function visitorTextRead(state: ProjectState, language: string, keys: string[]): unknown {
@@ -260,6 +261,13 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       // Which search the site runs, setting by setting: an address held for an AI turn never waits on, or replaces, the
       // section typed meanwhile. Going back to the site's own index (null) forgets them all, so it reads them all.
       if (op.search !== undefined) fields.search = partsRead(state.site.search, op.search);
+      // A recovery link's label on its own: a label typed during an AI turn never waits on, or replaces, the other links.
+      if (op.notFoundLinkText) {
+        const { type, target } = op.notFoundLinkText.link;
+        const row = notFoundLinks(state.site).find((l) => l.link.type === type && l.link.target === target);
+        if (!row) return gone('link');
+        fields.notFoundLinkText = row.label;
+      }
       // The crawler policy part by part: paths typed during an AI turn never wait on, or replace, crawlers named meanwhile.
       if (op.crawlerPolicy !== undefined) fields.crawlerPolicy = crawlerPolicyRead(state, op.crawlerPolicy);
       // Each integration on its own: a site ID typed for one never waits on, or replaces, a change to another.
@@ -538,6 +546,8 @@ export function fieldKey(operations: EditOperation[]): string {
           if (op.type === 'site.update' && k === 'identity') return [k, op.identity ? identityKeys(op.identity) : null];
           // And which search the site runs, setting by setting.
           if (op.type === 'site.update' && k === 'search') return [k, op.search ? identityKeys(op.search) : null];
+          // Each recovery link's label is a field of its own, known by where the link goes.
+          if (op.type === 'site.update' && k === 'notFoundLinkText' && op.notFoundLinkText) return [k, op.notFoundLinkText.link.type, op.notFoundLinkText.link.target];
           // So is the crawler policy, part by part: its paths and the crawlers it names are separate fields.
           if (op.type === 'site.update' && k === 'crawlerPolicy') return [k, op.crawlerPolicy ? identityKeys(op.crawlerPolicy) : null];
           // And what a page is, fact by fact; choosing its type is a field of its own.
@@ -599,6 +609,7 @@ export function typedText(op: EditOperation): string | null {
       return given.length === 1 ? shownValue(listText(given[0])) : null;
     }
     if (key === 'crawlerPolicy') return crawlerPolicyText(o.crawlerPolicy, (k) => (o.crawlerPolicy as Record<string, unknown>)[k]);
+    if (key === 'notFoundLinkText') return shownValue((o.notFoundLinkText as { label?: unknown } | undefined)?.label);
     // An integration's site ID as typed; a removal types nothing.
     if (key === 'integrations') {
       const fathom = (o.integrations as { fathom?: { siteId?: unknown } | null } | undefined)?.fathom;

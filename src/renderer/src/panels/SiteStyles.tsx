@@ -39,6 +39,7 @@ import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
 import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
 import { CrawlerPolicyFields } from './CrawlerPolicy';
 import { RedirectsFields } from './RedirectsManager';
+import { NotFoundRecoveryFields } from './NotFoundRecovery';
 import { IntegrationFields, SiteCodeFields, integrationsScope, siteCodeScope } from './SiteCode';
 import { EndpointsPanel } from './EndpointsPanel';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget, runsOnNode } from '@shared/deploy-target';
@@ -2451,6 +2452,7 @@ export function SiteStyles() {
       <Section title="Not-found page" id="site-not-found" defaultOpen={false} keepMounted scope={notFoundScope(site)}>
         {/* Its saves report back, so a wording put back is said only once it has saved. */}
         <NotFoundFields state={st} onCommit={(language, key, value) => applyOps([{ type: 'site.update', visitorText: { language, text: { [key]: value } } }], 'Update site settings')} />
+        <NotFoundRecoveryFields state={st} onCommit={(patch, revision) => applyOps([{ type: 'site.update', ...patch }], 'Update the not-found page', undefined, revision)} />
       </Section>
     </div>
     </SayContext.Provider>

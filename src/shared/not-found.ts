@@ -1,6 +1,6 @@
-import type { SiteDoc } from './types';
+import type { NotFoundLink, SiteDoc } from './types';
 import { languageDirection, siteDirection, siteLanguage, type TextDirection } from './languages';
-import { builtInVisitorText, ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, type NotFoundTextKey } from './visitor-text';
+import { builtInVisitorText, clipText, ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, type NotFoundTextKey } from './visitor-text';
 
 /**
  * The page visitors see at an address the site does not have. It is built as `404.html` at the root of the
@@ -73,3 +73,36 @@ export function notFoundEnglish(site: Wording, language?: string, direction?: Te
 
 /** Where a host's error-document setting must point for a site published under `base` ("" or "/my-site"). */
 export const notFoundPath = (base: string) => `${base}/${NOT_FOUND_FILE}`;
+
+/** The most recovery links the page shows after its Home link, and the longest label each can have. */
+export const NOT_FOUND_LINKS_MAX = 4;
+export const NOT_FOUND_LINK_LABEL_MAX = 60;
+
+/** A recovery link's label as the page shows it: one line, trimmed, within its limit; empty when it shows nothing. */
+export function notFoundLinkLabel(label: unknown): string {
+  const text = typeof label === 'string' ? clipText(label.replace(/\s+/g, ' ').trim(), NOT_FOUND_LINK_LABEL_MAX).trim() : '';
+  return showsNothing(text) ? '' : text;
+}
+
+/**
+ * The recovery links as stored, read defensively since site.json may have been edited by hand: each with a label that
+ * shows something and a page or collection to go to, at most NOT_FOUND_LINKS_MAX of them, in order. Whether each
+ * target is still on the website is the generator's to tell.
+ */
+export function notFoundLinks(site: Pick<SiteDoc, 'notFoundLinks'>): NotFoundLink[] {
+  const stored: unknown = site.notFoundLinks;
+  if (!Array.isArray(stored)) return [];
+  const out: NotFoundLink[] = [];
+  for (const row of stored) {
+    if (!row || typeof row !== 'object') continue;
+    const { label, link } = row as { label?: unknown; link?: { type?: unknown; target?: unknown } };
+    const text = notFoundLinkLabel(label);
+    if (!text || !link || typeof link !== 'object' || (link.type !== 'page' && link.type !== 'collection') || typeof link.target !== 'string' || !link.target) continue;
+    out.push({ label: text, link: { type: link.type, target: link.target } });
+    if (out.length === NOT_FOUND_LINKS_MAX) break;
+  }
+  return out;
+}
+
+/** Whether the author asked for the page's search box, read as the setting's switch reads it. */
+export const notFoundSearch = (site: Pick<SiteDoc, 'notFoundSearch'>): boolean => site.notFoundSearch === true;

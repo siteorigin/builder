@@ -16,12 +16,14 @@ import { validateOperation } from '@shared/ops';
 import { ERROR_PAGE_FILE, NOT_FOUND_COMPONENT, NOT_FOUND_DIR, NOT_FOUND_PAGE_JS, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, VISITOR_TEXT_FILE, generateLayout, generateNotFound, generateProject, generateServerHook, generateSiteHandle, generateVisitorTextJs } from '@generator/index';
 import { notFoundSectionRoutes, pageIds } from '@generator/checks';
 import { visibleReach } from '@agent/preview-check';
+import { toolDefinitions } from '@agent/tools';
 import { GenerationCache } from '@generator/cache';
 import { NOT_FOUND_JS } from '@generator/runtime-files';
 import { NOT_FOUND_DEFAULTS, NOT_FOUND_ROUTE, notFoundCopy, notFoundPath } from '@shared/not-found';
 import { clipText } from '@shared/visitor-text';
 import { editedGeneratedFile, projectReadme, settleServerHook, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, ownNotFoundFileStop, pageRelativeAddresses, readNotFoundPage, srcsetUrls } from '../../src/main/export';
 import { StaticPreviews } from '../../src/main/static-preview';
+import { docChanges } from '../../src/main/project/turn-review';
 import { ProjectSession } from '../../src/main/project/session';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
@@ -479,6 +481,184 @@ describe('generated not-found page', () => {
     expect(plain.body).toContain(`>${NOT_FOUND_DEFAULTS.linkLabel}</a>`);
     expect(plain.body.match(/<h1\b/g)).toHaveLength(1);
     expect(plain.body.match(/<a\b/g)).toHaveLength(1);
+  });
+});
+
+describe('#1934: ways on from the not-found page', () => {
+  const run = (s: ProjectState, ...ops: Parameters<typeof applyOperations>[1]) => applyOperations(s, ops).state;
+  const refusal = (s: ProjectState, ...ops: Parameters<typeof applyOperations>[1]) => {
+    try {
+      applyOperations(s, ops);
+    } catch (e) {
+      return (e as Error).message;
+    }
+    return null;
+  };
+  /** The starter with two more pages: Courses, published, and Archive, a draft. */
+  const withPages = () =>
+    run(fresh(), { type: 'page.create', pageId: 'pg_courses', title: 'Courses', route: '/courses/' }, { type: 'page.create', pageId: 'pg_old', title: 'Archive', route: '/archive/' }, { type: 'page.update', pageId: 'pg_old', draft: true });
+  const searchOn = (s: ProjectState, pageId: string) => run(s, { type: 'node.insert', owner: { kind: 'page', id: pageId }, parentId: null, index: 0, componentId: 'site.search' });
+
+  it('stores the search switch only while on, and the links whole, through a validated site.update', () => {
+    const s = withPages();
+    const op = { type: 'site.update', notFoundSearch: true, notFoundLinks: [{ label: '  Our   courses ', link: { type: 'page', target: 'pg_courses' } }] };
+    // The parsed operation keeps both fields: a schema that dropped them would still say ok.
+    const parsed = validateOperation(op);
+    expect(parsed.ok && parsed.op).toMatchObject({ notFoundSearch: true, notFoundLinks: [{ label: '  Our   courses ', link: { type: 'page', target: 'pg_courses' } }] });
+    const set = run(s, parsed.ok ? parsed.op : (op as never));
+    expect(set.site.notFoundSearch).toBe(true);
+    expect(set.site.notFoundLinks).toEqual([{ label: 'Our courses', link: { type: 'page', target: 'pg_courses' } }]);
+    // A new list takes the old one's place whole.
+    const home = set.site.homePageId;
+    const replaced = run(set, { type: 'site.update', notFoundLinks: [{ label: 'Start', link: { type: 'page', target: home } }] });
+    expect(replaced.site.notFoundLinks).toEqual([{ label: 'Start', link: { type: 'page', target: home } }]);
+    expect(replaced.site.notFoundSearch).toBe(true);
+    const off = run(set, { type: 'site.update', notFoundSearch: false, notFoundLinks: [] });
+    expect(JSON.parse(JSON.stringify(off.site))).not.toHaveProperty('notFoundSearch');
+    expect(JSON.parse(JSON.stringify(off.site))).not.toHaveProperty('notFoundLinks');
+    // Limits: four links, sixty characters each.
+    const row = { label: 'x'.repeat(60), link: { type: 'page', target: 'pg_courses' } };
+    expect(validateOperation({ type: 'site.update', notFoundLinks: [row, row, row, row] }).ok).toBe(true);
+    expect(validateOperation({ type: 'site.update', notFoundLinks: [row, row, row, row, row] }).ok).toBe(false);
+    expect(validateOperation({ type: 'site.update', notFoundLinks: [{ ...row, label: 'x'.repeat(61) }] }).ok).toBe(false);
+    expect(validateOperation({ type: 'site.update', notFoundLinks: [{ ...row, link: { type: 'url', target: 'https://example.com' } }] }).ok).toBe(false);
+  });
+
+  it('refuses a new link with no label, to a missing or draft page, or to a collection without an index', () => {
+    const s = withPages();
+    const page = (target: string, label = 'Go') => ({ type: 'site.update' as const, notFoundLinks: [{ label, link: { type: 'page' as const, target } }] });
+    expect(refusal(s, page('pg_courses', ' \u200b '))).toMatch(/needs a label/);
+    expect(refusal(s, page('pg_nope'))).toMatch(/does not exist/);
+    expect(refusal(s, page('pg_old'))).toMatch(/is a draft/);
+    expect(refusal(s, { type: 'site.update', notFoundLinks: [{ label: 'Blog', link: { type: 'collection', target: 'nothing' } }] })).toMatch(/no index page/);
+    // A collection with an index can be linked.
+    const blog = run(s, { type: 'collection.create', collectionId: 'posts' }, { type: 'site.update', notFoundLinks: [{ label: 'Blog', link: { type: 'collection', target: 'posts' } }] });
+    expect(blog.site.notFoundLinks).toEqual([{ label: 'Blog', link: { type: 'collection', target: 'posts' } }]);
+    // A link the list already has stays while its page is a draft, so the other links can still be edited.
+    const set = run(s, page('pg_courses'));
+    const drafted = run(set, { type: 'page.update', pageId: 'pg_courses', draft: true });
+    const relabelled = run(drafted, { type: 'site.update', notFoundLinks: [{ label: 'Classes', link: { type: 'page', target: 'pg_courses' } }] });
+    expect(relabelled.site.notFoundLinks).toEqual([{ label: 'Classes', link: { type: 'page', target: 'pg_courses' } }]);
+  });
+
+  it('changes one link\'s label alone, keeping its place and the other links', () => {
+    const s = withPages();
+    const home = s.site.homePageId;
+    const set = run(s, { type: 'site.update', notFoundLinks: [{ label: 'Courses', link: { type: 'page', target: 'pg_courses' } }, { label: 'Start', link: { type: 'page', target: home } }] });
+    const op = { type: 'site.update', notFoundLinkText: { link: { type: 'page', target: 'pg_courses' }, label: '  All   courses ' } };
+    const parsed = validateOperation(op);
+    expect(parsed.ok && parsed.op).toMatchObject({ notFoundLinkText: { link: { type: 'page', target: 'pg_courses' }, label: '  All   courses ' } });
+    const relabelled = run(set, parsed.ok ? parsed.op : (op as never));
+    expect(relabelled.site.notFoundLinks).toEqual([{ label: 'All courses', link: { type: 'page', target: 'pg_courses' } }, { label: 'Start', link: { type: 'page', target: home } }]);
+    expect(refusal(set, { type: 'site.update', notFoundLinkText: { link: { type: 'page', target: 'pg_courses' }, label: ' ' } })).toMatch(/needs a label/);
+    expect(refusal(set, { type: 'site.update', notFoundLinkText: { link: { type: 'page', target: 'pg_old' }, label: 'Old' } })).toMatch(/no longer has that link/);
+    expect(validateOperation({ type: 'site.update', notFoundLinkText: { link: { type: 'page', target: 'pg_courses' }, label: 'x'.repeat(61) } }).ok).toBe(false);
+    expect(visibleReach([op as never], set).unreachable.has('not-found')).toBe(true);
+    // The label alone is the editor's save: the assistant is offered the whole list, not this field.
+    const offered = JSON.stringify(toolDefinitions().find((t) => t.name === 'apply_operations')!.parameters);
+    expect(offered).toContain('"notFoundLinks"');
+    expect(offered).not.toContain('"notFoundLinkText"');
+  });
+
+  it("drops a removed page's or collection's link from the list, and only that one", () => {
+    const home = (s: ProjectState) => ({ label: 'Start', link: { type: 'page' as const, target: s.site.homePageId } });
+    const base = run(withPages(), { type: 'collection.create', collectionId: 'posts' });
+    const s = run(base, { type: 'site.update', notFoundLinks: [{ label: 'Courses', link: { type: 'page', target: 'pg_courses' } }, home(base), { label: 'Blog', link: { type: 'collection', target: 'posts' } }] });
+    const removed = run(s, { type: 'page.remove', pageId: 'pg_courses' });
+    expect(removed.site.notFoundLinks).toEqual([home(base), { label: 'Blog', link: { type: 'collection', target: 'posts' } }]);
+    // A collection made again with the same ID is another collection: the link to the one removed does not come back.
+    const gone = run(removed, { type: 'collection.remove', collectionId: 'posts' });
+    expect(gone.site.notFoundLinks).toEqual([home(base)]);
+    expect(run(gone, { type: 'page.remove', pageId: 'pg_old' }).site.notFoundLinks).toEqual([home(base)]);
+    // The last link going leaves no list behind.
+    const only = run(withPages(), { type: 'site.update', notFoundLinks: [{ label: 'Courses', link: { type: 'page', target: 'pg_courses' } }] });
+    expect(JSON.parse(JSON.stringify(run(only, { type: 'page.remove', pageId: 'pg_courses' }).site))).not.toHaveProperty('notFoundLinks');
+  });
+
+  it("links to the site's search page and the author's pages, leaving out any that would lead nowhere", async () => {
+    const s = searchOn(withPages(), 'pg_courses');
+    // Asked for, with a search page: a form that sends the words typed to it, read afresh so its search runs them.
+    const searched = run(s, { type: 'site.update', notFoundSearch: true, notFoundLinks: [{ label: 'Courses <all>', link: { type: 'page', target: 'pg_courses' } }, { label: 'Start', link: { type: 'page', target: s.site.homePageId } }] });
+    // A link to a page that has since become a draft, or was removed by hand, is left out.
+    searched.site.notFoundLinks!.push({ label: 'Archive', link: { type: 'page', target: 'pg_old' } }, { label: 'Gone', link: { type: 'page', target: 'pg_gone' } });
+    const { body } = await renderNotFound(searched);
+    expect(body).toMatch(/<form class="so-not-found__search[^"]*" role="search" aria-label="Site search" method="get" action="\.\/courses\/" data-sveltekit-reload="">/);
+    // The label names the box by an ID of the page's own, never one a section's anchor could take.
+    const labelFor = /<label[^>]*for="([^"]+)"[^>]*>Search for<\/label>/.exec(body)?.[1];
+    expect(labelFor).toMatch(/^so-not-found-search-./);
+    expect(body).toContain(`id="${labelFor}" type="search" name="q"`);
+    expect(body).toMatch(/<button[^>]*type="submit"[^>]*>Search<\/button>/);
+    expect(body).toMatch(/<ul class="so-not-found__links[^"]*"><li><a href="\.\/courses\/">Courses &lt;all><\/a><\/li>\s*<li><a href="\.\/">Start<\/a><\/li><\/ul>/);
+    expect(body).not.toContain('Archive');
+    expect(body).not.toContain('Gone');
+    // The link home is still the page's first link, and the error page shows the same.
+    expect(body.indexOf('so-btn--primary')).toBeLessThan(body.indexOf('so-not-found__search'));
+    expect((await renderRoute(searched, ERROR_PAGE_FILE)).body).toContain('action="./courses/"');
+    // Asked for, with no page showing a search, or with search switched off: no box.
+    expect((await renderNotFound(run(withPages(), { type: 'site.update', notFoundSearch: true }))).body).not.toContain('<form');
+    expect((await renderNotFound(s)).body).not.toContain('<form');
+    // Its styles for the box and the links come only with them, so the page compiles with no warnings either way.
+    const warnings = (state: ProjectState) => compile(generateNotFound(state), { filename: `${NOT_FOUND_DIR}/+page.svelte`, generate: 'client', runes: true }).warnings.map((w) => w.code);
+    expect(warnings(searched)).toEqual([]);
+    expect(warnings(s)).toEqual([]);
+  });
+
+  it('labels the search box in the site language, and marks built-in English on a site in another', async () => {
+    const base = fresh();
+    const s = run(searchOn(base, base.site.homePageId), { type: 'site.update', notFoundSearch: true });
+    s.site.language = 'ar';
+    const ar = (await renderNotFound(s)).body;
+    expect(ar).not.toContain('lang="en"');
+    expect(ar).toMatch(/<button[^>]*type="submit"[^>]*>بحث<\/button>/);
+    expect(ar).not.toContain('>Search for</label>');
+    expect(ar).toContain('action="./"');
+    s.site.language = 'sv';
+    const sv = (await renderNotFound(s)).body;
+    expect(sv).toMatch(/<label[^>]*lang="en" dir="ltr"[^>]*>Search for<\/label>/);
+  });
+
+  it('is named in turn review and said to be out of reach of a page check', () => {
+    const s = withPages();
+    const after = run(s, { type: 'site.update', notFoundSearch: true, notFoundLinks: [{ label: 'Courses', link: { type: 'page', target: 'pg_courses' } }] });
+    const changes = docChanges({ path: 'siteorigin/site.json', before: s.site, after: after.site }, after).map((c) => c.property);
+    expect(changes).toEqual(expect.arrayContaining(['Not-found search box', 'Not-found recovery links']));
+    // Reordering the links is a change too.
+    const two = run(after, { type: 'site.update', notFoundLinks: [...after.site.notFoundLinks!, { label: 'Home', link: { type: 'page', target: after.site.homePageId } }] });
+    const swapped = run(two, { type: 'site.update', notFoundLinks: [...two.site.notFoundLinks!].reverse() });
+    expect(docChanges({ path: 'siteorigin/site.json', before: two.site, after: swapped.site }, swapped).map((c) => c.property)).toEqual(['Not-found recovery links']);
+    const cleared = run(swapped, { type: 'site.update', notFoundLinks: [] });
+    expect(docChanges({ path: 'siteorigin/site.json', before: swapped.site, after: cleared.site }, cleared).map((c) => c.property)).toEqual(['Not-found recovery links']);
+    for (const op of [
+      { type: 'site.update' as const, notFoundSearch: true },
+      { type: 'site.update' as const, notFoundSearch: false },
+      { type: 'site.update' as const, notFoundLinks: [] },
+      { type: 'site.update' as const, notFoundLinks: [{ label: 'Courses', link: { type: 'page' as const, target: 'pg_courses' } }] }
+    ]) {
+      const reach = visibleReach([op], s);
+      expect(reach.unreachable.has('not-found')).toBe(true);
+      expect(reach.shared).toBe(false);
+      expect(reach.pages.size).toBe(0);
+    }
+  });
+
+  it('is made again by a cached generation when its search page or links change, and not for other page edits', () => {
+    const cache = new GenerationCache();
+    const made = (s: ProjectState) => {
+      const out = generateProject(s, {}, cache);
+      expect([...out]).toEqual([...generateProject(s)]);
+      return cache.made.slice();
+    };
+    const linked = run(withPages(), { type: 'page.create', pageId: 'pg_visit', title: 'Visit', route: '/visit-us/' });
+    const s = run(searchOn(linked, 'pg_courses'), { type: 'site.update', notFoundSearch: true, notFoundLinks: [{ label: 'Courses', link: { type: 'page', target: 'pg_courses' } }, { label: 'Visit', link: { type: 'page', target: 'pg_visit' } }] });
+    made(s);
+    expect(generateProject(s).get(NOT_FOUND_COMPONENT)).toContain('<li><a href={resolve("/courses/")}>');
+    expect(generateProject(s).get(NOT_FOUND_COMPONENT)).toContain('<li><a href={resolve("/visit-us/")}>');
+    const moved = run(s, { type: 'page.update', pageId: 'pg_courses', route: '/classes/' });
+    expect(made(moved)).toContain('not-found');
+    expect(generateProject(moved).get(NOT_FOUND_COMPONENT)).toContain('action={resolve("/classes/")}');
+    expect(generateProject(moved).get(NOT_FOUND_COMPONENT)).toContain('<li><a href={resolve("/classes/")}>');
+    const retitled = run(moved, { type: 'page.update', pageId: 'pg_old', title: 'Old things' });
+    expect(made(retitled)).not.toContain('not-found');
   });
 });
 

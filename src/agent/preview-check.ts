@@ -183,6 +183,8 @@ const PAGE_LISTED = new Set(['description', 'socialImage']);
 const PAGE_ELSEWHERE = new Set(['title', 'route', 'navLabel', 'articleDate', 'byline', 'excerpt', 'article', 'newsHidden']);
 /** site.update fields every page shows: the site's name, what the site says itself (a language counts once it turns the text) and its own CSS. */
 const SITE_SHOWN = new Set(['name', 'visitorText', 'globalCss']);
+/** site.update fields of the not-found page's ways on (its search box and recovery links), which no page check reaches. */
+const NOT_FOUND = new Set(['notFoundSearch', 'notFoundLinks', 'notFoundLinkText']);
 
 /** What a page check cannot measure: a collection's posts, and the not-found page. */
 export type Unreachable = 'posts' | 'index' | 'not-found';
@@ -341,6 +343,7 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     // A new description shows in the footer while its tagline follows the old one (#1882).
     if (op.description !== undefined && op.description !== before.site.description && taglinePlacements(before).some((p) => followsSiteDescription(before, p.node, TAGLINE_PROP))) reach.shared = true;
     if (wording.some(isNotFoundTextKey)) reach.unreachable.add('not-found');
+    if (set(op).some((k) => NOT_FOUND.has(k))) reach.unreachable.add('not-found');
   } else if (op.type === 'collection.create') {
     // A collection made with links to its index shows in the shared menus; one made without them shows nowhere yet.
     if (op.addToNavigation) reach.shared = true;
