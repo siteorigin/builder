@@ -285,6 +285,9 @@ describe('the page a failed website export offers to open (#1851)', () => {
     const r = explainBuildFailure(s, { ...failure, logs: ['Error: boom', `Failed to prerender \`${post.route}\``] });
     expect(r.layout).toEqual({ collectionId: 'posts', entryId: 'en_aaaa2' });
     expect(failedExportLayout({ ok: false, ...r }, s)).toEqual({ collectionId: 'posts', entryId: 'en_aaaa2', label: 'Posts layout' });
+    expect(failedExportLayout({ ok: false, ...r }, run(s, { type: 'collection.update', collectionId: 'posts', name: 'Journal' } as EditOperation))?.label).toBe('Journal layout');
+    // Entries without pages of their own have no layout to show them on, though the entry is still there.
+    expect(failedExportLayout({ ok: false, ...r }, run(s, { type: 'collection.update', collectionId: 'posts', pages: { detail: false, archive: false } } as EditOperation))).toBeNull();
     // The layout's failure is no page's, whatever page now has the address.
     expect(failedExportPage({ ok: false, ...r, message: `x (${post.route})` }, { ...s.pages, pg_x: page('X', post.route) })).toBeNull();
     // A post since removed is not shown by another, and a removed collection leads nowhere.
@@ -297,6 +300,10 @@ describe('the page a failed website export offers to open (#1851)', () => {
     const s = blog();
     const target = { ok: false, layout: { collectionId: 'posts', archive: true as const } };
     expect(failedExportLayout(target, s)).toBeNull();
-    expect(failedExportLayout(target, run(s, { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation))).toEqual({ collectionId: 'posts', archive: true, label: 'Posts index layout' });
+    const designed = run(s, { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation);
+    expect(failedExportLayout(target, designed)).toEqual({ collectionId: 'posts', archive: true, label: 'Posts index layout' });
+    expect(failedExportLayout(target, run(designed, { type: 'collection.update', collectionId: 'posts', name: 'Journal' } as EditOperation))?.label).toBe('Journal index layout');
+    // An index turned off keeps its layout, with nowhere to show it.
+    expect(failedExportLayout(target, run(designed, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } } as EditOperation))).toBeNull();
   });
 });

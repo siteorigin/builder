@@ -188,6 +188,22 @@ describe('explaining a failed production build', () => {
     expect(explainBuildFailure(s, { error: 'Prerendering failed', logs: ['404 /studio/old-page (linked from /studio)'] }, ctx).layout).toBeUndefined();
   });
 
+  it('leads an error raised in an entry’s own route file to its layout on that entry, under the public address path too (#1852)', () => {
+    const s = applyOperations(state(), [
+      { type: 'collection.create', collectionId: 'posts', route: '/studio/blog/' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_first', title: 'First', draft: false },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_second', title: 'Second', draft: false }
+    ] as EditOperation[]).state;
+    s.site.baseUrl = 'https://example.com/studio';
+    const route = siteEntries(s).find((e) => e.entry.id === 'en_second')!.route;
+    // The project's own route starts with the public address path: it is never read as an address under it.
+    s.pages.pg_lookalike = { ...structuredClone(Object.values(s.pages).find((p) => p.route === '/about/')!), id: 'pg_lookalike', title: 'Lookalike', route: route.slice('/studio'.length) };
+    const r = explainBuildFailure(s, { error: 'x', failure: { message: 'Build failed', cause: { message: 'Unexpected token', id: `<project>/src/routes${route}+page.svelte`, loc: { line: 3 } } }, logs: [] }, ctx);
+    expect(r.message).toBe(`The production build failed while building ${route}.`);
+    expect(r.pageId).toBeUndefined();
+    expect(r.layout).toEqual({ collectionId: 'posts', entryId: 'en_second' });
+  });
+
   it('names a route that is not one of the pages', () => {
     expect(explainBuildFailure(state(), { error: 'Prerendering failed', logs: ['404 /old-page (linked from /)'] }, ctx).message).toBe('The production build failed while building /old-page.');
   });

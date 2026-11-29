@@ -7,7 +7,8 @@ import type { PageDoc, ProjectState } from '@shared/types';
 import type { ExportLayoutTarget } from '@shared/api';
 import { archivePages } from '@shared/archives';
 import { isDraftEntry, siteEntries } from '@shared/collections';
-import { basePath, defFile, pageFile } from '@generator/index';
+import { basePath, defFile, entryFile, pageFile } from '@generator/index';
+import { archiveFile } from '@generator/archive';
 import { readablePath } from '@shared/routes';
 import { errorChain, maskSecrets, REQUEST_LINE, STRONG_ERROR, stripTerminal, type BuildErrorInfo } from '../runtime/build-diagnostics';
 
@@ -152,6 +153,10 @@ export function layoutForRoute(state: ProjectState, route: string): ExportLayout
 }
 
 const pageForFile = (state: ProjectState, file: string): PageDoc | undefined => Object.values(state.pages).find((p) => pageFile(p) === file);
+
+/** The project route of the published entry's or index page's own route file, as the generator names it (#1852). */
+const generatedRouteForFile = (state: ProjectState, file: string): string | undefined =>
+  siteEntries(state).find((e) => !isDraftEntry(e.entry) && entryFile(e.route) === file)?.route ?? archivePages(state).find((a) => archiveFile(a.route) === file)?.route;
 
 /** An error as the first thing worth reading about it: `TypeError: x is not a function`. */
 function errorLine(e: BuildErrorInfo, max = 300): string {
@@ -327,12 +332,15 @@ export function readBuildFailure(state: ProjectState, build: BuildReport, ctx: B
   // address under the site's public address path, so it is not read as one (#1851).
   let page = !route && raised && file ? pageForFile(state, file) : undefined;
   if (page) route = page.route;
+  // So is an entry's or index page's own route file: the route of the collection layout it shows (#1852).
+  const generated = !route && raised && file ? generatedRouteForFile(state, file) : undefined;
+  if (generated) route = generated;
   route ??= routeIn(text, PROGRESS_ROUTE);
   // A page is named only for the route that is its own: a request for something else that failed is not that page.
-  page ??= route ? pageForRoute(state, route) : file ? pageForFile(state, file) : undefined;
+  page ??= generated ? undefined : route ? pageForRoute(state, route) : file ? pageForFile(state, file) : undefined;
   if (page && !route) route = page.route;
   // The route a page was not found at may be a collection's: read before the route is clipped for show.
-  const layout = !page && route ? layoutForRoute(state, projectRoute(state, route)) : undefined;
+  const layout = generated ? layoutForRoute(state, generated) : !page && route ? layoutForRoute(state, projectRoute(state, route)) : undefined;
   const componentName = file ? Object.values(state.components).find((c) => defFile(c) === file)?.name : undefined;
   // Names and paths are the project's own text, of any length: the headline and report show a bounded form.
   const component = componentName === undefined ? undefined : clip(componentName.replace(/\s+/g, ' ').trim(), 80);
