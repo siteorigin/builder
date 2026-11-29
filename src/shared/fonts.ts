@@ -343,7 +343,7 @@ export function fontFaceCss(state: ProjectState): string {
       );
     }
   }
-  return rules.length ? `/* Fonts imported into this project.${fontLicenseNotice(state) ? ` Licences: /${FONT_LICENSES_FILE.slice('static/'.length)}` : ''} */\n${rules.join('\n')}\n\n` : '';
+  return rules.length ? `/* Fonts imported into this project.${fontLicenseNotice(state) ? ` Licenses: /${FONT_LICENSES_FILE.slice('static/'.length)}` : ''} */\n${rules.join('\n')}\n\n` : '';
 }
 
 /** The public file listing the licences of the project's library fonts. */
@@ -373,7 +373,7 @@ export function fontLicenseNotice(state: ProjectState): string | null {
       const head = `${[...families].sort(byText).join(', ')}: ${key.split('\0')[0]} (${license})`;
       return `${head}\n${'-'.repeat(head.length)}\n\n${notice.trim()}\n`;
     });
-  return `Fonts this site serves from /assets, with the licence each comes with.\n\n${sections.join('\n')}`;
+  return `Fonts this site serves from /assets, with the license each comes with.\n\n${sections.join('\n')}`;
 }
 
 /**

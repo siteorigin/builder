@@ -183,7 +183,7 @@ describe('downloading a family from Fontsource', () => {
   it('refuses a family under a licence a site may not serve, and asks for none of its files', async () => {
     const base = 'https://cdn.jsdelivr.net/npm/@fontsource-variable/test-mono@1.2.3/';
     const restricted = testMono({ [`${base}metadata.json`]: JSON.stringify({ family: 'Test Mono', styles: ['normal'], license: { type: 'proprietary' } }) });
-    await expect(lib.acquireFamily({ source: 'fontsource', id: 'test-mono' }, { resources: process.cwd(), fetch: restricted.fetcher })).rejects.toThrow('Test Mono is not under a licence the font library can add (proprietary).');
+    await expect(lib.acquireFamily({ source: 'fontsource', id: 'test-mono' }, { resources: process.cwd(), fetch: restricted.fetcher })).rejects.toThrow('Test Mono is not under a license the font library can add (proprietary).');
     expect(restricted.asked.some((a) => a.url.endsWith('.woff2'))).toBe(false);
   });
 

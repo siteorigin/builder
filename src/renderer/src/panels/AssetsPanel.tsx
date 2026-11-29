@@ -1963,7 +1963,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       <div className="panel-head">
         <h3>Assets</h3>
         {browsing && section === 'fonts' && (
-          <button className="btn btn-sm asset-add" onClick={() => setFontLibrary(true)} disabled={importing} title="Add open-licence fonts that come with SiteOrigin Builder, or any from Fontsource">
+          <button className="btn btn-sm asset-add" onClick={() => setFontLibrary(true)} disabled={importing} title="Add open-license fonts that come with SiteOrigin Builder, or any from Fontsource">
             <Library /> Font library
           </button>
         )}

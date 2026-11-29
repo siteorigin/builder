@@ -169,7 +169,7 @@ export async function planFamily(
   const base = `${JSDELIVR_NPM}${pkg}/`;
   const meta = JSON.parse((await fetchLimited(`${base}metadata.json`, TEXT_MAX, fetcher, signal)).toString('utf8')) as { family?: unknown; category?: unknown; styles?: unknown; license?: { type?: unknown } };
   const license = meta?.license?.type;
-  if (typeof license !== 'string' || !LICENSES.has(license)) throw new FontLibraryError(`${typeof meta?.family === 'string' ? meta.family : id} is not under a licence the font library can add (${typeof license === 'string' ? license : 'none given'}).`);
+  if (typeof license !== 'string' || !LICENSES.has(license)) throw new FontLibraryError(`${typeof meta?.family === 'string' ? meta.family : id} is not under a license the font library can add (${typeof license === 'string' ? license : 'none given'}).`);
   if (typeof meta.family !== 'string') throw new FontLibraryError(`Fontsource does not name the family of ${id}.`);
   // The family becomes a quoted CSS name in the generated site, so it must be one the project can hold.
   if (!FONT_FAMILY_RE.test(meta.family)) throw new FontLibraryError(`${meta.family.slice(0, 80)} has a name the site’s styles cannot use, so the font library cannot add it. Download its files and add them under another name.`);
@@ -199,7 +199,7 @@ const sourceOf = (plan: { package: string; license: string }, notice: string, fa
 export async function downloadFamily(plan: FamilyPlan, fetcher: Fetcher = platformFetch, signal?: AbortSignal): Promise<AcquiredFile[]> {
   const base = `${JSDELIVR_NPM}${plan.package}/`;
   const notice = (await fetchLimited(`${base}LICENSE`, TEXT_MAX, fetcher, signal)).toString('utf8');
-  if (!notice.trim()) throw new FontLibraryError(`${plan.family} comes with no licence text.`);
+  if (!notice.trim()) throw new FontLibraryError(`${plan.family} comes with no license text.`);
   const out: AcquiredFile[] = [];
   let total = 0;
   for (const face of plan.faces) {

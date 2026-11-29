@@ -202,7 +202,7 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
             label="Where fonts come from"
             options={[
               { value: 'bundled', label: 'Included', title: 'Families that come with SiteOrigin Builder and work offline', disabled: busy },
-              { value: 'fontsource', label: 'All of Fontsource', title: 'Every variable open-licence family on Fontsource, downloaded when added', disabled: busy }
+              { value: 'fontsource', label: 'All of Fontsource', title: 'Every variable open-license family on Fontsource, downloaded when added', disabled: busy }
             ]}
           />
           <input
@@ -283,8 +283,8 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
                 {p?.status === 'ready' && p.note && <p className="font-library-note">{p.note}</p>}
                 <p className="muted font-library-note">
                   {current.ref.source === 'bundled'
-                    ? 'Comes with SiteOrigin Builder. Adding it copies its files and licence into your project, so your site serves them itself.'
-                    : 'Downloaded from Fontsource with its licence when you add it. Your site then serves the files itself, with no requests to other sites.'}
+                    ? 'Comes with SiteOrigin Builder. Adding it copies its files and license into your project, so your site serves them itself.'
+                    : 'Downloaded from Fontsource with its license when you add it. Your site then serves the files itself, with no requests to other sites.'}
                 </p>
               </>
             )}
