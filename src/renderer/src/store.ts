@@ -869,7 +869,7 @@ export function leaveSeoView() {
 
 /**
  * Whole site chosen with a post, layout or component design open (#1961) is let go as soon as the editor shows anything
- * else: another post or none, the writer or its preview, another panel or editor mode, a layout or design opened or
+ * else: another post or none, a preview gone on elsewhere, another SEO document, panel or editor mode, a layout or design opened or
  * left, another element. Coming back starts from the open one again. An update that says its own choice (Edit and try
  * again) keeps it.
  */
@@ -881,8 +881,12 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
   const layout = (t: TemplateMode | null | undefined) => (t ? `${t.archive ? 'archive' : 'template'}:${t.collectionId}` : null);
   const sel = (r: ElementRef | null | undefined) => (r ? refKey(r) : null);
   const moved =
+    // An update that sets the composer's own choice (Edit with AI about an element, say) names its own reach.
+    'chatContextEnabled' in p ||
     ('post' in p && post(p.post) !== post(s.post)) ||
-    ('postView' in p && p.postView !== s.postView) ||
+    // A preview that goes on from the post to another address, or the SEO view choosing another document.
+    ('postPreviewAt' in p && s.postPreviewAt !== null && p.postPreviewAt !== s.postPreviewAt) ||
+    ('seoSubject' in p && (p.seoSubject ? seoSubjectKey(p.seoSubject) : null) !== (s.seoSubject ? seoSubjectKey(s.seoSubject) : null)) ||
     ('leftTab' in p && p.leftTab !== s.leftTab) ||
     ('mode' in p && p.mode !== s.mode) ||
     ('templateMode' in p && layout(p.templateMode) !== layout(s.templateMode)) ||

@@ -1155,6 +1155,8 @@ describe('in an AI turn', () => {
       // Allowed: the whole site's collection and layout tools, with the layout still the one in view.
       (req) => {
         expect(JSON.stringify(req.items.at(-1))).toMatch(/You may now change anything needed/);
+        // The request says so too, with the layout still the one in view.
+        expect(editorContext(req)).toMatchObject({ allowedScope: 'whole site', currentLayout: { owner, collectionId: 'team' } });
         expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['define_collection', 'upsert_collection_entry', 'edit_collection_layout']));
         return [call('c1', 'define_collection', { action: 'update', collectionId: 'team', fields: [{ name: 'client', type: 'string', label: 'Client' }] })];
       },
@@ -1222,9 +1224,11 @@ describe('in an AI turn', () => {
     expect(env.events.some((e) => e.message?.questions?.length)).toBe(false);
     expect(env.session.state.collections.team.settings.fields.client).toMatchObject({ type: 'string' });
     // A small model sent from the layout gets the collection tools too, whatever the request's words.
-    const small = await setup(team(), [(req) => (expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['define_collection', 'edit_collection_layout'])), finish('Looked.'))], { contextWindowTokens: 12_000, maxOutputTokens: 2000 });
+    const small = await setup(team(), [() => finish('Looked.')], { contextWindowTokens: 12_000, maxOutputTokens: 2000 });
     await small.send('Put the client under the name', { scope: 'site', template: { collectionId: 'team', entryId: 'en_ana', name: 'Team' } });
-    expect(small.adapter.requests).toHaveLength(1);
+    expect(small.adapter.requests[0].tools.map((t) => t.name)).toEqual(expect.arrayContaining(['define_collection', 'edit_collection_layout']));
+    // Its words alone would not have offered them.
+    expect(asksForCollection('Put the client under the name', team())).toBe(false);
   });
 
   it('refuses a layout request whose layout has gone, or that also names a page target', async () => {
@@ -1234,6 +1238,7 @@ describe('in an AI turn', () => {
     expect((await s.send('Change it', { ...base, template: { collectionId: 'team', archive: true, name: 'Team' } })).message).toMatch(/The Team index layout is no longer in the site/);
     expect((await s.send('Change it', { ...base, scope: 'page', template: { collectionId: 'team', name: 'Team' } })).message).toMatch(/could not be read/);
     expect((await s.send('Change it', { ...base, scope: 'site', mode: 'ask', template: { collectionId: 'team', name: 'Team' } })).message).toMatch(/could not be read/);
+    expect((await s.send('Change it', { ...base, scope: 'site', template: { collectionId: 'team', name: 'Team' }, post: { collectionId: 'team', entryId: 'en_ana', title: 'Ana' } })).message).toMatch(/could not be read/);
     expect((await s.send('Change it', { ...base, template: { collectionId: 'team', name: 'Team', entryId: 7 } as never })).message).toMatch(/could not be read/);
   });
 

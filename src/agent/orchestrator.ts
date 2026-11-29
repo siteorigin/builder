@@ -2024,6 +2024,7 @@ export class Orchestrator {
     /** What the selected part of a code component shows, read as the request started: the tools and the context say it too. */
     const partTexts = authority.kind === 'selection' ? authority.part?.texts : undefined;
     const startedOnPage = authority.kind === 'page';
+    const startedSite = authority.kind === 'site';
     /** The collection layout open on the canvas as the request was sent: what it is about, even once it may change more (#1961). */
     const shownLayout: { owner: LayoutOwner; label: string } | null =
       authority.kind === 'template'
@@ -2354,7 +2355,8 @@ export class Orchestrator {
                   : `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}) unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`,
           ...(diagnosticsRoom > 0 ? { diagnostics: diagnostics() } : {}),
           // A selection, page or component edit needs that, not the whole site; the rest is one read away if it is widened.
-          project: authority.kind !== 'site' ? compactProjectSummary(readState(), readRevision()) : projectSummary(readState(), readRevision()),
+          // As the run started: a narrow one allowed more keeps its compact summary, which its window was fitted to.
+          project: !startedSite ? compactProjectSummary(readState(), readRevision()) : projectSummary(readState(), readRevision()),
           // A page's sections whose installed components the theme has a newer version of (a site run's are in project).
           ...(authority.kind === 'page' && !ask ? withThemeUpdates(readState(), placedOnPage(readState(), authority.pageId)) : {}),
           ...(examples.length ? { workedExamples: examples } : {}),
@@ -2509,6 +2511,8 @@ export class Orchestrator {
             this.setStatus(resume);
             if (widen && (a === yes || TYPED_YES.test(a))) {
               authority = { kind: 'site' };
+              // The request's own context says so too, so its allowedScope never contradicts the answer (#1961).
+              requestItem.text = requestMessage();
               resolve(`${a}. You may now change anything needed for this request.`);
             } else if (widen) resolve(`${a}. Keep changes within ${limit}.`);
             else resolve(a);

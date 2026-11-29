@@ -616,20 +616,39 @@ describe('the whole site, chosen with a post, a layout or a component open (#196
     expect(chatContextFor(state, scope, { enabled: { page: true, scope: 'selection' }, viewport: 390, wide: true })).toEqual({ pageId: home, pageTitle: state.pages[home].title, selection: null, selectionLabel: null, component: { id: hero, name: 'Split hero' }, scope: 'site', viewport: 390 });
     // All of the component is as before: no scope, so the run keeps to its design.
     expect(chatContextFor(state, scope, { enabled: page, viewport: 390 })).not.toHaveProperty('scope');
-    expect(chatContextFor(state, scope, { enabled: { page: true, scope: 'selection' }, viewport: 390, wide: true, ask: true })).toMatchObject({ selection: heading, mode: 'ask' });
+    const asked = chatContextFor(state, scope, { enabled: { page: true, scope: 'selection' }, viewport: 390, wide: true, ask: true });
+    expect(asked).toMatchObject({ selection: heading, mode: 'ask' });
+    expect(asked).not.toHaveProperty('scope');
   });
 
   it('tries such a request again with the whole site chosen for the same target, while it is there', () => {
     const { state, home, hero } = site();
     const base = { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, scope: 'site' as const };
     const now = { pageId: home, definitionMode: null };
-    expect(retryView(state, { ...base, post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, now)).toMatchObject({ post: { entryId: 'en_spring' }, targetSite: 'post:posts/en_spring' });
+    // The page's own choice comes back narrow: the reach was the post's.
+    expect(retryView(state, { ...base, post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } }, now)).toMatchObject({ post: { entryId: 'en_spring' }, targetSite: 'post:posts/en_spring', scope: 'selection' });
     expect(retryView(state, { ...base, template: { collectionId: 'team', archive: true, name: 'Team' } }, now)).toMatchObject({ template: { archive: true }, targetSite: 'layout:archive:team' });
     expect(retryView(state, { ...base, component: { id: hero, name: 'Split hero' } }, now)).toMatchObject({ definitionMode: { definitionId: hero }, targetSite: `component:${hero}` });
     // Narrow as sent, or gone since: nothing to choose again.
     expect(retryView(state, { ...base, scope: undefined, post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring' } }, now)).not.toHaveProperty('targetSite');
     expect(retryView(state, { ...base, post: { collectionId: 'posts', entryId: 'en_gone', title: 'Gone' } }, now)).not.toHaveProperty('targetSite');
     expect(retryView(state, { ...base }, now)).not.toHaveProperty('targetSite');
+    expect(retryView(state, { ...base, mode: 'ask', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring' } }, now)).not.toHaveProperty('targetSite');
+    // A component that has gone never leaves the page on the whole site either.
+    expect(retryView(state, { ...base, component: { id: 'gone', name: 'Gone' } }, now)).toMatchObject({ scope: 'selection', missing: 'Gone' });
+  });
+
+  it('carries on a post or layout request from the whole site once its turn was allowed to change more', () => {
+    const { home } = site();
+    const base = { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+    const layout: ChatContext = { ...base, template: { collectionId: 'team', name: 'Team' } };
+    const post: ChatContext = { ...base, post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring' } };
+    expect(withGrant(layout, true)).toEqual({ ...layout, scope: 'site' });
+    expect(withGrant(post, true)).toEqual({ ...post, scope: 'site' });
+    expect(withGrant(layout, false)).toBe(layout);
+    expect(withGrant({ ...post, mode: 'ask' }, true)).toEqual({ ...post, mode: 'ask' });
+    const design: ChatContext = { ...base, component: { id: 'c', name: 'C' } };
+    expect(withGrant(design, true)).toBe(design);
   });
 });
 

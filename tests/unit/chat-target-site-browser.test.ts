@@ -38,6 +38,8 @@ const ENTRY = [
   'window.so = {',
   "  index: () => flushSync(() => setState({ templateMode: { collectionId: 'team', entryId: null, archive: true } })),",
   "  entry: () => flushSync(() => setState({ templateMode: { collectionId: 'team', entryId: 'en_ana' } })),",
+  // Edit with AI about something sets the composer's own choice, which names its own reach.
+  "  handoff: () => flushSync(() => setState({ chatContextEnabled: { page: true, scope: 'selection' } })),",
   "  idle: () => flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null, runMode: null })),",
   '};'
 ].join('\n');
@@ -153,6 +155,13 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
     expect(await chip().getAttribute('class')).toMatch(/\bsite\b/);
     const wide = await sendNext('Add a Client field and show it here');
     expect(wide).toMatchObject({ scope: 'site', template: { collectionId: 'team' } });
+    // It stays for the next message on the same layout, until something names its own reach.
+    await expect.poll(async () => chip().getAttribute('aria-label')).toMatch(/Whole site/);
+    await page.evaluate('so.handoff()');
+    await expect.poll(async () => chip().getAttribute('aria-label')).toMatch(/^What the AI may change: Team layout/);
+    await chip().click();
+    await page.getByRole('menuitemradio', { name: /^Whole site/ }).click();
+    await expect.poll(async () => chip().getAttribute('aria-label')).toMatch(/Whole site/);
     // The collection's index layout is another target: it starts from itself, and coming back does too.
     await page.evaluate('so.index()');
     await expect.poll(async () => chip().getAttribute('aria-label')).toMatch(/^What the AI may change: Team index layout/);

@@ -137,11 +137,14 @@ export function grantedScope(scope: Pick<ComposerScope, 'page' | 'selection' | '
 
 /**
  * A request carried on (Continue) in a conversation that has allowed the whole site since it was sent: an edit of its
- * page, with nothing selected, goes on from the whole site, as the composer's next one would (#1412). Anything
- * narrower, or a question, goes on as it was.
+ * page, with nothing selected, goes on from the whole site, as the composer's next one would (#1412). So does one about
+ * a post or a collection layout, which stays what it is about (#1961): the run it carries on may have been allowed to
+ * change more. Anything narrower, or a question, goes on as it was.
  */
 export function withGrant(ctx: ChatContext, wholeSite: boolean): ChatContext {
-  if (!wholeSite || ctx.scope !== 'page' || ctx.mode === 'ask' || ctx.selection || ctx.component || ctx.post || ctx.template) return ctx;
+  if (!wholeSite || ctx.mode === 'ask' || ctx.selection || ctx.component || ctx.scope === 'site') return ctx;
+  if ((ctx.post || ctx.template) && ctx.scope === undefined) return { ...ctx, scope: 'site' };
+  if (ctx.scope !== 'page' || ctx.post || ctx.template) return ctx;
   return { ...ctx, scope: 'site' };
 }
 
@@ -300,7 +303,8 @@ export function retryView(
   // Whole site chosen with its post, layout or component design open (#1961) comes back with it, while it is there.
   const key = ctx?.scope === 'site' && ctx.mode !== 'ask' && !ctx.selection ? targetKey({ post: ctx.post, template: ctx.template, component: ctx.component }) : null;
   const back = key && !view.missing && (view.post || view.template || view.definitionMode) ? key : null;
-  return back ? { ...view, targetSite: back } : view;
+  // The page's own choice starts narrow: the reach was the target's, never the page's.
+  return key ? { ...view, scope: 'selection', ...(back ? { targetSite: back } : {}) } : view;
 }
 
 function retryTarget(
