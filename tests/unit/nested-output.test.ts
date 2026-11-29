@@ -1216,7 +1216,10 @@ describe('structured data on a page with contact details and an FAQ', () => {
       const s = site();
       const contact = byTitle(s, 'Contact');
       const faq = firstOf(s, contact, 'faq.list');
-      expect(s.components[faq.definitionId].properties.structuredData, label).toMatchObject({ type: 'boolean', default: true });
+      const def = s.components[faq.definitionId];
+      // The release's code, read through its outline, or a design built in the editor, read from its own tree.
+      expect(def.kind, label).toBe(label === 'shipped' ? 'code' : 'managed');
+      expect(def.properties.structuredData, label).toMatchObject({ type: 'boolean', default: true });
       const items = faq.props.items as Array<{ question: string; answer: string }>;
       // A new placement stores the default, on; one without the value takes the property's default.
       expect(faq.props.structuredData, label).toBe(true);
@@ -1226,8 +1229,9 @@ describe('structured data on a page with contact details and an FAQ', () => {
       faq.props.structuredData = false;
       const { head, body } = await renderPage(s, contact);
       expect(ofType(head, 'FAQPage'), label).toEqual([]);
-      expect(ofType(head, 'Question'), label).toEqual([]);
+      expect(head, label).not.toContain('"Question"');
       expect(shownText(body), label).toContain(items[0].question);
+      expect(shownText(body), label).toContain(items[0].answer);
     }
   });
 
@@ -1240,7 +1244,9 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const t = result.state;
     const syllabus = t.pages[contact.id].nodes[result.results[0].nodeId as string] as InstanceNode;
     syllabus.props = { ...syllabus.props, structuredData: false, items: [{ id: 'm1', question: 'Week 1: Clay bodies', answer: 'Wedging, throwing and trimming.' }] };
-    const [faqPage] = ofType((await renderPage(t, t.pages[contact.id] as PageDoc)).head, 'FAQPage');
+    const { head, body } = await renderPage(t, t.pages[contact.id] as PageDoc);
+    expect(shownText(body)).toContain('Week 1: Clay bodies');
+    const [faqPage] = ofType(head, 'FAQPage');
     expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: i.answer } })));
   });
 
