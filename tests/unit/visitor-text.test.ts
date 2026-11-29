@@ -208,16 +208,23 @@ describe('the generated wording', () => {
     s = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'ur' }, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en-GB' });
     const consent = ['consentTitle', 'consentMessage', 'consentAccept', 'consentReject', 'consentSettings'];
     const all = (drop: string[], banner = false) => VISITOR_TEXT_KEYS.filter((k) => !drop.includes(k) && (banner || !consent.includes(k)));
-    // No Light/Dark switch and no consent banner on this site, so their words go nowhere, English or not.
-    expect(english(s)).toEqual({ sv: all(['menu', 'themeToggle']), ur: all(['themeToggle']) });
+    // No Light/Dark switch, language selector or consent banner on this site, so their words go nowhere, English or not.
+    expect(english(s)).toEqual({ sv: all(['menu', 'themeToggle', 'languages']), ur: all(['themeToggle', 'languages']) });
     s = apply(s, { type: 'token.setColorScheme', mode: 'toggle' });
+    expect(english(s)).toEqual({ sv: all(['menu', 'languages']), ur: all(['languages']) });
+    // The selector's name goes to a site that shows it on some page: one turned on with no page in two languages has none.
+    s = apply(s, { type: 'site.update', languageSelector: true });
+    expect(english(s)).toEqual({ sv: all(['menu', 'languages']), ur: all(['languages']) });
+    s = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, linkTranslationTo: byTitle(s, 'Contact').id });
     expect(english(s)).toEqual({ sv: all(['menu']), ur: all([]) });
     // A site that shows the consent banner says its words too.
     const asking = apply(s, { type: 'site.update', privacyConsent: true, integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } });
     expect(english(asking)).toEqual({ sv: all(['menu'], true), ur: all([], true) });
+    s = apply(s, { type: 'site.update', languageSelector: false });
+    expect(english(s)).toEqual({ sv: all(['menu', 'languages']), ur: all(['languages']) });
     // Languages with wording of their own say none of it in English, and the export carries their words.
     s = apply(s, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'es' }, { type: 'page.update', pageId: Object.values(s.pages).find((p) => !['About', 'Contact'].includes(p.title))!.id, language: 'zh-TW' });
-    expect(english(s)).toEqual({ sv: all(['menu']), ur: all([]) });
+    expect(english(s)).toEqual({ sv: all(['menu', 'languages']), ur: all(['languages']) });
     const js = generateProject(s).get(`${RUNTIME_DIR}/visitor-text.js`)!;
     expect(js).toContain('Saltar al contenido');
     expect(js).toContain('跳至內容');
@@ -586,7 +593,8 @@ async function prerender(files: Map<string, string>): Promise<(route: string) =>
         load(id) {
           if (id === '\0entry') return entry;
           if (id === '\0empty') return { code: '', moduleType: 'js' };
-          if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
+          // Published at the site root, unless a test sets the base path it is published under.
+          if (id === '\0$app/paths') return "export const resolve = (p) => (globalThis.__base ?? '') + p; export const asset = (p) => '/' + p; export const base = '';";
           // The page being prerendered, which the test sets before each render.
           if (id === '\0$app/state') return "export const page = { get route() { return { id: globalThis.__route }; }, get url() { return new URL('https://site.test' + globalThis.__route); } };";
           if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
@@ -677,6 +685,77 @@ describe('English wording on a page in Swedish or Urdu, as the export prerenders
     // The skip link on that page is marked too, without the layout naming a language.
     const s2 = generateProject(s);
     expect((await prerender(s2))('/')).toContain('<a class="so-skip-link" href="#main" lang="en" data-search-ignore="">Skip to content</a>');
+  });
+});
+
+describe('the visitor’s language selector, as the export prerenders it (issue #1868)', () => {
+  mkdirSync(resolve('.tmp'), { recursive: true });
+  const base = globalThis as unknown as { __base?: string };
+  afterAll(() => delete base.__base);
+  /** The selector on a page's HTML, without the white space between its tags; "" when it shows none. */
+  const selector = (html: string) => (/<nav class="so-language-selector"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '').replace(/>\s+</g, '><');
+
+  /** An English site whose sessions page (About) has an Arabic and an Urdu version, and whose Home has its own Arabic one. */
+  function sessionsSite() {
+    let s = fresh();
+    const copy = (title: string, pageId: string) => {
+      const res = applyOperations(s, [{ type: 'page.duplicate', pageId, title }]);
+      s = res.state;
+      return (res.results[0] as { pageId: string }).pageId;
+    };
+    const about = byTitle(s, 'About').id;
+    const ar = copy('الجلسات', about);
+    const ur = copy('سیشن', about);
+    const arHome = copy('الرئيسية', s.site.homePageId);
+    s = apply(
+      s,
+      { type: 'page.update', pageId: ar, route: '/ar/جلسات/', language: 'ar', linkTranslationTo: about },
+      { type: 'page.update', pageId: ur, route: '/ur/sessions/', language: 'ur', linkTranslationTo: about },
+      { type: 'page.update', pageId: arHome, route: '/ar/', language: 'ar', linkTranslationTo: s.site.homePageId }
+    );
+    return { s, ids: { about, ar, ur, arHome } };
+  }
+
+  it('lists the page in each language it is published in, each named in its own, under the base path', async () => {
+    const { s: off } = sessionsSite();
+    // Off unless the author turns it on.
+    expect(generateProject(off).get('src/routes/+layout.svelte')).not.toContain('so-language-selector');
+    const s = apply(off, { type: 'site.update', languageSelector: true });
+    const files = generateProject(s);
+    const page = await prerender(files);
+    base.__base = '/club';
+    const en = '<a href="/club/about/" lang="en" hreflang="en" dir="ltr">English</a>';
+    const ar = '<a href="/club/ar/جلسات/" lang="ar" hreflang="ar" dir="rtl">العربية</a>';
+    const ur = '<a href="/club/ur/sessions/" lang="ur" hreflang="ur" dir="rtl">اردو</a>';
+    const current = (link: string) => link.replace(/^<a href="[^"]*"/, '<span class="so-language-selector__current" aria-current="page"').replace(/ hreflang="[^"]*"/, '').replace(/<\/a>$/, '</span>');
+    const nav = (label: string, ...items: string[]) => `<nav class="so-language-selector" ${label} data-search-ignore=""><ul class="so-language-selector__list">${items.map((i) => `<li>${i}</li>`).join('')}</ul></nav>`;
+    // In page order, the same on every version. The landmark is named in the page's language; Urdu has no built-in
+    // wording, so its name is English, and says so.
+    expect(selector(page(routeId('/about/')))).toBe(nav('aria-label="Language"', current(en), ur, ar));
+    expect(selector(page(routeId('/ar/جلسات/')))).toBe(nav('aria-label="اللغة"', en, ur, current(ar)));
+    expect(selector(page(routeId('/ur/sessions/')))).toBe(nav('aria-label="Language" lang="en"', en, current(ur), ar));
+    // Home's own set of versions is listed on Home's versions, never on the sessions pages; a page in one language has none.
+    expect(selector(page('/'))).toBe(nav('aria-label="Language"', current('<a href="/club/" lang="en" hreflang="en" dir="ltr">English</a>'), '<a href="/club/ar/" lang="ar" hreflang="ar" dir="rtl">العربية</a>'));
+    expect(selector(page(routeId(byTitle(s, 'Contact').route)))).toBe('');
+    // It sits just before the shared header, after the skip link.
+    const html = page(routeId('/about/'));
+    expect(html.indexOf('so-skip-link')).toBeLessThan(html.indexOf('so-language-selector'));
+    expect(html.indexOf('so-language-selector')).toBeLessThan(html.indexOf('<header'));
+    expect(files.get(`${STYLES_DIR}/site.css`)).toContain('.so-language-selector');
+    expect(generateProject(off).get(`${STYLES_DIR}/site.css`)).not.toContain('.so-language-selector');
+  });
+
+  it('leaves out a draft version and every page that hides the shared header shows none, while its versions still list it', async () => {
+    const { s: made, ids } = sessionsSite();
+    let s = apply(made, { type: 'site.update', languageSelector: true }, { type: 'page.update', pageId: ids.ur, showHeader: false });
+    let page = await prerender(generateProject(s));
+    base.__base = '';
+    expect(selector(page(routeId('/ur/sessions/')))).toBe('');
+    expect(selector(page(routeId('/about/')))).toContain('href="/ur/sessions/"');
+    s = apply(s, { type: 'page.update', pageId: ids.ur, showHeader: true, draft: true });
+    page = await prerender(generateProject(s));
+    expect(selector(page(routeId('/about/')))).not.toContain('/ur/sessions/');
+    expect(selector(page(routeId('/about/')))).toContain('href="/ar/جلسات/"');
   });
 });
 

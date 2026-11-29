@@ -74,7 +74,7 @@ describe('the page and redirect tools a small model is offered', () => {
   it('offers the site and page settings in the macro tools to a focused run alone (#1950)', () => {
     const state = createStarterState('business', 'Riverside Studio', false);
     const props = (r: ReturnType<typeof toolsForRun>, name: string) => Object.keys((r.tools.find((t) => t.name === name)!.parameters as { properties: Record<string, unknown> }).properties);
-    const settings = { update_site_brand: ['colorScheme', 'regenerateDarkPalette', 'favicon', 'direction', 'headerMenuOrder', 'notFoundHeading'], update_site_seo: ['favicon', 'search'], upsert_page_with_sections: ['showHeader', 'showFooter', 'searchHidden', 'preferStaticHtml'] };
+    const settings = { update_site_brand: ['colorScheme', 'regenerateDarkPalette', 'favicon', 'direction', 'headerMenuOrder', 'languageSelector', 'notFoundHeading'], update_site_seo: ['favicon', 'search'], upsert_page_with_sections: ['showHeader', 'showFooter', 'searchHidden', 'preferStaticHtml'] };
     const small = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
     // A large model sends them as operations, so its window keeps the room for reads.
     const large = toolsForRun({ state, selection: null, capabilities: native, codeEnabled: true, definitionOps: true });
