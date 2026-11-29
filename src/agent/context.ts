@@ -18,13 +18,13 @@ import { childLists, displayName, enclosingRepeatProp, getTree, subtreeIds } fro
 import { slotDecl } from '@engine/slots';
 import { shownSlots } from '@engine/theme-updates';
 import { TABLE_LIMITS } from '@engine/table';
-import { effectiveTokens, isDraftPage, notFoundLanguageSections } from '@generator/index';
+import { effectiveTokens, isDraftPage, notFoundLanguageSections, publishedState } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict } from '@generator/static-pages';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { catalogueEntries, getTheme } from '@catalogue/index';
 import { hasCollections } from '@shared/entry-feed';
 import { collectionHasBody, collectionKind, hasArchivePages, hasDetailPages, inSiteFeed, isDraftEntry, isSyncedCollection, keptPublishedAddresses, pagesPrefix, siteEntries } from '@shared/collections';
-import { loopText, redirectRecord, redirectSourceProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
+import { loopText, redirectRecord, VIA_SHOWN, redirectSourceProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
 import { redirectHost } from '@generator/host-redirects';
 import { MAX_RESULT_CHARS } from './result';
 import { archivePages } from '@shared/archives';
@@ -246,7 +246,11 @@ export const REDIRECTS_LISTED = 100;
 
 /** Why an old address sends visitors nowhere, in words. */
 function redirectProblemText(p: Exclude<RedirectProblem, { kind: 'chain' }>): string {
-  if (p.kind === 'loop') return `goes round in a loop: ${loopText(p.cycle, p.from)}`;
+  if (p.kind === 'loop') {
+    // A loop of however many old addresses takes as little room as a chain does: its first few are named.
+    const round = loopText(p.cycle, p.from).split(' → ');
+    return `goes round in a loop: ${round.length > VIA_SHOWN + 1 ? `${round.slice(0, VIA_SHOWN).join(' → ')} → … (${p.cycle.length} addresses in all)` : round.join(' → ')}`;
+  }
   if (p.kind === 'missing') return `leads to ${p.to}, which the site does not have`;
   if (p.kind === 'self') return 'leads to itself';
   return 'leads to something that is not an address of the site';
@@ -271,8 +275,12 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
   const holders = Object.values(state.pages).filter((p) => !isDraftPage(state, p));
   const pageAt = new Set(holders.map((p) => p.route.toLowerCase()));
   const entries = siteEntries({ ...state, pages: Object.fromEntries(holders.map((p) => [p.id, p])) });
-  const entryAt = new Set(entries.map((e) => e.route.toLowerCase()));
+  const entryAt = new Map(entries.map((e) => [e.route.toLowerCase(), e]));
   const entryIds = new Set(entries.map((e) => e.entry.id));
+  // What an export serves when the site has drafts: publishedState works the redirects out again without them, and
+  // can leave out one the first pass kept (an archive page back at its address once a draft's redirect is gone).
+  const site = publishedState(state);
+  const exported = site === state ? null : new Set(resolveRedirects(site, 'website').live.map((l) => l.from.toLowerCase()));
   const held = new Set<string>();
   // A collection's archive pages, by address, worked out only when a redirect to another address might be at one.
   let archiveAt: Set<string> | undefined;
@@ -293,9 +301,11 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
       : pageAt.has(key)
         ? 'a page has this address now, so visitors get the page'
         : entryAt.has(key)
-          ? 'an entry has this address now, so visitors get the entry'
+          ? isDraftEntry(entryAt.get(key)!.entry)
+            ? 'a draft entry has this address, and the website leaves this redirect out with it'
+            : 'an entry has this address now, so visitors get the entry'
           : held.has(key)
-            ? 'an earlier redirect has this address'
+            ? 'an earlier redirect has this address (update and remove change the first one kept at an address)'
             : rule.pageId !== undefined && !Object.hasOwn(state.pages, rule.pageId)
               ? 'the page it leads to is gone'
               : rule.entryId !== undefined && !entryIds.has(rule.entryId)
@@ -311,6 +321,7 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
       if (at) {
         Object.assign(row, { leadsTo: at.to, title: at.title, ...(at.hops ? { via: at.via } : {}) });
         if ((at.page && isDraftPage(state, at.page)) || (at.entry && isDraftEntry(at.entry.entry))) row.inactive = 'it leads to a draft, so the website leaves it out until that is published';
+        else if (exported && !exported.has(key)) row.inactive = 'the published website has something else at this address, so it leaves this redirect out';
       } else if (problem) row.problem = redirectProblemText(problem);
     }
     return row;

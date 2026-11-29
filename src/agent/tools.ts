@@ -1729,6 +1729,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
   switch (name as ToolName) {
     case 'read_project': {
       const a = args as z.infer<(typeof TOOL_ARGS)['read_project']>;
+      // Each argument goes with the section it reads, never silently ignored.
+      if (a.offset !== undefined && !a.sections?.includes('redirects')) return toolError('INVALID_ARGUMENT', 'offset goes on reading redirects: send it with sections ["redirects"].');
+      if ((a.language !== undefined || a.keys !== undefined) && a.sections?.includes('redirects')) return toolError('INVALID_ARGUMENT', 'language and keys read visitorText: send them with sections ["visitorText"], not with redirects.');
       // The site's own code is read alone, so no summary beside it can push it past what one result holds.
       if (a.sections?.includes('siteCode')) {
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read siteCode on its own: sections ["siteCode"]. Read the other sections in another call.');
@@ -1745,7 +1748,6 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read redirects on its own: sections ["redirects"]. Read the other sections in another call.');
         return { ok: true, content: { revision: host.revision(), redirects: redirectsRead(state, a.offset ?? 0) } };
       }
-      if (a.offset !== undefined) return toolError('INVALID_ARGUMENT', 'offset goes on reading redirects: send it with sections ["redirects"].');
       const out: Record<string, unknown> = projectSummary(state, host.revision());
       if (a.sections?.includes('tokens')) {
         out.tokens = tokensSummary(state);
