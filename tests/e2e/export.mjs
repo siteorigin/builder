@@ -1036,7 +1036,8 @@ const siteList = listing(staticZip);
 if (!siteList.error) {
   assert.ok(siteList.stdout.split('\n').includes('about/index.html'), 'the site ZIP holds the prerendered pages at its root');
   assert.ok(siteList.stdout.split('\n').includes('404.html'), 'the site ZIP holds the not-found page at its root');
-  assert.match(spawnSync('unzip', ['-p', staticZip, '404.html'], { encoding: 'utf8' }).stdout, /<h1[^>]*>Page not found<\/h1>/, 'the site ZIP holds the whole not-found page');
+  // Svelte's hydration markers sit around the heading's text: read it without them.
+  assert.match(spawnSync('unzip', ['-p', staticZip, '404.html'], { encoding: 'utf8' }).stdout.replace(/<!--[\s\S]*?-->/g, ''), /<h1[^>]*>Page not found<\/h1>/, 'the site ZIP holds the whole not-found page');
   const sourceList = listing(sourceZip).stdout.split('\n');
   assert.ok(sourceList.includes('harbour-lane-studio-source/package.json'), 'the source ZIP holds the project in one named folder');
   const siteEntries = siteList.stdout.split('\n');
@@ -1332,7 +1333,7 @@ if (BUILD) {
   assert.ok(existsSync(join(sourceOut, 'build', 'index.html')), 'the standalone build writes build/index.html');
   assert.ok(existsSync(join(sourceOut, 'build', 'about', 'index.html')), 'the standalone build prerenders nested routes');
   const standalone404 = readFileSync(join(sourceOut, 'build', '404.html'), 'utf8');
-  assert.match(standalone404, /<h1[^>]*>Page not found<\/h1>/, 'the standalone build writes the not-found page');
+  assert.match(standalone404.replace(/<!--[\s\S]*?-->/g, ''), /<h1[^>]*>Page not found<\/h1>/, 'the standalone build writes the not-found page');
   assert.doesNotMatch(standalone404, /(?:href|src)="\.\.?\/|new URL\("\.|import\(["']\./, 'the standalone build writes a not-found page that works at any address');
   assert.ok(files(join(sourceOut, 'build')).some((f) => /lora.*\.woff2$/i.test(f)), 'the standalone build includes the chosen font');
   checkBuiltPosts(join(sourceOut, 'build'), 'standalone build');

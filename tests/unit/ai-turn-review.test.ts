@@ -635,6 +635,16 @@ describe('the chat card and History’s words for an earlier AI turn (issue 164)
     expect(stepChanges([{ path: 'src/lib/siteorigin/custom/Thing.svelte', before: 'null', after: '<p>x</p>' }], s.state)).toEqual([{ owner: 'Thing', property: 'Component code', change: 'changed' }]);
   });
 
+  it('#1910: names a change to the not-found page’s wording, in any language, apart from the rest of the site’s wording', async () => {
+    const { s } = await make();
+    const site = (visitorText?: unknown) => ({ ...s.state.site, visitorText });
+    const change = (before: unknown, after: unknown) => stepChanges([{ path: 'siteorigin/site.json', before: site(before), after: site(after) }], s.state).find((c) => c.property.endsWith('wording'))?.property;
+    expect(change(undefined, { ur: { notFoundHeading: 'صفحہ نہیں ملا' } })).toBe('Not-found page wording');
+    expect(change({ en: { menu: 'Menu', notFoundHeading: 'Lost?' } }, { en: { menu: 'Menu' } })).toBe('Not-found page wording');
+    expect(change(undefined, { ur: { notFoundHeading: 'صفحہ نہیں ملا', menu: 'مینو' } })).toBe('Site wording');
+    expect(change({ en: { menu: 'Menu' } }, { en: { menu: 'Open' } })).toBe('Site wording');
+  });
+
   it('words a value changed, removed, and one with no single value', () => {
     expect(stepChangeText({ owner: 'Site settings', property: 'Site name', change: 'changed', before: 'A', after: 'B' })).toBe('Site settings · Site name: “A” → “B”');
     expect(stepChangeText({ owner: 'Header', property: 'Link', change: 'removed', before: 'Staff picks' })).toBe('Header · Link: removed “Staff picks”');

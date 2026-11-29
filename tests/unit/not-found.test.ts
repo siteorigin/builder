@@ -181,11 +181,13 @@ describe('not-found page wording', () => {
   });
 
   it('#1910: has wording in each language: the author’s for it, then for its primary language, then the built-in wording', () => {
-    const site = { language: 'en', visitorText: { en: { notFoundHeading: 'Lost?' }, ur: { notFoundHeading: 'صفحہ نہیں ملا' }, 'ar-eg': { notFoundLinkLabel: 'الرئيسية' } } };
+    const site = { language: 'en', visitorText: { en: { notFoundHeading: 'Lost?' }, ur: { notFoundHeading: 'صفحہ نہیں ملا' }, 'ar-eg': { notFoundLinkLabel: 'الرئيسية' }, ar: { notFoundLinkLabel: 'العودة' } } };
     expect(notFoundCopy(site)).toEqual({ ...NOT_FOUND_DEFAULTS, heading: 'Lost?' });
     expect(notFoundCopy(site, 'ur')).toEqual({ ...NOT_FOUND_DEFAULTS, heading: 'صفحہ نہیں ملا' });
     expect(notFoundCopy(site, 'ur-PK').heading).toBe('صفحہ نہیں ملا');
+    // The exact language's wording comes ahead of its primary language's.
     expect(notFoundCopy(site, 'ar-EG')).toEqual({ heading: 'الصفحة غير موجودة', message: notFoundCopy({}, 'ar').message, linkLabel: 'الرئيسية' });
+    expect(notFoundCopy(site, 'ar-MA').linkLabel).toBe('العودة');
     expect(notFoundCopy(site, 'he').heading).toBe('הדף לא נמצא');
   });
 
@@ -203,6 +205,12 @@ describe('not-found page wording', () => {
     const cleared = applyOperations(set, [{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: '', notFoundMessage: '  ', notFoundLinkLabel: '' } } }]).state;
     expect(notFoundCopy(cleared.site)).toEqual(NOT_FOUND_DEFAULTS);
     expect(JSON.parse(JSON.stringify(cleared.site))).not.toHaveProperty('visitorText');
+    // Clearing one language's wording leaves the others'.
+    const kept = applyOperations(one, [{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: '', notFoundMessage: '', notFoundLinkLabel: '' } } }]).state;
+    expect(kept.site.visitorText).toEqual({ ur: { notFoundHeading: 'صفحہ نہیں ملا' } });
+    // A message as long as its limit is kept whole, past the 300 characters of the rest of the visitor text.
+    const long = 'x'.repeat(400);
+    expect(notFoundCopy(applyOperations(s, [{ type: 'site.update', visitorText: { language: 'en', text: { notFoundMessage: long } } }]).state.site).message).toBe(long);
     // Each piece keeps its own limit, beyond the rest of the visitor text's.
     const text = (t: Record<string, string>) => ({ type: 'site.update', visitorText: { language: 'en', text: t } });
     expect(validateOperation(text({ notFoundHeading: 'Lost?', notFoundMessage: '', notFoundLinkLabel: 'Home' })).ok).toBe(true);
@@ -222,6 +230,8 @@ describe('a check of the pages after a change to the not-found wording', () => {
     expect(reach({ notFoundHeading: 'Lost?', notFoundLinkLabel: 'Home' })).toMatchObject({ shared: false, unreachable: new Set(['not-found']) });
     expect(reach({ notFoundHeading: 'Lost?', menu: 'Open menu' })).toMatchObject({ shared: true, unreachable: new Set(['not-found']) });
     expect(reach({ menu: 'Open menu' })).toMatchObject({ shared: true, unreachable: new Set() });
+    // The site's name, changed in the same operation, still shows on every page.
+    expect(visibleReach([{ type: 'site.update', name: 'Other Studio', visitorText: { language: 'en', text: { notFoundHeading: 'Lost?' } } }], s)).toMatchObject({ shared: true, unreachable: new Set(['not-found']) });
   });
 });
 

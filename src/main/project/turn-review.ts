@@ -10,6 +10,7 @@ import { displayName } from '@engine/tree';
 import { codeImports } from '@engine/code-imports';
 import { publicUrl } from '@shared/public-url';
 import { BRIEF_FILE } from '@shared/brief';
+import { isNotFoundTextKey } from '@shared/visitor-text';
 import { CUSTOM_SOURCE_RE, DOC_DIR, MANIFEST_FILE, collectionDocPath, collectionPathOf, componentDocPath, entryDocPath, sourcePathOf } from './documents';
 
 /** A document's two versions: absent (null) when the step added or deleted it. Each is the parsed document. */
@@ -152,6 +153,18 @@ function pageChanges(a: Obj | null, b: Obj | null, state: ProjectState): StepCha
   return out;
 }
 
+/** Whether every piece of visitor text that changed, in any language, is the not-found page's. */
+function notFoundWordingOnly(a: unknown, b: unknown): boolean {
+  const all = (v: unknown) => (isObj(v) ? (v as Record<string, unknown>) : {});
+  const [x, y] = [all(a), all(b)];
+  const changed: string[] = [];
+  for (const code of new Set([...Object.keys(x), ...Object.keys(y)])) {
+    const [p, q] = [all(x[code]), all(y[code])];
+    for (const key of new Set([...Object.keys(p), ...Object.keys(q)])) if (!same(p[key], q[key])) changed.push(key);
+  }
+  return changed.length > 0 && changed.every(isNotFoundTextKey);
+}
+
 const SITE_FIELDS: Array<[string, string]> = [
   ['name', 'Site name'],
   ['description', 'Description'],
@@ -174,7 +187,7 @@ function siteChanges(a: Obj, b: Obj, state: ProjectState): StepChange[] {
     if (!same(kept(p, q), kept(q, p))) out.push({ owner, property: 'Page order', change: 'changed' });
   }
   if (!same(a.redirects, b.redirects)) out.push({ owner, property: 'Old addresses', change: 'changed' });
-  if (!same(a.visitorText, b.visitorText)) out.push({ owner, property: 'Site wording', change: 'changed' });
+  if (!same(a.visitorText, b.visitorText)) out.push({ owner, property: notFoundWordingOnly(a.visitorText, b.visitorText) ? 'Not-found page wording' : 'Site wording', change: 'changed' });
   if (!same(a.deployTarget, b.deployTarget)) out.push({ owner, property: 'Deployment', change: 'changed' });
   const shell = (s: Obj, part: 'header' | 'footer') => (isObj(s.shell) && isObj(s.shell[part]) ? (s.shell[part] as unknown as NodeTree) : undefined);
   for (const [part, name] of [

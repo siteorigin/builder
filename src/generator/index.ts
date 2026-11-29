@@ -5136,7 +5136,9 @@ function segment(part) {
  * gives it under the site's root, starts the path whole segment by whole segment. \`/ar-news/x\` is not under \`/ar\`.
  */
 export function missingSection(pathname, resolve) {
-	const parts = (path) => String(path).split('/').filter((part) => part && part !== '.').map(segment);
+	// Only the slashes at either end are dropped (and a leading "." of an address relative to the page): an empty
+	// segment inside the path (\`/ar//eg/\`) is part of the address, as the host has it.
+	const parts = (path) => String(path).replace(/^[.]?[/]+|[/]+$/g, '').split('/').map(segment);
 	const path = parts(pathname);
 	for (const section of SECTIONS) {
 		const prefix = parts(resolve(section.route));

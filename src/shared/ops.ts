@@ -815,7 +815,7 @@ export const OPERATION_SCHEMAS = {
               if (value.length > visitorTextLimit(key)) ctx.addIssue({ code: 'custom', path: [key], message: `${key} can be at most ${visitorTextLimit(key)} characters.` });
           })
           .describe(
-            `Wording by key (${VISITOR_TEXT_KEYS.join(', ')}), each at most ${VISITOR_TEXT_LIMIT} characters (notFoundHeading ${NOT_FOUND_LIMITS.notFoundHeading}, notFoundMessage ${NOT_FOUND_LIMITS.notFoundMessage}, notFoundLinkLabel ${NOT_FOUND_LIMITS.notFoundLinkLabel}). "" goes back to the wording used without it. {braced} names are filled in.`
+            `Wording by key (${VISITOR_TEXT_KEYS.join(', ')}). At most ${VISITOR_TEXT_LIMIT} characters each, except notFoundHeading ${NOT_FOUND_LIMITS.notFoundHeading}, notFoundMessage ${NOT_FOUND_LIMITS.notFoundMessage} and notFoundLinkLabel ${NOT_FOUND_LIMITS.notFoundLinkLabel}. "" goes back to the wording used without it. {braced} names are filled in.`
           )
       })
       .optional()
