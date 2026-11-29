@@ -56,7 +56,7 @@ const scope = z.enum(STYLE_SCOPES).describe(`Responsive scope. "base" applies at
 const styleState = z
   .enum(STYLE_STATES)
   .describe(
-    '"hover", "focus" (keyboard) or "active" (pressed); omit for the resting style. A state sets only color, background, border, radius, shadow and opacity. "groupHover" and "groupFocus" follow the nearest interaction group around the element (a card marked with interactionGroup): hovered, or holding focus anywhere inside; they can also shift, scale and rotate it.'
+    '"hover", "focus" (keyboard) or "active" (pressed); omit for the resting style. A state sets only color, background, border, radius, shadow and opacity; hover and focus may also shift and scale it. "groupHover" and "groupFocus" follow the nearest interaction group around the element (a card marked with interactionGroup): hovered, or holding focus anywhere inside; they can also shift, scale and rotate it.'
   );
 /** A web font's face. The family becomes a CSS font-family name, so only plain characters are allowed. */
 const FONT_FACE = z.object({

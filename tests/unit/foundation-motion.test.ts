@@ -67,6 +67,8 @@ describe('Foundation parts that lift and zoom', () => {
       expect(def('media.gallery').source).toContain("<figure class={['gallery__figure', so_o?.item, so_oi?.[item.id]?.item]}>");
       expect(def('team.grid').parts.card).toMatchObject({ nodeId: 'card', list: 'people' });
       expect(def('team.grid').source).toContain("<li class={['team__member', so_o?.card, so_oi?.[person.id]?.card]}>");
+      // A carousel's track clips above and below, so it keeps room there for a lifted slide without moving the section.
+      expect(def('media.carousel').source).toMatch(/\.carousel__track\) \{[^}]*padding-block: var\(--so-space-sm\);\s*margin-block: calc\(-1 \* var\(--so-space-sm\)\);/);
     });
   }
 });
@@ -113,6 +115,7 @@ describe('a Gallery that opens its pictures full size lifts on hover', () => {
     // Keyboard focus reaches the item through the link around it, which opens the picture.
     expect(css).toMatch(new RegExp(`\\.${one}:where\\(:focus-visible, \\.so-action:focus-visible > \\*\\)[^{]*\\{[^}]*--_so-translate-y: -6px`));
     expect(css).toMatch(new RegExp(`\\.${item}[^{]*\\{[^}]*transition-property: translate, scale, rotate, transform`));
+    expect(css).toMatch(new RegExp(`\\.${item}[^{]*\\{[^}]*transition-duration: 200ms`));
   });
 
   it('refuses a lift on press, which changes only how the item looks', () => {

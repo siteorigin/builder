@@ -74,7 +74,8 @@ describe('agent instructions match the tool definitions (#815)', () => {
   });
 
   it('names what a hover, focus or press may style the same way everywhere, from STATE_STYLE_PROPS', async () => {
-    const words = `${stateLabels.slice(0, -1).join(', ')} and ${stateLabels.at(-1)}`;
+    // Hover and focus may also lift or zoom the element (#2061); a press keeps to how it looks.
+    const words = `${stateLabels.slice(0, -1).join(', ')} and ${stateLabels.at(-1)}; hover and focus may also shift and scale it`;
     expect(stateLabels).toEqual(expect.arrayContaining(['background image', 'backdrop blur']));
     expect(SELECTION_DESCRIPTIONS.style_selected_element).toContain(`(${words})`);
     expect(DEFINITION_DESCRIPTIONS.style_definition_element).toContain(`(${words})`);
