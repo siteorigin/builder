@@ -15,7 +15,7 @@ import { detachedClasses, effectiveTokens, keepWeakerHides, nodeAxes, nodeClass,
 import { placementStart } from './detach';
 import { paintsPicture } from '@generator/background';
 import { displayName } from './tree';
-import { rulesOf, themeFontRules, themePaintRules, type ThemeLayoutRules } from './theme-layout-rules';
+import { rulesOf, themeFontRules, themePaintRules, type FontRules, type ThemeLayoutRules } from './theme-layout-rules';
 import { siteGlobalCss } from '@shared/site-code';
 import type { Diagnostic } from './validate';
 import type { Keeper } from './validation-cache';
@@ -186,7 +186,7 @@ function lowest(fg: Rgba, ground: Ground): { ratio: number; at: Worst } {
 }
 
 const HEADING = /^h[1-6]$/;
-/** The most nodes one tree's check reads, a placement's design and list items included: past it, the rest is not read. */
+/** The most nodes one placement's check reads, its design's list items and slots included: past it, the rest is not read. */
 const MAX_WORK = 20_000;
 const TEXT_TAG_SET = new Set<string>(TEXT_TAGS);
 
@@ -230,7 +230,8 @@ function richHeading(n: TextView): boolean {
 function mayBeLarge(n: TextView, p: Paint): boolean {
   if (richHeading(n)) return true;
   const heading = typeof n.tag !== 'string' || HEADING.test(n.tag);
-  if (p.px === undefined) return heading;
+  // The theme's own size, made bold by a rule this can't read, may be large enough (a 20px body text).
+  if (p.px === undefined) return heading || p.weight === null;
   if (p.px === null) return true;
   return p.px >= 24 || (p.px >= 18.66 && (p.weight === undefined ? heading : p.weight === null || p.weight >= 700));
 }
@@ -330,7 +331,7 @@ interface Finding {
 }
 
 /** The rules a stylesheet may set text's size and weight by (see FontRules): the theme's and the site's own together. */
-type Fonts = { size: ThemeLayoutRules; weight: ThemeLayoutRules; anySize: ThemeLayoutRules; anyWeight: ThemeLayoutRules };
+type Fonts = { theme: FontRules; site: FontRules };
 
 /** What every tree's check reads of the site: its stylesheets, palettes, and whether the page starts as contrast.ts assumes. */
 interface Context {
@@ -343,6 +344,30 @@ interface Context {
   body: boolean;
 }
 
+/**
+ * Whether a stylesheet (comments taken out) may paint the page itself: a rule whose subject is the document, the body,
+ * the main landmark or every element, with a colour or background anywhere in its block (a media query nested in it
+ * included).
+ */
+function paintsPage(css: string): boolean {
+  const open: Array<{ selector: string; start: number }> = [];
+  let from = 0;
+  for (let i = 0; i < css.length; i++) {
+    const ch = css[i];
+    if (ch === '{') {
+      open.push({ selector: css.slice(from, i).trim(), start: i + 1 });
+      from = i + 1;
+    } else if (ch === '}') {
+      const block = open.pop();
+      from = i + 1;
+      if (!block) continue;
+      const page = block.selector.split(',').some((one) => /(^|[\s>+~])(html|body|main|:root|#main|\*)((\[[^\]]*\])|([.#:][\w-]+(\([^)]*\))?))*\s*$/i.test(one.trim()));
+      if (page && /(^|[;{\s])(color|background(-color|-image)?)\s*:/i.test(css.slice(block.start, i))) return true;
+    } else if (ch === ';') from = i + 1;
+  }
+  return false;
+}
+
 /** Text an element's colours make hard to read, in every page and the shared header and footer. */
 export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): Diagnostic[] {
   const shared = (): Context | null => {
@@ -351,20 +376,18 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
     const site = siteGlobalCss(state.site);
     // One that sets a site style's variable paints every colour that follows it otherwise than the palette says: nothing
     // is measured.
-    if (/--so-[\w-]*\s*:/.test(site)) return null;
+    const plain = site.replace(/\/\*[\s\S]*?(\*\/|$)/g, ' ');
+    if (/--so-[\w-]*\s*:/.test(plain)) return null;
     let theme: ThemeLayoutRules;
     let sitePaint: ThemeLayoutRules;
     let fonts: Fonts;
     try {
-      const either = (a: ThemeLayoutRules, b: ThemeLayoutRules): ThemeLayoutRules => ({ page: a.page || b.page, reaches: (classes, tags) => a.reaches(classes, tags) || b.reaches(classes, tags) });
       theme = themePaintRules(css);
       sitePaint = themePaintRules(site);
-      const [ours, theirs] = [themeFontRules(css), themeFontRules(site)];
-      // The theme's plain rules by tag are its own sizes; the author's may make text larger than its own styles say.
-      fonts = { size: either(ours.size, theirs.size), weight: either(ours.weight, theirs.weight), anySize: theirs.anySize, anyWeight: theirs.anyWeight };
+      fonts = { theme: themeFontRules(css), site: themeFontRules(site) };
     } catch {
       theme = sitePaint = { page: true, reaches: () => true };
-      fonts = { size: theme, weight: theme, anySize: theme, anyWeight: theme };
+      fonts = { theme: { size: theme, weight: theme, anySize: theme, anyWeight: theme }, site: { size: theme, weight: theme, anySize: theme, anyWeight: theme } };
     }
     const schemes: PaletteScheme[] = hasDarkPalette(state.tokens) ? ['light', 'dark'] : ['light'];
     const palettes = schemes.map((scheme) => {
@@ -372,8 +395,7 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
       return { scheme, tokens, read: colorReader(tokens) };
     });
     // The page starts as the theme paints it, unless the author's stylesheet paints the page (or every element) too.
-    const repaints = rulesOf(site).some((r) => /(^|[^\w-])(html|body|main)(?![\w-])|:root|#main|(^|[\s,>+~(])\*/i.test(r.selector) && /(^|;)\s*(color|background(-color|-image)?)\s*:/i.test(r.body));
-    return { theme, sitePaint, fonts, schemes, palettes, body: !repaints && bodyPaints(css) };
+    return { theme, sitePaint, fonts, schemes, palettes, body: !paintsPage(plain) && bodyPaints(css) };
   };
   const out: Diagnostic[] = [];
   try {
@@ -438,6 +460,8 @@ function treeContrast(
    */
   /** Nodes read so far, bounded so no tree (lists inside lists, content shown in each of many items) slows validation. */
   let work = 0;
+  /** How many placements deep the walk is, counting those placed in a placement's slots. */
+  let depth = 0;
   /** How deep in code components' slots the walk is: what their code places may never show. */
   let inCode = 0;
   const unknown = (p: Paint): Paint => ({ ...p, fg: null, ground: null, picture: null, chosen: false, fgProp: undefined, bgProp: undefined });
@@ -455,12 +479,19 @@ function treeContrast(
     const renders = typeof tag === 'string' ? [tag, ...(linked ? ['a'] : [])] : undefined;
     const runtime = acts ? ['so-card-link', 'so-action', 'so-action--image'] : linked ? ['so-card-link'] : [];
     const classes = [...(design ? design.classes : [pageNodeClass(n.id), ...detachedClasses(n)]), ...runtime];
-    // Rich text renders in the runtime's wrapper, which carries its class beside the node's: the theme's rules on it
-    // style what is inside (its links), the author's may paint the text.
-    if (theme.reaches(classes, renders) || sitePaint.reaches(n.kind === 'text' && n.rich ? [...classes, 'so-rich'] : classes, renders)) return null;
+    // Rich text renders in the runtime's wrapper, whose class comes before the node's: the theme's rules on it style what
+    // is inside (its links), the author's may paint or size the text.
+    const siteClasses = n.kind === 'text' && n.rich ? ['so-rich', ...classes] : classes;
+    if (theme.reaches(classes, renders) || sitePaint.reaches(siteClasses, renders)) return null;
     // Rules that may make its text larger or bolder than its own styles say: how large it is, is not known. A plain rule
     // by tag does so only where its own styles set none.
-    const fontReach = { size: fonts.size.reaches(classes, renders), weight: fonts.weight.reaches(classes, renders), anySize: fonts.anySize.reaches(classes, renders), anyWeight: fonts.anyWeight.reaches(classes, renders) };
+    // The theme's plain rules by tag are its own sizes; the author's may make text larger than its own styles say.
+    const fontReach = {
+      size: fonts.theme.size.reaches(classes, renders) || fonts.site.size.reaches(siteClasses, renders),
+      weight: fonts.theme.weight.reaches(classes, renders) || fonts.site.weight.reaches(siteClasses, renders),
+      anySize: fonts.site.anySize.reaches(siteClasses, renders),
+      anyWeight: fonts.site.anyWeight.reaches(siteClasses, renders)
+    };
     const layers: StyleLayer[] = design ? design.layers : [{ styles: n.styles, strength: 1 }];
     /** The sizes custom CSS may paint at: nothing inside can be read there. */
     const custom = new Set<Size>();
@@ -597,11 +628,22 @@ function treeContrast(
    * top). False when it is a code component's, or its design can't be read.
    */
   const placement = (inst: InstanceNode, outside: Paints, pagePath: ReadonlySet<string>): boolean => {
-    // In a code component's slot, which its code may never show: not read, as below.
-    if (inCode > 0) return false;
     const def = Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
     const design = def?.kind === 'managed' ? def.tree : undefined;
     if (!def || !design || !design.nodes || !Array.isArray(design.rootIds) || design.rootIds.length !== 1) return false;
+    // In a code component's slot, which its code may never show: nothing of it is read, nor what is in its own slots.
+    if (inCode > 0) return true;
+    // Each placement on the page gets its own share of the work, so a long one leaves the rest of the page read; those
+    // placed in its slots share it.
+    if (depth === 0) work = 0;
+    depth++;
+    try {
+      return walkPlacement(inst, def, design, outside, pagePath);
+    } finally {
+      depth--;
+    }
+  };
+  const walkPlacement = (inst: InstanceNode, def: ComponentDefinition, design: NodeTree, outside: Paints, pagePath: ReadonlySet<string>): boolean => {
     // A property around it (the placement whose slot this is) is another placement's to change.
     const around: Paints = new Map([...outside].map(([key, p]) => [key, { ...p, fgProp: undefined, bgProp: undefined }]));
     const slotPath = new Set(pagePath).add(inst.id);
@@ -721,7 +763,7 @@ function treeContrast(
    */
   const visit = (id: string, around: Paints, path?: ReadonlySet<string>) => {
     const n = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
-    if (!n || (path ? path.has(id) : seen.has(id)) || ++work > MAX_WORK) return;
+    if (!n || (path ? path.has(id) : seen.has(id)) || (depth > 0 && ++work > MAX_WORK)) return;
     seen.add(id);
     const inner = path ? new Set(path).add(id) : undefined;
     // What renders only under a condition, or once per item of a list that may be empty, may never show.

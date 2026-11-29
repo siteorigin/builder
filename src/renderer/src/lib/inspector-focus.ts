@@ -21,11 +21,11 @@ export function firstInspectorControl(panel: ParentNode | null = document.getEle
 }
 
 /**
- * The control a content field is worked in: its own input, text area, select or editable text before any button beside
- * it (a description's info tip comes first in the row), or a button when that is all the field has (a picker).
+ * The control a content field is worked in: its first, in the order it shows them (a picker's button before the text
+ * beside it), passing over the info tip a description puts before it.
  */
 export function fieldControl(slot: ParentNode): HTMLElement | null {
-  return slot.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, select, [contenteditable="true"]') ?? slot.querySelector<HTMLElement>('button');
+  return [...slot.querySelectorAll<HTMLElement>('input:not([type="hidden"]), textarea, select, [contenteditable="true"], button')].find((el) => !el.matches('.info-tip')) ?? null;
 }
 
 /**

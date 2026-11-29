@@ -66,9 +66,9 @@ describe.skipIf(!browserInstalled)('Inspector focus recovery', { timeout: 30_000
 
   it('opens a described field on its own control, not the info tip before it', async () => {
     const picked = (html: string) => run(`(() => { const slot = document.createElement('div'); slot.innerHTML = ${JSON.stringify(html)}; return focusLib.fieldControl(slot)?.id ?? null; })()`);
-    expect(await picked('<button id="tip">About Heading color</button><select id="pick"><option>Accent</option></select>')).toBe('pick');
-    // A picker that is only a button is opened on it.
-    expect(await picked('<button id="choose">Choose image</button>')).toBe('choose');
+    expect(await picked('<button id="tip" class="info-tip">About Heading color</button><select id="pick"><option>Accent</option></select>')).toBe('pick');
+    // A picker's button comes before the description beside it: the picker is what opens.
+    expect(await picked('<button id="tip" class="info-tip">About Photo</button><button id="change">Change…</button><textarea id="alt"></textarea>')).toBe('change');
   });
 
   it('gives focus to the selection’s name when the focused field is taken away', async () => {
