@@ -716,10 +716,21 @@ export interface ExportResult {
   pages?: ReviewPage[];
   /** A review build of a website built as a Node.js server (shared/deploy-target.ts): served by starting it. */
   nodeServer?: boolean;
+  /** The author called the website export off before its files were put in place (#1891): nothing was delivered or recorded. */
+  cancelled?: boolean;
 }
 
 /** A collection layout an export failure leads to (ExportResult.layout): an entry's layout on that entry, or the index layout. */
 export type ExportLayoutTarget = { collectionId: string; entryId: string; archive?: never } | { collectionId: string; archive: true; entryId?: never };
+
+/**
+ * Where a website export has got to (#1891): preparing the isolated copy it builds from, building it, checking the built
+ * files, opening its pages in a browser (`done` of `total` finished), putting the folder or ZIP file together, and
+ * saving it where it goes. It can be called off until it is saving.
+ */
+export type ExportStage = { phase: 'prepare' } | { phase: 'build' } | { phase: 'verify' } | { phase: 'browser'; done: number; total: number } | { phase: 'package' } | { phase: 'save' };
+/** An `export:progress` event: a stage of the website export asked for with `id` (BuilderApi.project.exportStatic). */
+export type ExportProgress = ExportStage & { id: string };
 
 /** An export the open project made since it was opened, so the author can find and compare what they handed off. */
 export interface RecentExport {
@@ -1793,9 +1804,15 @@ export interface BuilderApi {
     exportSource(format?: ExportFormat): Promise<ExportResult>;
     /**
      * Build the website. `published` is the IDs of the pages the author was shown as published: an export whose
-     * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen.
+     * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen. With `id`,
+     * its stages are sent as `export:progress` events carrying it, and stopExport(id) calls it off (#1891).
      */
-    exportStatic(format?: ExportFormat, published?: string[]): Promise<ExportResult>;
+    exportStatic(format?: ExportFormat, published?: string[], id?: string): Promise<ExportResult>;
+    /**
+     * Call off the website export asked for with `id` (#1891), unless its files are already being put in place: it then
+     * ends `cancelled`, having delivered and recorded nothing. Any other export, or one already saving, goes on.
+     */
+    stopExport(id: string): Promise<void>;
     /** The project's review editions (#1133), newest first. */
     reviewEditions(): Promise<ReviewEditionManifest[]>;
     /**
@@ -2020,6 +2037,8 @@ export interface BuilderApi {
   on(channel: 'create:progress', cb: (p: ProgressEvent) => void): () => void;
   /** Where the review edition being captured has got to (#1413): the build, then each picture, then keeping it. */
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;
+  /** A website export moved on to another stage (BuilderApi.project.exportStatic, #1891). */
+  on(channel: 'export:progress', cb: (p: ExportProgress) => void): () => void;
   /** A project ZIP file is being unpacked, sent as it starts and as its files are written (null: it finished, failed or was called off). */
   on(channel: 'projects:unpacking', cb: (u: Unpacking | null) => void): () => void;
   /** A project of this computer's is opening from the folder named, however it was asked for (#1766). */

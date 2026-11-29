@@ -577,8 +577,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const second = await page.evaluate<string>(`window.__calls.at(-1)[1].id`);
     expect(second).not.toBe(id);
     await page.evaluate(`window.__emit('review:progress', ${JSON.stringify({ id: second, phase: 'build' })})`);
+    // The build itself is stopped (#1891), so the capture says it is stopping, not that it waits for the build.
     await page.getByRole('button', { name: 'Stop capture' }).click();
-    await expect.poll(() => hint.innerText()).toBe('Stopping once the website is built…');
+    await expect.poll(() => hint.innerText()).toBe('Stopping the capture…');
   });
 
   it('captures the pages chosen, not only the home page, and drops a page that is no longer published (#1134)', async () => {
