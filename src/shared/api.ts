@@ -18,6 +18,7 @@ import type { PreviewControlRequest, PreviewControlResult } from './preview-cont
 import type { ComponentThumb } from './component-thumbs';
 import type { ProjectChange } from './project-feed';
 import type { ThemePack } from '@catalogue/pack';
+import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
 import type { FontCoverage } from './font-scripts';
 import type { Recipient, TurnModel } from './turn-model';
 import type { EarlierSummary } from './earlier-summary';
@@ -2055,6 +2056,16 @@ export interface BuilderApi {
      * project (`opening`, its workspace key) has closed, or when the file can't be read.
      */
     fontFile(assetId: string, opening: string): Promise<FontFileData | null>;
+    /**
+     * Add a family from the font library (#1916) to the project in `opening`: one the app ships, or a variable family
+     * from Fontsource, downloaded. All its files land together, as the project's own fonts, or none do. Answers with
+     * the family the project now has and the font stack that uses it.
+     */
+    addLibraryFont(ref: LibraryFontRef, opening: string): Promise<{ ok: boolean; family?: string; stack?: string; assetIds?: string[]; message?: string; note?: string }>;
+    /** A file of a font library family to draw its preview with, and the words to draw. */
+    fontLibraryPreview(ref: LibraryFontRef): Promise<{ ok: true; bytes: Uint8Array; sample: string; /** What adding it leaves out, said before it is added. */ note?: string } | { ok: false; message: string }>;
+    /** Fontsource's variable families the font library can add, for its search. */
+    fontsourceFamilies(): Promise<{ ok: true; families: FontsourceListing[] } | { ok: false; message: string }>;
     /** Test an external source's settings against what it has now (#678): nothing is written and no picture fetched. */
     testSource(draft: SourceSettingsDraft, opening: string): Promise<SourceSampleResult>;
     /**

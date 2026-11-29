@@ -8,6 +8,7 @@ import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
 import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
 import type { Appearance, ChatContext, ConflictChoice, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, ProviderId, SourceManifest, SourceSettingsDraft } from '@shared/api';
+import type { LibraryFontRef } from '@catalogue/font-library';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
 import { editorBackground, editorScheme } from '@shared/appearance';
@@ -983,6 +984,20 @@ function registerIpc() {
     typeof opening === 'string' && typeof collectionId === 'string' ? controller.exportCollectionCsv(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
   );
   handle('project:fontFile', (assetId: unknown, opening: unknown) => (typeof assetId === 'string' && typeof opening === 'string' ? controller.fontFile(assetId, opening) : null));
+  // The font library (#1916): the editor names a family; the main process alone decides which files and hosts that means.
+  const libraryRef = (r: unknown): LibraryFontRef | null => {
+    const ref = r && typeof r === 'object' ? (r as { source?: unknown; id?: unknown }) : null;
+    return ref && (ref.source === 'bundled' || ref.source === 'fontsource') && typeof ref.id === 'string' ? { source: ref.source, id: ref.id } : null;
+  };
+  handle('project:addLibraryFont', (ref: unknown, opening: unknown) => {
+    const r = libraryRef(ref);
+    return r && typeof opening === 'string' ? controller.addLibraryFont(r, opening) : { ok: false, message: 'That font is not in the font library.' };
+  });
+  handle('project:fontLibraryPreview', (ref: unknown) => {
+    const r = libraryRef(ref);
+    return r ? controller.fontLibraryPreview(r) : { ok: false, message: 'That font is not in the font library.' };
+  });
+  handle('project:fontsourceFamilies', () => controller.fontsourceFamilies());
   // External sources (#678): tested, saved and synced by the main process, with secrets that never reach the editor.
   const sourceDraft = (d: unknown): SourceSettingsDraft | null => (d && typeof d === 'object' && !Array.isArray(d) && typeof (d as SourceSettingsDraft).sourceId === 'string' && typeof (d as SourceSettingsDraft).name === 'string' ? (d as SourceSettingsDraft) : null);
   handle('project:testSource', (draft: unknown, opening: unknown) => {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { FONT_FAMILY_RE, FONT_WEIGHT_RE } from './fonts';
+import { FONT_FAMILY_RE, FONT_WEIGHT_RE, isUnicodeRange } from './fonts';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
 import { VIDEO_EXTENSIONS, VIDEO_FORMATS } from './video-files';
 import { AUDIO_EXTENSIONS, AUDIO_FORMATS } from './audio-files';
@@ -80,6 +80,13 @@ const FONT_FACE = z.object({
   weight: z.string().regex(FONT_WEIGHT_RE),
   style: z.enum(['normal', 'italic']),
   category: z.enum(['serif', 'sans-serif', 'monospace']).optional()
+});
+/** Where a library font's file came from (types.ts FontSource). */
+const FONT_SOURCE = z.object({
+  package: z.string().min(1).max(200),
+  license: z.string().min(1).max(60),
+  notice: z.string().min(1).max(64_000),
+  unicodeRange: z.string().max(4000).refine(isUnicodeRange, 'Not a CSS unicode-range.').optional()
 });
 /** A style's token link: `{ token }`, or a colour token at part strength, `{ token, alpha }` (checked by validateStyleValue). */
 export const STYLE_TOKEN_REF = z.object({ token: z.string(), alpha: z.number().optional() }).strict();
@@ -1321,10 +1328,14 @@ export const OPERATION_SCHEMAS = {
       id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/), name: z.string().max(200),
       file: ASSET_FILE, mime: z.string(), bytes: z.number(), width: z.number().optional(), height: z.number().optional(),
       hash: z.string(), kind: z.enum(['image', 'font', 'document', 'video', 'audio']), createdAt: z.string(), variants: ASSET_VARIANTS.optional(), copiesPending: z.literal(true).optional(), description: z.string().optional(), altSuggestion: z.string().optional(),
-      font: FONT_FACE.optional(), originalName: z.string().max(255).optional(), duration: AUDIO_DURATION.optional()
+      font: FONT_FACE.optional(), fontSource: FONT_SOURCE.optional(), originalName: z.string().max(255).optional(), duration: AUDIO_DURATION.optional()
     })
   }),
-  'asset.update': z.object({ type: z.literal('asset.update'), assetId: z.string(), name: z.string().max(120).optional(), description: limited(TEXT_LIMITS.assetDescription).optional(), altSuggestion: limited(TEXT_LIMITS.altSuggestion).optional(), font: FONT_FACE.optional() }),
+  'asset.update': z.object({
+    type: z.literal('asset.update'), assetId: z.string(), name: z.string().max(120).optional(), description: limited(TEXT_LIMITS.assetDescription).optional(), altSuggestion: limited(TEXT_LIMITS.altSuggestion).optional(), font: FONT_FACE.optional(),
+    // Editor only: the font library's record of where a font file it already holds came from (#1916).
+    fontSource: FONT_SOURCE.optional()
+  }),
   'asset.remove': z.object({
     type: z.literal('asset.remove'),
     assetId: z.string(),

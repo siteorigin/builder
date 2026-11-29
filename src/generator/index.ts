@@ -100,7 +100,7 @@ import { HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, p
 import { publicUrl } from '@shared/public-url';
 import { resolveVisitorText, siteVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
 import { stableHash } from '@shared/ids';
-import { fontFaceCss, projectFontFamilies } from '@shared/fonts';
+import { FONT_LICENSES_FILE, fontFaceCss, fontLicenseNotice, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { asParagraphList, linkQuery, isImageBlock, isListBlock, isTelephone, mapRuns, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
 import { cellSpans, columnAlign } from '@shared/table-cells';
@@ -6645,6 +6645,9 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
   // The web app manifest; the PNG icons it names are pictures the editor renders (siteIconSet).
   files.set(`static/${WEB_MANIFEST}`, file('manifest.webmanifest', generateWebManifest));
   files.set('static/robots.txt', file('robots.txt', generateRobots));
+  // The licences of the fonts the project added from the font library, served beside their files (#1916).
+  const fontLicenses = file('font-licenses.txt', (s) => fontLicenseNotice(s) ?? '');
+  if (fontLicenses) files.set(FONT_LICENSES_FILE, fontLicenses);
   const sitemap = file('sitemap.xml', (s) => generateSitemap(s) ?? '');
   if (sitemap) files.set('static/sitemap.xml', sitemap);
   // The same old addresses as HTTP 301 rules the website's host reads, ahead of their pages (see ./host-redirects).

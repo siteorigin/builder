@@ -1444,6 +1444,12 @@ export interface AssetRecord {
   /** For a font: the family it provides and the weight (or variable range, "100 900") and style of this file. */
   font?: FontFace;
   /**
+   * For a font added from the font library (#1916): the package it came from, its licence and notice, which the
+   * generated site carries in static/font-licenses.txt, and the characters this file is for when it is one subset of
+   * its family. Absent for a font file the author imported themselves.
+   */
+  fontSource?: FontSource;
+  /**
    * The name of the file on the author's computer this was added from, extension included, even when what is stored is
    * a converted or web-sized copy ("IMG_4821.HEIC"); renaming the asset keeps it. A document's downloads keep it, and a
    * font's tells its files apart. Absent for files that did not come from the author's disk (starter samples, component
@@ -1483,6 +1489,18 @@ export interface FontFace {
   style: 'normal' | 'italic';
   /** The kind of face the file says it is (#1490); absent when its tables do not say. */
   category?: FontCategory;
+}
+
+/** Where a library font's file came from (#1916). */
+export interface FontSource {
+  /** The package and version the file was taken from, such as `@fontsource-variable/jetbrains-mono@5.3.0`. */
+  package: string;
+  /** SPDX identifier of the licence, such as `OFL-1.1`. */
+  license: string;
+  /** The licence text and copyright notice that travel with the file. */
+  notice: string;
+  /** The characters this file draws, as a CSS unicode-range, when it is one subset of its family. */
+  unicodeRange?: string;
 }
 
 export interface AssetsDoc {

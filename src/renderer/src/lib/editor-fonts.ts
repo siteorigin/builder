@@ -10,7 +10,7 @@
  */
 import { useMemo, useSyncExternalStore } from 'react';
 import type { FontCoverage } from '@shared/font-scripts';
-import { FAMILY_KEYWORDS, isValidFontAsset } from '@shared/fonts';
+import { FAMILY_KEYWORDS, fontUnicodeRange, isValidFontAsset } from '@shared/fonts';
 import type { AssetRecord } from '@shared/types';
 import { api, useStore } from '../store';
 
@@ -54,7 +54,7 @@ function familyAlias(family: string): string {
   if (!alias) familyAliases.set(key, (alias = `__so-family-${familyAliases.size + 1}`));
   return alias;
 }
-const keyOf = (a: AssetRecord) => [a.file, a.hash, familyKey(a.font!.family), a.font!.weight, a.font!.style].join('\n');
+const keyOf = (a: AssetRecord) => [a.file, a.hash, familyKey(a.font!.family), a.font!.weight, a.font!.style, fontUnicodeRange(a) ?? ''].join('\n');
 /** The generated site's order (`fontFaceCss`): where two files overlap, the later one is checked first. */
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -82,7 +82,9 @@ async function load(e: Entry, a: AssetRecord, at: string) {
     const descriptors = { weight: a.font!.weight, style: a.font!.style };
     // Copied out of the IPC reply into a buffer of its own, which FontFace takes.
     const bytes = new Uint8Array(data.bytes);
-    const family = new FontFace(familyAlias(a.font!.family), bytes, descriptors);
+    // A library font's subset draws only its own characters, as on the generated site (fontFaceCss).
+    const range = fontUnicodeRange(a);
+    const family = new FontFace(familyAlias(a.font!.family), bytes, range ? { ...descriptors, unicodeRange: range } : descriptors);
     const file = new FontFace(e.alias, bytes, descriptors);
     await Promise.all([family.load(), file.load()]);
     if (entries.get(a.id) !== e || opening !== at) return;

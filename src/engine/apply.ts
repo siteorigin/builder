@@ -531,6 +531,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       if (!fits) fail(`"${a.name}" is not ${a.kind === 'document' ? 'a document the library takes' : a.kind === 'video' ? 'an MP4 or WebM video' : a.kind === 'audio' ? 'an MP3, M4A, Ogg or WAV recording' : `an ${a.kind}`}.`);
       // Only a picture's copies are made after it lands, and never beside copies it already has.
       if (op.asset.copiesPending && (op.asset.kind !== 'image' || op.asset.variants?.length)) fail(`"${op.asset.name}" has no copies to wait for.`);
+      if (op.asset.fontSource && op.asset.kind !== 'font') fail(`"${op.asset.name}" is not a font.`);
       state.assets.assets[op.asset.id] = clone(op.asset);
       return { assetId: op.asset.id };
     }
@@ -539,6 +540,10 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       if (op.name !== undefined) a.name = op.name;
       if (op.description !== undefined) a.description = op.description;
       if (op.altSuggestion !== undefined) a.altSuggestion = op.altSuggestion;
+      if (op.fontSource !== undefined) {
+        if (a.kind !== 'font') fail(`"${a.name}" is not a font.`);
+        a.fontSource = clone(op.fontSource);
+      }
       if (op.font !== undefined) {
         if (a.kind !== 'font') fail(`"${a.name}" is not a font.`);
         const from = a.font?.family;

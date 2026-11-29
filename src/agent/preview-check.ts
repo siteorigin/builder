@@ -370,7 +370,7 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     if (op.addToNavigation) reach.shared = true;
   } else if (op.type === 'asset.update') {
     // A font's files change how its text is drawn everywhere; a name or description shows in the editor only.
-    if (op.font !== undefined) reach.shared = true;
+    if (op.font !== undefined || op.fontSource !== undefined) reach.shared = true;
   } else reach.shared = true;
 }
 

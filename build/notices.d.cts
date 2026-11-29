@@ -17,6 +17,8 @@ export interface FontNotice {
   licence: string;
   notice: string;
   packs: string[];
+  /** A family of the font library (resources/font-library), shipped with the app rather than a theme pack. */
+  library?: true;
 }
 export interface BundledPackagesPlugin {
   name: string;
@@ -42,6 +44,7 @@ export declare function bundledPackagesPlugin(target: string, file: string): Bun
 export declare function bundledPackages(manifestDir: string, targets?: string[]): Record<string, (string | PackageNotice)[]>;
 export declare function packFonts(packsDirs: string[]): FontNotice[];
 export declare function renderNotices(input: { packages: { pkg: PackageNotice; parts: string[] }[]; fonts: FontNotice[] }): string;
-export declare function buildNotices(input: { parts: Record<string, (string | PackageNotice)[]>; packsDirs?: string[] }): { text: string; missing: string[] };
+export declare function libraryFonts(libraryDir?: string): FontNotice[];
+export declare function buildNotices(input: { parts: Record<string, (string | PackageNotice)[]>; packsDirs?: string[]; libraryDir?: string }): { text: string; missing: string[] };
 export declare function productionPackages(root: string): string[];
 export declare function warnMissing(missing: string[], log?: (message: string) => void): void;

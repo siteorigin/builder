@@ -1,0 +1,296 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Library } from 'lucide-react';
+import { FONT_LIBRARY, libraryFamily, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
+import { projectFontFamilies } from '@shared/fonts';
+import { api, getState, toast, useStore } from '../store';
+import { Modal, Segmented, Spinner } from '../components/ui';
+
+/** What adding a family answered: the family the project now has and the stack that uses it. */
+export interface AddedLibraryFont {
+  family: string;
+  stack: string;
+}
+
+type Source = LibraryFontRef['source'];
+/** A family as the dialog lists it, from the app's own library or Fontsource's. */
+interface Row {
+  ref: LibraryFontRef;
+  name: string;
+  detail: string;
+}
+
+const CATEGORY: Record<string, string> = { 'sans-serif': 'Sans-serif', serif: 'Serif', monospace: 'Monospace', display: 'Display', handwriting: 'Handwriting' };
+const categoryLabel = (c: string) => CATEGORY[c] ?? c;
+/** Fontsource families are listed this many at a time: Show more lists the next. */
+const PAGE = 120;
+
+const bundledRows: Row[] = FONT_LIBRARY.map((f) => ({ ref: { source: 'bundled', id: f.id }, name: f.name, detail: `${categoryLabel(f.category)} · ${f.description}` }));
+/**
+ * A Fontsource family the app ships from another package than its variable one (Noto Sans JP, whose variable package
+ * splits Japanese into pieces the library leaves out) is the app's own; any other comes from Fontsource, every subset.
+ */
+const shippedInstead = (id: string) => !!libraryFamily(id) && !libraryFamily(id)!.package.startsWith('@fontsource-variable/');
+const fontsourceRow = (f: FontsourceListing): Row => ({ ref: { source: shippedInstead(f.id) ? 'bundled' : 'fontsource', id: f.id }, name: f.family, detail: `${categoryLabel(f.category)}${f.italic ? ' · with italics' : ''}` });
+
+/** Search text: case and runs of spaces ignored. */
+const searchText = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+const sameRef = (a: LibraryFontRef | undefined, b: LibraryFontRef | undefined) => !!a && !!b && a.source === b.source && a.id === b.id;
+
+type Preview = { status: 'loading' } | { status: 'ready'; alias: string; sample: string; note?: string } | { status: 'failed'; message: string };
+let previewAliases = 0;
+
+/**
+ * Previews of families, each drawn in a face the editor makes from the file the main process sends: a family the app
+ * ships draws offline; one from Fontsource is downloaded to preview it. Every face is removed when the dialog closes,
+ * and one that arrives after that is never added.
+ */
+function usePreviews() {
+  const [previews, setPreviews] = useState<ReadonlyMap<string, Preview>>(new Map());
+  const faces = useRef(new Map<string, FontFace>());
+  const asked = useRef(new Set<string>());
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      for (const f of faces.current.values()) document.fonts.delete(f);
+      faces.current.clear();
+    };
+  }, []);
+  const keyOf = (ref: LibraryFontRef) => `${ref.source}:${ref.id}`;
+  const load = (ref: LibraryFontRef) => {
+    const key = keyOf(ref);
+    if (asked.current.has(key) || typeof document === 'undefined' || !document.fonts) return;
+    asked.current.add(key);
+    const set = (p: Preview) => live.current && setPreviews((was) => new Map(was).set(key, p));
+    set({ status: 'loading' });
+    void (async () => {
+      const r = await api.project.fontLibraryPreview(ref).catch((e: Error) => ({ ok: false as const, message: e.message }));
+      if (!live.current) return;
+      if (!r.ok) {
+        asked.current.delete(key);
+        return set({ status: 'failed', message: r.message });
+      }
+      try {
+        const alias = `__so-library-${++previewAliases}`;
+        const face = new FontFace(alias, new Uint8Array(r.bytes));
+        await face.load();
+        if (!live.current) return;
+        document.fonts.add(face);
+        faces.current.set(key, face);
+        set({ status: 'ready', alias, sample: r.sample, ...(r.note ? { note: r.note } : {}) });
+      } catch {
+        asked.current.delete(key);
+        set({ status: 'failed', message: 'The preview could not be drawn.' });
+      }
+    })();
+  };
+  return { preview: (ref: LibraryFontRef) => previews.get(keyOf(ref)), load };
+}
+
+/**
+ * The font library (#1916): the open-licence families the app ships, and any variable family on Fontsource, each
+ * previewed in itself and added to the project with its upright and italic files and its licence. Adding a family the
+ * project already has fills in any of its files the project lacks. With `onAdded`, the family is handed back to be
+ * used where the dialog was opened from. The dialog belongs to the project it was opened in: it closes if another opens.
+ */
+export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () => void; onAdded?: (font: AddedLibraryFont) => void; /** What choosing a family does, for the Add button ("Use for Heading font"). */ purpose?: string }) {
+  const state = useStore((s) => s.snapshot?.state);
+  const opening = useStore((s) => s.snapshot?.workspaceKey);
+  const [openedIn] = useState(opening);
+  const [source, setSource] = useState<Source>('bundled');
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<LibraryFontRef>(bundledRows[0].ref);
+  const [shownCount, setShownCount] = useState(PAGE);
+  const [listing, setListing] = useState<{ status: 'idle' | 'loading' } | { status: 'ready'; families: FontsourceListing[] } | { status: 'failed'; message: string }>({ status: 'idle' });
+  /** The family being added, which stays what the dialog shows until its answer arrives. */
+  const [adding, setAdding] = useState<Row | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { preview, load } = usePreviews();
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    []
+  );
+  // Another project opened: nothing here is about it.
+  useEffect(() => {
+    if (opening !== openedIn) onClose();
+  }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
+  const id = useId();
+
+  const fetchListing = () => {
+    setListing({ status: 'loading' });
+    void api.project
+      .fontsourceFamilies()
+      .catch((e: Error) => ({ ok: false as const, message: e.message }))
+      .then((r) => mounted.current && setListing(r.ok ? { status: 'ready', families: r.families } : { status: 'failed', message: r.message }));
+  };
+  useEffect(() => {
+    if (source === 'fontsource' && listing.status === 'idle') fetchListing();
+  }, [source]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rows = useMemo(() => {
+    const q = searchText(query);
+    const all = source === 'bundled' ? bundledRows : listing.status === 'ready' ? listing.families.map(fontsourceRow) : [];
+    return q ? all.filter((r) => searchText(`${r.name} ${r.detail}`).includes(q)) : all;
+  }, [source, query, listing]);
+  const shown = rows.slice(0, shownCount);
+  const current = adding ?? shown.find((r) => sameRef(r.ref, selected)) ?? shown[0];
+  useEffect(() => {
+    if (current) load(current.ref);
+  }, [current?.ref.source, current?.ref.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const have = new Map((state ? projectFontFamilies(state) : []).map((f) => [f.family.toLowerCase(), f.family]));
+  const inProject = current ? have.get(current.name.toLowerCase()) : undefined;
+  const p = current ? preview(current.ref) : undefined;
+  const busy = !!adding;
+
+  const add = async () => {
+    if (!current || busy || !openedIn) return;
+    const row = current;
+    setAdding(row);
+    setError(null);
+    const r = await api.project.addLibraryFont(row.ref, openedIn).catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.addLibraryFont>>);
+    if (!mounted.current) return;
+    setAdding(null);
+    // An answer for a project since closed uses nothing (the dialog closes with it).
+    if (getState().snapshot?.workspaceKey !== openedIn) return;
+    if (!r.ok || !r.family || !r.stack) return setError(r.message ?? `${row.name} could not be added.`);
+    if (r.note) toast(r.note, 'info');
+    onAdded?.({ family: r.family, stack: r.stack });
+    if (!onAdded) toast(inProject ? `${r.family} has all its files in your fonts.` : `Added ${r.family} to your fonts.`, 'info');
+    onClose();
+  };
+
+  const addLabel = !current ? 'Add font' : onAdded && purpose ? (inProject ? purpose : `Add and ${purpose.charAt(0).toLowerCase()}${purpose.slice(1)}`) : inProject ? `Add any missing ${current.name} files` : `Add ${current.name}`;
+  const listId = `${id}-list`;
+  return (
+    <Modal
+      title="Font library"
+      icon={<Library aria-hidden="true" />}
+      onClose={onClose}
+      busy={busy}
+      wide
+      footer={
+        <>
+          <button className="btn" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" data-testid="font-library-add" disabled={!current || busy} onClick={() => void add()}>
+            {busy ? (
+              <>
+                <Spinner decorative /> {adding?.ref.source === 'fontsource' ? 'Downloading…' : 'Adding…'}
+              </>
+            ) : (
+              addLabel
+            )}
+          </button>
+        </>
+      }
+    >
+      <div className="font-library" data-testid="font-library">
+        <div className="font-library-tools">
+          <Segmented<Source>
+            value={source}
+            onChange={(v) => {
+              setSource(v);
+              setShownCount(PAGE);
+              setError(null);
+            }}
+            label="Where fonts come from"
+            options={[
+              { value: 'bundled', label: 'Included', title: 'Families that come with SiteOrigin Builder and work offline', disabled: busy },
+              { value: 'fontsource', label: 'All of Fontsource', title: 'Every variable open-license family on Fontsource, downloaded when added', disabled: busy }
+            ]}
+          />
+          <input
+            className="input sm grow"
+            type="search"
+            placeholder="Search fonts"
+            aria-label="Search fonts"
+            aria-controls={listId}
+            value={query}
+            disabled={busy}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setShownCount(PAGE);
+            }}
+          />
+        </div>
+        {error && (
+          <p className="font-library-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="font-library-body">
+          <ul className="font-library-list" id={listId} aria-label="Font families" aria-busy={busy || undefined}>
+            {source === 'fontsource' && listing.status === 'loading' && (
+              <li className="muted font-library-state">
+                <Spinner decorative /> Loading Fontsource’s families…
+              </li>
+            )}
+            {source === 'fontsource' && listing.status === 'failed' && (
+              <li className="font-library-state">
+                <span>{listing.message}</span>{' '}
+                <button className="link-btn" onClick={fetchListing}>
+                  Try again
+                </button>
+              </li>
+            )}
+            {!shown.length && (source === 'bundled' || listing.status === 'ready') && <li className="muted font-library-state">No families match “{query.trim()}”.</li>}
+            {shown.map((r) => (
+              <li key={`${r.ref.source}:${r.ref.id}`}>
+                <button type="button" className="font-library-row" aria-pressed={sameRef(current?.ref, r.ref)} data-font-library={r.ref.id} disabled={busy} onClick={() => (setSelected(r.ref), setError(null))}>
+                  <span className="font-library-name">
+                    {r.name}
+                    {have.has(r.name.toLowerCase()) && <span className="badge">In your fonts</span>}
+                  </span>
+                  <span className="font-library-detail">{r.detail}</span>
+                </button>
+              </li>
+            ))}
+            {rows.length > shown.length && (
+              <li className="font-library-state">
+                <button className="link-btn" disabled={busy} onClick={() => setShownCount((n) => n + PAGE)}>
+                  Show {Math.min(PAGE, rows.length - shown.length)} more of {rows.length - shown.length}
+                </button>
+              </li>
+            )}
+          </ul>
+          <div className="font-library-preview" aria-live="polite">
+            {current && (
+              <>
+                <h3>{current.name}</h3>
+                <p className="muted">{current.detail}</p>
+                {p?.status === 'ready' ? (
+                  <p className="font-library-sample" data-font-library-sample={current.ref.id} style={{ fontFamily: p.alias }}>
+                    {p.sample}
+                  </p>
+                ) : p?.status === 'failed' ? (
+                  <p className="muted">
+                    {p.message}{' '}
+                    <button className="link-btn" onClick={() => load(current.ref)}>
+                      Try again
+                    </button>
+                  </p>
+                ) : (
+                  <p className="muted">
+                    <Spinner decorative /> Loading preview…
+                  </p>
+                )}
+                {p?.status === 'ready' && p.note && <p className="font-library-note">{p.note}</p>}
+                <p className="muted font-library-note">
+                  {current.ref.source === 'bundled'
+                    ? 'Comes with SiteOrigin Builder. Adding it copies its files and license into your project, so your site serves them itself.'
+                    : 'Downloaded from Fontsource with its license when you add it. Your site then serves the files itself, with no requests to other sites.'}
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
