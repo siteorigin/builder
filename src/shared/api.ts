@@ -1054,6 +1054,10 @@ export interface ConversationSummary {
   updatedAt: string;
   /** Every request the author wrote in it, oldest first: shown to tell it apart, and searched. */
   prompts: string[];
+  /** The assistant's replies and result summaries in it, oldest first: searched, never shown in the list. */
+  replies: string[];
+  /** The label of every change the assistant recorded in it: searched, never shown in the list. */
+  changes: string[];
 }
 
 export interface AiEvent {
