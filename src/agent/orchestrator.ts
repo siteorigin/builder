@@ -41,7 +41,7 @@ import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank,
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { mentionedNow, MENTION_GUIDANCE } from './mentions';
 import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
-import { authorityCheck, authorityLabel, canEditContracts, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, widenChoices, type Authority } from './scope';
+import { authorityCheck, authorityLabel, canEditContracts, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, selectionGroupProblem, selectionRoots, widenChoices, type Authority } from './scope';
 import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@engine/developer-mode';
@@ -1624,6 +1624,13 @@ export class Orchestrator {
       if (context.selection && !Object.hasOwn(def!.tree!.nodes, context.selection.instancePath[0] ?? context.selection.nodeId))
         return { ok: false, message: `${context.selectionLabel || 'The selected element'} is no longer in ${def.name}. Choose what to change, then send again.` };
     }
+    // Layers selected together (#2064) are whole layers beside the selection, in one list of its page or design, as the
+    // author saw them: one gone or moved since is not guessed past, as it would change what the request is about.
+    if (context.additionalSelections !== undefined) {
+      const problem = context.scope !== undefined && context.scope !== 'selection' ? 'unreadable' : selectionGroupProblem(session.state, context.selection, context.additionalSelections);
+      if (problem === 'unreadable') return { ok: false, message: 'Your message could not be read. Try sending it again.' };
+      if (problem === 'gone') return { ok: false, message: 'Some of the selected layers are no longer where they were. Choose what to change, then send again.' };
+    }
     // A request about a post names it alone: the post the author had open, which its collection still has. It carries no
     // selection, component or scope, so nothing on the page under the writer can be taken for its target.
     if (context.post !== undefined) {
@@ -2160,7 +2167,9 @@ export class Orchestrator {
       toolsForRun({
         editor,
         state: session.state,
-        selection: authority.kind === 'selection' ? selected : null,
+        selection: authority.kind === 'selection' && !authority.others?.length ? selected : null,
+        // Layers selected together are each named by their ID (#2064).
+        group: authority.kind === 'selection' && authority.others?.length ? authority.owner : null,
         // A part of a placement (as the run's authority reads it) never changes its component's design.
         ...(authority.kind === 'selection' ? { selectionPart: !!authority.part } : {}),
         widened: authority.kind === 'site' ? selected : null,
@@ -2326,6 +2335,8 @@ export class Orchestrator {
           // Edit everywhere: the request is about this component's design, shown through a placement on currentPage.
           ...(ctx?.component ? { editingComponent: editingComponent(readState(), ctx.component) } : {}),
           selection: selection ? { label: ctx?.selectionLabel, ...selection } : null,
+          // The layers selected together with it in Layers (#2064): the request is about every one of them.
+          ...(selection && ctx?.additionalSelections?.length ? { selectedTogether: ctx.additionalSelections.map((r) => describeSelection(readState(), r, { operations: !(constrainedJson && current.focused && !ask) })) } : {}),
           previewWidth: ctx?.viewport,
           // What Undo and Redo would step, by History's labels (#1405): data like the rest, which a guest's edit may
           // have named, so it is never put in the tool's instructions.
@@ -2353,6 +2364,8 @@ export class Orchestrator {
                 ? `only the ${authority.label} component's own design (owner component:${authority.definitionId}): its nodes and its properties, defaults, parts, variants and slots, unless the user approves more via request_clarification with widenScope`
                 : authority.part
                   ? `only the selected part${authority.part.partId ? ` "${authority.part.partId}"` : ''}${authority.part.itemId ? ` of item ${authority.part.itemId}` : ''} of ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}): the content it shows and its styles, nothing else in the component, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
+                  : authority.others?.length
+                    ? `only ${authority.label}, the layers selected together (owner ${authority.owner.kind}:${authority.owner.id}, nodes ${selectionRoots(authority).join(', ')}): each of them and what is inside it, never what holds them, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
                   : `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}) unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`,
           ...(diagnosticsRoom > 0 ? { diagnostics: diagnostics() } : {}),
           // A selection, page or component edit needs that, not the whole site; the rest is one read away if it is widened.

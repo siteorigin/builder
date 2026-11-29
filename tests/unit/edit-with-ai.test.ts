@@ -12,6 +12,7 @@ interface EditorState {
   snapshot: ProjectSnapshot | null;
   pageId: string | null;
   selection: ElementRef | null;
+  layerSet?: { owner: { kind: string; id: string }; ids: string[]; anchor: string } | null;
   rightTab: string;
   dockOpen: boolean;
   chatMode: ChatMode;
@@ -22,7 +23,7 @@ interface EditorState {
   mode: string;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-let actions: { askAiAbout: (ref: ElementRef | null) => void; openSeoChat: (h: { mode: 'edit'; scope: 'page'; pageId: string; text: string }) => Promise<boolean> };
+let actions: { askAiAbout: (ref: ElementRef | null, together?: boolean) => void; openSeoChat: (h: { mode: 'edit'; scope: 'page'; pageId: string; text: string }) => Promise<boolean> };
 let store: { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
 
 const state = createStarterState('business', 'Studio', false);
@@ -84,5 +85,35 @@ describe('Edit with AI', () => {
     const s = store.getState();
     expect([s.rightTab, s.dockOpen, s.chatMode, s.pageId, s.selection]).toEqual(['chat', true, 'edit', about, null]);
     expect(s.chatContextEnabled).toEqual({ page: true, scope: 'page' });
+  });
+
+  // Several sections selected together in Layers (#2064): asked from what stands for all of them, the chat is about all
+  // of them, which stay selected; a menu that names one element is about that one alone.
+  describe('with layers selected together', () => {
+    const [first, second] = state.pages[about].rootIds;
+    const owner = { kind: 'page', id: about };
+    const second_: ElementRef = { owner: { kind: 'page', id: about }, instancePath: [], nodeId: second };
+    const set = { owner, ids: [first, second], anchor: first };
+
+    it('keeps them selected when asked about all of them', () => {
+      store.setState({ selection: second_, layerSet: set });
+      actions.askAiAbout(second_, true);
+      const s = store.getState();
+      expect(s.selection).toEqual(second_);
+      expect(s.layerSet).toEqual(set);
+      expect([s.chatMode, s.chatContextEnabled.scope]).toEqual(['edit', 'selection']);
+    });
+
+    it('lets them go for a menu that names one element', () => {
+      store.setState({ selection: second_, layerSet: set });
+      actions.askAiAbout(second_);
+      expect(store.getState().layerSet).toBeNull();
+    });
+
+    it('lets them go when the element asked about is not the one they follow', () => {
+      store.setState({ selection: second_, layerSet: set });
+      actions.askAiAbout(pageRef, true);
+      expect(store.getState()).toMatchObject({ selection: pageRef, layerSet: null });
+    });
   });
 });

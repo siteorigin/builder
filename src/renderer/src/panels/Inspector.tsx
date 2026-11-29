@@ -1031,7 +1031,7 @@ function SelectionActions({ title, selection, items, group, ask = true }: { titl
   return (
     <>
       {ask && (
-        <button className="icon-btn" aria-label={`Edit ${title} with AI…`} title={`Edit ${title} with AI… (${platformKeys(askKeys.hint)})`} onClick={() => askAiAbout(selection)}>
+        <button className="icon-btn" aria-label={`Edit ${group ? `the ${group} selected` : title} with AI…`} title={`Edit ${group ? `the ${group} selected` : title} with AI… (${platformKeys(askKeys.hint)})`} onClick={() => askAiAbout(selection, true)}>
           <Sparkles />
         </button>
       )}

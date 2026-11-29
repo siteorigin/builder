@@ -307,6 +307,8 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
     }
     if (!found) return { error: `${ctx.selectionLabel ?? 'The selected element'} is no longer in the site. ${choose}` };
   }
+  // So are the layers selected together with it (#2064): never carried on about only those still there.
+  if (Array.isArray(ctx.additionalSelections) && ctx.additionalSelections.some((r) => !safeExists(state, r))) return { error: `One of the selected layers is no longer in the site. ${choose}` };
   // The images, documents and fonts the request was about go with it; one removed since cannot.
   const kept = (id: string) => Object.hasOwn(state.assets.assets, id) && (state.assets.assets[id]?.kind === 'image' || state.assets.assets[id]?.kind === 'document' || state.assets.assets[id]?.kind === 'font');
   const gone = (Array.isArray(ctx.assetIds) ? ctx.assetIds : []).filter((id) => typeof id !== 'string' || !kept(id));
@@ -318,6 +320,14 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
   }
   return { ctx: { ...structuredClone(ctx), ...page } };
 }
+
+const safeExists = (state: ProjectState, ref: ElementRef) => {
+  try {
+    return refExists(state, ref);
+  } catch {
+    return false;
+  }
+};
 
 /** Whether a summary already says the site was left alone, in any of the wordings the run or the chat uses. */
 export function saysUnchanged(summary: string): boolean {

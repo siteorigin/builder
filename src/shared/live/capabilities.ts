@@ -6,7 +6,7 @@ import { HOST_ONLY_PROPS, LIVE_BATCH_LABEL_MAX, MAX_ID_LENGTH, MAX_VIEWPORT_WIDT
 import { canCall, LIVE_METHODS } from './roles';
 import { COPY_EDITOR_OPERATIONS, copyEditorOperationProblem } from './copy-editor';
 import { ELEMENT_REF, type Presence, type RpcError, type RpcErrorCode } from './messages';
-import { LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, type LiveAiAnswerValue, type LiveAiContext } from './ai';
+import { LIVE_AI_GROUP_MAX, LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, type LiveAiAnswerValue, type LiveAiContext } from './ai';
 import { NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type NoteDraft } from './notes';
 
 /**
@@ -229,6 +229,7 @@ const AI_CONTEXT = z
     pageId: z.string().min(1).max(MAX_ID_LENGTH),
     selection: ELEMENT_REF.nullable(),
     selectionLabel: z.string().max(LIVE_AI_LABEL_MAX).nullable().optional(),
+    additionalSelections: z.array(ELEMENT_REF).min(1).max(LIVE_AI_GROUP_MAX).optional(),
     viewport: z.number().int().min(MIN_VIEWPORT_WIDTH).max(MAX_VIEWPORT_WIDTH)
   })
   .strict()
@@ -237,6 +238,12 @@ const AI_CONTEXT = z
   .refine((c) => !c.selection || c.selection.owner.kind === 'shell' || (c.selection.owner.kind === 'page' && c.selection.owner.id === c.pageId), {
     message: 'The selection is on the page the request is about, or in the shared header or footer.',
     path: ['selection']
+  })
+  // Layers selected together (#2064) are whole layers of the page, with a whole layer of it selected: the host checks
+  // that they are still beside it.
+  .refine((c) => !c.additionalSelections || (!!c.selection && c.selection.owner.kind === 'page' && !c.selection.instancePath.length && [c.selection, ...c.additionalSelections].every((r) => r.owner.kind === 'page' && r.owner.id === c.pageId && !r.instancePath.length && r.partId === undefined && r.itemPath === undefined && r.slot === undefined)), {
+    message: 'Layers selected together are whole layers of the page the request is about, with the selection.',
+    path: ['additionalSelections']
   });
 
 const AI_SEND = z.tuple([words(LIVE_AI_TEXT_MAX), AI_CONTEXT]);
@@ -289,7 +296,7 @@ export function checkRpcRequest(role: GuestRole, method: string, args: readonly 
       const parsed = AI_SEND.safeParse(args);
       if (!parsed.success) return issueOf(method, parsed.error);
       const [text, ctx] = parsed.data;
-      const context: LiveAiContext = { ...(ctx.mode === 'ask' ? { mode: 'ask' as const } : {}), scope: ctx.scope, pageId: ctx.pageId, selection: ctx.selection, viewport: ctx.viewport, ...(ctx.selectionLabel ? { selectionLabel: ctx.selectionLabel } : {}) };
+      const context: LiveAiContext = { ...(ctx.mode === 'ask' ? { mode: 'ask' as const } : {}), scope: ctx.scope, pageId: ctx.pageId, selection: ctx.selection, viewport: ctx.viewport, ...(ctx.selectionLabel ? { selectionLabel: ctx.selectionLabel } : {}), ...(ctx.additionalSelections ? { additionalSelections: ctx.additionalSelections } : {}) };
       return { ok: true, value: { method, args: [text.trim(), context] } };
     }
     case 'ai.stop': {

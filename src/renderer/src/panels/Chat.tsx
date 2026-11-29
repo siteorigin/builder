@@ -18,7 +18,7 @@ import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { readTextFile } from '@shared/chat-text-files';
 import { auditOnce } from '../lib/seo-health';
 import { headroomWarning, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
-import { contentChoiceCount, openCollectionList, openComponentStudio, openFromChat, openLayout, openPost, selectPage, showArchiveLayout } from '../lib/actions';
+import { contentChoiceCount, groupName, liveGroup, openCollectionList, openComponentStudio, openFromChat, openLayout, openPost, selectPage, showArchiveLayout } from '../lib/actions';
 import { openChangeView, openEditorDestination } from '../lib/open-destination';
 import { listedCollection, postShown, postWorkspace } from '../lib/posts';
 import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '../lib/content';
@@ -439,6 +439,8 @@ export function Chat() {
   // ...and the text files attached to it as source copy (#1925), whole.
   const textFiles = useStore((s) => textFilesFor(s.chatTextFiles, s.conversation?.id));
   const selection = useStore((s) => s.selection);
+  // The layers selected together with it in Layers (#2064): the next message limited to the selection is about them all.
+  const layerSet = useStore((s) => s.layerSet);
   const pageId = useStore((s) => s.pageId);
   const definitionMode = useStore((s) => s.definitionMode);
   const templateMode = useStore((s) => s.templateMode);
@@ -888,9 +890,12 @@ export function Chat() {
   const seoChosen = seoPicked?.kind === 'archive' ? undefined : seoPicked;
   const seoPage = seoChosen?.kind === 'page' ? seoChosen.pageId : null;
   const seoView = workspace === 'seo' ? seoChatView(seoDoc) : null;
+  // As Layers has them now: the selection's siblings still beside it, on the page or design it shows.
+  const together = workspace ? null : liveGroup({ snapshot: snap, selection, layerSet, pageId, definitionMode, templateMode });
   const scope = composerScope(st, {
     pageId: seoPage ?? (shownPost?.kind === 'page' ? shownPost.pageId : pageId),
     selection: workspace ? null : selection,
+    group: together ? { ids: together.ids, label: groupName(st, together) } : null,
     definitionMode: workspace ? null : definitionMode,
     writer: workspace === 'write',
     seo: seoView,
@@ -918,7 +923,7 @@ export function Chat() {
   const localModel = configured && provider?.id === 'local';
   const headroom =
     localModel && !asking && settings
-      ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && (wide || (!component && !scope.post && !scope.template && !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection)))) })
+      ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && (wide || (!component && !scope.post && !scope.template && !(toSelection && !!scope.selection && !scope.additionalSelections && smallToolsCover(st, scope.selection)))) })
       : null;
   // Starters come from what this project holds: the page, the selection, the pages and the images that exist. With a
   // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
@@ -938,11 +943,11 @@ export function Chat() {
       ? // A question's strongest use is finding where something is edited, so its starters ask that about what is here.
         page
         ? [
-            selLabel && toSelection ? `Where do I change the ${sel} in the Inspector?` : `What can I change on the “${page.title}” page, and where?`,
+            selLabel && toSelection && !scope.additionalSelections ? `Where do I change the ${sel} in the Inspector?` : `What can I change on the “${page.title}” page, and where?`,
             `Which parts of the “${page.title}” page are shared with other pages?`
           ].map((text) => ({ text, kind: 'ask' }))
         : []
-      : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: page?.id ?? null, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }))));
+      : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: page?.id ?? null, selection: workspace || scope.additionalSelections ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }))));
   const stepNow = currentStep(working?.activities);
   // The run strip is the one place that says what a run is doing now: an edit's current step, or its phase. A question
   // says its current step, or "Reading the site" as the dock tab and the canvas say it; that it changes nothing is said
@@ -1092,6 +1097,10 @@ export function Chat() {
   type ScopeChoice = { value: ChatEditScope | 'wide'; label: string; description: string; icon: ReactNode; title: string; chip: string; where?: string; keepWhere?: boolean };
   // An edit is limited by the containing placement; a question is about the element itself.
   const selName = askMode ? selLabel : (boundary ?? selLabel);
+  // Layers selected together (#2064): the chip names them as Layers does ("3 sections"), and its title by the one
+  // selected and how many more, as the canvas toolbar does ("Steps with pictures and 2 more").
+  const more = scope.additionalSelections?.length ?? 0;
+  const groupWho = more > 1 && scope.selection ? `${refLabel(st, scope.selection)} and ${more} more` : selLabel;
   // An entry is called by its collection's own noun (an essay, an advisor): the open one's, or with none open, that of
   // the collection the Content list shows.
   const listedNow = listedCollection(st, listed, openPostRef);
@@ -1120,14 +1129,14 @@ export function Chat() {
       [{ value: 'page' as const, label: 'This layout', description: askMode ? 'The layout you have open' : 'Every entry shown through it', icon: <LayoutTemplate />, title: askMode ? `The ${layoutName(scope.template)}` : `Only the ${layoutName(scope.template)}, for every entry`, chip: layoutName(scope.template), where: scope.template.archive ? 'the index' : 'every entry', keepWhere: true }, ...wholeFrom]
     : component
     ? [
-        ...(selLabel ? [{ value: 'selection' as const, label: selLabel, description: 'Only this element', icon: <MousePointerClick />, title: askMode ? `${selLabel}, in ${component.name}` : `Only ${selLabel}, in ${component.name} everywhere it is used`, chip: selLabel, where: `${component.name} everywhere` }] : []),
-        { value: 'site' as const, label: `All of ${component.name}`, description: 'Everywhere it is used', icon: <Component />, title: askMode ? `${component.name}, the component you are editing everywhere` : `All of ${component.name}, everywhere it is used`, chip: component.name, where: 'everywhere' },
+        ...(selLabel ? [{ value: 'selection' as const, label: selLabel, description: more ? 'Only these layers' : 'Only this element', icon: <MousePointerClick />, title: askMode ? `${groupWho}, in ${component.name}` : `Only ${groupWho}, in ${component.name} everywhere it is used`, chip: selLabel, where: `${component.name} everywhere` }] : []),
+        { value: 'site' as const, label: `All of ${component.name}`, description: 'Everywhere it is used', icon: <Component />, title: askMode ? `${component.name}, the component you are editing everywhere` : `All of ${component.name}, everywhere it is used`, chip: component.name, where: 'everywhere' }
         ...wholeFrom
       ]
     : page
       ? [
           ...(selLabel && selName
-            ? [{ value: 'selection' as const, label: selName, description: askMode ? 'The selected element' : boundary ? `The component that holds ${selLabel}` : 'Only this element', icon: <MousePointerClick />, title: askMode ? `${selLabel} on ${page.title}` : scope.selection?.instancePath.length ? `Only ${boundary ?? 'the component'}, the component containing ${selLabel}` : `Only ${selLabel}`, chip: selName, where: page.title }]
+            ? [{ value: 'selection' as const, label: selName, description: more ? (askMode ? 'The selected layers' : 'Only these layers') : askMode ? 'The selected element' : boundary ? `The component that holds ${selLabel}` : 'Only this element', icon: <MousePointerClick />, title: askMode ? `${groupWho} on ${page.title}` : scope.selection?.instancePath.length ? `Only ${boundary ?? 'the component'}, the component containing ${selLabel}` : `Only ${groupWho}`, chip: selName, where: page.title }]
             : []),
           { value: 'page' as const, label: 'This page', description: askMode ? `${page.title}, as a whole` : `${page.title}: its sections and settings`, icon: <FileText />, title: `This page · ${page.title}`, chip: page.title },
           ...(askMode ? [] : [{ value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, and styles', icon: <Globe />, title: `Whole site · from ${page.title}`, chip: 'Whole site', where: `from ${page.title}` }])
@@ -3061,6 +3070,8 @@ async function putRequestBack(m: ChatMessage, asEdit = false) {
       // Editing a component everywhere happens in Edit, never in Preview.
       ...(view ? { ...(view.pageId ? { pageId: view.pageId } : {}), definitionMode: view.definitionMode, ...(view.definitionMode ? { mode: 'edit' as const } : {}) } : {}),
       selection: view?.selection ?? null,
+      // With the layers it was sent about together with it (#2064).
+      layerSet: view?.layerSet ?? null,
       // As far as it reached when it was sent: its element, its page, or the whole site. A question says no scope, so one
       // put back as an edit keeps to its page rather than reaching the whole site unasked.
       chatContextEnabled: { page: true, scope: asEdit && ctx?.mode === 'ask' && ctx.scope === undefined && view?.scope === 'site' && view.pageId ? 'page' : (view?.scope ?? 'selection') },

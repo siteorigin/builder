@@ -913,6 +913,9 @@ function runTools(opts: {
   widened?: SelectionTarget | null;
   /** The run started limited to one page and the user has since let it change the whole site. */
   widenedFromPage?: boolean;
+  /** Several layers selected together in this page's or design's tree (#2064), which the run is limited to: the
+   *  operations address each by its ID, where the one-element tools would reach only the selection among them. */
+  group?: OwnerRef | null;
   /** The selection is a part of a placement, as the run's authority reads it (see scope.ts authorityFor). Unset, it is
    *  worked out from the selection, which cannot tell a bound element inside a placement from the whole of it. */
   selectionPart?: boolean;
@@ -976,6 +979,9 @@ function runTools(opts: {
   // design to read and the author to ask, so the general operations never crowd out the request (#360).
   // A design or selected node that is gone (removed by the run itself, say) keeps the small set's reads and question: the
   // run may change nothing more, and the general tools would only crowd out its answer.
+  // Several layers selected together (#2064): no small tool set addresses more than one element, so every model gets
+  // the operations, which name each layer by its ID, and connects a list in them to a collection with its own tool.
+  if (opts.group) return { tools: [...toolDefinitions({ codeEnabled, definitionOps }), ...connectListTools(state, opts.group)], mode: 'general', focused: false };
   if (focused && opts.definitionTarget) {
     const micro = definitionTools(state, opts.definitionTarget) ?? [];
     // Text too long to show whole can still be read whole, a part at a time, before it is rewritten. Images are always

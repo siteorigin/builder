@@ -28,6 +28,8 @@ export const LIVE_AI_TURN_LIMIT_MAX = 100;
 export const LIVE_AI_TEXT_MAX = 8000;
 /** The longest label a collaborator's selection may carry in its request. */
 export const LIVE_AI_LABEL_MAX = 120;
+/** The most layers a collaborator's request may say were selected together with its selection (#2064). */
+export const LIVE_AI_GROUP_MAX = 200;
 
 /**
  * What a collaborator's request is about: the page it shows, the element selected there (on that page, or in the
@@ -41,6 +43,8 @@ export interface LiveAiContext {
   pageId: string;
   selection: ElementRef | null;
   selectionLabel?: string | null;
+  /** The other layers of the page selected together with `selection` in Layers (#2064): whole layers beside it. */
+  additionalSelections?: ElementRef[];
   viewport: number;
 }
 

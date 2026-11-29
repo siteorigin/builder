@@ -4481,7 +4481,7 @@ function SelectionChip({ box, frameWidth, name, icon, parent, repeats, repeatsLa
       )}
       {(!compact || onReveal || inspectorHidden) && <span className="chip-sep" aria-hidden="true" />}
       {!compact && (
-        <button className="icon-btn" title={`Edit with AI… (${keys(askKeys.hint)})`} aria-label="Edit with AI…" aria-keyshortcuts={askKeys.aria} onClick={() => askAiAbout(selection)}>
+        <button className="icon-btn" title={`Edit with AI… (${keys(askKeys.hint)})`} aria-label="Edit with AI…" aria-keyshortcuts={askKeys.aria} onClick={() => askAiAbout(selection, true)}>
           <Sparkles />
         </button>
       )}

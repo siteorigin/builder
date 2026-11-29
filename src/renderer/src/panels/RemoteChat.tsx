@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, CircleHelp, FileText, Globe, Info, Lock, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Pencil, Sparkles, Square } from 'lucide-react';
-import { LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, LIVE_AI_TERMINAL, NO_AI_ACCESS, type LiveAiAbout, type LiveAiAnswerValue, type LiveAiChange, type LiveAiContext, type LiveAiLocation, type LiveAiTurn } from '@shared/live/ai';
+import { LIVE_AI_GROUP_MAX, LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, LIVE_AI_TERMINAL, NO_AI_ACCESS, type LiveAiAbout, type LiveAiAnswerValue, type LiveAiChange, type LiveAiContext, type LiveAiLocation, type LiveAiTurn } from '@shared/live/ai';
 import type { ChatChange, ChatMode, FieldLocation } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import type { GuestRole } from '@shared/live/limits';
@@ -11,6 +11,7 @@ import { sharedSelection } from '../lib/live-session';
 import { admittedRemote, guestReaches, guestReachesOwner, isRemoteShell, sentDraftOutcome, shellRole } from '../lib/remote-session';
 import { HOST_AI_BUSY_REASON } from '../lib/remote-snapshot';
 import { refLabel } from '../lib/model';
+import { groupName, liveGroup } from '../lib/actions';
 import { isImeComposing } from '../lib/ime';
 import { pastedImageFiles } from '../lib/chatDrafts';
 import { questionHint } from '../lib/chatQuestions';
@@ -63,6 +64,8 @@ export function RemoteChat() {
   const ai = useStore((s) => s.remoteAi);
   const pageId = useStore((s) => s.pageId);
   const selection = useStore((s) => s.selection);
+  // The layers selected together with it in Layers (#2064): a request about the selection is about them all.
+  const layerSet = useStore((s) => s.layerSet);
   const viewport = useStore((s) => s.viewport);
   const snapshot = useStore((s) => s.snapshot);
   /**
@@ -287,11 +290,15 @@ export function RemoteChat() {
 
   const ask = mode === 'ask';
   const shared = sharedSelection(selection, pageId);
-  // The whole reference, part and all: another part of the same placement is another target.
-  const selectionKey = shared ? `${refKey(shared)}|${shared.partId ?? ''}` : null;
+  // Layers of the page selected together with it, as Layers shows them now (#2064), each named by its ID.
+  const together = shared && snapshot ? liveGroup({ snapshot, selection, layerSet, pageId, definitionMode: null }) : null;
+  const others = together && shared?.owner.kind === 'page' ? together.ids.filter((id) => id !== shared.nodeId).slice(0, LIVE_AI_GROUP_MAX).map((nodeId) => ({ owner: { kind: 'page' as const, id: shared.owner.id }, instancePath: [], nodeId })) : [];
+  // The whole reference, part and all: another part of the same placement is another target. So is another set of
+  // layers selected with it.
+  const selectionKey = shared ? `${refKey(shared)}|${shared.partId ?? ''}${others.length ? `|${others.map((r) => r.nodeId).join(',')}` : ''}` : null;
   const page = pageId && snapshot?.state.pages[pageId] ? snapshot.state.pages[pageId] : null;
   const st = snapshot?.state;
-  const selLabel = shared && st ? refLabel(st, shared) : null;
+  const selLabel = shared && st ? (together && others.length ? groupName(st, together) : refLabel(st, shared)) : null;
   // An edit is limited by the placed component that holds the element (agent/scope.ts), so it is named by it; a
   // question is about the element itself.
   const boundary = shared && st ? boundaryOf(st, shared) : null;
@@ -338,7 +345,7 @@ export function RemoteChat() {
   type Choice = { value: Scope; label: string; description: string; icon: ReactNode; title: string; chip: string; where?: string };
   const choices: Choice[] = page
     ? [
-        ...(selName ? [{ value: 'selection' as const, label: selName, description: boundary ? `The component that holds ${selLabel}` : 'Only this element', icon: <MousePointerClick />, title: boundary ? `Only ${boundary}, the component containing ${selLabel}` : `Only ${selLabel}`, chip: selName, where: shell ?? page.title }] : []),
+        ...(selName ? [{ value: 'selection' as const, label: selName, description: boundary ? `The component that holds ${selLabel}` : others.length ? 'Only these layers' : 'Only this element', icon: <MousePointerClick />, title: boundary ? `Only ${boundary}, the component containing ${selLabel}` : `Only ${selLabel}`, chip: selName, where: shell ?? page.title }] : []),
         { value: 'page' as const, label: 'This page', description: `${page.title}: its sections and settings`, icon: <FileText />, title: `This page · ${page.title}`, chip: page.title },
         { value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, and styles', icon: <Globe />, title: `Whole site · from ${page.title}`, chip: 'Whole site', where: `from ${page.title}` }
       ]
@@ -409,6 +416,7 @@ export function RemoteChat() {
       scope,
       pageId: start.id,
       selection: scope === 'selection' ? shared : null,
+      ...(scope === 'selection' && others.length ? { additionalSelections: others } : {}),
       viewport: Math.round(viewport),
       ...(scope === 'selection' && selLabel ? { selectionLabel: selLabel.slice(0, LIVE_AI_LABEL_MAX) } : {})
     };
