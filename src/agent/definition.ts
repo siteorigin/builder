@@ -114,7 +114,7 @@ export const DEFINITION_ARGS = {
           .strict(),
         z.object({ action: z.literal('set_default'), prop: z.string(), value: scalar }).strict(),
         z.object({ action: z.literal('remove'), prop: z.string() }).strict(),
-        z.object({ action: z.literal('order'), order: z.array(z.string()).min(1).max(200) }).strict()
+        z.object({ action: z.literal('order'), order: z.array(z.string()).min(1) }).strict()
       ])
     })
     .strict(),

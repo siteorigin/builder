@@ -98,6 +98,11 @@ describe('choosing the definition tools', () => {
         }
       }
     }
+    // The preview stays offered, for Component Studio's bar in words no keyword list covers (#1980); Undo still waits to be asked for.
+    const editor = { preview: true, history: true, asked: { preview: false, history: false } };
+    const withEditor = names(toolsForRun({ ...base, selection: null, capabilities: local, definitionTarget: whole, editor }).tools);
+    expect(withEditor).toContain('set_preview');
+    expect(withEditor).not.toContain('step_history');
     // The read is of this design alone.
     expect(prop(tool(toolsForRun({ ...base, selection: null, capabilities: local, definitionTarget: whole }).tools, 'read_component'), 'definitionId').enum).toEqual([id]);
     // A model whose window cannot hold the general tools beside the request is narrowed to them too.

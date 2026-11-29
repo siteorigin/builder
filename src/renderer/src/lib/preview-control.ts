@@ -46,8 +46,8 @@ function studioPatch(s: State, req: PreviewStudioSettings): { patch: Partial<Stu
   const problems: string[] = [];
   const patch: Partial<StudioView> = {};
   if (req.sample !== undefined) {
-    // The bar offers a sample only when it fills some field differently from the starting content.
-    const offered = STUDIO_SAMPLES.filter((o) => o.value === 'defaults' || sampleChanges(def, o.value));
+    // The bar offers a sample only when it fills some field differently from the starting content, and the one it shows.
+    const offered = STUDIO_SAMPLES.filter((o) => o.value === 'defaults' || o.value === view.sample || sampleChanges(def, o.value));
     const sample = offered.find((o) => o.value === req.sample);
     if (!sample) problems.push(`${def.name} has no sample "${req.sample}" that differs from its starting content (it offers ${offered.map((o) => `${o.value} (${o.label})`).join(', ')}).`);
     else Object.assign(patch, { sample: sample.value, placement: undefined });
@@ -79,13 +79,16 @@ function studioPatch(s: State, req: PreviewStudioSettings): { patch: Partial<Stu
         continue;
       }
       const items = declared.type === 'item' && Array.isArray(content?.[declared.list]) ? (content[declared.list] as unknown[]) : undefined;
-      const fits = declared.type === 'item' ? typeof value === 'number' && itemStatePositions(def, declared, items).some((p) => p.value === value) && stateValueFits(declared, value) : stateValueFits(declared, value);
+      // The positions the bar offers: the items shown, and the one previewed now.
+      const current = view.states?.[name];
+      const positions = declared.type === 'item' ? itemStatePositions(def, declared, items, typeof current === 'number' ? current : declared.initial).map((p) => p.value) : [];
+      const fits = declared.type === 'item' ? typeof value === 'number' && positions.includes(value) && stateValueFits(declared, value) : stateValueFits(declared, value);
       if (!fits)
         problems.push(
           declared.type === 'boolean'
             ? `The ${declared.label || name} state is on or off: true or false.`
             : declared.type === 'item'
-              ? `The ${declared.label || name} state is an item's position, from 0 to ${itemStatePositions(def, declared, items).length - 1}.`
+              ? `The ${declared.label || name} state is an item's position: ${positions.join(', ')}.`
               : `The ${declared.label || name} state has no value "${String(value)}" (its values: ${declared.options.map((o) => o.value).join(', ')}).`
         );
       else states[name] = value;
@@ -127,14 +130,16 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   }
   // Component Studio's bar: checked whole before anything changes, since Preview ends the studio and shows the page.
   if (req.studio !== undefined) {
-    const r = workspace !== null ? { reason: seo ? 'The SEO view covers the canvas. Close the SEO view (Esc) to change Component Studio\'s preview.' : 'A post is in front of the canvas, so Component Studio\'s preview cannot change now.' } : req.mode === 'preview' ? { reason: 'Component Studio shows in Edit: Preview ends it and shows the page, so its sample content, variants and UI states are seen in Edit.' } : studioPatch(s, req.studio);
+    const r = workspace !== null ? { reason: seo ? 'The SEO view covers the canvas. Close the SEO view (Esc) to change Component Studio\'s preview.' : 'The Posts workspace is in front of the canvas, so Component Studio\'s preview cannot change now.' } : req.mode === 'preview' ? { reason: 'Component Studio shows in Edit: Preview ends it and shows the page, so its sample content, variants and UI states are seen in Edit.' } : studioPatch(s, req.studio);
     if ('reason' in r) refused.push({ setting: 'studio', reason: r.reason });
     else {
       const before = JSON.stringify(studioNow(getState()));
       // Showing another option of the axis whose look is being styled: the Style section goes back to the base design,
       // as the bar does, so a style is never set on a look that is not on screen.
+      // Only an axis the request names: the others keep the options they show.
       const look = getState().variantStyle;
-      if (look && r.patch.variants && openStudio(getState())?.def.id === look.definitionId && r.patch.variants[look.axis] !== undefined && r.patch.variants[look.axis] !== look.variant) setState({ variantStyle: null });
+      const asked = req.studio.variants?.findLast((v) => v.axis === look?.axis);
+      if (look && asked && openStudio(getState())?.def.id === look.definitionId && asked.option !== look.variant) setState({ variantStyle: null });
       setStudioView(r.patch);
       if (JSON.stringify(studioNow(getState())) !== before) changed.push('studio');
     }

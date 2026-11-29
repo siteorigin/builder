@@ -781,7 +781,10 @@ export const asksForHistory = (text: string): boolean =>
 
 /** The run's tools with the editor's controls after them, whatever task chose the rest. */
 function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: boolean): RunTools {
-  const wanted = (k: 'preview' | 'history') => !!editor?.[k] && (!run.focused || !!editor.asked?.[k]);
+  // A small model on a component's own design keeps the preview: Component Studio's bar shows it another way ("show the
+  // second tab", "the muted variant") in words no keyword list covers (#1980).
+  const design = run.mode === 'definition' || run.mode === 'source';
+  const wanted = (k: 'preview' | 'history') => !!editor?.[k] && (!run.focused || !!editor.asked?.[k] || (k === 'preview' && design));
   const extra = [...(wanted('preview') ? [plainTool('set_preview')] : []), ...(wanted('history') && !ask ? [plainTool('step_history')] : [])];
   return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;
 }
