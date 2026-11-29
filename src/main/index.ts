@@ -1026,6 +1026,8 @@ function registerIpc() {
   );
   // The author calls a website export off from its dialog (#1891): only the one asked for with that ID.
   handle('project:stopExport', (id: unknown) => controller.stopExport(id));
+  // Checking a delivered website's pages again only reads the folder it was delivered to.
+  handle('project:recheckExportPages', (id?: unknown) => (typeof id === 'string' ? controller.recheckExportPages(id) : { ok: false, message: 'No export was named.' }));
   // Client review (#1133, #1134): capturing an edition builds the site as an export does, so it needs the writer lock;
   // saving one as its offline sheet only reads the project.
   handle('project:reviewEditions', () => controller.reviewEditions());
