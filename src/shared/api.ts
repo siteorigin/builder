@@ -961,6 +961,11 @@ export interface ChatActivity {
 export interface ChatChange {
   /** What changed and where, in plain words. */
   label: string;
+  /**
+   * The History step the request took for the author (#1405): already in History as the author's own Undo or Redo,
+   * so it stays when the turn's own changes are undone or rolled back (#2012).
+   */
+  historyStep?: 'undo' | 'redo';
   pageId?: string;
   nodeId?: string;
   definitionId?: string;

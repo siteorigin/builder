@@ -189,6 +189,14 @@ export function locationTarget(state: ProjectState, currentPageId: string | null
 }
 
 /**
+ * The changes a turn made itself, which its Undo takes back and its rollback undoes: never the History step it took for
+ * the author (#2012), which stays in History as the author's own Undo or Redo however the turn's changes end.
+ */
+export function ownChanges(changes: ChatChange[]): ChatChange[] {
+  return changes.filter((c) => !c.historyStep);
+}
+
+/**
  * The result that offers Continue: the conversation's last message, when it is a request that ended unfinished.
  * An older unfinished card does not, since a newer request has moved on from it, and neither does one that changed
  * the site unless its changes are known to be in it: once undone, there is nothing to carry on from until a Redo.
