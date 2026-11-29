@@ -99,7 +99,7 @@ export type SiteSeoArgs = z.infer<typeof SITE_SEO_ARGS>;
 
 export const PAGE_SEO_DESCRIPTION =
   'Set one page\'s search title and description, noindex (out of search engines and AI answers), link preview image (a library assetId), canonical address and language, and its structuredData (Service, Product, Event or How-to, only from facts the author gave). Send only what changes; "" restores a default.';
-export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default. structuredData only from facts the author gave; type WebPage clears it.';
+export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default. structuredData only from facts the author gave; type WebPage clears it; steps replaces the whole list.';
 
 export const SITE_SEO_DESCRIPTION =
   'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity and robots.txt crawler policy. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
