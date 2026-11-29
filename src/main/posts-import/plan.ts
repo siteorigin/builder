@@ -544,7 +544,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const pageRoutes = new Map<string, string>();
   const pageRoute = new Map<string, string>();
   // The collection's own address and its archive folders, while the import makes it or files posts in it.
-  const forCollection = (r: string) => withPosts && !target && (lower(r) === lower(route) || (archived && underArchiveFolder(route, r)));
+  const forCollection = (r: string) => withPosts && !target && (lower(r) === lower(route) || (archived && underArchiveFolder(route, r, folders)));
   // Every part of a page's address is a folder of the website, which some computers can't make with a device's name.
   const freeForPage = (r: string, id?: string) => r !== '/' && !validateRoute(r) && !r.slice(1, -1).split('/').some(isDeviceName) && (!taken.has(lower(r)) || ownAddress(r, id)) && !planned.has(lower(r)) && !pageRoutes.has(lower(r)) && !forCollection(r) && !archiveRouteOwner(state, r);
   const oldAt = (p: SourcePage) => (p.oldPath ? onWebsite(mount, p.oldPath) : null);
