@@ -897,6 +897,7 @@ export interface ChatContext {
    * AI is given their names and text like the message's own words; they are never imported into Assets or exported.
    */
   textFiles?: ChatTextFile[];
+  /**
    * The items the message names with `@` (#1999), each once, as its `@[Name](kind:ids)` tokens name them
    * (shared/chat-mentions): the AI is told their IDs and current names, so it never guesses between items that share a
    * name. They say what the message is about, never what it may change. Absent when it names none.
