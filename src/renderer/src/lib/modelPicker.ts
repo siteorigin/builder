@@ -70,3 +70,12 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
   }
   return rows;
 }
+
+/**
+ * The provider Chat should switch to now that `candidate` has just been set up in Settings (#1855), or null. Only a
+ * provider in use that can't take a message gives way: one that is set up stays in use until the author chooses another.
+ */
+export function providerToActivate(providers: readonly ProviderStatus[], active: ProviderId | null, candidate: ProviderId): ProviderId | null {
+  if (candidate === active || providers.find((p) => p.id === active)?.configured) return null;
+  return providers.find((p) => p.id === candidate)?.configured ? candidate : null;
+}

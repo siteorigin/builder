@@ -75,9 +75,8 @@ try {
   const dialog = win.locator('.modal');
   await dialog.getByRole('tab', { name: 'AI assistant' }).click();
   await dialog.getByRole('tab', { name: 'Local model' }).click();
-  // Looking at a provider's setup does not switch the one in use; the composer's model menu does (#954).
+  // Looking at a provider's setup does not switch the one in use (#954).
   assert.notEqual((await settings()).ai.provider, 'local');
-  assert.equal(await dialog.getByRole('button', { name: 'Use Local model', exact: true }).count(), 0, 'Settings only sets providers up');
 
   step(`the ${preset.label} preset`);
   const presetButton = dialog.getByRole('group', { name: 'Usual address for' }).getByRole('button', { name: preset.label, exact: true });
@@ -113,6 +112,9 @@ try {
   assert.equal(posts().length, 1, 'the test sent one chat request');
   assert.equal(posts()[0].url, '/v1/chat/completions');
   assert.equal(posts()[0].body.model, 'second-model');
+  // OpenAI has no key, so a local setup that passed its test becomes the one Chat uses (#1855).
+  await eventually(async () => assert.equal((await settings()).ai.provider, 'local'));
+  await dialog.locator('#settings-provider-active', { hasText: 'Chat uses Local model.' }).waitFor();
 
   step('a cloud key pasted into the Local key field is refused, and never sent');
   await dialog.locator('.settings-advanced summary').click();
@@ -135,7 +137,7 @@ try {
   step('a chat edit through the local model');
   server.script(envelopeReply('update_site_brand', { siteName: 'Harbor Coffee' }, 'Renaming the site'), envelopeReply('finish', { message: 'Renamed the site to Harbor Coffee.' }));
   await win.locator('.dock-tab', { hasText: 'AI' }).click();
-  // OpenAI has no key, so the chat asks for one; its model menu switches to the local server set up above.
+  // Chat already uses the local server set up above; its model menu picks the model.
   await win.locator('.composer-model').click();
   await win.getByRole('menuitemradio', { name: 'second-model, Local model', exact: true }).click();
   await eventually(async () => assert.equal((await settings()).ai.provider, 'local'));
