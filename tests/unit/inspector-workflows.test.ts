@@ -157,6 +157,9 @@ describe('which components take an anchor', () => {
     expect(entranceCapable(s, as("<script>let { so_appear = 'fade' } = $props();</script><section data-appear={so_appear}></section>"))).toBe(false);
     expect(entranceCapable(s, as('<script>let { so_appear = undefined ?? x } = $props();</script><section data-appear={so_appear}></section>'))).toBe(false);
     expect(entranceCapable(s, as('<script>let { so_appear = undefined } = $props();</script><section data-appear={so_appear}></section>'))).toBe(true);
+    // Comparing it is reading it, not giving it a value.
+    expect(entranceCapable(s, as("<section data-appear={so_appear} class:lifted={so_appear === 'lift'}></section>"))).toBe(true);
+    expect(entranceCapable(s, as('<section data-appear={so_appear}><Inner so_appear={undefined} /></section>'))).toBe(true);
     // The shared header and footer place none: an entrance on what stays on every page is not offered.
     for (const part of ['header', 'footer'] as const) {
       const tree = s.site.shell[part];
