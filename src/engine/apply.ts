@@ -78,7 +78,7 @@ import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
-import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuRoom, headerMenuSlot, instancesOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
+import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuRoom, headerMenuSlot, instancesOf, shellMenu, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -86,7 +86,7 @@ import { carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
 import { BUSINESS_DETAILS, carryBusinessDetails, detailTexts, fillBusinessDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
 import { briefFilled, briefText } from '@shared/brief';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
-import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, itemPath, requireValue, storedAlt } from './values';
+import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, requireValue, storedAlt } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState } from './schema';
 import { declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
@@ -491,8 +491,13 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       const made = collectionCreate(state, op);
       return op.addToNavigation ? { ...made, addedToNavigation: addIndexToHeaderNavigation(state, op.collectionId) } : made;
     }
-    case 'collection.update':
-      return collectionUpdate(state, op, ctx.entryAddressesAtStart, ctx.archivesAtStart);
+    case 'collection.update': {
+      const before = own(state.collections, op.collectionId)?.settings.name;
+      const made = collectionUpdate(state, op, ctx.entryAddressesAtStart, ctx.archivesAtStart);
+      const after = state.collections[op.collectionId].settings.name;
+      if (before !== undefined && after !== before) relabelIndexLinks(state, op.collectionId, indexNavLabel(op.collectionId, before), indexNavLabel(op.collectionId, after));
+      return made;
+    }
     case 'collection.remove':
       return collectionRemove(state, op, ctx.entryAddressesAtStart, ctx.archivesAtStart);
     case 'collection.createTerm':
@@ -1195,7 +1200,7 @@ function addIndexToHeaderNavigation(state: ProjectState, collectionId: string): 
   const list = (node.props.links ?? structuredClone(schema.default)) as Array<Record<string, unknown>>;
   if (!Array.isArray(list) || (schema.max !== undefined && list.length >= schema.max)) return false;
   // A renamed blog ("Journal") keeps its own name in the menu (#1311).
-  const label = collectionId === POSTS_COLLECTION_ID && (c.settings.name === POSTS_PRESET_NAME || !c.settings.name) ? 'Blog' : c.settings.name;
+  const label = indexNavLabel(collectionId, c.settings.name);
   // A top-level link, whatever a new row of a menu that groups links starts as.
   const top = schema.fields.sub?.type === 'boolean' ? { sub: false } : {};
   let item: ReturnType<typeof normalizeItem>;
@@ -1208,6 +1213,43 @@ function addIndexToHeaderNavigation(state: ProjectState, collectionId: string): 
   }
   node.props.links = [...list, item];
   return true;
+}
+
+/** The words a menu link to a collection's index starts with: its name, or "Blog" for the blog under its ready-made name. */
+function indexNavLabel(collectionId: string, name: string): string {
+  return collectionId === POSTS_COLLECTION_ID && (name === POSTS_PRESET_NAME || !name) ? 'Blog' : name;
+}
+
+/**
+ * After a collection is renamed, the shared header's and footer's menu links to its index that still read as the link
+ * it was given (`from`) take the new name's words (`to`), as the rest of the editor does (#1792). A link the author
+ * worded themselves keeps its words, and so does one whose menu can't hold the new ones (a short label limit).
+ */
+function relabelIndexLinks(state: ProjectState, collectionId: string, from: string, to: string) {
+  if (from === to) return;
+  for (const part of ['header', 'footer'] as const) {
+    const menu = shellMenu(state, part);
+    if (!menu) continue;
+    const { node, schema } = menu;
+    const list = node.props.links;
+    // A menu filled from somewhere else shows no links of its own; one still on its design's defaults links no index.
+    if (!Array.isArray(list) || (node.listSources && Object.hasOwn(node.listSources, 'links'))) continue;
+    let changed = false;
+    const next = list.map((item: Record<string, unknown>) => {
+      const link = item?.link as { type?: unknown; target?: unknown } | undefined;
+      if (link?.type !== 'collection' || link.target !== collectionId || typeof item.label !== 'string' || item.label.trim() !== from) return item;
+      let label: unknown;
+      try {
+        label = normalizeScalar(schema.fields.label, to, state, `${schema.label} → ${schema.fields.label.label}`, item.label);
+      } catch (e) {
+        if (e instanceof EngineError) return item;
+        throw e;
+      }
+      changed = true;
+      return { ...item, label };
+    });
+    if (changed) node.props.links = next;
+  }
 }
 
 function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: ApplyContext = {}): OpResult {
