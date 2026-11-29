@@ -12,6 +12,7 @@ import { openSiteStyles } from '../lib/actions';
 import { formatBytes, plural } from '../lib/storage';
 import { usePreviewStack, useEditorFontFile, useEditorFontFiles, type EditorFontFile } from '../lib/editor-fonts';
 import { FontSelect, familyName } from './FontSelect';
+import { FontFaceHead } from './FontFaceHead';
 
 const WEIGHTS: Array<[string, string]> = [
   ['100', 'Thin'], ['200', 'Extra light'], ['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra bold'], ['900', 'Black']
@@ -366,19 +367,12 @@ function FontRow({
   const named = `${a.name}, ${importedName(a)}`;
   return (
     <li className="font-face" aria-label={named} data-font={a.id} data-font-file={file}>
-      <div className="font-face-head">
-        <span className="font-face-title">
-          {[...faceParts(a, covers), formatBytes(a.bytes)].map((p, i, all) => (
-            <span key={i} className={i === all.length - 1 ? 'font-face-size' : undefined}>
-              {i > 0 && ' · '}
-              {p}
-            </span>
-          ))}
-        </span>
-        <button className="icon-btn sm font-remove" title={used ? `Remove ${importedName(a)}: see what changes first` : `Remove ${importedName(a)}`} aria-label={`Remove ${named}`} onClick={onRemove}>
-          <Trash2 />
-        </button>
-      </div>
+      <FontFaceHead
+        parts={[...faceParts(a, covers), formatBytes(a.bytes)]}
+        removeTitle={used ? `Remove ${importedName(a)}: see what changes first` : `Remove ${importedName(a)}`}
+        removeLabel={`Remove ${named}`}
+        onRemove={onRemove}
+      />
       {lost ? (
         <div className="asset-note asset-missing" role="note">
           <TriangleAlert aria-hidden="true" />
