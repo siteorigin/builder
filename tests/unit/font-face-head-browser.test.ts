@@ -2,7 +2,7 @@
  * A font file's row header in Assets → Fonts wraps between its parts and never runs under its Remove button (#1788). Every
  * part ("Regular italic", "· Cyrillic Extended", "· 43 KB") stays whole, so before the fix the row had no place to
  * break at all and a long header ran on under the button. The real header is rendered with the editor's own styles in
- * a real browser, in the sidebar at and around its default width.
+ * a real browser, in the sidebar at its narrowest (200px), its default (260px) and between.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -36,7 +36,7 @@ describe.skipIf(!browserInstalled)('font file row header, in a browser', () => {
     await browser?.close();
   });
 
-  for (const width of [200, 240, 280])
+  for (const width of [200, 240, 260])
     it(`wraps between parts, clear of the Remove button, in a ${width}px sidebar`, async () => {
       const tab = await browser.newPage();
       try {
@@ -48,17 +48,21 @@ describe.skipIf(!browserInstalled)('font file row header, in a browser', () => {
             text: title.textContent,
             titleRight: Math.max(...parts.flatMap((p) => [...p.getClientRects()].map((r) => r.right))),
             removeLeft: remove.getBoundingClientRect().left,
+            removeRight: remove.getBoundingClientRect().right,
             headRight: head.getBoundingClientRect().right,
             partLines: parts.map((p) => p.getClientRects().length),
+            partTexts: parts.map((p) => p.textContent),
             lines: new Set(parts.map((p) => Math.round(p.getBoundingClientRect().top))).size
           };
         })`);
-        for (const r of rows as Array<{ text: string; titleRight: number; removeLeft: number; headRight: number; partLines: number[]; lines: number }>) {
+        for (const r of rows as Array<{ text: string; titleRight: number; removeLeft: number; removeRight: number; headRight: number; partLines: number[]; partTexts: string[]; lines: number }>) {
           // Nothing of the title runs under the button, or past the row.
           expect(r.titleRight, r.text).toBeLessThanOrEqual(r.removeLeft);
-          expect(r.removeLeft, r.text).toBeLessThan(r.headRight);
+          expect(r.removeRight, r.text).toBeLessThanOrEqual(r.headRight + 4);
           // Each part stays whole, on one line, separator and all.
           expect(r.partLines, r.text).toEqual(r.partLines.map(() => 1));
+          // A wrapped line starts with its part's separator, never ends on one: every later part carries its own dot.
+          expect(r.partTexts.slice(1).every((t) => t.startsWith('· ')), r.text).toBe(true);
         }
         // The longest header needs more than one line at the default width and below, and gets it.
         if (width <= 240) expect((rows as Array<{ lines: number }>)[2].lines).toBeGreaterThan(1);
