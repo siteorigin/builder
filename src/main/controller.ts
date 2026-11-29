@@ -23,6 +23,7 @@ import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/val
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, publishedState, siteEntries } from '@generator/index';
+import { laterWebsiteEdits } from './later-edits';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
@@ -6954,13 +6955,24 @@ export class Controller {
     await this.listExported(s, snap.milestone, warn);
     if (format === 'zip' || node) {
       // A Node.js server is started where it is published: the export has no preview of its own to open.
-      this.recordExport(s, { kind: 'site', format, path: dest, revision, exportedAt, notes });
-      return { ok: true, path: dest, message: `Exported ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`, warnings: warnings(), notes, revision, hosting };
+      const later = this.laterEdits(s, state);
+      this.recordExport(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...later });
+      return { ok: true, path: dest, message: `Exported ${exported}${node ? ' as a Node.js server' : ''}${format === 'zip' ? ' as a ZIP file' : ''}.`, warnings: warnings(), notes, revision, hosting, ...later };
     }
     // The export is done either way; a preview that cannot start only loses the preview button.
     // Netlify Forms only receive on the published site: the preview's row says its forms can't be sent from it (#1875).
-    const previewUrl = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}) }, basePath(state));
-    return { ok: true, path: dest, message: `Exported ${exported}.`, warnings: warnings(), notes, revision, previewUrl, hosting };
+    const { previewUrl, later } = await this.previewAndRecord(s, { kind: 'site', format, path: dest, revision, exportedAt, notes, ...(netlifyForms ? { netlifyForms } : {}) }, basePath(state), state);
+    return { ok: true, path: dest, message: `Exported ${exported}.`, warnings: warnings(), notes, revision, previewUrl, hosting, ...later };
+  }
+
+  /**
+   * Whether the website the open project would build now has content the export of `snapshot` left out (#1892): an edit
+   * committed while it was built, by the author or a collaborator. The export still delivers the snapshot it was
+   * started on, whole; its receipt and its row in Recent exports say that later edits are missing. Asked last, just
+   * before the export is listed, so an edit landing at any point of the build is seen.
+   */
+  private laterEdits(s: ProjectSession, snapshot: ProjectState): { laterEdits?: true } {
+    return this.session === s && laterWebsiteEdits(snapshot, s.state) ? { laterEdits: true } : {};
   }
 
   /**
@@ -7121,9 +7133,11 @@ export class Controller {
    * finish, and list the export. A project that closed while the export was put in place gets neither; one that
    * closes while the preview binds stops it.
    */
-  private async previewAndRecord(s: ProjectSession, record: RecentExport, base: string): Promise<string | undefined> {
+  private async previewAndRecord(s: ProjectSession, record: RecentExport, base: string, snapshot: ProjectState): Promise<{ previewUrl?: string; later: { laterEdits?: true } }> {
     const previewUrl = this.session === s ? await this.previews.serve(record.path, base).catch(() => undefined) : undefined;
-    return this.recordExport(s, { ...record, previewUrl }) ? previewUrl : undefined;
+    // An edit made while the preview started is missing from the export too.
+    const later = this.laterEdits(s, snapshot);
+    return { previewUrl: this.recordExport(s, { ...record, previewUrl, ...later }) ? previewUrl : undefined, later };
   }
 
   /**
