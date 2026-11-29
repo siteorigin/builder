@@ -781,7 +781,8 @@ describe('collection landing pages in site search (#1842)', () => {
     let s = apply(observations(), [
       { type: 'collection.update', collectionId: 'observations', description: 'Counts from the mudflats.', pageSize: 1 } as EditOperation,
       { type: 'collection.createTerm', collectionId: 'observations', taxonomyId: 'categories', label: 'Waders', termId: 'waders' },
-      { type: 'entry.create', collectionId: 'observations', entryId: 'en_hidden', title: 'Nesting site', draft: false, publishedAt: '2026-10-21', terms: { categories: ['waders'] } } as EditOperation,
+      { type: 'collection.createTerm', collectionId: 'observations', taxonomyId: 'tags', label: 'Winter', termId: 'winter' },
+      { type: 'entry.create', collectionId: 'observations', entryId: 'en_hidden', title: 'Nesting site', draft: false, publishedAt: '2026-10-21', terms: { categories: ['waders'], tags: ['winter'] } } as EditOperation,
       { type: 'entry.update', collectionId: 'observations', entryId: 'en_hidden', searchHidden: true } as EditOperation
     ]);
     s = apply(s, [{ type: 'site.update', description: 'A trust that watches the river.' } as EditOperation]);
@@ -799,17 +800,26 @@ describe('collection landing pages in site search (#1842)', () => {
     expect(found(apply(s, [{ type: 'collection.update', collectionId: 'observations', route: '/sightings/' } as EditOperation]))).toEqual(['/sightings/']);
     expect(found(apply(s, [{ type: 'entry.update', collectionId: 'observations', entryId: 'en_bird', draft: true } as EditOperation]))).toEqual(['/observations/']);
     expect(found(apply(s, [{ type: 'collection.update', collectionId: 'observations', pages: { detail: true, archive: false } } as EditOperation]))).toEqual([]);
+    expect(found(apply(s, [{ type: 'entry.remove', collectionId: 'observations', entryId: 'en_bird' } as EditOperation]))).toEqual(['/observations/']);
+  });
+
+  it('lists the landing pages by collection ID, after the pages and before the entries', () => {
+    const s = apply(observations(), [{ type: 'collection.create', collectionId: 'journal', name: 'Journal', pages: { detail: true, archive: true }, route: '/journal/' } as EditOperation]);
+    const after = buildSearchIndex(s).slice(s.site.pageOrder.length);
+    expect(after.map((e) => e.route)).toEqual(['/journal/', '/observations/', '/observations/rarest-shorebird-this-season/']);
   });
 
   it('says in the page’s details which archive pages Site search may find', () => {
     const s = apply(observations(), [
       { type: 'collection.update', collectionId: 'observations', pageSize: 1 } as EditOperation,
       { type: 'collection.createTerm', collectionId: 'observations', taxonomyId: 'categories', label: 'Waders', termId: 'waders' },
-      { type: 'entry.create', collectionId: 'observations', entryId: 'en_wader', title: 'A dunlin', draft: false, publishedAt: '2026-10-21', terms: { categories: ['waders'] } } as EditOperation
+      { type: 'entry.create', collectionId: 'observations', entryId: 'en_wader', title: 'A dunlin', draft: false, publishedAt: '2026-10-21', terms: { categories: ['waders'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'observations', entryId: 'en_knot', title: 'A knot', draft: false, publishedAt: '2026-10-19' } as EditOperation
     ]);
     expect(archivePages(s).map((a) => [a.route, archiveMetadata(s, a).visibility.siteSearch])).toEqual([
       ['/observations/', true],
       ['/observations/page/2/', false],
+      ['/observations/page/3/', false],
       ['/observations/category/waders/', false]
     ]);
   });
