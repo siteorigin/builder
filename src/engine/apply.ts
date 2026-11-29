@@ -357,9 +357,9 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'redirect.add':
       return redirectAdd(state, op);
     case 'redirect.update':
-      return redirectUpdate(state, op);
+      return redirectUpdate(state, op, ctx.entryAddressesAtStart);
     case 'redirect.remove':
-      return redirectRemove(state, op.from);
+      return redirectRemove(state, op.from, ctx.entryAddressesAtStart);
     case 'brief.update':
       return briefUpdate(state, op);
     case 'component.create':
@@ -1117,7 +1117,7 @@ function namedKeptAddress(state: ProjectState, input: string): SiteRedirect | un
  * Send an old address somewhere else; it stays the author's own, or recorded by a move, as it was. One an export
  * delivered for a page that has left it becomes a redirect of the site's own, recorded as a move's are.
  */
-function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>): OpResult {
+function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, entriesAtStart?: Map<string, EntryAddress>): OpResult {
   const kept = namedKeptAddress(state, op.from);
   if (kept) state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), kept];
   const i = kept ? state.site.redirects!.length - 1 : namedRedirect(state, op.from);
@@ -1135,24 +1135,35 @@ function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>): OpResul
   const recorded = publishedOwnerAt(state, was.from);
   const same = recorded && ('pageId' in recorded ? target.pageId === recorded.pageId : target.entryId === recorded.entryId);
   if (!same) dropAddress(state, was.from);
+  // Sent elsewhere, it is no old address of the entry it was for, for the rest of the batch either.
+  if (target.entryId === undefined) forgetEntryAddress(entriesAtStart, was.from);
   refuseRedirectLoop(state, was.from);
   return { from: was.from, ...target };
+}
+
+/** An address the batch began with as an old address of an entry's, forgotten as one: it keeps nothing for it later. */
+function forgetEntryAddress(entriesAtStart: Map<string, EntryAddress> | undefined, address: string) {
+  const key = address.toLowerCase();
+  if (entriesAtStart?.get(key)?.old) entriesAtStart.delete(key);
 }
 
 /**
  * Stop keeping an old address working. One an export delivered for a page stays gone however the page leaves it later
  * (an undone move, say), until this is undone.
  */
-function redirectRemove(state: ProjectState, input: string): OpResult {
+function redirectRemove(state: ProjectState, input: string, entriesAtStart?: Map<string, EntryAddress>): OpResult {
   const kept = namedKeptAddress(state, input);
   if (kept) {
     dropAddress(state, kept.from, kept.pageId !== undefined ? { pageId: kept.pageId } : kept.entryId !== undefined ? { entryId: kept.entryId } : undefined);
+    // Removed, it is no old address of an entry's for the rest of the batch: an entry passing through it keeps nothing.
+    forgetEntryAddress(entriesAtStart, kept.from);
     return { from: kept.from };
   }
   const i = namedRedirect(state, input);
   const [gone] = state.site.redirects!.splice(i, 1);
   if (!state.site.redirects!.length) delete state.site.redirects;
   dropAddress(state, gone.from);
+  forgetEntryAddress(entriesAtStart, gone.from);
   return { from: gone.from };
 }
 

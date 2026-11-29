@@ -200,7 +200,7 @@ describe('addresses exported for a page that has left them some other way (#1382
       { type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook' },
       { type: 'page.create', pageId: 'pg_kitchens', title: 'Kitchens', route: '/lookbook/kitchens/' }
     ]).state;
-    s = { ...s, published: { pages: { '/gallery/kitchens/': 'pg_services' } } };
+    s = { ...s, published: { pages: { '/gallery/kitchens/': 'pg_services' }, entries: {} } };
     expect(planPageAddress(s, 'pg_lookbook', '/gallery/')).toEqual({ error: expect.stringContaining('an old address kept working for “Services”') });
   });
 
@@ -248,6 +248,8 @@ describe('addresses exported for a post that has left them some other way (#1888
     ]).state;
     base = exported(base);
     const moved = exported(applyOperations(base, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-service-hours' }]).state);
+    // The move itself keeps the exported address as a redirect of the site's own, as it always has.
+    expect(redirects(moved)).toEqual([{ from: postRoute(base), entryId: 'en_pier' }]);
     return { s: { ...base, published: moved.published }, was: postRoute(base), newer: postRoute(moved) };
   }
   const postRoute = (st: ProjectState) => siteEntries(st).find((e) => e.entry.id === 'en_pier')!.route;
@@ -256,13 +258,16 @@ describe('addresses exported for a post that has left them some other way (#1888
 
   it('keeps the newer address leading to the restored one, by the website and the host rules', () => {
     const { s, was, newer } = restoredMove();
+    expect([was, newer]).toEqual(['/blog/pier-service/', '/blog/pier-service-hours/']);
     expect(postRoute(s)).toBe(was);
     expect(redirects(s)).toEqual([]);
     expect(kept(s)).toEqual([[newer, 'en_pier']]);
     const live = publishedState(s);
     expect(liveRedirects(live).map((r) => [r.from, r.to])).toEqual([[newer, was]]);
     expect(generateHostRedirects(live)).toContain(`${newer} ${was} 301`);
-    expect(generateProject(live).get(redirectFile(newer))).toContain('http-equiv="refresh"');
+    const fallback = generateProject(live).get(redirectFile(newer))!;
+    expect(fallback).toContain('http-equiv="refresh"');
+    expect(fallback).toContain(`resolve(${JSON.stringify(was)})`);
     expect(routeOwners(s).some((o) => o.kind === 'redirect' && o.route === newer && o.entryId === 'en_pier')).toBe(true);
     // The publication carries it as a redirect of its own, since it carries no record of exports.
     expect(publicationState(s).site.redirects).toEqual([{ from: newer, entryId: 'en_pier' }]);
@@ -280,7 +285,8 @@ describe('addresses exported for a post that has left them some other way (#1888
 
   it('stays gone once the author removes it, until the removal is undone, and is refused to another post meanwhile', () => {
     const { s, newer } = restoredMove();
-    expect(() => applyOperations(s, [hours()])).toThrow();
+    expect(() => applyOperations(s, [hours()])).toThrow(/Pier maintenance bulletin/);
+    expect(() => applyOperations(s, [hours(true)])).toThrow(/Pier maintenance bulletin/);
     const removed = applyOperations(s, [{ type: 'redirect.remove', from: newer }]).state;
     expect(kept(removed)).toEqual([]);
     expect(removed.site.droppedAddresses).toEqual([{ from: newer, entryId: 'en_pier' }]);
@@ -309,6 +315,67 @@ describe('addresses exported for a post that has left them some other way (#1888
     const same = applyOperations(s, [{ type: 'redirect.update', from: newer, entryId: 'en_pier' }]).state;
     expect(same.site.droppedAddresses).toBeUndefined();
     expect(kept(same)).toEqual([[newer, 'en_pier']]);
+    // Sent to another post, it is dropped for this one; the stored redirect follows a later update.
+    const other = applyOperations(s, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_tide', title: 'Tides', publishedAt: '2026-02-01', draft: false, body: ['Low.'] }]).state;
+    const toOther = applyOperations(other, [{ type: 'redirect.update', from: newer, entryId: 'en_tide' }]).state;
+    expect(toOther.site.droppedAddresses).toEqual([{ from: newer, entryId: 'en_pier' }]);
+    expect(kept(toOther)).toEqual([[newer, 'en_tide']]);
+    expect(kept(applyOperations(toOther, [{ type: 'redirect.update', from: newer, to: '/about/' }]).state)).toEqual([[newer, '/about/']]);
+    // Removing the stored redirect a move recorded drops the exported address for the post too.
+    const moved = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-notice' }]).state;
+    const gone = applyOperations(moved, [{ type: 'redirect.remove', from: postRoute(s) }]).state;
+    expect(gone.site.droppedAddresses).toEqual([{ from: postRoute(s), entryId: 'en_pier' }]);
+    expect(kept(gone)).toEqual([[newer, 'en_pier']]);
+  });
+
+  it('keeps nothing at an address the author removed when the post passes through it in the same batch', () => {
+    const { s, newer } = restoredMove();
+    const after = applyOperations(s, [
+      { type: 'redirect.remove', from: newer },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-service-hours' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-notice' }
+    ]).state;
+    expect(kept(after).map(([from]) => from)).not.toContain(newer);
+  });
+
+  it('keeps one redirect when a moved post’s collection turns its pages off and on in one batch', () => {
+    const { s, was } = restoredMove();
+    const after = applyOperations(s, [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', slug: 'pier-notice' },
+      { type: 'collection.update', collectionId: 'posts', pages: { detail: false, archive: false } },
+      { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: true } }
+    ]).state;
+    expect(redirects(after).filter((r) => r.from === was)).toEqual([{ from: was, entryId: 'en_pier' }]);
+  });
+
+  it('is never inherited by an entry made again under a removed one’s ID', () => {
+    const { s, newer } = restoredMove();
+    const removed = applyOperations(s, [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_pier' }]).state;
+    const again = applyOperations(removed, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_pier', title: 'Catering', slug: 'catering', publishedAt: '2026-03-01', draft: false, body: ['Menu.'] }]).state;
+    expect(kept(again)).toEqual([]);
+    // Undo puts the removed post back with them.
+    expect(kept({ ...removed, site: s.site, collections: s.collections })).toEqual([[newer, 'en_pier']]);
+  });
+
+  it('keeps an exported address after a collection moved and a version puts it back', () => {
+    let base = applyOperations(withPage(), [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_pier', title: 'Pier maintenance bulletin', slug: 'pier-service', publishedAt: '2026-01-12', draft: false, body: ['Closed Tuesday.'] }
+    ]).state;
+    base = exported(base);
+    const moved = exported(applyOperations(base, [{ type: 'collection.update', collectionId: 'posts', route: '/journal/' }]).state);
+    const s = { ...base, published: moved.published };
+    expect(liveRedirects(publishedState(s)).map((r) => [r.from, r.to])).toEqual([['/journal/pier-service/', '/blog/pier-service/']]);
+  });
+
+  it('is never taken silently by a page moved along with its parent', () => {
+    const { s, newer } = restoredMove();
+    const pages = applyOperations(s, [
+      { type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook' },
+      { type: 'page.create', pageId: 'pg_hours', title: 'Hours', route: '/lookbook/pier-service-hours/' }
+    ]).state;
+    expect(newer).toBe('/blog/pier-service-hours/');
+    expect(planPageAddress(pages, 'pg_lookbook', '/blog/')).toEqual({ error: expect.stringContaining('an old address kept working for a collection entry') });
   });
 
   it('follows a removed post to its replacement, which the delete dialog asks for', () => {
@@ -331,6 +398,9 @@ describe('addresses exported for a post that has left them some other way (#1888
     expect(Object.hasOwn(record.entries, was)).toBe(false);
     expect(publishedDocProblem(record)).toBeNull();
     expect(withPublished(record, taken, deliveredEntries(taken))).toBeUndefined();
+    // And a post exported at an address a page had takes it from the page's record.
+    const toPost = withPublished({ pages: { '/blog/pier-notice/': 'pg_services' }, entries: {} }, { pages: {} }, [{ id: 'en_pier', route: '/blog/pier-notice/' }])!;
+    expect(toPost).toEqual({ pages: {}, entries: { '/blog/pier-notice/': 'en_pier' } });
     // Drafts are never delivered.
     expect(deliveredEntries(applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_pier', draft: true }]).state)).toEqual([]);
   });
@@ -365,6 +435,9 @@ describe('the record of exported addresses', () => {
     expect(publishedDocProblem({ pages: {} })).toMatch(/no list of exported post addresses/);
     expect(publishedDocProblem({ pages: {}, entries: { '/blog/a/': 7 } })).toMatch(/not an address and an entry ID/);
     expect(publishedDocProblem({ pages: { '/a/': 'pg_a' }, entries: { '/a/': 'en_a' } })).toMatch(/both a page’s address and a post’s/);
+    expect(publishedDocProblem({ pages: {}, entries: [] })).toMatch(/no list of exported post addresses/);
+    expect(publishedDocProblem({ pages: {}, entries: 7 })).toMatch(/no list of exported post addresses/);
+    expect(publishedDocProblem({ pages: {}, entries: { 'blog/a/': 'en_a' } })).toMatch(/not an address and an entry ID/);
   });
 });
 
