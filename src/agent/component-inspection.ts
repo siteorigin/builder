@@ -6,10 +6,11 @@
  */
 import type { ComponentPreviewResult, ComponentPreviewSpec, ComponentPreviewStep } from '@shared/component-preview';
 import type { ComponentDefinition, Condition, GraphNode, ListItem, OwnerRef, ProjectState, ScalarPropSchema } from '@shared/types';
-import { conditionRef, isBinding, isBindingRef, isComparison } from '@shared/types';
+import { conditionRef, isBinding, isBindingRef, isComparison, parseStyleScopeKey } from '@shared/types';
 import { axesOf } from '@shared/variants';
 import { catalogueComponent } from '@catalogue/index';
 import { defaultProps } from '@engine/install';
+import { declaredState } from '@engine/schema';
 import { enclosingRepeatProp, findParent, getTree } from '@engine/tree';
 
 /** The widths a component is measured at, as inspect_layout names them. */
@@ -18,6 +19,10 @@ type Viewport = keyof typeof INSPECT_WIDTHS;
 const VIEWPORTS = Object.keys(INSPECT_WIDTHS) as Viewport[];
 /** Cases measured in one call (each at both widths); the rest are measured by calling again from `next`. */
 export const MAX_CASES = 8;
+/** Items of a list measured as the active one of an item state, besides the one it starts on. */
+const MAX_STATE_ITEMS = 4;
+/** Cases the UI state values add in all, so a design with many choices and variants plans a bounded sweep. */
+const MAX_STATE_CASES = 16;
 /** How long one call's measurements may take before the cases not yet started are left for the next call. */
 export const INSPECT_COMPONENT_BUDGET_MS = 90_000;
 
@@ -131,6 +136,8 @@ export interface InspectCase {
   props: Record<string, unknown>;
   /** For a case with content left empty: the case with it shown that its spacing is compared with. */
   control?: string;
+  /** The UI state the preview starts at, by name, where it is not the one the design declares (a tab chosen). */
+  states?: Record<string, boolean | string | number>;
 }
 
 /** Each scalar value in `values` (top-level, object fields, list item fields), with its schema, to read or replace. */
@@ -218,7 +225,7 @@ export function planComponentInspection(target: InspectTarget): InspectCase[] {
   const byKey = new Map<string, InspectCase & { controlOf?: InspectCase }>();
   /** The case kept: `c`, or the one already planned that shows the same thing, now also named for `c`. */
   const add = (c: InspectCase & { controlOf?: InspectCase }) => {
-    const key = JSON.stringify([c.variants, c.props]);
+    const key = JSON.stringify([c.variants, c.props, c.states ?? {}]);
     const same = byKey.get(key);
     if (!same) {
       cases.push(c);
@@ -286,14 +293,53 @@ export function planComponentInspection(target: InspectTarget): InspectCase[] {
     const current = target.variants[axis] ?? a.default;
     for (const option of Object.keys(a.options)) if (option !== current) add({ label: `${axis}=${option}`, variants: { ...target.variants, [axis]: option }, props: shown });
   }
+  // The look a button takes while it is the chosen tab, an on toggle or an open disclosure shows only where the page
+  // is in that state: each other value of each UI state, so a selected style on a tab that does not start chosen is
+  // measured too, and in each variant option that styles it. Only a design that styles the state needs them.
+  const looks = selectedLooks(def);
+  let stateCases = 0;
+  if (looks.styled) {
+    const optional = (name: string, value: string) => Object.values(def.tree?.nodes ?? {}).some((n) => n?.kind === 'link' && n.stateAction?.state === name && n.stateAction.op === 'set' && n.stateAction.value === value && !!(n.when || n.unless));
+    for (const [name, st] of Object.entries(def.state ?? {})) {
+      if (!declaredState(def, name)) continue;
+      const len = st.type === 'item' && Array.isArray(shown[st.list]) ? (shown[st.list] as unknown[]).length : 0;
+      // An optional tab's choice is no tab once it starts there (see the generator's widget classification): left out.
+      const others: Array<boolean | string | number> =
+        st.type === 'boolean'
+          ? [!st.initial]
+          : st.type === 'enum'
+            ? st.options.map((o) => o.value).filter((v) => v !== st.initial && !optional(name, v))
+            : Array.from({ length: len }, (_, i) => i)
+                .filter((i) => i !== Math.min(st.initial, len - 1))
+                .slice(0, MAX_STATE_ITEMS);
+      for (const value of others) {
+        const what = `state ${name}=${typeof value === 'boolean' ? (value ? 'on' : 'off') : value}`;
+        for (const look of [null, ...looks.variants]) {
+          const variants = look ? { ...target.variants, [look.axis]: look.option } : { ...target.variants };
+          if (stateCases++ >= MAX_STATE_CASES) break;
+          add({ label: look ? `${what} + ${look.axis}=${look.option}` : what, variants, props: shown, states: { [name]: value } });
+        }
+      }
+    }
+  }
   // Named once every merge is done.
   return cases.map(({ controlOf, ...c }) => (controlOf ? { ...c, control: controlOf.label } : c));
+}
+
+/**
+ * Whether the design styles a node while its button is selected, pressed or expanded, and the variant options that do
+ * (their rules apply only where the option is chosen).
+ */
+function selectedLooks(def: ComponentDefinition): { styled: boolean; variants: Array<{ axis: string; option: string }> } {
+  const selected = (styles: unknown) => !!styles && typeof styles === 'object' && Object.keys(styles).some((k) => parseStyleScopeKey(k)?.state === 'selected');
+  const variants = axesOf(def).flatMap(([axis, a]) => Object.entries(a.options).flatMap(([option, o]) => (Object.values(o.styles ?? {}).some(selected) ? [{ axis, option }] : [])));
+  return { styled: variants.length > 0 || Object.values(def.tree?.nodes ?? {}).some((n) => selected((n as { styles?: unknown } | undefined)?.styles)), variants };
 }
 
 /** The preview requests for `cases`: each case at phone width and then desktop, in one frame, so it is prepared once. */
 export function inspectionSteps(target: InspectTarget, cases: InspectCase[]): ComponentPreviewStep[] {
   return cases.flatMap((c) => {
-    const spec: ComponentPreviewSpec = { ...target.select, ...(Object.keys(c.variants).length ? { variants: c.variants } : {}), props: c.props };
+    const spec: ComponentPreviewSpec = { ...target.select, ...(Object.keys(c.variants).length ? { variants: c.variants } : {}), ...(c.states ? { states: c.states } : {}), props: c.props };
     return VIEWPORTS.map((v) => ({ spec, width: INSPECT_WIDTHS[v], frame: 0 }));
   });
 }

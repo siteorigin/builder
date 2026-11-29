@@ -377,7 +377,7 @@ function styleResets(op: Omit<Extract<EditOperation, { type: 'node.resetStyles' 
   return states?.length ? states.map((st) => ({ ...op, scope, state: st })) : [{ ...op, scope }];
 }
 /** A reset's name: `words`, or with only some states reset, which ones ("Reset hover and focus styles"). */
-const RESET_STATE_WORDS: Record<StyleState, string> = { groupHover: 'group hover', groupFocus: 'group focus', hover: 'hover', focus: 'focus', active: 'active' };
+const RESET_STATE_WORDS: Record<StyleState, string> = { groupHover: 'group hover', groupFocus: 'group focus', hover: 'hover', selected: 'selected', focus: 'focus', active: 'active' };
 const resetWords = (words: string, states?: StyleState[]) => {
   const names = (states ?? []).map((st) => RESET_STATE_WORDS[st]);
   return names.length ? `Reset ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]} styles` : words;

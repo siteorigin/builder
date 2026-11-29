@@ -5420,12 +5420,11 @@ let forced = null;
 /** The elements marked now. */
 const forcedEls = new Set();
 const FORCE_ATTR = 'data-so-force-state';
-const FORCE_STATES = ['hover', 'focus', 'active', 'groupHover', 'groupFocus'];
+const FORCE_STATES = ['hover', 'selected', 'focus', 'active', 'groupHover', 'groupFocus'];
 /**
- * The pseudo-classes a mark stands in for. `:focus-within` stands for an interaction group with focus inside it (its
- * own mark, `within`), so showing an element focused never shows the groups around it as holding focus.
+ * The marks the pseudo-classes a mark stands in for take. `:focus-within` stands for an interaction group with focus
+ * inside it (its own mark, `within`), so showing an element focused never shows the groups around it as holding focus.
  */
-const FORCE_PSEUDO = /(?<!\\):(hover|focus-visible|focus-within|focus|active)(?![\w-])/g;
 const FORCE_OF = { hover: 'hover', 'focus-visible': 'focus', 'focus-within': 'within', focus: 'focus', active: 'active' };
 /**
  * A group state is shown on the interaction groups around the selected element (`.so-group`), not on it: each is
@@ -5433,26 +5432,27 @@ const FORCE_OF = { hover: 'hover', 'focus-visible': 'focus', 'focus-within': 'wi
  * group around that one, up to a modal dialog, over the page, beyond which nothing counts as hovered.
  */
 const GROUP_MARK = { groupHover: 'hover', groupFocus: 'within' };
+/**
+ * What a selector is read for, in one pass so text between quotes is never taken for a state: a quoted string (text,
+ * `[title=":hover"]`), the attribute selectors a chosen tab, an on toggle or an open disclosure matches
+ * (`[aria-selected="true"]`, written so by the CSSOM), and the pseudo-classes of FORCE_OF.
+ */
+const FORCE_TOKEN = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\[(aria-(?:selected|pressed|expanded))=(?:"true"|'true'|true)\]|(?<!\\):(hover|focus-visible|focus-within|focus|active)(?![\w-])/g;
 
 /**
  * A selector whose interactive pseudo-classes an element marked as in that state also matches, or null when it has
- * none, or is already rewritten. `:is()` takes the weight of its heaviest argument, so the rule keeps its weight.
+ * none, or is already rewritten. `:is()` takes the weight of its heaviest argument, so the rule keeps its weight. An
+ * element marked as selected matches the attribute its own control carries, whatever its value now, so showing a tab
+ * selected never shows a disclosure's or a toggle's theme rules for the other two attributes.
  */
 function forcedSelector(sel) {
   if (!sel || sel.includes(FORCE_ATTR)) return null;
   let found = false;
-  // Quoted attribute values (`[title=":hover"]`) are text, never a state, and stay as they are.
-  const out = sel
-    .split(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/)
-    .map((part, i) =>
-      i % 2
-        ? part
-        : part.replace(FORCE_PSEUDO, (m, p) => {
-            found = true;
-            return `:is(${m}, [${FORCE_ATTR}="${FORCE_OF[p]}"])`;
-          })
-    )
-    .join('');
+  const out = sel.replace(FORCE_TOKEN, (m, quoted, attr, pseudo) => {
+    if (quoted) return m;
+    found = true;
+    return attr ? `:is(${m}, [${attr}]:where([${FORCE_ATTR}="selected"]))` : `:is(${m}, [${FORCE_ATTR}="${FORCE_OF[pseudo]}"])`;
+  });
   return found ? out : null;
 }
 function forceRules(rules) {
