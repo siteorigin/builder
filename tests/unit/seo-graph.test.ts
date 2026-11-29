@@ -75,6 +75,100 @@ describe('buildSeoGraph', () => {
     expect(node(services1, 'https://example.com/studio/services/#webpage')).toBeTruthy();
   });
 
+  it('roots a translated Home page and the pages inside it at that Home page, not the site language’s (#1798)', () => {
+    const { state, home } = seoSite();
+    const s = run(
+      state,
+      { type: 'page.create', pageId: 'pg_ar', title: 'الرئيسية', route: '/ar/' },
+      { type: 'page.update', pageId: 'pg_ar', language: 'ar', linkTranslationTo: home },
+      { type: 'page.create', pageId: 'pg_ar_shows', title: 'المعارض', route: '/ar/exhibitions/' },
+      { type: 'page.update', pageId: 'pg_ar_shows', language: 'ar' },
+      { type: 'page.create', pageId: 'pg_ar_now', title: 'الآن', route: '/ar/exhibitions/now/' },
+      { type: 'page.update', pageId: 'pg_ar_now', language: 'ar' }
+    );
+    const crumbs = (pageId: string) => {
+      const g = graphOf(s, { kind: 'page', pageId })!;
+      expectLinked(g);
+      return g['@graph'].find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement;
+    };
+    expect(crumbs('pg_ar')).toEqual([{ '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://example.com/studio/ar/' }]);
+    expect(crumbs('pg_ar_now')).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://example.com/studio/ar/' },
+      { '@type': 'ListItem', position: 2, name: 'المعارض', item: 'https://example.com/studio/ar/exhibitions/' },
+      { '@type': 'ListItem', position: 3, name: 'الآن', item: 'https://example.com/studio/ar/exhibitions/now/' }
+    ]);
+    // The site language's own pages keep their trail from the Home page.
+    expect(crumbs(home)).toEqual([{ '@type': 'ListItem', position: 1, name: 'Home', item: 'https://example.com/studio/' }]);
+    expect(crumbs('pg_services')).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://example.com/studio/' },
+      { '@type': 'ListItem', position: 2, name: 'Services', item: 'https://example.com/studio/services/' }
+    ]);
+  });
+
+  it('heads a page’s trail with the Home page in its language, and an entry’s with the Home page its address is inside', () => {
+    const { state, home } = seoSite();
+    const s = run(
+      state,
+      { type: 'page.create', pageId: 'pg_fr', title: 'Accueil', route: '/fr/' },
+      { type: 'page.update', pageId: 'pg_fr', language: 'fr', linkTranslationTo: home },
+      // A French page outside /fr/, and a page in the site's language inside it.
+      { type: 'page.create', pageId: 'pg_about_fr', title: 'À propos', route: '/a-propos/' },
+      { type: 'page.update', pageId: 'pg_about_fr', language: 'fr' },
+      { type: 'page.create', pageId: 'pg_legal', title: 'Legal', route: '/fr/legal/' },
+      { type: 'collection.update', collectionId: 'posts', route: '/fr/blog/' }
+    );
+    const crumbs = (from: ProjectState, subject: SeoSubject) => {
+      const g = graphOf(from, subject)!;
+      expectLinked(g);
+      return g['@graph'].find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement;
+    };
+    expect(crumbs(s, { kind: 'page', pageId: 'pg_about_fr' })).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'Accueil', item: 'https://example.com/studio/fr/' },
+      { '@type': 'ListItem', position: 2, name: 'À propos', item: 'https://example.com/studio/a-propos/' }
+    ]);
+    expect(crumbs(s, { kind: 'page', pageId: 'pg_legal' })).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://example.com/studio/' },
+      { '@type': 'ListItem', position: 2, name: 'Legal', item: 'https://example.com/studio/fr/legal/' }
+    ]);
+    expect(crumbs(s, SPRING)).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'Accueil', item: 'https://example.com/studio/fr/' },
+      { '@type': 'ListItem', position: 2, name: 'Posts', item: 'https://example.com/studio/fr/blog/' },
+      { '@type': 'ListItem', position: 3, name: 'Spring pottery classes', item: 'https://example.com/studio/fr/blog/spring-pottery-classes/' }
+    ]);
+    // A draft version of the Home page heads no trail.
+    expect(crumbs(run(s, { type: 'page.update', pageId: 'pg_fr', draft: true }), { kind: 'page', pageId: 'pg_about_fr' })).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://example.com/studio/' },
+      { '@type': 'ListItem', position: 2, name: 'À propos', item: 'https://example.com/studio/a-propos/' }
+    ]);
+  });
+
+  it('keeps only the pages below a localized Home page, and heads an entry with the nearest of nested ones', () => {
+    const { state, home } = seoSite();
+    const s = run(
+      state,
+      { type: 'page.create', pageId: 'pg_intl', title: 'International', route: '/intl/' },
+      { type: 'page.create', pageId: 'pg_ar', title: 'الرئيسية', route: '/intl/ar/' },
+      { type: 'page.update', pageId: 'pg_ar', language: 'ar', linkTranslationTo: home },
+      { type: 'page.create', pageId: 'pg_es', title: 'Inicio', route: '/es/' },
+      { type: 'page.update', pageId: 'pg_es', language: 'es', linkTranslationTo: home },
+      { type: 'page.create', pageId: 'pg_es_de', title: 'Startseite', route: '/es/de/' },
+      { type: 'page.update', pageId: 'pg_es_de', language: 'de', linkTranslationTo: home },
+      { type: 'page.create', pageId: 'pg_ar_x', title: 'المعارض', route: '/intl/ar/exhibitions/' },
+      { type: 'page.update', pageId: 'pg_ar_x', language: 'ar' },
+      { type: 'collection.update', collectionId: 'posts', route: '/es/de/blog/' }
+    );
+    const crumbs = (subject: SeoSubject) => graphOf(s, subject)!['@graph'].find((n) => n['@type'] === 'BreadcrumbList')!.itemListElement;
+    expect(crumbs({ kind: 'page', pageId: 'pg_ar_x' })).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: 'https://example.com/studio/intl/ar/' },
+      { '@type': 'ListItem', position: 2, name: 'المعارض', item: 'https://example.com/studio/intl/ar/exhibitions/' }
+    ]);
+    expect(crumbs(SPRING)).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'Startseite', item: 'https://example.com/studio/es/de/' },
+      { '@type': 'ListItem', position: 2, name: 'Posts', item: 'https://example.com/studio/es/de/blog/' },
+      { '@type': 'ListItem', position: 3, name: 'Spring pottery classes', item: 'https://example.com/studio/es/de/blog/spring-pottery-classes/' }
+    ]);
+  });
+
   it('gives no graph to a document search engines are not to list, or without a public URL', () => {
     const { state, services } = seoSite();
     expect(graphOf(run(state, { type: 'page.update', pageId: services, noindex: true }), { kind: 'page', pageId: services })).toBeNull();
