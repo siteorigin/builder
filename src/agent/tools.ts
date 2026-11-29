@@ -53,6 +53,7 @@ import { MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, pickReviewPages, reviewPages, revie
 import { publishedState } from '@generator/index';
 import { DEFAULT_FILE_PAGE, MAX_FILE_PAGE } from './attached-files';
 import { textFilePart } from '@shared/chat-text-files';
+import { REPLACE_TEXT_ARGS, REPLACE_TEXT_BRIEF, REPLACE_TEXT_DESCRIPTION, runReplaceText, runSearchContent, SEARCH_CONTENT_ARGS, SEARCH_CONTENT_BRIEF, SEARCH_CONTENT_DESCRIPTION } from './content-tools';
 import { runUpdateThemeComponent, themeUpdateNote, UPDATE_THEME_COMPONENT_ARGS, UPDATE_THEME_COMPONENT_BRIEF, UPDATE_THEME_COMPONENT_DESCRIPTION, updateThemeComponentTool, wholeSelection, type UpdateReach } from './theme-update';
 
 const owner = z.object({ kind: z.enum(['page', 'shell', 'component', 'template', 'archive']), id: z.string() });
@@ -107,6 +108,8 @@ export const TOOL_ARGS = {
     offset: z.number().int().min(0).optional().describe('With structure: next, from the last read.')
   }),
   search_assets: z.object({ query: z.string().optional(), limit: z.number().int().min(1).max(50).optional(), unusedOnly: z.boolean().optional() }),
+  search_site_content: SEARCH_CONTENT_ARGS,
+  replace_site_text: REPLACE_TEXT_ARGS,
   apply_operations: z.object({
     expectedRevision: z.number().int().describe('The revision you last read. Mismatches are rejected; read again and retry.'),
     scope: REQUESTED_SCOPE.optional().describe(SCOPE_NOTE),
@@ -292,6 +295,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     "Search the theme catalog, project components and the author's personal library (components they saved to reuse in every project) by keywords. Returns componentIds or definitionIds you can insert with node.insert; a saved component (savedComponent: true) has a savedId and digest instead, and goes in with insert_saved_component, which brings it into this project.",
   read_component: `${CONTRACT_READ} structure adds how its design is built.`,
   search_assets: 'List images, downloadable documents and font files by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
+  search_site_content: SEARCH_CONTENT_DESCRIPTION,
+  replace_site_text: REPLACE_TEXT_DESCRIPTION,
   apply_operations:
     'Apply a batch of typed edit operations atomically. Every operation is validated; on error nothing in the batch is applied and you get the exact problem. Operations refer to pages by ID: to fill a page you create, use the pageId this call returns in your next step. Call it at most once per step (one response of yours); the request carries on in your next step without the user replying.',
   read_source: "Read a component's Svelte source, with the properties of one that can be patched. Generated managed sources are read-only; a theme's code is patched on a project copy (component.fork); project code components can be patched.",
@@ -367,6 +372,8 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
   read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component.",
   search_assets: 'Images, documents (link one as document:<assetId>) and fonts by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
+  search_site_content: SEARCH_CONTENT_BRIEF,
+  replace_site_text: REPLACE_TEXT_BRIEF,
   read_source: "A component's Svelte source. Only project code components can be patched: a theme's code on a project copy (component.fork).",
   apply_source_patch: 'Change a project code component (never generated files, config or dependencies) and its properties, with the revision and hash from read_source.',
   inspect_layout: 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots. refs (findings\' refs): just those elements, each\'s box in report.targets.',
@@ -647,7 +654,7 @@ export function toolDefinitions(opts: { codeEnabled?: boolean; definitionOps?: b
 }
 
 /** Tools that take a revision or hash the model read earlier: only one of these can run per turn. */
-export const REVISION_BOUND_TOOLS = new Set<ToolName>(['apply_operations', 'apply_source_patch', 'edit_collection_layout', 'insert_saved_component']);
+export const REVISION_BOUND_TOOLS = new Set<ToolName>(['apply_operations', 'apply_source_patch', 'edit_collection_layout', 'insert_saved_component', 'replace_site_text']);
 const MACRO_TOOLS: ToolName[] = ['upsert_page_with_sections', 'update_site_brand', 'update_page_seo', 'update_site_seo', 'update_archive_seo', 'delete_page', 'manage_pages', 'manage_redirects', 'upsert_managed_component', 'upsert_collection_entry', 'reorder_collection_entries', 'update_collection_term', 'define_collection', 'connect_collection_list'];
 /** Reads of a collection's entries, offered with the tools of a run that has collections to read. */
 const ENTRY_READS: ToolName[] = ['list_collection_entries', 'read_collection_entry'];
@@ -660,14 +667,29 @@ const SOURCE_TOOLS: ToolName[] = ['inspect_source_sample', 'write_source_convert
 const EDITOR_TOOLS: ToolName[] = ['set_preview', 'step_history'];
 /** The text files the user attached (#1925): offered by toolsForRun while the run has any to read. */
 const ATTACHED_FILE_TOOLS: ToolName[] = ['read_attached_file'];
-const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief']);
+/** Finding and replacing words across the site (#1948): offered by mode, the replacement only where the run may change the site. */
+const CONTENT_TOOLS: ToolName[] = ['search_site_content', 'replace_site_text'];
+const contentTools = (): ToolDefinition[] => CONTENT_TOOLS.map(plainTool);
+
+/**
+ * Whether a request typed into the chat asks to find words or change them wherever they are (#1948): a run that may
+ * change the site is offered search_site_content and replace_site_text only then, keeping its window for the rest otherwise.
+ */
+export const asksToFindText = (text: string): boolean =>
+  /\b(?:find|search|look(?:ing)? for|occurrences?|instances?|mentions?|mentioned|appears?|appearing|replace[sd]?|replacing|rename[sd]?|renaming|swap|everywhere|throughout|wherever|(?:across|on) (?:the (?:whole |entire )?(?:site|website)|all pages|every page)|every (?:page|mention|place|time)|all (?:pages|mentions|places|instances|occurrences)|(?:change|update|correct|fix) (?:all|every)|now (?:called|named|known as))\b/i.test(text) ||
+  // Where words are used ("Where is ‘Old Name’ used?").
+  /\bwhere\b.{0,80}\b(?:used|appears?|mentioned|says?|said|written|shown)\b/i.test(text) ||
+  // A detail the site repeats in many places: its phone number, email, address or name, changed.
+  /\b(?:change|update|correct|fix|set)\b.{0,40}\b(?:phone(?: number)?|email(?: address)?|address|(?:site|company|business|brand|studio|shop|store|product) name)\b/i.test(text);
+
+const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
  * health diagnostics and a build of its components in memory (validate_project), measurements of its pages in the
  * preview the editor already runs (inspect_layout), finding a field, and a plain question to the author. Nothing that
  * changes the site.
  */
-export const ASK_TOOLS: readonly ToolName[] = ['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification'];
+export const ASK_TOOLS: readonly ToolName[] = ['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'search_site_content', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification'];
 /** inspect_layout as a small model's question has it: the whole page at a width, never chosen elements. */
 const ASK_FOCUSED_INSPECT_BRIEF = 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots.';
 export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'write_source_converter', 'update_project_brief', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS]);
@@ -948,6 +970,10 @@ function runTools(opts: {
   performanceRequest?: boolean;
   /** The run is a live-session collaborator's (#769): it reads nothing of the author's own exports. */
   delegated?: boolean;
+  /** The request asks to find words or change them wherever they are (see asksToFindText): a run that may change the
+   *  site is offered the site-wide search and replace, which it otherwise leaves out to keep its window. A question
+   *  always has the search. */
+  contentRequest?: boolean;
 }): RunTools {
   const { state, selection, capabilities, codeEnabled, definitionOps } = opts;
   const focused = !!opts.focused || capabilities.toolCalling === 'constrained-json' || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
@@ -989,10 +1015,13 @@ function runTools(opts: {
   // Several layers selected together (#2064): no small tool set addresses more than one element, so every model gets
   // the operations, which name each layer by its ID, and connects a list in them to a collection with its own tool.
   // A small model gets the few operations that change what is in them, and what it reads them and asks with.
-  if (opts.group)
+  // Words in them are found and replaced as in one selected layer's run, when the request asks (#1948).
+  if (opts.group) {
+    const found = opts.contentRequest && opts.group.kind !== 'component' ? contentTools() : [];
     return focused
-      ? { tools: [...toolDefinitions({ codeEnabled: false, definitionOps: false, operations: FOCUSED_GROUP_OPERATIONS }).filter((t) => FOCUSED_GROUP_TOOLS.has(t.name as ToolName)), ...connectListTools(state, opts.group)], mode: 'general', focused }
-      : { tools: [...toolDefinitions({ codeEnabled, definitionOps }), ...connectListTools(state, opts.group)], mode: 'general', focused: false };
+      ? { tools: [...toolDefinitions({ codeEnabled: false, definitionOps: false, operations: FOCUSED_GROUP_OPERATIONS }).filter((t) => FOCUSED_GROUP_TOOLS.has(t.name as ToolName)), ...found, ...connectListTools(state, opts.group)], mode: 'general', focused }
+      : { tools: [...toolDefinitions({ codeEnabled, definitionOps }), ...found, ...connectListTools(state, opts.group)], mode: 'general', focused: false };
+  }
   if (focused && opts.definitionTarget) {
     const micro = definitionTools(state, opts.definitionTarget) ?? [];
     // Text too long to show whole can still be read whole, a part at a time, before it is rewritten. Images are always
@@ -1001,6 +1030,8 @@ function runTools(opts: {
     return { tools: [...micro, definitionRead(opts.definitionTarget.definitionId), ...reads, plainTool('search_assets'), plainTool('request_clarification')], mode: 'definition', focused };
   }
   const general = toolDefinitions({ codeEnabled, definitionOps });
+  // Words found and replaced across the site: a run gets them only when the request asks, whatever its window.
+  const content = opts.contentRequest ? contentTools() : [];
   // An installed theme component the run needs a newer version of is updated first: offered while there is one this run
   // may update and then change with the tools it has.
   const update = (reach: UpdateReach) => themeUpdateTools(state, reach);
@@ -1011,13 +1042,15 @@ function runTools(opts: {
     const mine = (ownOnly: boolean) => (whole ? update({ kind: 'selection', owner: selection.owner, nodeId: selection.nodeId, ownOnly }) : []);
     // A whole placement's list, or a loop in it, is connected to a collection with its own tool (the raw operations are never offered).
     const lists = whole ? connectListTools(state, selection.owner) : [];
-    if (!micro) return { tools: [...mine(false), ...general, ...lists], mode: 'general', focused: false };
+    // A selection inside a component's design changes no site content Find reads.
+    if (!micro) return { tools: [...mine(false), ...general, ...(selection.owner.kind === 'component' ? [] : content), ...lists], mode: 'general', focused: false };
     // An image can only be chosen by its asset ID, so a selection with one (a background image included), or a request that attached images, can
     // also look them up and ask the user to choose between them by sight.
     const assets = usesAsset(state, micro) || selectionTakesBackground(state, selection) || opts.attachedImages ? general.filter((t) => t.name === 'search_assets' || t.name === 'request_clarification') : [];
     // Content too long to show whole in the selection can still be read whole, a part at a time, before it is changed.
     const reads = selectionAbridged(state, selection) ? general.filter((t) => t.name === 'inspect_element') : [];
-    return { tools: focused ? [...micro, ...mine(true), ...reads, ...assets] : [...micro, ...mine(false), ...general, ...lists], mode: 'selection', focused };
+    // Words in the selection are replaced with the rest of the site's matches left alone, which it may not change.
+    return { tools: focused ? [...micro, ...mine(true), ...reads, ...assets, ...content] : [...micro, ...mine(false), ...general, ...content, ...lists], mode: 'selection', focused };
   }
   // A component's own design changes no placement; once the user lets the run change more, it may update one.
   // So is a collection loop in a component's design, or a list of a component placed in it.
@@ -1037,7 +1070,7 @@ function runTools(opts: {
     const updates = pageId ? update({ kind: 'page', pageId, sectionsOnly: focused }) : [];
     // A list on the page shows a collection's entries through connect_collection_list, for this page's own sections.
     const lists = pageId && (!focused || opts.collectionRequest) ? connectListTools(state, { kind: 'page', id: pageId }) : [];
-    return { tools: [upsert, ...seo, ...own, ...updates, ...lists, ...entryReads(state)], mode: 'page', focused, code: codeEnabled };
+    return { tools: [upsert, ...seo, ...own, ...content, ...updates, ...lists, ...entryReads(state)], mode: 'page', focused, code: codeEnabled };
   }
   const defines = !focused || !!opts.collectionRequest;
   const macros: ToolDefinition[] = [
@@ -1073,7 +1106,7 @@ function runTools(opts: {
   // A page run asks to widen before it makes a component, so once allowed a small model asked for one can also write it
   // in code: that one operation, and the page tool places what it made.
   const code = focused && codeEnabled && opts.widenedFromPage && (opts.componentRequest || opts.svelteRequest) ? toolDefinitions({ codeEnabled, definitionOps: false, operations: new Set<OperationType>(['component.createCode']) }).filter((t) => t.name === 'apply_operations') : [];
-  return { tools: [...macros, ...kept, ...code, ...update(focused ? { kind: 'sections' } : { kind: 'site' }), ...(focused ? general.filter((t) => t.name !== 'apply_operations' && t.name !== COMPONENT_CHECK).map(reads) : general)], mode: 'site', focused };
+  return { tools: [...macros, ...content, ...kept, ...code, ...update(focused ? { kind: 'sections' } : { kind: 'site' }), ...(focused ? general.filter((t) => t.name !== 'apply_operations' && t.name !== COMPONENT_CHECK).map(reads) : general)], mode: 'site', focused };
 }
 
 /**
@@ -1363,6 +1396,8 @@ export interface ToolHost {
   layoutLimit?(): { owner: LayoutOwner; label: string } | null;
   /** Whether the run may change the whole site (#1408): its collections' layouts are then its to read and change. */
   siteWide?(): boolean;
+  /** Why these edits reach beyond what the run may change (its selection, page, post or layout), or null when they stay within it. */
+  outsideReach?(operations: EditOperation[]): string | null;
   /** The pages that show this run's changes, as the preview check before it finishes would measure them (validate_project's preview). */
   changedPageIds?(): string[];
   /** Problems with the project's files on disk, such as image files missing from the project folder, looked for again. */
@@ -2140,6 +2175,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const report = performanceReport(state, host.revision(), host.performance?.() ?? null, args as z.infer<typeof AUDIT_PERFORMANCE_ARGS>, MAX_RESULT_CHARS - 200);
       return report.ok ? { ok: true, content: report.content } : toolError('INVALID_ARGUMENT', report.message);
     }
+    case 'search_site_content':
+      return runSearchContent(args as z.infer<typeof SEARCH_CONTENT_ARGS>, host);
+    case 'replace_site_text':
+      return runReplaceText(args as z.infer<typeof REPLACE_TEXT_ARGS>, host, callId);
     case 'locate_field': {
       const { target } = args as z.infer<(typeof TOOL_ARGS)['locate_field']>;
       // A page is named by its ID or its route, as the other page tools take it.

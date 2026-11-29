@@ -14,6 +14,8 @@
  *   name) or one category's or tag's archive (a category's description, and the term's name with its address kept).
  * - order: its reorder tool (reorder_collection_entries, #1953): one collection's editorial order.
  * - term: its term tool (update_collection_term, #1953): one term renamed with its ID kept, or removed.
+ * - textReplace: the replace tool (replace_site_text, #1948): exactly the batch it planned, whose entry edits change only
+ *   the words of entries outside a synced collection (their title, excerpt, text, search settings and custom fields).
  * The model never sets a grant: only the tool's own call, or the run's own authority, does, so a raw batch of
  * operations reaches no collection.
  */
@@ -50,7 +52,8 @@ export type CollectionWriteGrant =
   | { kind: 'indexLayout'; collectionId: string }
   | { kind: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string } }
   | { kind: 'order'; collectionId: string; /** The whole order the tool planned, or null for newest first. */ entryIds: string[] | null }
-  | { kind: 'term'; collectionId: string; taxonomyId: string; termId: string; action: 'rename' | 'remove'; /** A rename's new name. */ label?: string };
+  | { kind: 'term'; collectionId: string; taxonomyId: string; termId: string; action: 'rename' | 'remove'; /** A rename's new name. */ label?: string }
+  | { kind: 'textReplace'; operations: EditOperation[] };
 
 /** What define_collection was asked to remove of a collection (#1909), by field name, option value and grouping ID. */
 export interface SchemaRemoval {
@@ -315,8 +318,28 @@ function termRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWri
  * finds them, which an entry or schema grant is checked against (a synced collection's are read-only, and an update
  * keeps every field, option and term it was not asked to remove).
  */
+/** What an entry edit of the replace tool may change: the words it shows, never its address, terms, order or state. */
+const REPLACED_ENTRY_KEYS = new Set(['type', 'collectionId', 'entryId', 'title', 'excerpt', 'body', 'seoTitle', 'description', 'values']);
+
+/** The replace tool's batch is the one it planned, and reaches a collection only to change its entries' words. */
+function textReplaceRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'textReplace' }>, collections: Collections): string | null {
+  if (canonical(ops) !== canonical(grant.operations)) return 'The replace tool may make only the edits it planned.';
+  for (const op of ops) {
+    if (op.type.startsWith('collection.') || (op.type.startsWith('entry.') && op.type !== 'entry.update')) return `${op.type} changes a collection itself, which the replace tool never does.`;
+    if (op.type !== 'entry.update') continue;
+    const extra = Object.keys(op).filter((k) => !REPLACED_ENTRY_KEYS.has(k) && (op as Record<string, unknown>)[k] !== undefined);
+    if (extra.length) return `The replace tool changes only an entry's words, not its ${extra.join(' or ')}.`;
+    const c = collectionIn(collections, op.collectionId);
+    if (!c || !Object.hasOwn(c.entries, op.entryId)) return 'The replace tool changes only entries the project has.';
+    if (isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
+  }
+  return null;
+}
+
 export function collectionGrantRefusal(ops: readonly EditOperation[], grant: CollectionWriteGrant, collections?: Collections): string | null {
   switch (grant.kind) {
+    case 'textReplace':
+      return textReplaceRefusal(ops, grant, collections);
     case 'entry':
       return entryRefusal(ops, grant, collections);
     case 'schema':
