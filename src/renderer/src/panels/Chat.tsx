@@ -2743,8 +2743,9 @@ async function putRequestBack(m: ChatMessage, asEdit = false) {
       // Editing a component everywhere happens in Edit, never in Preview.
       ...(view ? { ...(view.pageId ? { pageId: view.pageId } : {}), definitionMode: view.definitionMode, ...(view.definitionMode ? { mode: 'edit' as const } : {}) } : {}),
       selection: view?.selection ?? null,
-      // As far as it reached when it was sent: its element, its page, or the whole site.
-      chatContextEnabled: { page: true, scope: view?.scope ?? 'selection' },
+      // As far as it reached when it was sent: its element, its page, or the whole site. A question says no scope, so one
+      // put back as an edit keeps to its page rather than reaching the whole site unasked.
+      chatContextEnabled: { page: true, scope: asEdit && ctx?.mode === 'ask' && ctx.scope === undefined && view?.scope === 'site' && view.pageId ? 'page' : (view?.scope ?? 'selection') },
       // Tried again as it was sent: a question stays a question, unless it goes back as an edit.
       chatMode: ctx?.mode === 'ask' && !asEdit ? 'ask' : 'edit'
     });

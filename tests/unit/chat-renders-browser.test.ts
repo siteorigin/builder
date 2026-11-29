@@ -87,6 +87,7 @@ const ENTRY = [
   '  }),',
   "  modal: () => useStore.getState().modal,",
   "  chatMode: () => useStore.getState().chatMode,",
+  "  scope: () => useStore.getState().chatContextEnabled.scope,",
   "  developerMode: () => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, developerMode: true } })),",
   "  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),",
   // The app's own question, as the dialog host shows it, and the answer given to it.
@@ -379,7 +380,9 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
     await expect.poll(() => box.inputValue()).toBe('And the last one?');
     expect(await page.evaluate('so.chatMode()')).toBe('edit');
-    await expect.poll(() => box.evaluate((el) => el === document.activeElement)).toBe(true);
+    // A question said no scope: as an edit it keeps to the page it was asked on, never the whole site unasked.
+    expect(await page.evaluate('so.scope()')).toBe('page');
+    await expect.poll(() => page.evaluate<boolean>("document.activeElement?.matches('.composer textarea') ?? false")).toBe(true);
   });
 
   it('heads a turn that kept changes beside what needs Developer mode Partly done, and puts its request back in one click once it is on (#2049)', async () => {
@@ -398,7 +401,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate('so.confirming()')).toBeNull();
     expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
     expect(await page.evaluate('so.chatMode()')).toBe('edit');
-    await expect.poll(() => box.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => page.evaluate<boolean>("document.activeElement?.matches('.composer textarea') ?? false")).toBe(true);
   });
 
   it('offers Settings under the user’s own waiting question that says the request needs Developer mode, never a guest’s (#1329)', async () => {
