@@ -973,6 +973,13 @@ describe('read-only questions (#203)', () => {
     expect((await empty.run('Anything?', { mode: 'ask' })).result).toMatchObject({ status: 'failed', ask: true });
   });
 
+  it.each(['The toggle switches the prices from Monthly → Annual.', 'The Pro plan went from $10 → $12 a month.'])('keeps an answer whose arrows are not a path in the editor: "%s" (#1949)', async (answer) => {
+    const { run, adapter } = await setup([() => finish(answer), () => finish('Sorry, I cannot verify that.')]);
+    const { result } = await run('How does the pricing toggle work?', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', summary: answer });
+    expect(adapter.requests).toHaveLength(1);
+  });
+
   it('can be stopped while it waits for an answer, still without touching the project', async () => {
     let orchRef: Orchestrator | null = null;
     const { session, run, orch, events } = await setup([
