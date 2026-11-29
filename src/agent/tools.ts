@@ -27,6 +27,33 @@ import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, BRAND_FOCUSED_DESCRIPTION, 
 import { DELETE_PAGE_ARGS, DELETE_PAGE_BRIEF, DELETE_PAGE_DESCRIPTION, MANAGE_PAGES_ARGS, MANAGE_PAGES_BRIEF, MANAGE_PAGES_DESCRIPTION, MANAGE_REDIRECTS_ARGS, MANAGE_REDIRECTS_BRIEF, MANAGE_REDIRECTS_DESCRIPTION, runDeletePage, runManagePages, runManageRedirects } from './page-tools';
 import { ARCHIVE_SEO_ARGS, ARCHIVE_SEO_BRIEF, ARCHIVE_SEO_DESCRIPTION, archiveSeoToolSchema, PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION, pageSeoToolSchema, runArchiveSeo, runPageSeo, runSiteSeo, SITE_SEO_ARGS, SITE_SEO_BRIEF, SITE_SEO_DESCRIPTION, SITE_SEO_FOCUSED_DESCRIPTION, siteSeoToolSchema } from './seo-tools';
 import { CONNECT_LIST_ARGS, CONNECT_LIST_BRIEF, CONNECT_LIST_DESCRIPTION, connectListSchema, runConnectList } from './collection-lists';
+import {
+  CREATE_ENDPOINT_ARGS,
+  CREATE_ENDPOINT_BRIEF,
+  CREATE_ENDPOINT_DESCRIPTION,
+  DECLARE_ENDPOINT_VARIABLES_ARGS,
+  DECLARE_ENDPOINT_VARIABLES_BRIEF,
+  DECLARE_ENDPOINT_VARIABLES_DESCRIPTION,
+  LIST_ENDPOINTS_ARGS,
+  LIST_ENDPOINTS_BRIEF,
+  LIST_ENDPOINTS_DESCRIPTION,
+  READ_ENDPOINT_ARGS,
+  READ_ENDPOINT_BRIEF,
+  READ_ENDPOINT_DESCRIPTION,
+  runCreateEndpoint,
+  runDeclareEndpointVariables,
+  runListEndpoints,
+  runReadEndpoint,
+  runTestEndpoint,
+  runUpdateEndpoint,
+  TEST_ENDPOINT_ARGS,
+  TEST_ENDPOINT_BRIEF,
+  TEST_ENDPOINT_DESCRIPTION,
+  UPDATE_ENDPOINT_ARGS,
+  UPDATE_ENDPOINT_BRIEF,
+  UPDATE_ENDPOINT_DESCRIPTION,
+  type EndpointToolHost
+} from './endpoint-tools';
 import { CONNECT_SOURCE_ARGS, CONNECT_SOURCE_BRIEF, CONNECT_SOURCE_DESCRIPTION, hasSources, INSPECT_SOURCE_ARGS, INSPECT_SOURCE_BRIEF, INSPECT_SOURCE_DESCRIPTION, REMOVE_SOURCE_ARGS, REMOVE_SOURCE_BRIEF, REMOVE_SOURCE_DESCRIPTION, runConnectSource, runInspectSource, runRemoveSource, runSyncSource, runWriteSource, SYNC_SOURCE_ARGS, SYNC_SOURCE_BRIEF, SYNC_SOURCE_DESCRIPTION, WRITE_SOURCE_ARGS, WRITE_SOURCE_BRIEF, WRITE_SOURCE_DESCRIPTION, type SourceToolHost } from './source-tools';
 import { collectionCompanionSchemas, collectionToolSchemas, OPEN_COLLECTION_ID, REORDER_ENTRIES_ARGS, REORDER_ENTRIES_BRIEF, REORDER_ENTRIES_DESCRIPTION, runReorderEntries, runUpdateTerm, UPDATE_TERM_ARGS, UPDATE_TERM_BRIEF, UPDATE_TERM_DESCRIPTION, DEFINE_COLLECTION_ARGS, DEFINE_COLLECTION_BRIEF, DEFINE_COLLECTION_DESCRIPTION, defineCollectionSchema, runDefineCollection, UPSERT_PINNED_ENTRY_BRIEF, UPSERT_PINNED_ENTRY_DESCRIPTION, LIST_ENTRIES_ARGS, LIST_ENTRIES_BRIEF, LIST_ENTRIES_DESCRIPTION, READ_ENTRY_ARGS, READ_ENTRY_BRIEF, READ_ENTRY_DESCRIPTION, runListEntries, runReadEntry, runUpsertEntry, UPSERT_ENTRY_ARGS, UPSERT_ENTRY_BRIEF, UPSERT_ENTRY_DESCRIPTION } from './collection-tools';
 import { PROJECT_SECTIONS } from './budget';
@@ -257,6 +284,12 @@ export const TOOL_ARGS = {
   connect_external_source: CONNECT_SOURCE_ARGS,
   sync_external_source: SYNC_SOURCE_ARGS,
   remove_external_source: REMOVE_SOURCE_ARGS,
+  list_endpoints: LIST_ENDPOINTS_ARGS,
+  read_endpoint: READ_ENDPOINT_ARGS,
+  create_endpoint: CREATE_ENDPOINT_ARGS,
+  update_endpoint: UPDATE_ENDPOINT_ARGS,
+  declare_endpoint_variables: DECLARE_ENDPOINT_VARIABLES_ARGS,
+  test_endpoint: TEST_ENDPOINT_ARGS,
   update_project_brief: UPDATE_BRIEF_ARGS,
   update_project_tasks: UPDATE_TASKS_ARGS,
   read_layout: z.object({ owner: LAYOUT_OWNER.optional().describe('The collection layout to read, in a request that may change the whole site.'), nodeId: z.string().optional().describe('Optional subtree to read.') }),
@@ -384,6 +417,12 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   connect_external_source: CONNECT_SOURCE_DESCRIPTION,
   sync_external_source: SYNC_SOURCE_DESCRIPTION,
   remove_external_source: REMOVE_SOURCE_DESCRIPTION,
+  list_endpoints: LIST_ENDPOINTS_DESCRIPTION,
+  read_endpoint: READ_ENDPOINT_DESCRIPTION,
+  create_endpoint: CREATE_ENDPOINT_DESCRIPTION,
+  update_endpoint: UPDATE_ENDPOINT_DESCRIPTION,
+  declare_endpoint_variables: DECLARE_ENDPOINT_VARIABLES_DESCRIPTION,
+  test_endpoint: TEST_ENDPOINT_DESCRIPTION,
   update_project_brief: UPDATE_BRIEF_DESCRIPTION,
   update_project_tasks: UPDATE_TASKS_DESCRIPTION,
   read_layout: "Read the collection layout this request may change, as it is now: its sections with their props, styles, bindings and nested content, or one node's subtree. Its owner is the layout's, for every operation.",
@@ -456,6 +495,12 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   connect_external_source: CONNECT_SOURCE_BRIEF,
   sync_external_source: SYNC_SOURCE_BRIEF,
   remove_external_source: REMOVE_SOURCE_BRIEF,
+  list_endpoints: LIST_ENDPOINTS_BRIEF,
+  read_endpoint: READ_ENDPOINT_BRIEF,
+  create_endpoint: CREATE_ENDPOINT_BRIEF,
+  update_endpoint: UPDATE_ENDPOINT_BRIEF,
+  declare_endpoint_variables: DECLARE_ENDPOINT_VARIABLES_BRIEF,
+  test_endpoint: TEST_ENDPOINT_BRIEF,
   update_project_brief: UPDATE_BRIEF_BRIEF,
   update_project_tasks: UPDATE_TASKS_BRIEF,
   read_layout: 'The layout this request may change, as it is now, or one node of it.',
@@ -717,6 +762,12 @@ const DEFINITION_TOOLS = Object.keys(DEFINITION_ARGS) as DefinitionToolName[];
 const SOURCE_TOOLS: ToolName[] = ['inspect_source_sample', 'write_source_converter'];
 /** Connecting, syncing and removing a collection's source (#1964): offered only when the author's own request asks about one. */
 const SOURCE_CHANGE_TOOLS: ToolName[] = ['connect_external_source', 'sync_external_source', 'remove_external_source'];
+/**
+ * The site's own API endpoints (#1974): offered by toolsForRun only with Developer mode and a host for them (never to a
+ * live-session guest) to a request about endpoints, the reads to a question too, never as part of the general set.
+ */
+const ENDPOINT_READS: ToolName[] = ['list_endpoints', 'read_endpoint'];
+const ENDPOINT_TOOLS: ToolName[] = [...ENDPOINT_READS, 'create_endpoint', 'update_endpoint', 'declare_endpoint_variables', 'test_endpoint'];
 /** Offered by task mode (see toolsForRun), never as part of the general set. */
 /** The editor's own controls (#1405): offered by toolsForRun when the app can run them, never as part of the general set. */
 const EDITOR_TOOLS: ToolName[] = ['set_preview', 'step_history'];
@@ -739,7 +790,7 @@ export const asksToFindText = (text: string): boolean =>
 
 /** A file the author asked for to save (#1926): offered by toolsForRun when the request asks for one. */
 const DOWNLOAD_TOOLS: ToolName[] = ['create_download'];
-const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SOURCE_CHANGE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
+const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SOURCE_CHANGE_TOOLS, ...ENDPOINT_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
  * health diagnostics and a build of its components in memory (validate_project), measurements of its pages in the
@@ -749,7 +800,7 @@ const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT
 export const ASK_TOOLS: readonly ToolName[] = ['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'search_site_content', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification'];
 /** inspect_layout as a small model's question has it: the whole page at a width, never chosen elements. */
 const ASK_FOCUSED_INSPECT_BRIEF = 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots.';
-export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'restore_version', 'write_source_converter', ...SOURCE_CHANGE_TOOLS, 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS]);
+export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'restore_version', 'write_source_converter', ...SOURCE_CHANGE_TOOLS, 'create_endpoint', 'update_endpoint', 'declare_endpoint_variables', 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS]);
 
 /** Below this window a model only gets the focused tools: the general operation schema alone would crowd it out. */
 export { FOCUSED_WINDOW_TOKENS };
@@ -970,7 +1021,25 @@ function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
  * narrowing and paging through long lists would cost a window that small more than they give it (a 12,288-token one
  * has no room left for them).
  */
-export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; importRequest?: boolean; versionRequest?: boolean; versionReadRequest?: boolean; restoreRequest?: boolean; reviewRequest?: boolean; captureRequest?: boolean; attachedFiles?: boolean; downloadRequest?: boolean }): RunTools {
+export function toolsForRun(
+  opts: Parameters<typeof runTools>[0] & {
+    editor?: EditorTools;
+    pageRequest?: boolean;
+    openRequest?: boolean;
+    importRequest?: boolean;
+    versionRequest?: boolean;
+    versionReadRequest?: boolean;
+    restoreRequest?: boolean;
+    reviewRequest?: boolean;
+    captureRequest?: boolean;
+    attachedFiles?: boolean;
+    downloadRequest?: boolean;
+    /** The run has a host for the site's own API endpoints (#1974): Developer mode is on and it is the author's own. */
+    endpoints?: boolean;
+    /** The request asks about endpoints (see asksForEndpoint): only then are their tools offered, whatever the window. */
+    endpointRequest?: boolean;
+  }
+): RunTools {
   const chosen = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, sourceViews: !!opts.sourceRequest || !!opts.importRequest, version: !!opts.versionRequest && !opts.ask, versions: !!opts.versionReadRequest || (!!opts.restoreRequest && !opts.ask), restore: !!opts.restoreRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
   // Text files the user attached are read whatever the task, a question's and a small model's runs included (#1925).
   const read = opts.attachedFiles ? { ...chosen, tools: [...chosen.tools, plainTool('read_attached_file')] } : chosen;
@@ -980,12 +1049,34 @@ export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: Ed
   // The export's measurements are the author's: never a collaborator's to read. A small window keeps its room for the
   // edit itself unless the request is about speed (as Project health's Improve with AI is).
   const dropped = opts.delegated || (all.focused && all.mode !== 'ask' && !opts.performanceRequest);
-  const run = dropped ? { ...all, tools: all.tools.filter((t) => t.name !== 'audit_performance') } : all;
+  const run = withEndpointTools(dropped ? { ...all, tools: all.tools.filter((t) => t.name !== 'audit_performance') } : all, opts);
   if (!run.focused || !run.tools.some((t) => t.name === 'validate_project')) return run;
   const schema = z.toJSONSchema(z.object({ profile: VALIDATE_ARGS.shape.profile.unwrap().extract(['schema', 'component']).optional() }), { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
   delete schema.$schema;
   return { ...run, tools: run.tools.map((t) => (t.name === 'validate_project' ? { ...t, description: VALIDATE_FOCUSED_BRIEF, brief: VALIDATE_FOCUSED_BRIEF, parameters: schema } : t)) };
 }
+
+/**
+ * The site's own API endpoints beside a run's tools (#1974): every tool to a whole-site run, the reads to a question,
+ * nothing to a run limited to less (it asks to widen first). Only with Developer mode and a host for them, never for a
+ * live-session guest, and only when the request asks about endpoints, as the source tools are, so every other request
+ * keeps its window.
+ */
+function withEndpointTools(
+  run: RunTools,
+  opts: { endpoints?: boolean; endpointRequest?: boolean; codeEnabled: boolean; delegated?: boolean; selection?: unknown; entry?: unknown; layout?: unknown; definitionTarget?: unknown }
+): RunTools {
+  if (!opts.endpoints || !opts.codeEnabled || opts.delegated || run.task || !opts.endpointRequest) return run;
+  // A question about a selection, a component, a post or a layout reads that, never the site's server code.
+  const scoped = !!(opts.selection || opts.entry || opts.layout || opts.definitionTarget);
+  const names = run.mode === 'site' ? ENDPOINT_TOOLS : run.mode === 'ask' && !scoped ? ENDPOINT_READS : [];
+  const extra = names.filter((n) => !run.tools.some((t) => t.name === n)).map(plainTool);
+  return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;
+}
+
+/** Whether a request asks about the site's own API endpoints, their code, or the variables they read. */
+export const asksForEndpoint = (text: string): boolean =>
+  /\/api\/|\+server\.(?:ts|js)\b|\b(?:api\s+)?endpoints?\b|\bapi\s+routes?\b|\bserver\s+(?:routes?|code|handlers?)\b|\.env\b|\benv(?:ironment)?\s+var(?:iable)?s?\b|\bdeploy(?:ment)?\s+target\b|\bnode(?:\.js)?\s+server\b/i.test(text);
 
 /** Which of the editor's own controls a run may use (#1405): the app must be able to run them, for the author's own request. */
 export interface EditorTools {
@@ -1504,10 +1595,11 @@ export interface ToolHost {
   /** `images`: library images offered as choices, already checked to be in the project. */
   ask(question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[]): Promise<string>;
   /**
-   * Ask the author the app's own question (#1964), worded by a tool and never by the model, and wait for the answer:
-   * the choice they picked, or what they typed. Their held edits are not saved while it waits.
+   * Ask the author the app's own question (#1964, #1974), worded by a tool and never by the model, and wait for the
+   * answer: the choice they picked, or what they typed. `detail` (what an endpoint save or test would write or send) is
+   * shown whole beneath it. Their held edits are not saved while it waits. Without it an endpoint tool asks with `ask`.
    */
-  confirm?(question: string, choices: string[]): Promise<string>;
+  confirm?(question: string, choices: string[], detail?: string): Promise<string>;
   /**
    * What the author saved of their own while the question just answered waited (#1281), in their words, each once:
    * taken by the answer that tells the model.
@@ -1547,6 +1639,8 @@ export interface ToolHost {
   signal?: AbortSignal;
   /** The project's external sources as the source tools read and test them (#680), ended with the run. */
   sources?: SourceToolHost;
+  /** The site's own API endpoints as the endpoint tools read, write and test them (#1974), ended with the run. */
+  endpoints?: EndpointToolHost;
   /** Change the editor's preview controls (set_preview); without it the tool says it cannot run. */
   controlPreview?(settings: PreviewControlSettings): Promise<PreviewControlResult>;
   /** Step the project's History for this run (step_history); without it the tool says it cannot run. */
@@ -2612,6 +2706,18 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       return runSyncSource(args as z.infer<typeof SYNC_SOURCE_ARGS>, host, callId);
     case 'remove_external_source':
       return runRemoveSource(args as z.infer<typeof REMOVE_SOURCE_ARGS>, host, callId);
+    case 'list_endpoints':
+      return runListEndpoints(host);
+    case 'read_endpoint':
+      return runReadEndpoint(args as z.infer<typeof READ_ENDPOINT_ARGS>, host);
+    case 'create_endpoint':
+      return runCreateEndpoint(args as z.infer<typeof CREATE_ENDPOINT_ARGS>, host);
+    case 'update_endpoint':
+      return runUpdateEndpoint(args as z.infer<typeof UPDATE_ENDPOINT_ARGS>, host);
+    case 'declare_endpoint_variables':
+      return runDeclareEndpointVariables(args as z.infer<typeof DECLARE_ENDPOINT_VARIABLES_ARGS>, host);
+    case 'test_endpoint':
+      return runTestEndpoint(args as z.infer<typeof TEST_ENDPOINT_ARGS>, host);
     case 'update_project_brief':
       return runUpdateBrief(args as z.infer<typeof UPDATE_BRIEF_ARGS>, host, callId);
     case 'update_project_tasks':

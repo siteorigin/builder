@@ -16,7 +16,7 @@ export type { EndpointWrite };
 const MANIFEST_PATH = 'siteorigin/generated-manifest.json';
 /** How deep below src/routes the list looks, and how many endpoints it lists at most. */
 const MAX_DEPTH = 12;
-const MAX_LISTED = 500;
+export const MAX_LISTED = 500;
 
 /** The hash an endpoint's text is known by, so a save can tell it was not changed meanwhile. */
 export const endpointHash = (text: string): string => createHash('sha256').update(text).digest('hex');
@@ -39,16 +39,30 @@ async function generatedFiles(dir: string): Promise<Set<string>> {
  * whose names start with a dot left out, at most MAX_LISTED of them.
  */
 export async function listEndpoints(dir: string): Promise<EndpointFile[]> {
+  return (await endpointInventory(dir)).endpoints;
+}
+
+/**
+ * Every endpoint file of the project's, as listEndpoints gives them, and whether that is all of them: `complete` is
+ * false when the walk stopped at its depth or count limit, or a folder could not be read, so one may be missing. A
+ * check that must see every endpoint that could answer (a test request, History bringing one back) refuses then.
+ */
+export async function endpointInventory(dir: string): Promise<{ endpoints: EndpointFile[]; complete: boolean }> {
   const generated = await generatedFiles(dir);
   const found: EndpointFile[] = [];
+  let complete = true;
   // Routes reached through a link (src, or src/routes, a link to somewhere else) are not the project's own.
-  if (!(await isPlainFolder(dir, 'src/routes'))) return found;
+  if (!(await isPlainFolder(dir, 'src/routes'))) return { endpoints: found, complete };
   const walk = async (rel: string, depth: number): Promise<void> => {
-    if (depth > MAX_DEPTH || found.length >= MAX_LISTED) return;
+    if (depth > MAX_DEPTH || found.length >= MAX_LISTED) {
+      complete = false;
+      return;
+    }
     let entries: Dirent[];
     try {
       entries = await fs.readdir(join(dir, rel), { withFileTypes: true });
     } catch {
+      complete = false;
       return;
     }
     for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
@@ -62,11 +76,11 @@ export async function listEndpoints(dir: string): Promise<EndpointFile[]> {
     }
   };
   await walk('src/routes', 0);
-  return found.sort((a, b) => (a.route < b.route ? -1 : a.route > b.route ? 1 : a.file < b.file ? -1 : 1));
+  return { endpoints: found.sort((a, b) => (a.route < b.route ? -1 : a.route > b.route ? 1 : a.file < b.file ? -1 : 1)), complete: complete && found.length < MAX_LISTED };
 }
 
 /** Why `file` cannot be read or written as an endpoint of the project's, or null. */
-async function refusal(dir: string, file: string): Promise<string | null> {
+export async function endpointRefusal(dir: string, file: string): Promise<string | null> {
   if (!isEndpointFile(file)) return 'That is not an endpoint file: endpoints are +server.js or +server.ts files in src/routes.';
   if ((await generatedFiles(dir)).has(folded(file))) return 'That file is SiteOrigin Builder’s own, not an endpoint of yours.';
   return null;
@@ -125,7 +139,7 @@ async function readEndpointText(dir: string, file: string): Promise<string> {
 
 /** An endpoint's text and the hash a save of it names, or why it cannot be opened. */
 export async function readEndpoint(dir: string, file: string): Promise<{ ok: true; text: string; hash: string } | { ok: false; message: string }> {
-  const no = await refusal(dir, file);
+  const no = await endpointRefusal(dir, file);
   if (no) return { ok: false, message: no };
   try {
     const text = await readEndpointText(dir, file);
@@ -142,7 +156,7 @@ export async function readEndpoint(dir: string, file: string): Promise<{ ok: tru
  * when the project is no longer this app's to write.
  */
 export async function saveEndpoint(dir: string, file: string, text: string, expected: string, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<EndpointWrite> {
-  const no = await refusal(dir, file);
+  const no = await endpointRefusal(dir, file);
   if (no) return { ok: false, message: no };
   if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES) return { ok: false, message: `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
   let outcome = null as EndpointWrite | null;

@@ -11,6 +11,8 @@ import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import type { SourceToolHost } from './source-tools';
+import type { EndpointToolHost } from './endpoint-tools';
+import { runsOnNode } from '@shared/deploy-target';
 import type { AssetRecord, ElementRef, GraphNode, ProjectState } from '@shared/types';
 import type { PerformanceStatus } from '@shared/performance';
 import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
@@ -34,7 +36,7 @@ import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, tasksReadTool, asksForCollection, asksToFindText, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, tasksReadTool, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -145,6 +147,16 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * What a run with the endpoint tools is told of the site's own API endpoints (#1974): `writes`, whether it may change
+ * them; `node`, whether the site is built as a Node.js server, which runs them for visitors.
+ */
+export function endpointGuidance(writes: boolean, node: boolean): string {
+  const deploy = node ? 'The site is built as a Node.js server, which runs them for visitors.' : 'The site is built as a static website: an endpoint that answers each request differently needs the Node.js server deployment (deployTarget "node"), or the export stops.';
+  if (!writes) return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js) can be listed and read (list_endpoints, read_endpoint). ${deploy}`;
+  return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js): list_endpoints, read_endpoint, create_endpoint, update_endpoint, declare_endpoint_variables, test_endpoint. Read variables with import { env } from "$app/env/private" once their names are declared; never write a secret into code: the author types values in Site settings > Endpoints. The author allows each save and each test request in the app's words. ${deploy}`;
+}
+
 export interface RunSession {
   dir: string;
   state: ProjectState;
@@ -158,7 +170,8 @@ export interface RunSession {
    * before the run is decided; false throws a cancellation with the run still open, for it to be rolled back.
    */
   completeRun(label: string, guestName?: string, stillWanted?: () => boolean): Promise<boolean>;
-  abortRun(): Promise<{ restored: boolean; conflict?: string }>;
+  /** `kept`: project files the run wrote besides its documents (#1974) that changed outside it since, left as they are. */
+  abortRun(): Promise<{ restored: boolean; conflict?: string; kept?: string[] }>;
   /** Keep a source the run wrote or tried to write in the recovery folder; its project-relative path, or null. */
   keepSourceDraft(runId: string, definitionId: string, source: string, kind: 'rejected' | 'applied'): Promise<string | null>;
   /** Let go of the kept sources of patches that landed, once the run that made them is kept. */
@@ -179,7 +192,7 @@ export interface RunSession {
   /** The main process's single-use grant for a form routing review the user allowed when the app asked; null when it no longer holds. */
   grantFormRouting(reviewId: string): FormRoutingGrant | null;
   diagnostics(): Diagnostic[];
-  undoGroup(runId: string): Promise<{ ok: boolean; error?: { message: string } }>;
+  undoGroup(runId: string): Promise<{ ok: boolean; error?: { message: string }; kept?: string[] }>;
   /**
    * Undo or redo `steps` History entries for the run, which the author asked for (#1405): the toolbar's step, the
    * author's own. Only a run that has changed nothing can, once; the run goes on from where the step leaves the project (#2012).
@@ -245,6 +258,12 @@ export interface OrchestratorDeps {
    * with `signal`; a sync lands as a change of run `runId`. Without it the tools say they cannot run.
    */
   sources?(signal: AbortSignal, runId: string): SourceToolHost;
+  /**
+   * The site's own API endpoints as the endpoint tools read, write and test them (#1974), for run `runId` in `session`
+   * (the project it started in), ended with `signal`: null when that project is no longer open. Without it the tools
+   * are never offered.
+   */
+  endpoints?(session: RunSession, runId: string, signal: AbortSignal): EndpointToolHost | null;
   onBusyChange(busy: boolean): void;
   /** Whether code components may be created or edited (Developer mode). */
   codeEnabled?(): Promise<boolean>;
@@ -1971,6 +1990,8 @@ export class Orchestrator {
     // A request still running holds the project, even once its changes are kept while it captures a review edition (#1984).
     if (this.editing) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
     const r = await session.undoGroup(runId);
+    // An endpoint saved outside the app in the moment before it went back is the author's, and stays (#1974).
+    if (r.ok && r.kept?.length) return { ok: true, message: `Undone, except ${r.kept.join(', ')}, which changed outside the app just then and was left as it is.` };
     return r.ok ? { ok: true } : { ok: false, message: r.error?.message };
   }
 
@@ -2258,6 +2279,8 @@ export class Orchestrator {
     const performanceAsked = asksForPerformance(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksForPerformance(request));
     /** The author asks to find words, or change them wherever they are (#1948): only then is a run that may change the site offered the site-wide search and replace. */
     const contentAsked = asksToFindText(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksToFindText(request));
+    /** A request about the site's own API endpoints (#1974): only then is a run offered their tools. */
+    const endpointAsked = asksForEndpoint(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksForEndpoint(request));
     /** The author asks to go to a page (#1357): only then is the run offered open_page. A collaborator's request never moves the host's editor. */
     const pageAsked = !run.delegation && asksToOpenPage(userMsg.text, session.state);
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
@@ -2332,6 +2355,9 @@ export class Orchestrator {
     const codeEnabled = delegation ? false : ((await this.deps.codeEnabled?.()) ?? true);
     /** The author's personal component library (#1970): never a guest's to read, since it is this computer's. */
     const library = delegation ? null : (this.deps.library?.() ?? null);
+    // The site's own API endpoints (#1974): only with Developer mode as Settings says it (never taken as on when the app
+    // cannot say), never for a collaborator, and only in the project the run started in.
+    const endpointHost = !delegation && codeEnabled && this.deps.codeEnabled && this.deps.endpoints ? this.deps.endpoints(session, runId, signal) : null;
     /**
      * A run the user could turn Developer mode on for, whose answer says the request needs it, offers Settings at that
      * switch. So does one that changed nothing after a question on the way said so ("Build a static version instead?",
@@ -2459,6 +2485,8 @@ export class Orchestrator {
         ...(sourceAsked && asksToRemoveSource(userMsg.text, session.state) ? { sourceRemoval: true } : {}),
         ...(performanceAsked ? { performanceRequest: true } : {}),
         ...(contentAsked ? { contentRequest: true } : {}),
+        ...(endpointHost ? { endpoints: true } : {}),
+        ...(endpointAsked ? { endpointRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),
         ...(pageAsked ? { pageRequest: true } : {}),
         ...(openAsked ? { openRequest: true } : {}),
@@ -2639,6 +2667,8 @@ export class Orchestrator {
           ...(requestFiles.length ? { attachedFiles: attachedFilesContext(requestFiles, fileChars) } : {}),
           // A constrained edit run without code has no code tool to steer away from; a question may still be about code.
           ...(constrainedJson && !ask && !codeEnabled ? {} : { customCode: codeEnabled ? 'allowed (code is checked before saving)' : `not available for components: use theme components, primitives and styles only (a source's converter is not component code)${delegation ? '' : '. Developer mode is off: when what the user asks needs code, say that it needs Developer mode, which they can turn on in Settings > General (you cannot)'}` }),
+          // The site's own server code, while its tools are offered (#1974): what they reach and who allows what.
+          ...(current.tools.some((t) => t.name === 'list_endpoints') ? { apiEndpoints: endpointGuidance(current.tools.some((t) => t.name === 'create_endpoint'), runsOnNode(readState().site)) } : {}),
           allowedScope: ask
             ? 'nothing: this is a read-only question'
             : authority.kind === 'site'
@@ -2811,9 +2841,10 @@ export class Orchestrator {
       });
     /**
      * Ask the user a question and wait for the answer. `resume` is what the run goes back to once it is answered: the
-     * app's own question, asked while the run checks its work, goes back to checking.
+     * app's own question, asked while the run checks its work, goes back to checking. `own`: the app's own question (a
+     * source connection #1964, an endpoint save or test #1974), never saveable, shown with what it would do (`detail`).
      */
-    const askUser = (question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[], resume: RunStatus = 'running', routing?: FormRoutingPrompt, own = false) =>
+    const askUser = (question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[], resume: RunStatus = 'running', routing?: FormRoutingPrompt, own?: { detail?: string }) =>
       new Promise<string>((resolve) => {
         // Stopped before the question could be shown: there is nothing to wait for.
         if (signal.aborted) return resolve(STOPPED_ANSWER);
@@ -2826,7 +2857,7 @@ export class Orchestrator {
         run.pendingQuestion = {
           id,
           // Once the run let go of the project to restore a saved version (#1947), there is no run for a held edit to be saved into;
-          // the app's own question (#1964) holds no edits of the author's to save.
+          // the app's own question (#1964, #1974) holds no edits of the author's to save: it allows exactly what it describes.
           saveable: !routing && !restored && !own,
           saving: new Set(),
           edits: [],
@@ -2846,7 +2877,7 @@ export class Orchestrator {
         };
         // Each question is added to the turn, so earlier questions and their answers stay with it.
         // Only the app's own question about where a form sends (approveRouting) carries its review, for its dialog.
-        (msg.questions ??= []).push({ id, text: question, choices: widen ? [yes, no] : choices, ...(widen ? { widen: true } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}) });
+        (msg.questions ??= []).push({ id, text: question, choices: widen ? [yes, no] : choices, ...(widen ? { widen: true } : {}), ...(!widen && images?.length ? { images } : {}), ...(!widen && routing ? { formRouting: routing } : {}), ...(!widen && own?.detail ? { detail: own.detail } : {}) });
         run.learn?.({ type: 'question', question: msg.questions.at(-1) });
         this.setStatus('awaiting-input');
         this.emitMessage(msg, runId);
@@ -3189,12 +3220,14 @@ export class Orchestrator {
       ...(this.deps.inspectComponent ? { inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => this.deps.inspectComponent!(steps, signal, scheme) } : {}),
       // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
       ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal, runId) } : {}),
+      ...(endpointHost ? { endpoints: endpointHost } : {}),
       attachedFile: (id) => attachedFiles.get(id) ?? null,
       ...(downloadAsked ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
       ask: (question, choices, widenScope, images) => askUser(question, choices, widenScope, images),
-      // The app's own question (#1964), worded by the tool from what the main process found: the author's edits wait
-      // while it is asked, so the project stays as it was when the question was worded.
-      confirm: (question, choices) => askUser(question, choices, false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, true),
+      // The app's own question (#1964, #1974), worded by the tool from what the main process found, with what it would
+      // do (`detail`) shown whole: the author's edits wait while it is asked, so the project stays as it was when the
+      // question was worded, and the author allows exactly what it shows.
+      confirm: (question, choices, detail) => askUser(question, choices, false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, { ...(detail ? { detail } : {}) }),
       authorEdits: () => {
         const saves = run.authorEdits.splice(0);
         // What the author saved is in no page the run was refused before: such a page is sent whole again rather than
@@ -3334,16 +3367,18 @@ export class Orchestrator {
         await finish('failed', `${summary} Its changes could not all be undone (${why}). Check the project before going on.`, { error: why, usage });
         return;
       }
+      // An endpoint file it wrote that was changed outside it since (#1974) is the author's now, and is left as it is.
+      const keptFiles = (r.kept ?? []).map((p): ChatCheck => ({ status: 'issue', text: `${p} was changed outside this request after it wrote it, so it was left as it is now.` }));
       if (r.conflict) {
         // The AI's edits stay in place, so list them: the card is where the user goes to review them.
-        await finish('conflicted', `${summary} A file was changed outside the app, so the AI changes were kept for you to review.`, { error, usage, changes: describeOps(executedOps, startState, session.state, opResults) });
+        await finish('conflicted', `${summary} A file was changed outside the app, so the AI changes were kept for you to review.`, { error, usage, changes: describeOps(executedOps, startState, session.state, opResults), ...(keptFiles.length ? { checks: keptFiles } : {}) });
         return;
       }
       // Pages the request still lacks are named, so "Edit and try again" knows what is left.
-      const lost = [...evidence, ...(status === 'failed' ? missing().map((w): ChatCheck => ({ status: 'issue', text: notCreated(w) })) : [])];
+      const lost = [...evidence, ...keptFiles, ...(status === 'failed' ? missing().map((w): ChatCheck => ({ status: 'issue', text: notCreated(w) })) : [])];
       // A setup failure says plainly whether the site changed, since the request is about to be sent again. Changes
       // that could not be confirmed undone are checked first, so the request is not offered again until they are.
-      const outcome = mutated && r.restored ? ' The project was restored to how it was before this request.' : repair && !mutated ? ` ${UNCHANGED}` : '';
+      const outcome = mutated && r.restored ? ' The project was restored to how it was before this request.' : mutated && keptFiles.length ? ' The rest of its changes were undone.' : repair && !mutated ? ` ${UNCHANGED}` : '';
       await finish(status, `${summary}${outcome}`, { error, usage, repair: mutated && !r.restored ? undefined : repair, ...(lost.length ? { checks: lost } : {}) });
     };
 
@@ -3428,7 +3463,7 @@ export class Orchestrator {
         return;
       }
       v.status = 'done';
-      const changes = describeOps(executedOps, startState, session.state, opResults);
+      const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label }))];
       const committed = await completeRun(`AI (partial): ${cutAtWord(plainText(requestText), 60)}`);
       msg.text = '';
       // Connecting links can take the project back to how it was: then nothing is kept, and nothing is partial.
@@ -3938,7 +3973,8 @@ export class Orchestrator {
               continue outer;
             }
             const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
-            const changes = describeOps(executedOps, startState, session.state, opResults);
+            // What it did to the site's endpoints and variables (#1974) is listed with its document changes.
+            const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label }))];
             const label = turnName(finalText, userMsg.text);
             // The versions asked for as the changes leave the site (#1947) are saved only from a finished request whose last
             // change was made: never one that left pages unbuilt or a change refused.

@@ -736,7 +736,11 @@ export function Chat() {
   const undoTurn = async (runId: string) => {
     const res = await api.ai.undoTurn(runId);
     if (!res.ok) return toast(res.message ?? 'This turn cannot be undone.', 'error');
-    setAnnounce('Turn undone. Its changes were reverted.');
+    // Undone, but for an endpoint changed outside the app just then (#1974): said, not announced as whole.
+    if (res.message) {
+      toast(res.message, 'info');
+      setAnnounce(res.message);
+    } else setAnnounce('Turn undone. Its changes were reverted.');
     focusComposer();
   };
 
@@ -2246,6 +2250,12 @@ export function Chat() {
           <div className="question-text" id="ai-question-text">
             {asking.question.text}
           </div>
+          {/* What the app asks the author to allow, as it would be written or sent: an endpoint's code or test request (#1974). */}
+          {asking.question.detail && (
+            <pre className="question-detail" tabIndex={0} aria-label="What you are asked to allow">
+              {asking.question.detail}
+            </pre>
+          )}
           {/* What yes allows is said right under the question, before how to answer it and before it is given. */}
           {asking.question.widen && (
             <p className="question-scope" id="ai-question-scope">
