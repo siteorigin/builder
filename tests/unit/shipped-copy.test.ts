@@ -203,8 +203,10 @@ function notOnce(def: ComponentDefinition, slot: string): string[] {
   if (pattern?.type !== 'ObjectPattern') return [`${def.componentId} does not destructure $props().`];
   const entries = pattern.properties as Ast[];
   if (entries.some((p) => p.type === 'RestElement')) return [`${def.componentId} gathers the rest of its props.`];
-  const taken = entries.find((p) => (p.key as Ast)?.name === name);
-  if (!taken?.shorthand) return [`${def.componentId} does not take ${name} by its own name.`];
+  const keyOf = (p: Ast) => ((p.key as Ast)?.type === 'Literal' ? String((p.key as Ast).value) : (p.key as Ast)?.name);
+  const takes = entries.filter((p) => keyOf(p) === name);
+  const taken = takes[0];
+  if (takes.length !== 1 || !taken.shorthand) return [`${def.componentId} does not take ${name} once, by its own name.`];
   const named = new Map<number, { node: Ast; above: Ast[] }>();
   for (const x of all) if (x.node.type === 'Identifier' && x.node.name === name) named.set(x.node.start!, x);
   const elsewhere = [...named.values()].filter(({ above }) => !above.includes(taken));
@@ -214,7 +216,8 @@ function notOnce(def: ComponentDefinition, slot: string): string[] {
   if (tag < 0) return [`${def.componentId} uses ${name} other than to render it.`];
   const call = above.slice(tag + 1).find((a) => a.type === 'CallExpression');
   if (!call || (call.arguments as unknown[]).length || (call.callee as Ast) !== elsewhere[0].node) return [`${def.componentId} renders ${name} other than as ${name}?.().`];
-  const around = above.slice(0, tag).filter((a) => a.type !== 'Root' && a.type !== 'Fragment' && a.type !== 'RegularElement');
+  // A template's content is never shown.
+  const around = above.slice(0, tag).filter((a) => a.type !== 'Root' && a.type !== 'Fragment' && (a.type !== 'RegularElement' || a.name === 'template'));
   return around.length ? [`${def.componentId} renders ${name} inside ${around.map((a) => a.type).join(', ')}.`] : [];
 }
 
@@ -239,8 +242,17 @@ describe('the slots of Foundation’s layouts that show once (#1781)', () => {
     expect(as(`<svelte:boundary>${outlet}</svelte:boundary>`)).not.toEqual([]);
     expect(as(`{#snippet twice()}${outlet}{/snippet}{@render twice()}{@render twice()}`)).not.toEqual([]);
     expect(as('{@render slot_content?.(1)}')).not.toEqual([]);
-    expect(as('{@const again = slot_content}{@render again?.()}')).not.toEqual([]);
+    expect(as(`<template>${outlet}</template>`)).not.toEqual([]);
     expect(as('')).not.toEqual([]);
+    // Taken again under another name, from the script or from $props() itself, and shown under it.
+    const script = (find: string, put: string) => notOnce({ ...def, source: def.source!.replace(find, put).replace(outlet, `${outlet}{@render again?.()}`) }, 'content');
+    expect(script('</script>', 'const again = $derived(slot_content);\n</script>')).not.toEqual([]);
+    expect(script('slot_content = undefined,', "slot_content = undefined,\n\t\t'slot_content': again,")).not.toEqual([]);
+    expect(notOnce(def, 'content')).toEqual([]);
+  });
+
+  it('grants exactly these layouts’ slots', () => {
+    expect(SHIPPED_ONCE_SLOTS).toEqual({ 'layout.section': ['content'], 'layout.split': ['primary', 'secondary'] });
   });
 
   it('counts none for a layout changed from what the app ships, or a section that is not a listed layout', () => {
@@ -248,6 +260,8 @@ describe('the slots of Foundation’s layouts that show once (#1781)', () => {
     expect(shippedOnceSlots(section)).toEqual(['content']);
     expect(shippedOnceSlots({ ...section, source: section.source!.replace('{@render slot_content?.()}', '{@render slot_content?.()}{@render slot_content?.()}') })).toEqual([]);
     expect(shippedOnceSlots({ ...section, owner: 'project' })).toEqual([]);
+    expect(shippedOnceSlots({ ...section, name: 'Band (mine)' })).toEqual([]);
+    expect(shippedOnceSlots({ ...section, slots: { ...section.slots, aside: { label: 'Aside' } } })).toEqual([]);
     const hero = pack('foundation').components.find((c) => c.componentId === 'hero.split')!;
     expect(shippedOnceSlots(hero)).toEqual([]);
   });

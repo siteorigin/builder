@@ -243,6 +243,55 @@ describe('the image a drop changes (#505)', () => {
     expect(s.state.pages[s.owner.id].nodes[image]).toMatchObject({ image: { assetId: studio.id, alt: studio.altSuggestion } });
   });
 
+  it('fills no other item’s Image from a pointer in the release’s Section placed in each item of a list (#1781)', () => {
+    const s = site();
+    const [section] = s.step([{ type: 'node.insert', owner: s.owner, parentId: null, componentId: 'layout.section' }]);
+    const layout = s.state.components[s.node(section).definitionId];
+    const rows = addDef(s.state, {
+      componentId: 'project.bands',
+      name: 'Bands',
+      properties: { rows: P.list('Rows', 'Row', { photo: P.image('Photo') }, [], {}) },
+      parts: { root: { nodeId: 'root', label: 'Bands' } },
+      build: (b) => b.el('root', 'div', { name: 'Bands' }, [b.repeat('row-items', 'rows', [b.image('photo', item('photo'), { name: 'Photo' })])])
+    });
+    // Each row's photo shown in a Section of its own.
+    rows.tree!.nodes.band = { ...makeInstance(layout, {}), id: 'band', slots: { content: ['photo'] } };
+    rows.tree!.nodes['row-items'] = { ...rows.tree!.nodes['row-items'], children: ['band'] } as never;
+    const placed = makeInstance(rows, { rows: [{ id: 'a', photo: { assetId: nook.id, alt: 'Nook' } }, { id: 'b', photo: { assetId: null, alt: '' } }] });
+    s.state.pages[s.owner.id].nodes[placed.id] = placed;
+    s.state.pages[s.owner.id].rootIds.push(placed.id);
+    const targets = imageDropTargets(s.state, s.owner.id).filter((t) => t.desc.node === 'photo');
+    expect(targets).toHaveLength(2);
+    const [filled, empty] = targets;
+    expect([filled.unfilled, empty.unfilled]).toEqual([false, true]);
+    // Off the photo in the first row's Section: the second row's empty photo is not this one's.
+    const at: BridgeDesc[] = [{ ctx: `page:${s.owner.id}|${placed.id}`, node: 'band', items: filled.desc.items, tag: 'section', code: true }];
+    expect(pick(s.state, targets, at)).toBeNull();
+  });
+
+  it('takes no drop on an Image a design in the release’s Section hands on into code that shows it as it likes (#1781)', () => {
+    const s = site();
+    const [section] = s.step([{ type: 'node.insert', owner: s.owner, parentId: null, componentId: 'layout.section' }]);
+    // Code of the project's own, which may show its slot any number of times.
+    const twice = { ...structuredClone(s.state.components[s.node(section).definitionId]), id: 'twice', componentId: 'project.twice', owner: 'project', provenance: undefined } as ComponentDefinition;
+    twice.source = twice.source!.replace('{@render slot_content?.()}', '{@render slot_content?.()}{@render slot_content?.()}');
+    s.state.components.twice = twice;
+    const wrap = addDef(s.state, {
+      componentId: 'project.wrap',
+      name: 'Wrap',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Wrap' } },
+      slots: { content: { label: 'Content' } },
+      build: (b) => b.el('root', 'div', { name: 'Wrap' }, [b.slot('outlet', 'content')])
+    });
+    // The design hands its slot on into that code.
+    wrap.tree!.nodes.inner = { ...makeInstance(twice, {}), id: 'inner', slots: { content: ['outlet'] } };
+    (wrap.tree!.nodes.root as { children: string[] }).children = ['inner'];
+    const [wrapped] = s.step([{ type: 'node.insert', owner: s.owner, parentId: section, slot: 'content', definitionId: wrap.id }]);
+    const [image] = s.step([{ type: 'node.insert', owner: s.owner, parentId: wrapped, slot: 'content', primitive: 'image' }]);
+    expect(imageDropTargets(s.state, s.owner.id).find((t) => t.desc.node === image)).toMatchObject({ multiple: true });
+  });
+
   it('still takes no drop on an Image in a Section whose code is no longer the release’s (#1781)', () => {
     const s = site();
     const [section] = s.step([{ type: 'node.insert', owner: s.owner, parentId: null, componentId: 'layout.section' }]);

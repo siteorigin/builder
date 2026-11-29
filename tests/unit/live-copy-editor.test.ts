@@ -122,6 +122,27 @@ describe('what a copy editor may change', () => {
     expect(node<TextNode>(after, owner, paragraph).text).toBe('Open every day.');
   });
 
+  it('rewords a page’s text in either column of the shipped theme’s Two-column layout, and none in one changed from it (#1781)', () => {
+    let state = createStarterState('blank', 'Copy', false);
+    const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
+    const step = (ops: EditOperation[]) => {
+      const r = applyOperations(state, ops);
+      state = r.state;
+      return r.results;
+    };
+    const split = step([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.split' }])[0].nodeId as string;
+    const [first, second] = ['primary', 'secondary'].map((slot) => step([{ type: 'node.insert', owner, parentId: split, slot, primitive: 'paragraph', text: `In ${slot}.` }])[0].nodeId as string);
+    const edits = (s: ProjectState) => [first, second].map((nodeId) => copyEdit(s, [{ type: 'node.setContent', owner, nodeId, field: 'text', value: 'Reworded.' }]).problem);
+    expect(edits(state)).toEqual([null, null]);
+    // A copy that shows its columns some other way decides for itself how often they show.
+    const defId = (state.pages[owner.id].nodes[split] as InstanceNode).definitionId;
+    const changed = structuredClone(state);
+    changed.components[defId] = { ...changed.components[defId], source: changed.components[defId].source!.replace('{@render slot_secondary?.()}', '{@render slot_secondary?.()}{@render slot_secondary?.()}') };
+    const [one, two] = edits(changed);
+    expect(one).not.toBeNull();
+    expect(two).not.toBeNull();
+  });
+
   it('follows a design that passes its marked copy on to a hero’s marked heading', () => {
     const { state, owner, promo, placed } = project();
     const editable = copyEditableLookup(state);
