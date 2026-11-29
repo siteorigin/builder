@@ -619,9 +619,8 @@ describe('records in site search', () => {
     const s = listings();
     const { loadPages, searchPages } = await runtime(generateProject(s).get(INDEX)!);
     const pages = await loadPages();
-    // A field the layout no longer shows, and a grouping it never placed.
+    // A field the layout no longer shows.
     expect(searchPages(pages, '7,900,000').total).toBe(0);
-    expect(searchPages(pages, 'Coastal').total).toBe(0);
     // The links to the entries before and after it name the other record, which alone is found by its title.
     const files = generateProject(s);
     expect(files.get('src/routes/properties/son-vida-estate/+page.svelte')).toContain('Lighthouse cottage');
@@ -636,6 +635,52 @@ describe('records in site search', () => {
     expect(entry.text.split('\n').filter((l) => l === 'A finca above Palma.')).toHaveLength(1);
     expect(entry.text.split('\n').filter((l) => l.includes('Terraced gardens.'))).toHaveLength(1);
     expect(entry.text).not.toContain('Son Vida estate');
+  });
+
+  it('finds a record by its terms in every grouping, listed once, whether or not its layout shows them (#1791)', async () => {
+    const s0 = listings();
+    let s = apply(s0, [
+      { type: 'collection.update', collectionId: 'properties', taxonomies: { ...structuredClone(s0.collections.properties.settings.taxonomies), region: { label: 'Cruising regions' } } } as EditOperation,
+      { type: 'collection.createTerm', collectionId: 'properties', taxonomyId: 'region', label: 'Nordic & Arctic', termId: 'nordic' },
+      { type: 'entry.update', collectionId: 'properties', entryId: 'en_sonvida', terms: { categories: ['mallorca'], tags: ['coastal'], region: ['nordic'] } } as EditOperation
+    ]);
+    // The author takes the tags off the listing's page; the region was added after the layout was edited, so it never showed.
+    const tags = Object.values(s.collections.properties.settings.template.nodes).find((n) => n.name === 'Tags')!;
+    s = apply(s, [{ type: 'node.remove', owner: { kind: 'template', id: 'properties' }, nodeId: tags.id } as EditOperation]);
+    expect(JSON.stringify(s.collections.properties.settings.template)).not.toMatch(/terms\.(tags|region)/);
+    const { loadPages, searchPages } = await runtime(generateProject(s).get(INDEX)!);
+    const pages = await loadPages();
+    for (const q of ['Coastal', 'Nordic', 'Mallorca']) expect(routes(searchPages(pages, q)), q).toEqual(['/properties/son-vida-estate/']);
+    const entry = buildSearchIndex(s).find((e) => e.route === '/properties/son-vida-estate/')!;
+    expect(entry.text.match(/Mallorca/g)).toHaveLength(1);
+    // A layout that shows the region lists it once too.
+    const t = s.collections.properties.settings.template;
+    const title = Object.values(t.nodes).find((n) => n.kind === 'text' && JSON.stringify(n.text) === '{"$entry":"title"}')!;
+    const parentId = Object.values(t.nodes).find((n) => (n as { children?: string[] }).children?.includes(title.id))!.id;
+    const owner = { kind: 'template' as const, id: 'properties' };
+    s = apply(s, [
+      { type: 'node.insert', owner, parentId, newNodeId: 'n_region', primitive: 'paragraph', text: '' },
+      { type: 'node.setBinding', owner, nodeId: 'n_region', field: 'text', binding: { $entry: 'terms.region' } }
+    ] as EditOperation[]);
+    expect(buildSearchIndex(s).find((e) => e.route === '/properties/son-vida-estate/')!.text.match(/Nordic/g)).toHaveLength(1);
+  });
+
+  it('finds an article by its categories and tags (#1791)', async () => {
+    const s = apply(withSearch(), [
+      { type: 'collection.create', collectionId: 'journal', name: 'Journal', pages: { detail: true, archive: true }, route: '/journal/' } as EditOperation,
+      { type: 'collection.createTerm', collectionId: 'journal', taxonomyId: 'categories', label: 'Joinery', termId: 'joinery' },
+      { type: 'collection.createTerm', collectionId: 'journal', taxonomyId: 'tags', label: 'Walnut', termId: 'walnut' },
+      { type: 'collection.createTerm', collectionId: 'journal', taxonomyId: 'tags', label: 'Oak', termId: 'oak' },
+      { type: 'entry.create', collectionId: 'journal', entryId: 'en_table', title: 'A dining table', draft: false, publishedAt: '2026-10-20', excerpt: 'Ten seats.', body: ['Made over a winter.'], terms: { categories: ['joinery'], tags: ['walnut', 'oak'] } } as EditOperation,
+      { type: 'entry.create', collectionId: 'journal', entryId: 'en_stool', title: 'A stool', draft: false, publishedAt: '2026-10-19', excerpt: 'Three legs.', body: ['Turned on a lathe.'] } as EditOperation
+    ]);
+    const { loadPages, searchPages } = await runtime(generateProject(s).get(INDEX)!);
+    const pages = await loadPages();
+    for (const q of ['Joinery', 'Walnut', 'Oak']) expect(routes(searchPages(pages, q)).filter((r) => r.startsWith('/journal/')), q).toEqual(['/journal/a-dining-table/']);
+    const index = buildSearchIndex(s);
+    expect(index.find((e) => e.route === '/journal/a-dining-table/')!.text.split('\n')).toEqual(['Ten seats.', 'Made over a winter.', 'Joinery', 'Walnut, Oak']);
+    // An article in no category or tag is found by its own words alone.
+    expect(index.find((e) => e.route === '/journal/a-stool/')!.text.split('\n')).toEqual(['Three legs.', 'Turned on a lathe.']);
   });
 
   it('finds a record by a grouping once its layout places it', async () => {

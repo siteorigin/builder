@@ -744,6 +744,11 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
       if (before && (!after || after.type !== before.type))
         fail(`The ${name} layout shows ${before.label}. Unbind it in the layout before ${after ? 'changing its kind' : 'removing it'}.`);
     }
+    // A grouping likewise, while the layout shows its terms.
+    for (const f of follows ? [] : layoutReads(c)) {
+      const before = f.startsWith('terms.') ? own(c.settings.taxonomies ?? {}, f.slice(6)) : undefined;
+      if (before && !own(taxonomies, f.slice(6))) fail(`The ${name} layout shows ${before.label}. Unbind it in the layout before removing it.`);
+    }
     settleEntries(state, c, taxonomies, fields);
     c.settings.taxonomies = taxonomies;
     c.settings.fields = fields;

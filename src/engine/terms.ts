@@ -11,13 +11,14 @@
 import type { Collection, CollectionTaxonomy, CollectionTerm, ComponentDefinition, GraphNode, InstanceNode, ProjectState, PropSchema, ScalarPropSchema } from '@shared/types';
 import { isBindingRef, isEntryBinding } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { assignedTermIds, entriesWithTerm, isTermId, termIdFor } from '@shared/collections';
+import { assignedTermIds, collectionKind, entriesWithTerm, isTermId, termIdFor } from '@shared/collections';
 import { codeEntryQueries, entryQuery, entryQueryKey, feedCollection, listsEntries, termNamed, termsNamed, type EntryQuery } from '@shared/entry-feed';
 import { allTrees, displayName, fail } from './tree';
 import { normalizeScalar } from './values';
 import { defFile } from '@generator/index';
 import { queryTermSlots } from './collection-sources';
 import { MAX_TAXONOMIES, MAX_TERMS, getCollection } from './collections';
+import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 
 type OpResult = Record<string, unknown>;
 
@@ -372,7 +373,14 @@ export function termCreate(state: ProjectState, op: Op<'collection.createTerm'>)
   if (!t) {
     const name = own(STANDARD_TAXONOMIES, op.taxonomyId) ?? fail(`The ${c.settings.name} collection has no grouping "${op.taxonomyId.slice(0, 60)}".`);
     if (Object.keys(c.settings.taxonomies).length >= MAX_TAXONOMIES) fail(`A collection can have at most ${MAX_TAXONOMIES} groupings.`);
+    // A records layout nobody has edited lists the new grouping among its facts, as one made with it would.
+    const follows = collectionKind(c.settings) === 'structured' && isDefaultLayout(state, c.settings);
     t = c.settings.taxonomies[op.taxonomyId] = { label: name, terms: {} };
+    // Only when it shows the grouping somewhere new: a layout that stays the same keeps its node IDs, which later edits in the same batch name.
+    if (follows && !isDefaultLayout(state, c.settings)) {
+      c.settings.template = defaultLayout(state, c.settings);
+      installLayoutComponents(state, c.settings.template);
+    }
   }
   if (Object.keys(t.terms).length >= MAX_TERMS) fail(`${t.label} can have at most ${MAX_TERMS} terms.`);
   const label = checkLabel(t, op.label);
