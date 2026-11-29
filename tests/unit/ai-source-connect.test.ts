@@ -334,6 +334,26 @@ describe('the connection’s host', () => {
   });
 });
 
+describe('a source asked with POST', () => {
+  it('is pointed nowhere new from chat: the author changes where and what it sends', async () => {
+    const api = await feed(() => ({ data: PEOPLE }));
+    const p = await project();
+    const draft: SourceSettingsDraft = { sourceId: 'team', name: 'Team search', adapter: 'rest', collectionId: 'team', config: { url: `${api.origin}/v1/search`, method: 'POST', body: '{"q":"staff"}', itemsPath: 'data' }, mapping: { externalId: 'uuid', title: 'headline' } };
+    expect((await p.s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation] }, { label: 'Save the source' })).ok).toBe(true);
+    await p.approvals.approve(p.s.state.manifest.projectId, p.s.state.sources!.team);
+    const host = p.agent(new AbortController().signal, 'run_post');
+    let asked = 0;
+    const moved = await host.connect!({ collectionId: 'team', config: { url: `${api.origin}/v1/hook` } }, async () => (asked++, true));
+    expect(moved).toMatchObject({ ok: false, code: 'post', message: expect.stringMatching(/asked with POST/) });
+    expect(asked).toBe(0);
+    expect(api.seen).toEqual([]);
+    // Renamed, it sends what the author approved, where they approved it: tested as they saved it.
+    const renamed = await host.connect!({ collectionId: 'team', name: 'Staff search' }, async () => (asked++, true));
+    expect(renamed).toMatchObject({ ok: true, asked: false, operation: { config: { method: 'POST', body: '{"q":"staff"}' } } });
+    expect(asked).toBe(0);
+  });
+});
+
 describe('syncing from chat', () => {
   it('syncs only settings approved on this computer, even a feed that signs in with nothing', async () => {
     const api = await feed(() => ({ data: PEOPLE }));

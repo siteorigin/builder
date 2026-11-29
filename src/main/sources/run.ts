@@ -140,14 +140,16 @@ function sampleView(item: unknown): unknown {
 /** Every text in `records`, each as an address read from it would be (helpers.image): trimmed, and "//" given https:. */
 function textsOf(records: unknown): Set<string> {
   const out = new Set<string>();
-  const walk = (v: unknown, depth: number) => {
+  // As deep as the records go, without the stack: a reply nested past any depth still names what it names.
+  const todo: unknown[] = [records];
+  while (todo.length) {
+    const v = todo.pop();
     if (typeof v === 'string') {
       const t = v.trim();
       out.add(t);
       if (t.startsWith('//')) out.add(`https:${t}`);
-    } else if (depth < 64 && v && typeof v === 'object') for (const x of Array.isArray(v) ? v : Object.values(v)) walk(x, depth + 1);
-  };
-  walk(records, 0);
+    } else if (v && typeof v === 'object') for (const x of Array.isArray(v) ? v : Object.values(v)) todo.push(x);
+  }
   return out;
 }
 
@@ -168,10 +170,11 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   let records: NormalizedRecord[];
   let raw: unknown[] | undefined;
   /**
-   * Every text the records the source sent hold, as helpers.image reads an address (trimmed, "//" given https:), when
-   * only their own pictures' addresses may be fetched (imagesFromRecords): an address must be one of them whole.
+   * The records the source sent, when only their own pictures' addresses may be fetched (imagesFromRecords): an address
+   * must be one of their texts whole, as helpers.image reads it (textsOf, made once a picture is wanted).
    */
-  let sent: Set<string> | null = null;
+  let sent: unknown[] | null = null;
+  let texts: Set<string> | null = null;
   // The links in records' text that keep only their words, said beside the records (never in them: a record is what
   // its entry is, and what it is hashed by).
   const dropped: DroppedLinks = { count: 0, records: 0, first: [] };
@@ -262,7 +265,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       }
       records = shaped as NormalizedRecord[];
       if (req.mode === 'sample') raw = read.slice(0, SAMPLE_SIZE);
-      if (req.imagesFromRecords && typeof req.converter === 'string') sent = textsOf(read);
+      if (req.imagesFromRecords && typeof req.converter === 'string') sent = read;
     }
   } catch (e) {
     // What a reader throws is never passed on as it is: it may hold what the server echoed back.
@@ -319,7 +322,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   for (const [key, img] of wanted) {
     const refused = checkAddress(img.url);
     if (refused) return failed('image', refused);
-    if (sent !== null && !sent.has(img.url))
+    if (sent !== null && !(texts ??= textsOf(sent)).has(img.url))
       return failed('image', 'a picture’s address that no record holds, which its converter made: an AI request syncs only pictures the records name, and Sync now in Content syncs the rest');
     const max = Math.min(MAX_IMAGE_BYTES, MAX_IMAGES_BYTES - total);
     let got: Awaited<ReturnType<ImageFetcher>>;

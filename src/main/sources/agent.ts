@@ -253,6 +253,10 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     // before Connect external source opens with them for a secret not saved yet: its Test would send them.
     const approved = !!existing && (await approvals.approved(projectId, existing).catch(() => false));
     const asked = !approved || sourceSendingKey(existing!) !== sourceSendingKey(made.source);
+    // A request sent with POST may change something where it goes: only the author points one anywhere new, in Connect
+    // external source. Settings of one they approved here, sending the same, are only tested as they approved them.
+    if (asked && made.source.adapter === 'rest' && made.source.config.method === 'POST')
+      return fail(`“${made.source.name}” is asked with POST, which may change something where it is sent: the author changes where and what it sends in Connect external source. Nothing was read or saved.`, false, { code: 'post' });
     if (asked) {
       const review: SourceConnectReview = {
         collection: state.collections[change.collectionId].settings.name,
@@ -352,8 +356,7 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
    * `r` with none of the user's saved secrets in its message (#1964): a failure can quote any source's name, and
    * settings edited outside the app can hold anything in one, another source's too.
    */
-  const redacted = async <T extends { ok: boolean; message?: string; issues?: SourceToolIssue[] }>(r: T): Promise<T> => {
-    const project = deps.project();
+  const redacted = async <T extends { ok: boolean; message?: string; issues?: SourceToolIssue[] }>(r: T, project: AgentSourceProject | null): Promise<T> => {
     if (r.ok || !project) return r;
     let values: string[];
     try {
@@ -368,8 +371,15 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     inspect: (sourceId, fingerprint) => linked(signal, (s) => inspect(sourceId, fingerprint, s)),
     verify: (sourceId, change) => linked(signal, (s) => verify(sourceId, change, s)),
     approve,
-    connect: (change, confirm) => linked(signal, (s) => connect(change, confirm, s)).then(redacted),
+    // Redacted with the secrets of the project the call began in, even one closed since.
+    connect: (change, confirm) => {
+      const project = deps.project();
+      return linked(signal, (s) => connect(change, confirm, s)).then((r) => redacted(r, project));
+    },
     approveConnect: (ticket) => approveConnect(ticket, runId),
-    sync: (sourceId) => linked(signal, (s) => sync(sourceId, runId, s)).then(redacted)
+    sync: (sourceId) => {
+      const project = deps.project();
+      return linked(signal, (s) => sync(sourceId, runId, s)).then((r) => redacted(r, project));
+    }
   });
 }
