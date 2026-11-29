@@ -10,9 +10,10 @@
  * - `body`: the entry's text, as rich text.
  * - `categories`: the labels of the entry's categories, in the order they were assigned; `terms.<taxonomy>` reads
  *   any other grouping the same way.
- * - `categories.links`, `tags.links`: the entry's categories or tags as rich text, each a link to its archive page
- *   while it has one, the others as text: what the ready-made layout shows under a post. Empty for a collection
- *   without that grouping.
+ * - `terms.<taxonomy>.links`: the entry's terms in one grouping as rich text, in the order they were assigned, each a
+ *   link to its archive page while it has one, the others as text: what a record's ready-made layout shows among its
+ *   facts. `categories.links` and `tags.links` read the categories and tags so (what the ready-made layout shows under
+ *   a post), empty for a collection without that grouping.
  * - `readingTime`: how many minutes the text takes to read, shown as the site words it ("4 min read"); 0, and nothing
  *   shown, for an entry with no text. A condition compares the minutes, whatever the wording.
  * - `prevEntry`, `nextEntry`: links to the published entries listed just before and just after it, in the
@@ -135,8 +136,18 @@ export function customFieldName(field: string): string | undefined {
 /** The built-in linked forms of an entry's terms, each with the grouping it reads. */
 const TERM_LINKS = { 'categories.links': 'categories', 'tags.links': 'tags' } as const;
 
+/** The grouping whose terms' linked form a `terms.<id>.links` binding reads, or undefined for any other binding. */
+export function linkedTermsGrouping(field: string): string | undefined {
+  if (typeof field !== 'string') return undefined;
+  if (Object.hasOwn(TERM_LINKS, field)) return TERM_LINKS[field as keyof typeof TERM_LINKS];
+  return /^terms\.([^.]+)\.links$/.exec(field)?.[1];
+}
+
+/** The linked form of a grouping's terms, as rich text. */
+const termLinksOf = (label: string): PropSchema => ({ type: 'richtext', label: `${label} (links)`, default: [] });
+
 /** Whether a binding reads a linked form (a reference field's, or an entry's terms'): rich text to show, never a value to filter or sort by. */
-export const isLinkedForm = (field: string): boolean => typeof field === 'string' && ((field.startsWith('field.') && field.endsWith(LINKS)) || Object.hasOwn(TERM_LINKS, field));
+export const isLinkedForm = (field: string): boolean => typeof field === 'string' && ((field.startsWith('field.') && field.endsWith(LINKS)) || linkedTermsGrouping(field) !== undefined);
 
 /** The reference field whose linked form a `field.<name>.links` binding reads, as the collection declares it. */
 function linkedReference(collection: Pick<Collection, 'settings'>, field: string): ReferenceFieldSchema | undefined {
@@ -155,7 +166,11 @@ const hasBuiltIn = (collection: Pick<Collection, 'settings'>, field: string) => 
 export function entryFieldSchemas(collection: Pick<Collection, 'settings'>): Record<string, PropSchema> {
   const out: Record<string, PropSchema> = {};
   for (const name of ENTRY_FIELD_NAMES) if (hasBuiltIn(collection, name)) out[name] = BUILT_IN[name];
-  for (const [id, t] of Object.entries(collection.settings.taxonomies ?? {})) out[`terms.${id}`] = text(typeof t?.label === 'string' ? t.label : id);
+  for (const [id, t] of Object.entries(collection.settings.taxonomies ?? {})) {
+    const label = typeof t?.label === 'string' ? t.label : id;
+    out[`terms.${id}`] = text(label);
+    out[`terms.${id}${LINKS}`] = termLinksOf(label);
+  }
   for (const [name, f] of Object.entries(collection.settings.fields ?? {})) {
     if (!f || typeof f !== 'object') continue;
     out[`field.${name}`] = fieldAsProp(f);
@@ -169,8 +184,12 @@ export function entryFieldSchema(collection: Pick<Collection, 'settings'>, field
   if (typeof field !== 'string') return undefined;
   if (Object.hasOwn(BUILT_IN, field)) return hasBuiltIn(collection, field) ? BUILT_IN[field as keyof typeof BUILT_IN] : undefined;
   if (field.startsWith('terms.')) {
-    const t = own(collection.settings.taxonomies, field.slice(6));
-    return t ? text(typeof t.label === 'string' ? t.label : field.slice(6)) : undefined;
+    const linked = linkedTermsGrouping(field);
+    const id = linked ?? field.slice(6);
+    const t = own(collection.settings.taxonomies, id);
+    if (!t) return undefined;
+    const label = typeof t.label === 'string' ? t.label : id;
+    return linked !== undefined ? termLinksOf(label) : text(label);
   }
   if (field.startsWith('field.')) {
     const linked = linkedReference(collection, field);
@@ -377,7 +396,11 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
     case 'entryNavLabel':
       return neighbours.prev || neighbours.next ? siteWords(state).entryNav : '';
   }
-  if (field.startsWith('terms.')) return own(collection.settings.taxonomies, field.slice(6)) ? termLabels(collection, entry, field.slice(6)) : undefined;
+  if (field.startsWith('terms.')) {
+    const linked = linkedTermsGrouping(field);
+    if (linked !== undefined) return own(collection.settings.taxonomies, linked) ? linkedTermsValue(collection, entry, linked) : undefined;
+    return own(collection.settings.taxonomies, field.slice(6)) ? termLabels(collection, entry, field.slice(6)) : undefined;
+  }
   if (field.startsWith('field.')) {
     const linked = linkedReference(collection, field);
     // As a reference reads, an entry chooses what it names, whatever a damaged default says.
@@ -431,7 +454,7 @@ function shownNumber(n: number, language: string): string {
  * An entry's terms in one grouping as one paragraph of rich text, separated by commas, in the order they were
  * assigned: each one's link names its archive, which the site links to while it has one and shows as text otherwise.
  */
-function linkedTermsValue(collection: Collection, entry: EntryDoc, taxonomy: 'categories' | 'tags'): RichText {
+function linkedTermsValue(collection: Collection, entry: EntryDoc, taxonomy: string): RichText {
   const t = own(collection.settings?.taxonomies, taxonomy);
   const ids = own(entry.terms, taxonomy);
   if (!t || !Array.isArray(ids)) return [];

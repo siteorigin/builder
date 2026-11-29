@@ -1,11 +1,12 @@
 /**
  * The SEO view as a request sent from it with no page or post chosen describes it to the model (#1962): its Overview,
- * which lists the whole site's search and sharing findings, or a collection's index or one category's or tag's archive,
- * whose words come from its collection or term. Read from the project as it is now, never from what the request saved.
+ * which lists the whole site's search and sharing findings, or a collection's index or one term's archive (a category's,
+ * a tag's, or a term of another grouping), whose words come from its collection or term. Read from the project as it is now, never from what the request saved.
  */
 import type { ChatSeoView } from '@shared/api';
 import type { ProjectState } from '@shared/types';
-import { archivePages, archiveWords, defaultArchiveDescription, isArchiveTaxonomy, sameTerm, type ArchiveTerm } from '@shared/archives';
+import { archivePages, archiveWords, defaultArchiveDescription, groupingName, sameTerm, type ArchiveTerm } from '@shared/archives';
+import { isArchiveGrouping } from '@shared/collections';
 
 const own = <T>(record: Record<string, T> | undefined, id: string): T | undefined => (record && typeof record === 'object' && Object.hasOwn(record, id) ? record[id] : undefined);
 
@@ -14,7 +15,7 @@ export function seoArchive(state: ProjectState, collectionId: string, term: Arch
   const collection = own(state.collections, collectionId);
   if (!collection?.settings) return null;
   if (!term) return { collection, term: null };
-  if (!isArchiveTaxonomy(term.taxonomy)) return null;
+  if (!isArchiveGrouping(term.taxonomy)) return null;
   const found = own(own(collection.settings.taxonomies, term.taxonomy)?.terms, term.id);
   return found ? { collection, term: found } : null;
 }
@@ -25,7 +26,7 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<st
   if (view.view !== 'archive')
     return {
       open: 'Overview',
-      note: 'The author has the SEO view open on its Overview, which lists every page, post, collection index and category or tag archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists the site\'s; an index\'s or archive\'s search title and description are judged by their length, as for a page. update_page_seo changes a page, upsert_collection_entry a post, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings, search engine verification codes).'
+      note: 'The author has the SEO view open on its Overview, which lists every page, post, collection index and term archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists the site\'s; an index\'s or archive\'s search title and description are judged by their length, as for a page. update_page_seo changes a page, upsert_collection_entry a post, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings, search engine verification codes).'
     };
   const term = view.term;
   const found = seoArchive(state, view.collectionId, term);
@@ -40,7 +41,8 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<st
   const words = archiveWords(state, { collectionId: view.collectionId, term, page: 1, pages: 1 });
   const ownDescription = term ? text((found.term as { description?: unknown }).description) : text(settings.description);
   const tag = term?.taxonomy === 'tags';
-  const what = !term ? `the ${settings.name} collection's index` : `the archive of the ${tag ? 'tag' : 'category'} “${words.heading}” in ${settings.name}`;
+  const kind = tag ? 'tag' : term?.taxonomy === 'categories' ? 'category' : `${groupingName(found.collection, term?.taxonomy ?? '')} term`;
+  const what = !term ? `the ${settings.name} collection's index` : `the archive of the ${kind} “${words.heading}” in ${settings.name}`;
   return {
     open: 'archive',
     collectionId: view.collectionId,
@@ -50,6 +52,6 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<st
     description: ownDescription || null,
     ...(tag ? { noindex: (found.term as { noindex?: unknown }).noindex === true } : {}),
     writtenDescription: defaultArchiveDescription(state, view.collectionId, term),
-    note: `The author has ${what} open in the SEO view. Requests here are about it unless they say otherwise. Its search title is the ${!term ? 'collection' : tag ? 'tag' : 'category'}'s name and the site's; its description is its own when it has one, else writtenDescription${tag ? `. Search engines ${(found.term as { noindex?: unknown }).noindex === true ? 'are asked not to list it' : 'may list it'} (noindex)` : ''}. update_archive_seo changes ${tag ? 'its description, whether search engines may list it, and its name' : 'its description and its name'} (its address stays); update_site_seo the site's public URL and sharing image.`
+    note: `The author has ${what} open in the SEO view. Requests here are about it unless they say otherwise. Its search title is the ${!term ? 'collection' : kind}'s name and the site's; its description is its own when it has one, else writtenDescription${tag ? `. Search engines ${(found.term as { noindex?: unknown }).noindex === true ? 'are asked not to list it' : 'may list it'} (noindex)` : ''}. update_archive_seo changes ${tag ? 'its description, whether search engines may list it, and its name' : 'its description and its name'} (its address stays); update_site_seo the site's public URL and sharing image.`
   };
 }

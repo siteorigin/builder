@@ -5,6 +5,7 @@ import { conditionRef, isBinding, isComparison, styleScopeKey } from '@shared/ty
 import { cellSpans, cellWords } from '@shared/table-cells';
 import { tableCell } from '@engine/values';
 import { keptPublishedAddresses } from '@shared/collections';
+import { groupingName } from '@shared/archives';
 import { getTheme } from '@catalogue/index';
 import { displayName, enclosingRepeatProp } from '@engine/tree';
 import { boundSchema } from '@engine/schema';
@@ -291,28 +292,23 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       return found(fields);
     }
     case 'collection.update': {
-      // What a collection's index, or one category's archive, tells search engines: each its own field. Any other
-      // setting of a collection is a gesture, never held.
+      // What a collection's index, or one term's archive, tells search engines: each its own field. Any other setting
+      // of a collection is a gesture, never held.
       const keys = Object.keys(op).filter((k) => k !== 'type' && k !== 'collectionId' && (op as Record<string, unknown>)[k] !== undefined);
-      if (!keys.length || keys.some((k) => k !== 'description' && k !== 'categoryDescription' && k !== 'tagSearch')) return null;
-      // Only the tag's description is typed; the search-engine switch is a gesture.
-      if (op.tagSearch && (op.tagSearch.description === undefined || op.tagSearch.noindex !== undefined)) return null;
+      if (!keys.length || keys.some((k) => k !== 'description' && k !== 'termSearch')) return null;
+      // Only the term's description is typed; a tag's search-engine switch is a gesture.
+      if (op.termSearch && (op.termSearch.description === undefined || op.termSearch.noindex !== undefined)) return null;
       const c = has(state.collections ?? {}, op.collectionId);
       if (!c) return gone('collection');
       const read: Record<string, unknown> = {};
       if (op.description !== undefined) read.description = c.settings.description ?? '';
-      if (op.categoryDescription) {
-        const term = has(c.settings.taxonomies?.categories?.terms ?? {}, op.categoryDescription.termId);
-        if (!term) return gone('category');
-        // Read with the category's name: another category given the ID meanwhile is not the one it was typed for.
-        read.categoryDescription = term.description ?? '';
-        read.category = term.label;
-      }
-      if (op.tagSearch) {
-        const term = has(c.settings.taxonomies?.tags?.terms ?? {}, op.tagSearch.termId);
-        if (!term) return gone('tag');
-        read.tagSearch = term.description ?? '';
-        read.tag = term.label;
+      if (op.termSearch) {
+        const { taxonomyId, termId } = op.termSearch;
+        const term = has(has(c.settings.taxonomies ?? {}, taxonomyId)?.terms ?? {}, termId);
+        if (!term) return gone(taxonomyId === 'categories' ? 'category' : taxonomyId === 'tags' ? 'tag' : 'term');
+        // Read with the term's name: another term given the ID meanwhile is not the one it was typed for.
+        read.termSearch = term.description ?? '';
+        read.term = term.label;
       }
       return found(read);
     }
@@ -572,9 +568,8 @@ export function fieldKey(operations: EditOperation[]): string {
           if (op.type === 'site.update' && k === 'verification' && op.verification) return [k, identityKeys(op.verification)];
           // And what a page is, fact by fact; choosing its type is a field of its own.
           if (op.type === 'page.update' && k === 'structuredData' && op.structuredData) return [k, identityKeys(op.structuredData)];
-          // And each category's description.
-          if (op.type === 'collection.update' && k === 'categoryDescription' && op.categoryDescription) return [k, op.categoryDescription.termId];
-          if (op.type === 'collection.update' && k === 'tagSearch' && op.tagSearch) return [k, op.tagSearch.termId];
+          // And each term's description, by its grouping and ID.
+          if (op.type === 'collection.update' && k === 'termSearch' && op.termSearch) return [k, op.termSearch.taxonomyId, op.termSearch.termId];
           // And an entry's custom fields and groupings, each its own.
           if (op.type === 'entry.update' && (k === 'values' || k === 'terms') && v && typeof v === 'object') return [k, Object.keys(v).sort()];
           return [k];
@@ -686,7 +681,7 @@ export function shownField(op: EditOperation, read: unknown): string | null {
     const part = (o.crawlerPolicy && typeof o.crawlerPolicy === 'object' ? o.crawlerPolicy : {}) as Record<string, unknown>;
     return crawlerPolicyText(op.crawlerPolicy, (k) => part[k]);
   } else if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'component.rename' || op.type === 'brief.update' || op.type === 'task.update') v = listText(Object.values(o)[0]);
-  else if (op.type === 'collection.update') v = op.categoryDescription ? o.categoryDescription : op.tagSearch ? o.tagSearch : o.description;
+  else if (op.type === 'collection.update') v = op.termSearch ? o.termSearch : o.description;
   else if (op.type === 'asset.update') {
     const asset = (o.asset ?? {}) as Record<string, unknown>;
     const key = Object.keys(op).find((k) => k !== 'type' && k !== 'assetId');
@@ -735,8 +730,11 @@ export function placeOf(state: ProjectState, op: EditOperation): string {
   if (op.type === 'collection.update') {
     const c = has(state.collections ?? {}, op.collectionId);
     const name = c?.settings.name ?? 'Collection';
-    const term = op.categoryDescription ? has(c?.settings.taxonomies?.categories?.terms ?? {}, op.categoryDescription.termId) : op.tagSearch ? has(c?.settings.taxonomies?.tags?.terms ?? {}, op.tagSearch.termId) : undefined;
-    return op.categoryDescription || op.tagSearch ? `${term?.label ?? (op.tagSearch ? 'Tag' : 'Category')} archive of ${name}` : `${name} index`;
+    const search = op.termSearch;
+    const term = search ? has(has(c?.settings.taxonomies ?? {}, search.taxonomyId)?.terms ?? {}, search.termId) : undefined;
+    // A term of another grouping says which, since two may have a term of one name.
+    const which = search && search.taxonomyId !== 'tags' && search.taxonomyId !== 'categories' ? ` (${c ? groupingName(c, search.taxonomyId) : search.taxonomyId})` : '';
+    return search ? `${term?.label ?? (search.taxonomyId === 'tags' ? 'Tag' : search.taxonomyId === 'categories' ? 'Category' : 'Term')}${which} archive of ${name}` : `${name} index`;
   }
   return 'Site settings';
 }

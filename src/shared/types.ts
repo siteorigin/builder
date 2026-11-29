@@ -117,10 +117,11 @@ export interface LinkValue {
    */
   query?: string;
   /**
-   * On a `collection` link: the archive of one of the collection's categories or tags, in place of its index. Only an
-   * entry's linked terms (`categories.links`, `tags.links`) are given one, as the site is generated; it is never stored.
+   * On a `collection` link: the archive of one term of the collection's groupings, in place of its index. Only an
+   * entry's linked terms (`terms.<grouping>.links`, `categories.links`, `tags.links`) are given one, as the site is
+   * generated; it is never stored.
    */
-  term?: { taxonomy: 'categories' | 'tags'; id: string };
+  term?: { taxonomy: string; id: string };
   newTab?: boolean;
   /**
    * What a web address link says about where it goes (a paid placement, an untrusted citation): kept on `url` links

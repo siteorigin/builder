@@ -8,7 +8,7 @@ import { ENTRY_TYPE_FACTS, MAPPED_TYPES, PRICED_TYPES, defaultEntryType, fieldSt
 import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
 import type { EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, collectionHasBody, entryNoun, collectionKind, feedsByDefault, inSiteFeed, collectionRoutes, findEntry, hasArchivePages, hasDetailPages, isCollectionId, isSyncedCollection, isTermId, orderedEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionHasBody, entryNoun, collectionKind, feedsByDefault, inSiteFeed, collectionRoutes, findEntry, hasArchivePages, hasDetailPages, isCollectionId, RESERVED_GROUPING_IDS, isSyncedCollection, isTermId, orderedEntries } from '@shared/collections';
 import { numberedSlug, slugify, suggestRoute } from '@shared/routes';
 import { canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { checkPropName } from '@engine/schema';
@@ -494,9 +494,9 @@ export function fieldNameFor(label: string, taken: Iterable<string>): string {
   for (let n = 2; ; n++) if (!used.has(`${stem}${n}`) && validFieldName(`${stem}${n}`)) return `${stem}${n}`;
 }
 
-/** A grouping ID for a label, free among `taken`. */
+/** A grouping ID for a label, free among `taken` and never one whose folder the archive pages already use (RESERVED_GROUPING_IDS). */
 export function taxonomyIdFor(label: string, taken: Iterable<string>): string {
-  const used = new Set(taken);
+  const used = new Set([...taken, ...RESERVED_GROUPING_IDS]);
   const stem =
     slugify(label)
       .replace(/[^a-z0-9-]/g, '')

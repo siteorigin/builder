@@ -3,8 +3,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronRight, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { Collection, EntryDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { assignedTermIds, entriesWithTerm, hasArchivePages, termIdFor } from '@shared/collections';
-import { archiveRoute, defaultArchiveDescription, isArchiveTaxonomy } from '@shared/archives';
+import { assignedTermIds, entriesWithTerm, hasArchivePages, isArchiveGrouping, termIdFor } from '@shared/collections';
+import { archiveRoute, defaultArchiveDescription } from '@shared/archives';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { termFeedUses } from '@engine/terms';
 import { commitOps, confirmDialog, getState, toast, undoAction, useStore } from '../store';
@@ -518,7 +518,7 @@ function TermList({
   const terms = termsOf(collection, taxonomy.id);
   const state = useStore((s) => s.snapshot?.state);
   const site = state?.site;
-  const archiveTaxonomy = isArchiveTaxonomy(taxonomy.id) ? taxonomy.id : undefined;
+  const archiveTaxonomy = isArchiveGrouping(taxonomy.id) ? taxonomy.id : undefined;
   const archived = !!archiveTaxonomy && hasArchivePages(collection.settings) && collection.settings.termArchives !== false;
   // Only a category's archive has a description of its own to edit here; a tag's says the default wording.
   const describable = archived && archiveTaxonomy === 'categories';
@@ -734,7 +734,7 @@ function TermList({
                       ariaLabel={`Archive description of “${t.label}”, for search engines and link previews`}
                       value={description}
                       placeholder={defaultArchiveDescription({ site: site!, collections: { [collectionId]: collection } }, collectionId, { taxonomy: 'categories', id: t.id })}
-                      onCommit={(v) => commitOps([{ type: 'collection.update', collectionId, categoryDescription: { termId: t.id, description: v } }], `Change the “${t.label}” archive description`)}
+                      onCommit={(v) => commitOps([{ type: 'collection.update', collectionId, termSearch: { taxonomyId: 'categories', termId: t.id, description: v } }], `Change the “${t.label}” archive description`)}
                     />
                     <span className="term-describe-hint">For search engines and link previews of {archiveOf(t.id)}. Left empty, they get the wording shown.</span>
                   </span>

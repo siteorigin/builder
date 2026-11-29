@@ -397,7 +397,7 @@ describe('the index page', () => {
     for (const f of [page, index, files.get(`${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`)!, browseJs()]) expect(f).not.toMatch(/@shared|@generator|siteorigin\/cache/);
   });
 
-  it("keeps a category's and a tag's archive pages without the index's controls", () => {
+  it("keeps every term's archive pages without the index's controls: a category's, a tag's and another grouping's", () => {
     let s = run(homes(FULL), {
       type: 'collection.update',
       collectionId: 'homes',
@@ -407,7 +407,7 @@ describe('the index page', () => {
     const published = publishedState(s);
     const files = generateProject(published);
     const terms = archivePages(published).filter((p) => p.collectionId === 'homes' && p.term);
-    expect(terms.map((p) => `${p.term!.taxonomy}:${p.page}`).sort()).toEqual(['categories:1', 'categories:2', 'tags:1', 'tags:2']);
+    expect(terms.map((p) => `${p.term!.taxonomy}:${p.page}`).sort()).toEqual(['categories:1', 'categories:2', 'region:1', 'region:1', 'region:2', 'region:2', 'tags:1', 'tags:2']);
     for (const p of terms) expect(files.get(archiveFile(p.route)), p.route).not.toContain('SoBrowse');
     expect(files.get(archiveFile('/homes/page/2/'))).toContain('<SoBrowse ');
   });
