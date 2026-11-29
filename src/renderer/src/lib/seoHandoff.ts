@@ -248,7 +248,11 @@ function forHeading(state: ProjectState, d: Diagnostic): SeoHandoff | null {
   if (d.code !== 'HEADING_LEVEL_SKIP') return null;
   // One warning per skip: of an element's flagged headings, the one it quotes (as validation quotes it), never a guess.
   const skips = outline.rows.filter((r) => r.skip && r.heading.nodeId === d.nodeId);
-  const row = skips.length === 1 ? skips[0] : skips.find((r) => d.message.includes(`: ${headingQuote(r.heading.text)} is a Heading ${r.heading.level} `));
+  const says = (quote: (text: string) => string) => skips.filter((r) => d.message.includes(`: ${quote(r.heading.text)} is a Heading ${r.heading.level} `));
+  // Whole words before clipped ones: a short heading can read as a longer one cut short.
+  const whole = says((text) => `“${text}”`);
+  const quoting = whole.length ? whole : says(headingQuote);
+  const row = skips.length === 1 ? skips[0] : quoting[0];
   return row?.fix ? edit(`Make ${named(row.heading.text)} ${on} a Heading ${row.fix}, so its headings skip no level`, row) : null;
 }
 

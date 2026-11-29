@@ -698,6 +698,24 @@ describe('opening the chat on an entry or an element', () => {
     off();
   });
 
+  it('saves what the writer holds again after a new conversation opens, before leaving it', async () => {
+    const writer = await load('../../src/renderer/src/lib/post-draft');
+    const saves: string[] = [];
+    let held = true;
+    const off = writer.setOpenWriter(
+      async () => (saves.push(held ? 'saved' : 'refused'), held),
+      async () => true,
+      { collectionId: 'posts', entryId: 'en_winter' }
+    );
+    view.setState({ post: { collectionId: 'posts', entryId: 'en_winter' }, chatDrafts: { c_1: 'My own words' } });
+    // By the time the conversation opens, the writer holds text it cannot save.
+    newConversation.mockReset().mockImplementation(async () => ((held = false), { id: 'c_2' }));
+    expect(await open(toPost)).toBe(false);
+    expect(saves).toEqual(['saved', 'refused']);
+    expect([view.getState().leftTab, view.getState().post]).toEqual(['pages', { collectionId: 'posts', entryId: 'en_winter' }]);
+    off();
+  });
+
   it('keeps the SEO view that has the post chosen', async () => {
     view.setState({ modal: null, leftTab: 'seo', seoSubject: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' } });
     expect(await open(toPost)).toBe(true);

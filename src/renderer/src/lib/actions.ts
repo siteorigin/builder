@@ -1372,7 +1372,7 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
       seoOpening = false;
     }
     const after = getState();
-    if (after.snapshot?.workspaceKey !== opening || after.modal !== s.modal) return false;
+    if (after.snapshot?.workspaceKey !== opening || after.modal !== s.modal || after.post?.entryId !== s.post.entryId) return false;
     if (!flushed) return (toast('The post you are writing has text that is not saved yet. See the note above its text.', 'error'), false);
     return openSeoChat(h, true);
   }
@@ -1394,6 +1394,8 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
     setState({ conversation });
     // A dialog opened meanwhile is the author's latest choice: the request doesn't close it to open the chat.
     if (getState().modal !== s.modal) return false;
+    // Checked again from the start: what the writer holds may have changed meanwhile, and is saved before it is left.
+    return openSeoChat(h);
   }
   const now = getState();
   const st = now.snapshot!.state;
