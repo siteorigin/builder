@@ -21,7 +21,6 @@ import { pageUpdater } from '../lib/page-settings';
 import { DraftInput, Field, LockedFields, useLockedFields } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { defaultArchiveDescription } from '@shared/archives';
-import { hasArchivePages } from '@shared/collections';
 import { postAt } from '../lib/posts';
 import { savePostSeo } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
@@ -639,10 +638,9 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
                     // A place of its own: the Pages panel's index settings stay mounted while hidden, and two controls of one
                     // place on screen at once could each put back or drop what the other kept.
                     keep={term ? `seo:collection:${collectionId}:category:${term.id}:description` : `seo:collection:${collectionId}:description`}
-                    keepWhile={() => {
-                      const c = getState().snapshot?.state.collections[collectionId];
-                      return !!c && hasArchivePages(c.settings) && (!term || (c.settings.termArchives !== false && Object.hasOwn(c.settings.taxonomies?.categories?.terms ?? {}, term.id)));
-                    }}
+                    // Only while the website still publishes this archive, the one place its draft can be taken up again: once
+                    // it goes (its last entry unpublished, its pages turned off), the draft is offered to copy.
+                    keepWhile={() => !!seoDocument(getState().snapshot?.state, subject)}
                     value={description}
                     placeholder={fallback}
                     onCommit={(v) =>
