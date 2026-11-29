@@ -726,6 +726,11 @@ export interface ExportResult {
   nodeServer?: boolean;
   /** The author called the website export off before its files were put in place (#1891): nothing was delivered or recorded. */
   cancelled?: boolean;
+  /**
+   * A website export whose project has website content it left out (#1892): an edit committed while it was built, by the
+   * author or a collaborator. The export delivers the snapshot `revision` stands for; exporting again includes the edit.
+   */
+  laterEdits?: true;
 }
 
 /** A collection layout an export failure leads to (ExportResult.layout): an entry's layout on that entry, or the index layout. */
@@ -757,6 +762,8 @@ export interface RecentExport {
   notes?: ExportNote[];
   /** A website that sends forms through Netlify Forms, which its preview cannot deliver (#1875). */
   netlifyForms?: boolean;
+  /** Website content edited while it was built is missing from it (#1892, ExportResult.laterEdits). */
+  laterEdits?: true;
 }
 
 // ---------------------------------------------------------------------------
