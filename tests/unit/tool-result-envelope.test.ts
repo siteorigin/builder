@@ -20,7 +20,8 @@ import { projectDesign } from './fixtures/packs';
 import { definitionHash } from '@shared/migrations';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
-import { Orchestrator } from '@agent/orchestrator';
+import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
+import { buildComponentPackage, preparePackageImport } from '../../src/main/project/component-package';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { executeTool, MUTATING_TOOLS, serializeResult, TOOL_ARGS, type ToolHost, type ToolName } from '@agent/tools';
 import { newMacroMemory } from '@agent/macros';
@@ -125,6 +126,8 @@ interface Case {
   fail: (s: ProjectState, revision: number, ids: { note: string; design: string }) => unknown;
   /** The code a call fails with. */
   code: (typeof TOOL_ERROR_CODES)[number];
+  /** A tool only a small model is offered: the run's model has a small window. */
+  small?: boolean;
   /**
    * In a run, the failing call goes in the same step as the one that works, with these arguments when they differ: a
    * tool the success takes out of the next step's offer (the only update done, the scope widened) is still offered.
@@ -190,6 +193,16 @@ const CASES = {
   update_page_seo: { where: 'site', ok: (s) => ({ pageId: s.site.homePageId, description: 'Handmade pots from the river.' }), fail: (s) => ({ pageId: s.site.homePageId, socialImage: 'a_missing0' }), code: 'VALIDATION_FAILED' },
   update_site_seo: { where: 'site', ok: () => ({ language: 'en-NZ' }), fail: () => ({ socialImage: 'a_missing0' }), code: 'VALIDATION_FAILED' },
   update_archive_seo: { where: 'site', ok: () => ({ collectionId: 'posts', description: 'Notes from the studio.' }), fail: () => ({ collectionId: 'nothing', description: 'Notes.' }), code: 'VALIDATION_FAILED' },
+  // A small model's page and redirect tools (#1909): a large one sends page.remove and redirect.* as operations.
+  delete_page: {
+    where: 'site',
+    small: true,
+    seed: (session) => session.apply({ operations: [{ type: 'page.create', title: 'Old offer', route: '/old-offer/' }], expectedRevision: session.revision }, { label: 'Add page' }),
+    ok: () => ({ pageId: '/old-offer/' }),
+    fail: () => ({ pageId: '/nothing-here/' }),
+    code: 'VALIDATION_FAILED'
+  },
+  manage_redirects: { where: 'site', small: true, ok: () => ({ action: 'add', from: '/old-home/', to: '/' }), fail: () => ({ action: 'remove', from: '/never-kept/' }), code: 'INVALID_ARGUMENT' },
   upsert_managed_component: {
     where: 'site',
     ok: () => ({ name: 'Card', nodes: [{ kind: 'element', id: 'root', tag: 'div' }] }),
@@ -247,7 +260,9 @@ const CASES = {
   read_attached_file: { where: 'ask', context: { textFiles: [NOTES_FILE] }, ok: () => ({ fileId: NOTES_FILE.id }), fail: () => ({ fileId: 'tf_missing' }), code: 'INVALID_ARGUMENT' },
   save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch' }), fail: () => ({ name: '   ' }), code: 'INVALID_ARGUMENT' },
   list_review_editions: { where: 'site', request: 'Which client review editions do I have?', ok: () => ({}), fail: () => 'all of them', code: 'INVALID_ARGUMENT' },
-  capture_review_edition: { where: 'site', request: 'Capture a client review edition of Home', ok: () => ({ routes: ['/'] }), fail: () => ({ routes: ['/nowhere/'] }), code: 'INVALID_ARGUMENT' }
+  capture_review_edition: { where: 'site', request: 'Capture a client review edition of Home', ok: () => ({ routes: ['/'] }), fail: () => ({ routes: ['/nowhere/'] }), code: 'INVALID_ARGUMENT' },
+  save_component_to_library: { where: 'site', request: 'Save the Split hero to my component library', ok: (_s, _r, ids) => ({ definitionId: ids.design }), fail: () => ({ definitionId: 'def_gone' }), code: 'INVALID_ARGUMENT' },
+  insert_saved_component: { where: 'site', request: 'Insert the saved hero from my library on the home page', ok: (s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: s.site.homePageId }), fail: (_s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: 'page_gone' }), code: 'INVALID_ARGUMENT' }
 } satisfies Record<ToolName, Case>;
 
 /** A measured case, as the component preview reports one with nothing wrong. */
@@ -275,6 +290,28 @@ const sourcesOf = (session: ProjectSession): SourceToolHost => ({
     return { ok: true, operation, grant: { sourceId, base: sourceFingerprint(saved), change: sourceConversionKey(change) }, ticket: 't1', records: [], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 };
   },
   approve: async () => true
+});
+
+const SAVED_DIGEST = 'a'.repeat(24);
+/**
+ * The main process's side of the personal library (#1970): one saved component, the project's Split hero, inserted as
+ * the controller lands one: its package checked and imported with its placement, as run `runId`'s change while it holds
+ * the project.
+ */
+const libraryOf = (session: ProjectSession, design: string): AgentLibrary => ({
+  list: async () => [{ id: 'saved_hero', digest: SAVED_DIGEST, name: 'Saved hero', role: 'section', code: false, savedAt: '2026-11-01T00:00:00.000Z', from: 'Studio' }],
+  save: async (definitionId) => ({ ok: true, id: 'saved_hero', name: session.state.components[definitionId].name, replaced: false }),
+  insert: async (runId, _id, _digest, place, revision) => {
+    const { pkg } = await buildComponentPackage(session.dir, session.state, design, 'SiteOrigin Builder test');
+    const prepared = await preparePackageImport(session.dir, session.state, pkg, { codeAllowed: true });
+    prepared.input.place = { ...place, role: 'section', nodeId: 'n_saved01' };
+    const ops: EditOperation[] = [...prepared.assets, { type: 'component.import', importId: prepared.input.id }];
+    const run = session.activeRun?.id === runId ? { runId, history: false } : {};
+    const r = await session.apply({ operations: ops, expectedRevision: revision }, { label: 'Insert Split hero', source: 'ai', ...run, componentImport: prepared.input });
+    if (!r.ok) return { ok: false, message: r.error?.message };
+    const last = r.results!.at(-1) as { definitionId?: string; nodeId?: string };
+    return { ok: true, name: 'Split hero', definitionId: last.definitionId, nodeId: last.nodeId, revision: r.revision, ops, results: r.results };
+  }
 });
 
 /** A host like the orchestrator's for a direct call: the session applies, with the call's grant. */
@@ -306,6 +343,9 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     // As a run the author asked for a client review edition lists and queues one (#1984).
     reviewEditions: async () => [],
     queueReviewEdition: (pages, widths) => ({ ok: true, pages, widths }),
+    savedComponents: () => libraryOf(session, design).list(session.state),
+    saveToLibrary: (definitionId) => libraryOf(session, design).save(definitionId, () => true),
+    insertSaved: (saved, place, revision) => libraryOf(session, design).insert('', saved.id, saved.digest, place, revision, new AbortController().signal),
     macros: newMacroMemory(),
     selection: () => (sel ? { owner: sel.owner, nodeId: sel.nodeId } : null),
     definitionTarget: () => (where === 'design' ? { definitionId: design } : null),
@@ -390,8 +430,8 @@ describe('one result envelope for every tool (#744)', () => {
         return finish('Done.');
       }
     ];
-    const caps: Partial<ModelCapabilities> = c.where === 'design' ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 } : {};
-    const { run } = runner(session, turns, caps);
+    const caps: Partial<ModelCapabilities> = c.where === 'design' || c.small ? { contextWindowTokens: 48_000, maxOutputTokens: 4000 } : {};
+    const { run } = runner(session, turns, caps, { library: () => libraryOf(session, ids.design) });
     const sel = selectionAt(session.state, c.where);
     await run(c.request ?? 'Go on', { selection: sel, selectionLabel: sel ? 'the selection' : null, ...(c.where === 'design' ? { component: { id: ids.design, name: 'Split hero' } } : {}), ...(c.where === 'ask' ? { mode: 'ask' as const } : {}), ...(c.where === 'layout' ? { template: { collectionId: 'posts', name: 'Posts' } } : {}), ...c.context });
     // Offered at each call, so each result is the tool's own, never a refusal of a tool the step did not offer.

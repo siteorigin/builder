@@ -1,10 +1,10 @@
 import {
-  AlignHorizontalSpaceAround, BadgeInfo, BookImage, Box, ChartLine, ChartNoAxesColumn, CircleQuestionMark, Columns2,
-  Columns3, Component, Contact, Diamond, FileText, GalleryHorizontal, GalleryHorizontalEnd, Heading1, Image, Images,
-  LayoutDashboard, LayoutGrid, LayoutList, LayoutPanelLeft, LayoutPanelTop, LayoutTemplate, List, ListOrdered, Mail,
-  MailPlus, Megaphone, MessageSquareQuote, Newspaper, PanelBottom, PanelLeft, PanelRight, PanelTop, Pilcrow, Quote,
-  RectangleHorizontal, Rows3, Search, SeparatorHorizontal, SquareDashed, SquarePlay, SquareStar, Star, Tag,
-  TextAlignCenter, ToggleRight, TriangleRight, Type, Users, Video, WavesHorizontal, type LucideIcon as Icon
+  Activity, AlignHorizontalSpaceAround, BadgeInfo, BookImage, Box, ChartLine, ChartNoAxesColumn, CircleQuestionMark,
+  Columns2, Columns3, Component, Contact, Diamond, FileText, GalleryHorizontal, GalleryHorizontalEnd, Heading1, Image,
+  Images, LayoutDashboard, LayoutGrid, LayoutList, LayoutPanelLeft, LayoutPanelTop, LayoutTemplate, List, ListOrdered,
+  Mail, MailPlus, Megaphone, MessageSquareQuote, Newspaper, PanelBottom, PanelLeft, PanelRight, PanelTop, Pilcrow,
+  Quote, RectangleHorizontal, Rows3, Search, SeparatorHorizontal, SquareDashed, SquarePlay, SquareStar, Star, Tag,
+  TextAlignCenter, ToggleRight, Type, Users, Video, WavesHorizontal, type LucideIcon as Icon
 } from 'lucide-react';
 
 /**
@@ -15,12 +15,12 @@ import {
  * Lucide has no icon for always has.
  */
 const INSERT_ICONS: Record<string, Icon> = {
-  AlignHorizontalSpaceAround, BadgeInfo, BookImage, Box, ChartLine, ChartNoAxesColumn, CircleQuestionMark, Columns2,
-  Columns3, Component, Contact, Diamond, FileText, GalleryHorizontal, GalleryHorizontalEnd, Heading1, Image, Images,
-  LayoutDashboard, LayoutGrid, LayoutList, LayoutPanelLeft, LayoutPanelTop, LayoutTemplate, List, ListOrdered, Mail,
-  MailPlus, Megaphone, MessageSquareQuote, Newspaper, PanelBottom, PanelLeft, PanelRight, PanelTop, Pilcrow, Quote,
-  RectangleHorizontal, Rows3, Search, SeparatorHorizontal, SquareDashed, SquarePlay, SquareStar, Star, Tag,
-  TextAlignCenter, ToggleRight, TriangleRight, Type, Users, Video, WavesHorizontal
+  Activity, AlignHorizontalSpaceAround, BadgeInfo, BookImage, Box, ChartLine, ChartNoAxesColumn, CircleQuestionMark,
+  Columns2, Columns3, Component, Contact, Diamond, FileText, GalleryHorizontal, GalleryHorizontalEnd, Heading1, Image,
+  Images, LayoutDashboard, LayoutGrid, LayoutList, LayoutPanelLeft, LayoutPanelTop, LayoutTemplate, List, ListOrdered,
+  Mail, MailPlus, Megaphone, MessageSquareQuote, Newspaper, PanelBottom, PanelLeft, PanelRight, PanelTop, Pilcrow,
+  Quote, RectangleHorizontal, Rows3, Search, SeparatorHorizontal, SquareDashed, SquarePlay, SquareStar, Star, Tag,
+  TextAlignCenter, ToggleRight, Type, Users, Video, WavesHorizontal
 };
 
 /** The icon a name shows: `layout-grid` (or `LayoutGrid`) is Lucide's LayoutGrid; a name not in the set is a box. */

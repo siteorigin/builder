@@ -29,7 +29,7 @@ export interface Basic {
   columns?: number;
   /** A Grid's uneven empty cells, made with it. */
   starter?: LayoutStarter;
-  /** A divider's shape, when it is one of the decorative bands. */
+  /** A divider's shape, when it is one of the decorative ones. */
   shape?: DividerShape;
   /** Offered with the column layouts, near the top of Insert, rather than with the other basic elements. */
   layout?: boolean;
@@ -63,8 +63,8 @@ export const BASICS: Basic[] = [
   { id: 'divider', primitive: 'divider', name: 'Divider', icon: 'separator-horizontal', tags: 'line rule separator' },
   { id: 'badge', primitive: 'badge', name: 'Badge', icon: 'tag', tags: 'pill label eyebrow tag chip kicker' },
   { id: 'figure', primitive: 'figure', name: 'Figure', icon: 'book-image', tags: 'image photo picture caption figcaption captioned' },
-  { id: 'divider-angle', primitive: 'divider', shape: 'angle', name: 'Angled divider', icon: 'triangle-right', tags: 'divider shape band slant diagonal section edge separator decorative' },
-  { id: 'divider-wave', primitive: 'divider', shape: 'wave', name: 'Wave divider', icon: 'waves-horizontal', tags: 'divider shape band curve curved section edge separator decorative' },
+  { id: 'divider-angle', primitive: 'divider', shape: 'angle', name: 'Angled divider', icon: 'activity', tags: 'divider zigzag zig-zag chevron angle angular line rule separator decorative' },
+  { id: 'divider-wave', primitive: 'divider', shape: 'wave', name: 'Wave divider', icon: 'waves-horizontal', tags: 'divider wave wavy squiggle curve curvy line rule separator decorative' },
   { id: 'divider-icon', primitive: 'divider', shape: 'icon', name: 'Divider with icon', icon: 'diamond', tags: 'divider line rule separator ornament hairline decorative' }
 ];
 

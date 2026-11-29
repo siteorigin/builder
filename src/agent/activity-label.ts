@@ -197,10 +197,14 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   save_version: (a) => `Saving the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),
   list_review_editions: () => 'Listing the client review editions',
   capture_review_edition: () => 'Queuing a client review edition',
+  save_component_to_library: (a, { state }) => `Saving ${componentName(state, a.definitionId) ?? 'a component'} to your library`,
+  insert_saved_component: (a, { state }) => `Inserting a saved component${pageTitle(state, a.pageId) ? ` on ${pageTitle(state, a.pageId)}` : ''}`,
   upsert_page_with_sections: (a) => (text(a.title) ? `Building the ${text(a.title)} page` : 'Building a page'),
   update_site_brand: () => 'Updating the site brand',
   update_page_seo: (a, { state }) => `Updating search settings for ${pageTitle(state, a.pageId) ?? 'a page'}`,
   update_site_seo: () => 'Updating site search settings',
+  delete_page: (a, { state }) => `Deleting ${pageTitle(state, a.pageId) ?? 'a page'}`,
+  manage_redirects: (a) => (a.action === 'remove' ? 'Removing a redirect' : a.action === 'update' ? 'Changing a redirect' : 'Adding a redirect'),
   update_archive_seo: (a, { state }) => {
     const name = collectionName(state, a.collectionId);
     if (typeof a.termId === 'string') return `Updating search settings for an archive of ${name ?? 'a collection'}`;
@@ -211,6 +215,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   read_collection_entry: (a, { state }) => `Reading ${quoted(entryTitle(state, a.collectionId, a.entryId), 'an entry')}`,
   upsert_collection_entry: (a, { state }) => {
     const collection = collectionName(state, a.collectionId);
+    if (a.action === 'delete') return `Deleting ${quoted(entryTitle(state, a.collectionId, a.entryId), 'an entry')}${collection ? ` from ${collection}` : ''}`;
     if (typeof a.entryId === 'string' && a.entryId) {
       // Only an entry the collection has is named: a title sent with an unknown ID is no entry yet.
       const title = entryTitle(state, a.collectionId, a.entryId);
@@ -220,7 +225,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   define_collection: (a, { state }) => {
     const name = text(a.name, 60) || collectionName(state, a.collectionId);
-    const verb = a.action === 'update' ? 'Changing' : 'Adding';
+    const verb = a.action === 'delete' ? 'Deleting' : a.action === 'update' ? 'Changing' : 'Adding';
     return name ? `${verb} the ${name} collection` : `${verb} a collection`;
   },
   connect_collection_list: (a, { state }) => {

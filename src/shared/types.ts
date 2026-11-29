@@ -596,8 +596,9 @@ export interface IconNode extends NodeBase {
 }
 /**
  * How a divider is drawn: `line` (the default, also when absent) is a plain rule, a real separator. The others are
- * decorative bands drawn as inline SVG in the divider's text color, hidden from assistive technology: `angle` and
- * `wave` are section transitions, `icon` is a hairline either side of an icon.
+ * decorative rules inside content, drawn in the divider's text color and hidden from assistive technology: `wave` a
+ * fine wavy line and `angle` a fine zigzag one (see the generator's BAND_PATHS), `icon` a hairline either side of an
+ * icon.
  */
 export const DIVIDER_SHAPES = ['line', 'angle', 'wave', 'icon'] as const;
 export type DividerShape = (typeof DIVIDER_SHAPES)[number];
