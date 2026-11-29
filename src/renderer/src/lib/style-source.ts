@@ -122,7 +122,8 @@ export function stateUnder({ prop, scope, state, preview, styles, inherited, des
       // Editing a design everywhere, a change replaces the original value in the same place; taking the edited one
       // away brings its original back.
       if (designSizesWin && !src.own && key !== styleScopeKey(scope, state) && styles?.[key as keyof ResponsiveStyles]?.[prop] !== undefined) continue;
-      const rank = [src.strength, src.block ?? 0, at.state ? 1 : 0, at.scope === 'base' ? 0 : 1, index];
+      // A selected rule is heavier than every resting rule, whatever layer either is in (the generator's SELECTED_WEIGHT).
+      const rank = [at.state === 'selected' ? 1 : 0, src.strength, src.block ?? 0, at.state ? 1 : 0, at.scope === 'base' ? 0 : 1, index];
       if (best && !rankAfter(rank, best.rank)) continue;
       best = { value, rank, from: !src.own ? 'design' : at.state ? 'all-sizes' : 'default' };
     }

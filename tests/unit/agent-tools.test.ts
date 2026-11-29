@@ -1740,14 +1740,14 @@ describe('selection tools', () => {
     await run('Darken it on hover and press', heroRef(session.state));
     const tool = adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
     // The starter's hero holds no interaction group, so the group states are not offered.
-    expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual(['hover', 'focus', 'active']);
+    expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual(['hover', 'focus', 'active', 'selected']);
     expect(tool?.description).toContain('Add state "hover", "focus" (keyboard) or "active" (pressed)');
     expect(tool?.description).toContain('hover and focus may also shift and scale it');
     expect(tool?.description).not.toContain('groupHover');
     // Padding on hover would move what is around it: the whole call is refused before anything is applied, naming the field.
     const refused = JSON.stringify(lastResult(adapter.requests[1]));
     expect(refused).toContain('styles[1].property');
-    expect(refused).toContain('cannot change on hover, focus or press');
+    expect(refused).toContain('cannot change on hover, focus, press or selection');
     const root = nodeAt(session.state, 0).overrides?.root;
     expect(root?.['base:hover']).toEqual({ background: { token: 'color.brand' } });
     expect(root?.['phone:active']).toEqual({ shadow: { token: 'shadow.sm' } });
@@ -1772,7 +1772,7 @@ describe('selection tools', () => {
     );
     await run('Lift it while its card is hovered', heroRef(session.state));
     const tool = adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
-    expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual(['groupHover', 'groupFocus', 'hover', 'focus', 'active']);
+    expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual(['groupHover', 'groupFocus', 'hover', 'focus', 'active', 'selected']);
     expect(tool?.description).toContain('state "groupHover" or "groupFocus" styles it while the nearest interaction group around it');
     const refused = JSON.stringify(lastResult(adapter.requests[1]));
     expect(refused).toContain('cannot change while pressed');

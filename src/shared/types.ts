@@ -37,10 +37,13 @@ export const STYLE_SCOPES = ['base', 'phone', 'tablet', 'desktop', 'cq-narrow', 
  * Interactive states a style rule can be limited to: `groupHover` (the pointer anywhere over the nearest interaction
  * group around it, on devices that hover) and `groupFocus` (focus anywhere inside that group, `:focus-within`), then
  * the element's own `hover` (pointer over it), `focus` (keyboard focus, as `:focus-visible` shows it) and `active`
- * (while pressed). Listed in the order the stylesheet writes them, so a later state wins while several hold at once:
- * an element's own state beats its group's.
+ * (while pressed), then `selected` (its button is the chosen tab, an on toggle or an open disclosure: `aria-selected`,
+ * `aria-pressed` or `aria-expanded` is "true"). Listed in the order the stylesheet writes them, so a later state wins
+ * while several hold at once: an element's own state beats its group's, and a chosen button keeps its look under the
+ * pointer, focus and press. A selected rule is also written heavier than every layer's other rules (see
+ * SELECTED_STATE_BOOST).
  */
-export const STYLE_STATES = ['groupHover', 'groupFocus', 'hover', 'focus', 'active'] as const;
+export const STYLE_STATES = ['groupHover', 'groupFocus', 'hover', 'focus', 'active', 'selected'] as const;
 export type StyleState = (typeof STYLE_STATES)[number];
 /** The states that follow the nearest interaction group around an element (see `ElementNode.interactionGroup`). */
 export const GROUP_STYLE_STATES = ['groupHover', 'groupFocus'] as const;

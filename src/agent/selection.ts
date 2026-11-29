@@ -375,7 +375,7 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
         state: {
           type: 'string',
           enum: states,
-          description: `Style only this interactive state: hover, focus (keyboard focus) or active (while pressed)${grouped ? '; groupHover or groupFocus while the nearest interaction group around it (a card) is hovered or holds focus, which can also shift, scale and rotate it' : ''}. Omit for the resting style.`
+          description: `Style only this state: hover, focus (keyboard), active (pressed) or selected${grouped ? '; groupHover or groupFocus while the nearest interaction group around it (a card) is hovered or holds focus, which can also shift, scale and rotate it' : ''}. Omit for the resting style.`
         },
         styles: {
           type: 'array',
