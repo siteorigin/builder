@@ -21,7 +21,12 @@ const HEADERS = ['Station', 'First train', 'Second train', 'Third train', 'Last 
 /** One station name long enough to wrap, and one unbroken word longer than any narrow column. */
 const STATIONS = ['Abbotsford Junction', 'Kingsbridge Harbour and Ferry Terminal', 'Llanfairpwllgwyngyllgogerychwyrndrobwll', 'Marston Vale'];
 /** The last column's values: one an unbroken code wider than the room beside the headings at 320 pixels and 200% text. */
-const LAST = (r: number) => (r === 1 ? 'RESERVE-BIKE-SPACE-24H' : `${r + 2} spaces`);
+const LAST = (r: number) => (r === 1 ? 'RESERVEBIKESPACE24H' : `${r + 2} spaces`);
+/** Boarding assistance: one long sentence, so the table is wider than a desktop region until its words wrap. */
+const ASSIST = (r: number) =>
+  r === 0
+    ? 'Staff are on hand from the first train to the last; book a day ahead for a ramp, help with luggage between platforms, or someone to meet you off the train at the barrier.'
+    : 'Book 24 hours ahead';
 
 interface Fixture {
   rowHeaders: boolean;
@@ -36,7 +41,7 @@ function exportedSite({ rowHeaders, tone, heading }: Fixture) {
   const columns = HEADERS.map((label, c) => ({ id: `col_${c}`, label }));
   const rows = STATIONS.map((station, r) => ({
     id: `row_${r}`,
-    cells: Object.fromEntries(columns.map((col, c) => [col.id, c === 0 ? station : c === 6 ? 'Book 24 hours ahead' : c === 7 ? LAST(r) : `0${r + 6}:${c}5`]))
+    cells: Object.fromEntries(columns.map((col, c) => [col.id, c === 0 ? station : c === 6 ? ASSIST(r) : c === 7 ? LAST(r) : `0${r + 6}:${c}5`]))
   }));
   const node: InstanceNode = makeInstance(s.components[installComponent(s, 'data.table')], {
     table: { columns, rows },
@@ -230,6 +235,25 @@ describe.each(ENGINES)('a wide Data table with row headings, scrolled to its las
         const r = await scrolledToEnd(page, name === 'chromium');
         expect(r.regionWidth).toBeGreaterThan(300);
         expectPinned(r);
+      } finally {
+        await page.close();
+      }
+    },
+    60_000
+  );
+
+  it.runIf(installed)(
+    'keeps a long unbroken value whole on a desktop, where the region has room for it beside the headings',
+    async () => {
+      const page = await open('on-default', 1280);
+      try {
+        const lines = await page.evaluate(`(() => {
+          const cell = [...${REGION}.querySelectorAll('td')].find((c) => c.textContent === ${JSON.stringify(LAST(1))});
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        })()`);
+        expect(lines).toBe(1);
       } finally {
         await page.close();
       }
